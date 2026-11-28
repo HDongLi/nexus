@@ -79,7 +79,7 @@ function fieldNames(schema: unknown, out: string[] = []): string[] {
 }
 
 describe("工程模块的四条路由（规格 P-01）", () => {
-  it("恰好四条操作，访问级别都是 user，带 cookie 鉴权；/api/v1/projects 底下没有别的路径", () => {
+  it("恰好四条操作，访问级别都是 user，带 cookie 鉴权；工程模块自己在 /api/v1/projects 下只有那两条路径", () => {
     const four = [list(), create(), detail(), update()];
     expect(four.map((op) => op.operationId)).toEqual([
       "listProjects",
@@ -91,9 +91,12 @@ describe("工程模块的四条路由（规格 P-01）", () => {
       expect(op["x-auth"]).toBe("user");
       expect(op.security).toEqual([{ cookieSession: [] }]);
     }
-    expect(
-      Object.keys(doc.paths ?? {}).filter((path) => path.startsWith("/api/v1/projects")),
-    ).toEqual([COLLECTION, MEMBER]);
+    // 第 4 片起，会话模块的路由也挂在 /projects/{projectId} 下面（设计 04「契约」），
+    // 所以按前缀数路径不再成立；工程模块的操作只认自己的 operationId 和成员路径上的方法。
+    const all = Object.keys(doc.paths ?? {});
+    expect(all).toContain(COLLECTION);
+    expect(all).toContain(MEMBER);
+    expect(Object.keys(doc.paths?.[MEMBER] ?? {}).sort()).toEqual(["get", "patch"]);
     expect(doc.tags).toContainEqual({ name: "projects" });
   });
 

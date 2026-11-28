@@ -54,6 +54,14 @@ export interface ProjectsService {
     projectIds: string[],
     traceId?: string | undefined,
   ): Promise<GroupProjectsResult>;
+  /**
+   * 看不看得见一个工程（规格 G-32 的谓词形，2026-11-29 随第 4 片加，T-0028）：只读库、不跑 git，
+   * 给会话模块的 13 条按工程的路由和总览用（规格 A-05、A-09：一个子进程都不许起，
+   * 现有的 get 会为 head 跑一次 git，当不得这个判定）。不存在也算看不见。
+   */
+  canSee(caller: Caller, projectId: string): Promise<boolean>;
+  /** 工程的短名；不在回 undefined。只读库（规格 A-50：合并提交的说明带工程短名，短名是这个模块的字段）。 */
+  slugOf(projectId: string): Promise<string | undefined>;
 }
 
 export function createProjectsService(deps: ProjectsServiceDeps): ProjectsService {
@@ -66,7 +74,21 @@ export function createProjectsService(deps: ProjectsServiceDeps): ProjectsServic
     listGroupProjects: (groupId) => listGroupProjects(ctx, groupId),
     setGroupProjects: (actorId, groupId, projectIds, traceId) =>
       setGroupProjects(ctx, actorId, groupId, projectIds, traceId),
+    canSee: (caller, projectId) => canSee(ctx, caller, projectId),
+    slugOf: (projectId) => slugOf(ctx, projectId),
   };
+}
+
+/** 看不看得见（规格 G-32）：管理员全部；否则创建者是我，或我的任何一个组看得见。不存在的工程看不见。 */
+async function canSee(ctx: ProjectsContext, caller: Caller, projectId: string): Promise<boolean> {
+  const record = await ctx.deps.repo.visibleById(ctx.deps.db, projectId, ctx.deps.canSee(caller));
+  return record !== undefined;
+}
+
+/** 短名（规格 A-50 的来源）。只按编号读一条，不看可见性：调用方是平台自己（合并提交的说明）。 */
+async function slugOf(ctx: ProjectsContext, projectId: string): Promise<string | undefined> {
+  const record = await ctx.deps.repo.findById(ctx.deps.db, projectId);
+  return record?.slug;
 }
 
 async function list(ctx: ProjectsContext, caller: Caller): Promise<ProjectRecord[]> {

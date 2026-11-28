@@ -1,0 +1,313 @@
+import type { Executor, Tx } from "@nexus/db";
+import { and, asc, desc, eq, gt, inArray, lt, sql, type SQL } from "drizzle-orm";
+import {
+  receipts,
+  sessionAttachments,
+  sessionCredentials,
+  sessionEntries,
+  sessions,
+} from "./schema.ts";
+
+/**
+ * 本卡面唯一写 SQL 的地方（铁律 4；设计 04「文件怎么分」：repo.ts 跟着迁移 0004 走，
+ * 沙盒的仓储和 0005 一起归 T-0029）。做成接口是为了能换成假的来测用例，也能在写入后故意抛错，
+ * 验「回执和事件一起回滚」（规格 A-69）。每个方法都收一个执行者：连接池，或者调用方打开的事务。
+ */
+
+export type SessionRow = typeof sessions.$inferSelect;
+export type NewSession = typeof sessions.$inferInsert;
+export type EntryRow = typeof sessionEntries.$inferSelect;
+export type NewEntry = typeof sessionEntries.$inferInsert;
+export type AttachmentRow = typeof sessionAttachments.$inferSelect;
+export type NewAttachment = typeof sessionAttachments.$inferInsert;
+export type ReceiptRow = typeof receipts.$inferSelect;
+export type NewReceipt = typeof receipts.$inferInsert;
+
+/** 条目上记的附件元数据：恰好三个键（规格 A-42），没有路径。 */
+export interface EntryAttachmentRef {
+  readonly id: string;
+  readonly name: string;
+  readonly size: number;
+}
+
+/** appendEntry 的输入：序号和会话编号由方法自己管（seq 原子生成，sessionId 是参数）。 */
+export type AppendEntryInput = Omit<NewEntry, "seq" | "sessionId">;
+
+export interface SessionPatch {
+  status?: string;
+  working?: boolean;
+  assistant?: string;
+  contextId?: string;
+  lastActivityAt?: Date;
+  lastExitAt?: Date | null;
+  lastExitCode?: number | null;
+  lastExitReason?: string | null;
+}
+
+export interface SessionsRepo {
+  /** 建会话行。撞上「主会话恰一」「聊天位不重名」的唯一索引时按唯一约束的错失败（调用方认它）。 */
+  insertSession(ex: Executor, row: NewSession): Promise<SessionRow>;
+  findSessionById(ex: Executor, id: string): Promise<SessionRow | undefined>;
+  /** 一个工程的主会话（A-10：还没有时是 undefined）。 */
+  findMainSession(ex: Executor, projectId: string): Promise<SessionRow | undefined>;
+  /** 一个工程的同名聊天位（A-11 查重用）。 */
+  findChatByName(ex: Executor, projectId: string, name: string): Promise<SessionRow | undefined>;
+  /** 一个工程的全部会话，主会话置顶，其余按创建时间升序（设计 04「页面」的清单次序）。 */
+  listSessionsOfProject(ex: Executor, projectId: string): Promise<SessionRow[]>;
+  /** 一个工程里状态在这几样里的聊天位：配额数的是在跑的位（A-24）。 */
+  countChatsInStatuses(ex: Executor, projectId: string, statuses: string[]): Promise<number>;
+  /** 启动对账用：状态还在 starting/running 的会话（规格 A-65）。 */
+  listSessionsInStatuses(ex: Executor, statuses: string[]): Promise<SessionRow[]>;
+  /** 改会话行的状态、工作态、助手、退出原因等。 */
+  updateSession(ex: Executor, id: string, patch: SessionPatch): Promise<void>;
+
+  /**
+   * 追加一条轨迹：序号在同一个 UPDATE 里原子地 +1 并取回（A-33 的连续性靠这个加联合主键保住）。
+   * 会话行不存在时抛错——会话刚被并发删掉的形状在新版不存在（会话记录不删），这个分支只是防御。
+   */
+  appendEntry(
+    tx: Tx,
+    sessionId: string,
+    entry: Omit<NewEntry, "seq" | "sessionId">,
+  ): Promise<EntryRow>;
+  /** 把一条用户消息标成已投递（A-13 的队列投完一条标一条）。 */
+  markEntryDelivered(ex: Executor, sessionId: string, seq: number): Promise<void>;
+  /** 三种取法（规格 A-36）：after 之后（升序）、before 之前（降序）、最新的若干条（降序）。 */
+  entriesAfter(ex: Executor, sessionId: string, after: number, limit: number): Promise<EntryRow[]>;
+  entriesBefore(
+    ex: Executor,
+    sessionId: string,
+    before: number,
+    limit: number,
+  ): Promise<EntryRow[]>;
+  entriesLatest(ex: Executor, sessionId: string, limit: number): Promise<EntryRow[]>;
+  /** 启动对账用：一个会话里没送达的用户条目（规格 A-66）。 */
+  undeliveredUserEntries(ex: Executor, sessionId: string): Promise<EntryRow[]>;
+
+  /** 铸凭据、按散列查会话（回执入口）、进程结束删行（A-25：随进程结束作废）。 */
+  insertCredential(ex: Executor, row: typeof sessionCredentials.$inferInsert): Promise<void>;
+  findSessionIdByTokenHash(ex: Executor, tokenHash: string): Promise<string | undefined>;
+  deleteCredentialsOfSession(ex: Executor, sessionId: string): Promise<void>;
+
+  insertAttachment(ex: Executor, row: NewAttachment): Promise<AttachmentRow>;
+  /** 这批编号里属于这个工程的附件，按编号升序（A-42：编号要存在且属于这个工程）。 */
+  findAttachmentsOfProject(
+    ex: Executor,
+    projectId: string,
+    ids: string[],
+  ): Promise<AttachmentRow[]>;
+  /** 自净用：早于某个时刻的全部附件（规格 A-43）。 */
+  attachmentsOlderThan(ex: Executor, cutoff: Date): Promise<AttachmentRow[]>;
+  deleteAttachment(ex: Executor, id: string): Promise<void>;
+
+  /** 落回执，seq 由 bigserial 给（A-62）；同一个事务里还发事件（调用方）。 */
+  insertReceipt(tx: Tx, row: NewReceipt): Promise<ReceiptRow>;
+  /**
+   * 读回执的一页：seq 大于 after、升序、至多 limit 条，可按受众和工程过滤（A-63）。
+   * 可见性按工程逐条过（调用方逐条问 canSeeProject），所以仓储只按过滤键取，可见性不进 SQL。
+   */
+  receiptsAfter(
+    ex: Executor,
+    after: number,
+    limit: number,
+    filters: { audience?: string; projectId?: string },
+  ): Promise<ReceiptRow[]>;
+
+  /** 总览用：一个工程在役的沙盒数、冲突记录数（设计 04：总览用库内近似口径）。缺省零，T-0029 接上。 */
+  countActiveSandboxes?(ex: Executor, projectId: string): Promise<number>;
+  countSandboxesWithConflictMark?(ex: Executor, projectId: string): Promise<number>;
+}
+
+export function createSessionsRepo(): SessionsRepo {
+  return {
+    async insertSession(ex, row) {
+      const rows = await ex.insert(sessions).values(row).returning();
+      const inserted = rows[0];
+      if (!inserted) throw new Error("会话写进去了却读不回来");
+      return inserted;
+    },
+    async findSessionById(ex, id) {
+      const rows = await ex.select().from(sessions).where(eq(sessions.id, id));
+      return rows[0];
+    },
+    async findMainSession(ex, projectId) {
+      const rows = await ex
+        .select()
+        .from(sessions)
+        .where(and(eq(sessions.projectId, projectId), eq(sessions.kind, "main")));
+      return rows[0];
+    },
+    async findChatByName(ex, projectId, name) {
+      const rows = await ex
+        .select()
+        .from(sessions)
+        .where(
+          and(
+            eq(sessions.projectId, projectId),
+            eq(sessions.kind, "chat"),
+            eq(sessions.name, name),
+          ),
+        );
+      return rows[0];
+    },
+    async listSessionsOfProject(ex, projectId) {
+      return (
+        ex
+          .select()
+          .from(sessions)
+          .where(eq(sessions.projectId, projectId))
+          // 主会话置顶：kind='main' 的排最前；其余按创建时间升序、同刻按序号（编号）定先后。
+          .orderBy(
+            sql`case when ${sessions.kind} = 'main' then 0 else 1 end`,
+            asc(sessions.createdAt),
+            asc(sessions.id),
+          )
+      );
+    },
+    async countChatsInStatuses(ex, projectId, statuses) {
+      const rows = await ex
+        .select({ count: sql<number>`count(*)::int` })
+        .from(sessions)
+        .where(
+          and(
+            eq(sessions.projectId, projectId),
+            eq(sessions.kind, "chat"),
+            inArray(sessions.status, statuses),
+          ),
+        );
+      return rows[0]?.count ?? 0;
+    },
+    async listSessionsInStatuses(ex, statuses) {
+      return ex.select().from(sessions).where(inArray(sessions.status, statuses));
+    },
+    async updateSession(ex, id, patch) {
+      if (Object.keys(patch).length === 0) return;
+      await ex.update(sessions).set(patch).where(eq(sessions.id, id));
+    },
+
+    async appendEntry(tx, sessionId, entry) {
+      // 序号在会话内连续递增（A-33）：UPDATE 拿行锁、原子加一、取回新值，两个并发消息也不会拿同一个号。
+      const updated = await tx
+        .update(sessions)
+        .set({ lastSeq: sql`${sessions.lastSeq} + 1`, lastActivityAt: entry.at })
+        .where(eq(sessions.id, sessionId))
+        .returning();
+      const seq = updated[0]?.lastSeq;
+      if (seq === undefined) throw new Error(`会话 ${sessionId} 不存在，轨迹写不进去`);
+      const row: typeof sessionEntries.$inferInsert = { ...entry, seq, sessionId };
+      const rows = await tx.insert(sessionEntries).values([row]).returning();
+      const inserted = rows[0];
+      if (!inserted) throw new Error("条目写进去了却读不回来");
+      return inserted;
+    },
+    async markEntryDelivered(ex, sessionId, seq) {
+      await ex
+        .update(sessionEntries)
+        .set({ delivered: true })
+        .where(and(eq(sessionEntries.sessionId, sessionId), eq(sessionEntries.seq, seq)));
+    },
+    async entriesAfter(ex, sessionId, after, limit) {
+      // after 给 0（或没给）就是从头取：gt(…, 0) 恒真，直接不加条件。
+      const condition =
+        after > 0
+          ? and(eq(sessionEntries.sessionId, sessionId), gt(sessionEntries.seq, after))
+          : eq(sessionEntries.sessionId, sessionId);
+      return ex
+        .select()
+        .from(sessionEntries)
+        .where(condition)
+        .orderBy(asc(sessionEntries.seq))
+        .limit(limit);
+    },
+    async entriesBefore(ex, sessionId, before, limit) {
+      return ex
+        .select()
+        .from(sessionEntries)
+        .where(and(eq(sessionEntries.sessionId, sessionId), lt(sessionEntries.seq, before)))
+        .orderBy(desc(sessionEntries.seq))
+        .limit(limit);
+    },
+    async entriesLatest(ex, sessionId, limit) {
+      return ex
+        .select()
+        .from(sessionEntries)
+        .where(eq(sessionEntries.sessionId, sessionId))
+        .orderBy(desc(sessionEntries.seq))
+        .limit(limit);
+    },
+    async undeliveredUserEntries(ex, sessionId) {
+      return ex
+        .select()
+        .from(sessionEntries)
+        .where(
+          and(
+            eq(sessionEntries.sessionId, sessionId),
+            eq(sessionEntries.delivered, false),
+            eq(sessionEntries.kind, "user"),
+          ),
+        )
+        .orderBy(asc(sessionEntries.seq));
+    },
+
+    async insertCredential(tx, row) {
+      await tx.insert(sessionCredentials).values(row);
+    },
+    async findSessionIdByTokenHash(ex, tokenHash) {
+      const rows = await ex
+        .select({ sessionId: sessionCredentials.sessionId })
+        .from(sessionCredentials)
+        .where(eq(sessionCredentials.tokenHash, tokenHash));
+      return rows[0]?.sessionId;
+    },
+    async deleteCredentialsOfSession(ex, sessionId) {
+      await ex.delete(sessionCredentials).where(eq(sessionCredentials.sessionId, sessionId));
+    },
+
+    async insertAttachment(ex, row) {
+      const rows = await ex.insert(sessionAttachments).values(row).returning();
+      const inserted = rows[0];
+      if (!inserted) throw new Error("附件元数据写进去了却读不回来");
+      return inserted;
+    },
+    async findAttachmentsOfProject(ex, projectId, ids) {
+      if (ids.length === 0) return [];
+      const rows = await ex
+        .select()
+        .from(sessionAttachments)
+        .where(
+          and(eq(sessionAttachments.projectId, projectId), inArray(sessionAttachments.id, ids)),
+        );
+      // 按请求给的次序回：调用方按它拼附件行。
+      const byId = new Map(rows.map((row) => [row.id, row]));
+      return ids.flatMap((id) => {
+        const row = byId.get(id);
+        return row === undefined ? [] : [row];
+      });
+    },
+    async attachmentsOlderThan(ex, cutoff) {
+      return ex.select().from(sessionAttachments).where(lt(sessionAttachments.createdAt, cutoff));
+    },
+    async deleteAttachment(ex, id) {
+      await ex.delete(sessionAttachments).where(eq(sessionAttachments.id, id));
+    },
+
+    async insertReceipt(tx, row) {
+      const rows = await tx.insert(receipts).values(row).returning();
+      const inserted = rows[0];
+      if (!inserted) throw new Error("回执写进去了却读不回来");
+      return inserted;
+    },
+    async receiptsAfter(ex, after, limit, filters) {
+      const conditions: SQL[] = [gt(receipts.seq, after)];
+      if (filters.audience !== undefined) conditions.push(eq(receipts.audience, filters.audience));
+      if (filters.projectId !== undefined)
+        conditions.push(eq(receipts.projectId, filters.projectId));
+      return ex
+        .select()
+        .from(receipts)
+        .where(and(...conditions))
+        .orderBy(asc(receipts.seq))
+        .limit(limit);
+    },
+  };
+}

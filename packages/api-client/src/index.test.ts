@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createApiClient, failureOf } from "./index.ts";
+import { createApiClient, failureOf, sessionStreamUrl } from "./index.ts";
 
 describe("契约客户端", () => {
   it("默认同源：路径原样发出，带凭据，要 JSON", async () => {
@@ -72,5 +72,16 @@ describe("契约客户端", () => {
       message: "服务器回了 502，没有说明原因",
       requestId: "from-header",
     });
+  });
+});
+
+describe("会话实时流的地址", () => {
+  it("从契约里取路径，编号进去，after 跟在查询串上", () => {
+    expect(sessionStreamUrl({ projectId: "p-1", sessionId: "s-1", after: 7 })).toBe(
+      "/api/v1/projects/p-1/sessions/s-1/stream?after=7",
+    );
+    expect(
+      sessionStreamUrl({ projectId: "p-1", sessionId: "s-1", baseUrl: "http://app.test" }),
+    ).toBe("http://app.test/api/v1/projects/p-1/sessions/s-1/stream");
   });
 });

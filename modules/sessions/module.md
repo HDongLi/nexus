@@ -1,0 +1,162 @@
+# 模块卡：AI 会话核心：会话与轨迹、代理进程、附件、回执（sessions）
+
+| 项 | 内容 |
+|---|---|
+| 名字 | `@nexus/sessions` |
+| 一句话 | AI 会话核心：会话与轨迹、代理进程、附件、回执 |
+| 2026-11-28 | 由模块模板生成。下面每一节都要填实，填不出来的那一节就是还没想清楚的地方 |
+| 2026-11-29 | 随开发面重置第 4 片（T-0028）填实：三种会话（主会话、聊天位）的一生、NDJSON 代理进程的监管、发消息与轨迹、附件、完工回执、凭据、安检检查点、启动对账与关停钩子。沙盒会话的建、合入、冲突、废弃是 T-0029 的（本卡相应小节标着）。以 [规格](../../docs/spec/ai-sessions.md) 为准，落在哪见 [设计 04](../../docs/changes/2026-11-26-dev-face/design-04-ai-sessions.md) |
+
+## 职责
+
+管「人跟代理的一问一答」：会话（主会话每工程一个、聊天位按名字一个）的一生——建、启动、停、打断、重置；每个会话一个代理子进程的拉起、监管、收尾；对话轨迹的落库与读；附件的流式上传与到期清扫；代理交回来的完工回执。凭据（32 字节、库只存散列）在这里铸、随进程结束作废；出进两方向的安检检查点在这里调用（检查件本身是构造参数，第 8 片换模型层时换构造参数）。
+
+对工程模块的依赖只有三个只读出口（组合根接线）：`projectRepoPath`（裸仓库在哪）、`canSeeProject`（调用者看不看得见）、`slugOf`（短名）。代理进程是平台的孩子：请求触发、有登记可查、关停钩子逐个收掉；唯一常驻的是附件清扫的一个 `unref` 定时器。
+
+不管：沙盒会话的建与合入（T-0029）；检查件用什么模型（构造参数）；回执的收件箱页面与已读位置（第 8 片）；助手的真适配器（每种一个文件，以后进来，各配一份录好的输出样本一致性测试）。
+
+## 公开接口
+
+- `createSessionsModule(deps)` → `{ bindings, service }`：交给应用挂载的东西。
+- 用例（`service.`）：
+
+  | 用例 | 做什么 |
+  |---|---|
+  | `listAssistants()` | 配置里有哪些助手、在不在 PATH 上（60 秒缓存，核不起子进程） |
+  | `overview(caller)` | 每个看得见的工程一条：在役的主会话、聊天位数、沙盒数（T-0029 前恒 0） |
+  | `listSessions/createSession/getSession` | 会话的清单、建（主会话并发只成一个、聊天位撞名 409）、一条 |
+  | `startSession` | 启动：幂等；抽检出、铸凭据、踢进程；重置为真时先收掉旧进程、换上下文标识 |
+  | `stopSession/interruptSession` | 停（立即回 200，收尾在后台）、打断本轮（进程留着） |
+  | `sendMessage/readTranscript` | 发消息（先落轨迹再投递；不在跑的自动拉起）、读轨迹三种取法（只读库） |
+  | `saveAttachment/cleanupAttachments` | 流式收附件（边读边拒）、清过期的 |
+  | `createReceipt/listReceipts` | 交回执（凭据验归属）、读回执（游标 + 可见性） |
+  | `subscribeStream` | SSE：先补 `after` 之后的，再订阅新的 |
+  | `reconcileAtBoot` | 启动对账：starting/running 一律置 stopped（platform_restart）+ 系统条目 + 删凭据 + 未送达说明 |
+  | `shutdown` | 关停钩子：清定时器、逐个请退（10 秒宽限、强杀）、等全部落定 |
+
+- 路由（声明在 `routes-core.ts`、`routes-receipts.ts`，纯数据）：
+
+  | 方法与路径 | 访问级别 | 作用 |
+  |---|---|---|
+  | `GET /api/v1/assistants` | user | 助手清单 |
+  | `GET /api/v1/overview` | user | 每个工程的会话一条 |
+  | `GET /api/v1/projects/{projectId}/sessions` | user | 清单 |
+  | `POST /api/v1/projects/{projectId}/sessions` | user | 建（kind 是 main 或 chat） |
+  | `GET /api/v1/projects/{projectId}/sessions/{sessionId}` | user | 一条 |
+  | `POST /api/v1/projects/{projectId}/sessions/{sessionId}/start` | user | 启动/重置 |
+  | `POST /api/v1/projects/{projectId}/sessions/{sessionId}/stop` | user | 停 |
+  | `POST /api/v1/projects/{projectId}/sessions/{sessionId}/interrupt` | user | 打断 |
+  | `POST /api/v1/projects/{projectId}/sessions/{sessionId}/messages` | user | 发消息 |
+  | `GET /api/v1/projects/{projectId}/sessions/{sessionId}/transcript` | user | 读轨迹 |
+  | `POST /api/v1/projects/{projectId}/attachments` | user | 传附件（multipart） |
+  | `GET /api/v1/projects/{projectId}/sessions/{sessionId}/stream` | user | SSE 流 |
+  | `POST /api/v1/receipts` | public | 交回执：访问闸放行，处理函数自己验 `Authorization: Bearer` 会话凭据 |
+  | `GET /api/v1/receipts` | user | 读回执 |
+
+## 文件
+
+| 文件 | 放什么 |
+|---|---|
+| `index.ts` | 唯一出口：装配、路由绑定、错误码翻译、导出 |
+| `routes-core.ts`、`routes-receipts.ts`、`routes-contract.ts` | 路由声明，纯数据 |
+| `service.ts` | 全部用例的门面 + 清扫定时器 + 关停 |
+| `lifecycle.ts` | 会话的一生：建、启动、停、打断、重置；自动拉起走同一条路 |
+| `supervisor.ts` | 进程监管器：登记、NDJSON 事件翻条目、就绪前队列、收尾序列 |
+| `agent-store.ts` | 条目落库（人的、代理的、系统的）与投递 |
+| `reconcile.ts` | 启动对账（A-65、A-66） |
+| `messages.ts` | 发消息（安检、落轨迹、投递）与读轨迹 |
+| `attachments.ts` | 流式 multipart、过期清扫 |
+| `receipts.ts` | 回执入口、凭据校验、带游标的读 |
+| `inspection.ts` | 九类凭据的规则与单遍跨度消解 |
+| `adapter.ts` | NDJSON 线协议：进来的事件、出去的命令 |
+| `process.ts` | 缺省定时器（unref）、缺省拉起器（Windows 强杀走 `taskkill /T /F`）、子进程环境白名单 |
+| `workspace.ts` | 说会话的检出：`git archive` 成 tar、`tar -x` 解包 |
+| `overview.ts` | 助手可用性、清单、总览、单条 |
+| `schemas.ts`、`views.ts`、`codes.ts`、`events.ts` | 请求/回应形状、视图、失败码、事件 payload 形状 |
+| `shared.ts` | 依赖与结果的形状、上下文（`emit`、独立系统条目）、助手的解出次序 |
+| `repo.ts`、`schema.ts` | 这个模块唯一写 SQL 的地方；五张表 |
+| `testing/fake-assistant.ts` | 假助手（规格 A-27）：行为用环境变量拨，`node` 直接跑 |
+| `*.test.ts` | 规则层、适配器、事件名、请求形状的单元测试 |
+
+## 事件
+
+都走事件日志，`source` 是 `sessions`，subject 是会话编号（沙盒四件的 subject 是沙盒编号，T-0029），请求里发的带 `traceId`（等于该请求的请求号；对账与关停发的不带）。要写库的事件和写入在同一个事务里。发出去之前先过 `events.ts` 里的形状，多一个键当场抛——A-68（事件不带正文、路径、凭据）靠这道闸保住。
+
+| 事件 | 什么时候发 | payload |
+|---|---|---|
+| `sessions.session.created` | 会话建成 | `sessionId`、`projectId`、`kind`、`name`、`actorId` |
+| `sessions.session.started` | 代理报就绪、状态翻 running | `sessionId`、`projectId`、`kind`、`actorId`、`cause` |
+| `sessions.session.stopped` | 进程收尾（人停、平台关停、重启对账、启动超时、自己退出） | `sessionId`、`projectId`、`reason`、`exitCode`、`actorId`（人带起的才带） |
+| `sessions.message.sent` | 用户消息落轨迹（与写入同事务） | `sessionId`、`seq`、`actorId`、`attachmentCount`、`redacted` |
+| `sessions.message.redacted` | 进方向脱敏（与写入同事务） | `sessionId`、`projectId`、`direction`、`hits`、`actorId` |
+| `sessions.receipt.recorded` | 回执落库（与写入同事务） | `receiptSeq`、`sessionId`、`projectId`、`sandboxId`、`audience`、`status`、`asksCount`、`emitsCount` |
+
+`sessions.sandbox.created/merged/conflicted/discarded` 四件的 payload 形状已按规格表备好（`events.ts`），随 T-0029 接上。订阅：无（SSE 流是模块内的订阅，不是事件日志的）。
+
+## 拥有的表
+
+| 表 | 存什么 |
+|---|---|
+| `sessions` | 会话行：状态、工作态、助手、上下文标识、退出三列。部分唯一索引保「主会话每工程一个」「聊天位名字每工程一个」 |
+| `session_entries` | 轨迹。联合主键 `(session_id, seq)`，序号在会话内从 1 连续；`delivered` 记用户消息投出去没有（对账找「没送达的」全靠它） |
+| `session_credentials` | 会话凭据的 SHA-256，散列上唯一。随进程结束（含重启对账）删行 |
+| `session_attachments` | 附件的编号、基本名、大小、kind、存盘扩展名；过期清扫按 `created_at` |
+| `receipts` | 完工回执。`seq` 是 bigserial 全平台连续递增，就是读接口的游标 |
+
+迁移：`apps/api/drizzle/0004_sessions.sql`（drizzle-kit 生成，`migrate:check` 过）。
+
+## 进程的一生（怎么监管）
+
+- **拉起**：铸凭据（32 字节 base64url，库只存散列）→ 抽说会话的检出（`git archive` + `tar -x`，里面没有 `.git`）→ 登记 → 踢进程 → 状态 starting。就绪前收下的消息排队，`ready` 一到按序投、逐条置 delivered。60 秒没就绪：强杀、stopped/`start_timeout`、系统条目一条。
+- **投递**：在跑的立即投；就绪前的排队；不在跑的先拉起（拉不起来不影响 201，轨迹跟一条「没送达」）。
+- **退出**：stdout/stderr 的 close/exit 就是发现（没有轮询探活）。收尾序列：系统条目（超时、中断的轮）→ 置 stopped 记退出三列 → 删凭据 → 发 stopped 事件 → 收工作目录 → 出册。顺序钉死：工作目录的收回排在出册与「落定」之前，紧跟着的重启要先抽新检出（2026-11-29 实弹：停止后的立即重启撞上这把删，tar 在被删的目录里解包，spawn ENOENT）。
+- **停**：路由立即回 200，宽限强杀序列在后台走完（10 秒商量不动就 `taskkill /T /F` 强杀整棵树）。
+- **关停**：应用的进程生命周期钩子调 `service.shutdown()`：逐个请退、等全部落定（封顶宽限×2+1 秒，坏桩不吊死关停）。
+- **启动对账**：库里 starting/running 一律置 stopped/`platform_restart`、系统条目、删光凭据、`delivered=false` 的各补一条「未送达」（不自动重投）；对话一条不少。再发消息自动续上（A-23 同一条路）。
+
+## 安检（A-30…A-32、A-60）
+
+两条路各一次：发消息进方向（先于写轨迹）、交回执出方向（先于落库，逐个文本字段）。三态：放行（原样进）、脱敏（命中处换 `[REDACTED:类型]`，只有脱敏版进轨迹、事件、投递、回应——原文哪里都不留）、拦截（422，什么都不落）。规则九类：anthropic/openai 的钥匙、AWS、GitHub、Slack、Google、JWT、私钥块、命名秘密；防误报一对：`sk-proj-` 的长钥匙不误伤普通词、命名秘密只认显式的 `名字: 值` 形状。
+
+## 规格没写到、实现时定下的
+
+- **助手的解出次序**：启动请求点名的 > 会话行上记的 > 配置里的第一个。启动时点了名就记住（写会话行）；「按工程存会话配置」没有（规格「明确不做的」）。
+- **建会话就验助手的编号，可用性到启动那天再核**：选错号码当场 400 说不合；在不在 PATH 上是启动的事，核不起子进程（A-07 的启动器调用数是 0）。
+- **聊天位配额数 starting + running**，沙盒配额（T-0029）按在役数：starting 马上要跑，算占位。
+- **总览的沙盒数、冲突数在 T-0029 前恒 0**：`countActiveSandboxes` 等是仓储的可选成员，缺省零。
+- **回执的 `sandboxId` 对主会话和聊天位是 null**：从凭据的会话行推出来，请求自报的一律 400（A-60）。
+- **读回执的可见性逐条问 `canSeeProject`，管理员全量**；`hasMore` 的探测往下多扫几批，封顶 25 批（`PROBE_BATCH_LIMIT`）——回执量小，够用；旧系统「回最后 200 条、游标按全量算」的形状不进新版。
+- **读轨迹的探针切片**：`limit+1` 多取一条探 `hasMore`；`after` 模式掐头、`before`/`latest` 模式去最旧那条探针，回的都是窗口内的（2026-11-29 实弹：不切片会把探针条目也回给页面）。
+- **NDJSON 的 `resume` 命令**：有历史（`lastSeq > 0`）且助手没声明 `resume: false` 才发，带的是会话的上下文标识；声明不支持的记一条系统条目（A-20）。标识只在重置时换新（A-19：标识不换就接回去了）。
+- **说会话的检出 = `git archive` 直接写 tar 文件 + `tar -x` 解包**，不走执行器的 stdout（tar 是二进制流，文本输出会解坏）；tar 一律用相对目标目录的路径——GNU tar 把 `C:\...` 当「主机:路径」的远程文件（2026-11-29 实弹："Cannot connect to C:"）。检出不跑分支比较、不收改动：代理改了什么平台一概不收（A-15）。
+- **附件路由的请求体是裸 JSON Schema，不是 zod**：`@hono/zod-openapi` 对 zod 表单会挂主动的校验中间件，整读请求体才验——A-40「边读边拒」就被它破了；裸 schema 跳过这道中间件，流式的自己边读边验。
+- **发消息不自动建会话**：A-23 的自动拉起是对「已存在的会话」；没有主会话的工程发消息回 404，建会话是页面的事。
+- **附件投给代理的正文是路径行**，条目里只有编号、名字、大小（A-42）；路径进代理的 stdin 不进轨迹。
+- **回执入口 public 但验证不靠访问闸**：处理函数自己验 Bearer；凭据开不了别的门（user 级路由照样 401）。
+- **凭据只存散列、行随进程结束删**：重启对账也删（A-25 在重启后成立）；查无此散列就是 401。
+- **子进程的环境是逐键白名单**：操作系统的八样 + 平台三样（`NEXUS_SESSION_CREDENTIAL/ID/API_BASE`）+ 助手自己声明的 `env`；`process.env` 不整包传（A-26 的验收钉死）。
+- **`NEXUS_API_BASE` 的缺省是 `PUBLIC_ORIGIN`，没配则 `http://127.0.0.1:<PORT>`**：回执要往哪打的近似，部署上公网时必须配 `PUBLIC_ORIGIN`。
+- **附件清扫每 6 小时一轮**（启动先跑一遍 + `unref` 定时器），保 14 天，到期连库行带文件一起清；被拒的上传不落文件（A-40）。
+- **SSE 每 15 秒发一拍心跳**，带 `x-accel-buffering: no`；订阅先于重放（补发 `after` 之后的），按条目序号去重。
+- **安检的命中消解是单遍跨度收集**：规则按次序找跨度、重叠取先/取长，不在脱敏结果上再跑一遍规则——`[REDACTED:...]` 的产物会撞上别的规则（2026-11-29 实弹后重写）。
+- **停止路由先落库再等进程**：回应里的会话就是 stopped，退出码等真的死了再补（A-01 的表）。
+- **模块自己的错误码**：`sessions_message_blocked`（进与出共用）、`sessions_bad_credential` 等，全表在 `codes.ts`。
+
+## 实测
+
+2026-11-29，开发机（Windows 11、8 核、Node 24、进程内的库），集成测试实弹量稳态发消息（会话已在跑、走立即投递那条路；假助手回声）。机器平静时（CPU 一成上下）连发 30 条，从发请求到收到 201：**min 12 / 中位 16 / p95 23 / max 23 毫秒**（`sessions-perf.integration.test.ts`，`PERF` 行）。写接口的预算 p95 ≤ 200 毫秒（任务书 §10.3）：余量充足。「不在跑要拉起」的冷态另算——那条路有 git archive + tar 两回子进程，是启动的成本，不是发消息的成本。
+
+同一台机器上、全套集成测试并行在跑时（CPU 四成五）又量到过：min 13 / 中位 19 / p95 27 / max 28 毫秒——比平静那轮高三成上下，看量级：这台机器上稳态发消息的中位 15 到 20 毫秒、p95 23 到 27 毫秒。
+
+集成测试（34 个文件、206 个用例，进程内库 + 真假助手 + 桩）全绿；规格 A-01…A-66 在本片范围内的验收逐条落了用例，A-67/A-68/A-69 的事件表与同事务回滚在 `sessions-reboot.integration.test.ts` 逐场景对表。沙盒三景（A-69 的建沙盒、合入、废弃回滚）随 T-0029。
+
+## 不做什么
+
+- 不做沙盒会话的建、合入、冲突、废弃（T-0029）；总览里的沙盒计数在它之前恒 0。
+- 不做回执的收件箱页面、已读位置、分流（第 8 片）；这里只做数据面：入库加带游标的读。
+- 不做检查件的模型层（第 8 片换构造参数）；本片只带规则层。
+- 不做真助手的适配器：通用 NDJSON 适配器 + 仓里的假助手；真的一种一个文件进来，各配录好的输出样本一致性测试。
+- 不做会话的删除、导出、搜索；轨迹不设总量上限（条目本身有 32000 码点的截断）。
+- 不给代理进程设全局并发上限（规格「未确定」明说没有）：并发只受两条配额管（聊天位 3、沙盒 2，都可在配置换）。
+- 不读助手的私有文件来续上下文：续接只传上下文标识（A-19、A-20）。
+- 不自己读环境变量、不自己起线程；定时器全部登记在监管器里、关停时逐个清掉。

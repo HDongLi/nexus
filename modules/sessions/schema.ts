@@ -1,0 +1,165 @@
+import { sql } from "drizzle-orm";
+import {
+  bigserial,
+  boolean,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+
+/**
+ * 会话模块的五张表（设计 04「表」，迁移 0004）。只声明表，不依赖本模块的任何别的文件。
+ * 沙盒表（sandboxes）跟着迁移 0005，归任务卡 T-0029，这里不建。
+ */
+
+/**
+ * 会话：一段对话加它的代理进程的状态（规格「术语」）。
+ * kind 是 main、chat、sandbox 三者之一；status 是 stopped、starting、running 三者之一。
+ *
+ * 「主会话恰一」（A-10）和「聊天位不重名」（A-11）靠库里的部分唯一索引保住，不靠先查再插：
+ * 两个请求同时取主会话，只有一个进得来，撞上的那个回已有的（规格 A-10）。
+ * created_by_id 只存编号，不建指向账号表的外键：建过会话的账号照样能删（规格 A-10）。
+ * last_exit_* 三列合成接口上的 lastExit（at、code、reason），还没有时三列都是空。
+ */
+export const sessions = pgTable(
+  "sessions",
+  {
+    id: uuid("id").primaryKey(),
+    projectId: uuid("project_id").notNull(),
+    kind: text("kind").notNull(),
+    /** 主会话是空串（规格 A-01 的表：name 主会话是空串）。 */
+    name: text("name").notNull(),
+    /** 助手编号；还没选定过助手时是空串。 */
+    assistant: text("assistant").notNull(),
+    /** 只有沙盒会话有值；一个沙盒一个会话（设计 04「表」），可空、唯一。 */
+    sandboxId: uuid("sandbox_id"),
+    status: text("status").notNull(),
+    working: boolean("working").notNull(),
+    createdById: uuid("created_by_id"),
+    /** 续接用的上下文标识：只透传给代理，平台不解释（设计 04「进程」）。重置时换新（规格 A-19）。 */
+    contextId: text("context_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+    lastActivityAt: timestamp("last_activity_at", { withTimezone: true }).notNull(),
+    lastSeq: integer("last_seq").notNull(),
+    lastExitAt: timestamp("last_exit_at", { withTimezone: true }),
+    lastExitCode: integer("last_exit_code"),
+    lastExitReason: text("last_exit_reason"),
+  },
+  (table) => [
+    // 主会话恰一：一个工程至多一行 kind='main'（规格 A-10）。
+    uniqueIndex("sessions_project_main_unique")
+      .on(table.projectId)
+      .where(sql`kind = 'main'`),
+    // 聊天位不重名：一个工程里在役聊天位的名字不重复（规格 A-11）。
+    uniqueIndex("sessions_project_chat_name_unique")
+      .on(table.projectId, table.name)
+      .where(sql`kind = 'chat'`),
+    // 一个沙盒一个会话（设计 04「表」）。Postgres 的唯一索引不把 NULL 算重，普通会话的空值不冲突。
+    uniqueIndex("sessions_sandbox_id_unique").on(table.sandboxId),
+    // 清单和总览按工程读会话。
+    index("sessions_project_id_idx").on(table.projectId),
+  ],
+);
+
+/**
+ * 轨迹的一条（规格 A-33：平台是唯一写者）。联合主键 (session_id, seq) 保住「序号在会话内从 1 连续递增」：
+ * 并发写入撞上同号时数据库拒绝，用例按「重读、重试」处理。
+ *
+ * delivered 记这条用户消息投出去没有——对账时找「没送达的」（规格 A-66）全靠它，不另设队列表。
+ * tool 和 callId 只在工具调用和工具结果上有值，其余是空串（规格「路由与总则」）。
+ */
+export const sessionEntries = pgTable(
+  "session_entries",
+  {
+    sessionId: uuid("session_id").notNull(),
+    seq: integer("seq").notNull(),
+    kind: text("kind").notNull(),
+    text: text("text").notNull(),
+    tool: text("tool").notNull(),
+    callId: text("call_id").notNull(),
+    senderId: uuid("sender_id"),
+    attachments: jsonb("attachments").notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull(),
+    truncated: boolean("truncated").notNull(),
+    delivered: boolean("delivered").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.sessionId, table.seq] }),
+    index("session_entries_session_seq_idx").on(table.sessionId, table.seq),
+  ],
+);
+
+/**
+ * 会话凭据：平台拉起代理时发给它的那串秘密的 SHA-256（规格 A-25）。
+ * 作废即删行：进程一结束就删，查无此散列就是 401，不留吊销标记（设计 04「表」，同身份会话的既定做法）。
+ */
+export const sessionCredentials = pgTable(
+  "session_credentials",
+  {
+    id: uuid("id").primaryKey(),
+    sessionId: uuid("session_id").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("session_credentials_token_hash_unique").on(table.tokenHash),
+    // 进程结束时按会话删行、回执入口按散列查行，各走一个索引。
+    index("session_credentials_session_id_idx").on(table.sessionId),
+  ],
+);
+
+/**
+ * 附件的元数据（规格 A-39）。文件在 DATA_DIR/attachments/<id><ext>，盘名不用原文件名：
+ * 路径分隔符、引号、中文都进不了盘名；原名在 name 里按 A-41 原样保存。
+ * 接口的 Attachment 四键里没有路径（A-39 的契约测试盯它）。
+ */
+export const sessionAttachments = pgTable(
+  "session_attachments",
+  {
+    id: uuid("id").primaryKey(),
+    projectId: uuid("project_id").notNull(),
+    name: text("name").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    /** image 或 file（规格 A-39）。 */
+    kind: text("kind").notNull(),
+    storedExt: text("stored_ext").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    // 自净按时间扫（规格 A-43）。
+    index("session_attachments_created_at_idx").on(table.createdAt),
+  ],
+);
+
+/**
+ * 完工回执（规格 A-60 到 A-63）。seq 是 bigserial、全平台连续递增（A-62），就是读接口的游标（A-63）。
+ * session_id、project_id、sandbox_id 由凭据的会话推出来，不由请求自报（A-60）。
+ */
+export const receipts = pgTable(
+  "receipts",
+  {
+    seq: bigserial("seq", { mode: "number" }).primaryKey(),
+    sessionId: uuid("session_id").notNull(),
+    projectId: uuid("project_id").notNull(),
+    sandboxId: uuid("sandbox_id"),
+    /** user 或 platform（规格 A-61）。 */
+    audience: text("audience").notNull(),
+    /** done、blocked、failed 三者之一（规格 A-61）。 */
+    status: text("status").notNull(),
+    report: text("report").notNull(),
+    asks: jsonb("asks").notNull(),
+    emits: jsonb("emits").notNull(),
+    text: text("text"),
+    at: timestamp("at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    // 读回执按工程过滤（A-63）。
+    index("receipts_project_id_idx").on(table.projectId),
+  ],
+);

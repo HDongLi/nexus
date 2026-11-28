@@ -1,0 +1,33 @@
+/**
+ * 会话模块的失败码（规格 A-04 的表，十三条）。找不到和看不见用已有的 not_found（A-05），
+ * 形状不合用 invalid_request（A-02），没登录用 auth_required。
+ * 键名用 camelCase 的常量名（别的模块同款），值是接口上出现的码本身。
+ */
+export const sessionsErrorCodes = {
+  /** 聊天位或沙盒的名字已被占用（409）。 */
+  nameTaken: "sessions_name_taken",
+  /** 聊天位或沙盒到了配额（409）。 */
+  quotaExceeded: "sessions_quota_exceeded",
+  /** 要用的助手此刻不能用（409）。 */
+  assistantUnavailable: "sessions_assistant_unavailable",
+  /** 合入时代理正在处理（409）。 */
+  sandboxBusy: "sessions_sandbox_busy",
+  /** 沙盒没有未合入的提交，或者已经合入、废弃（409）。 */
+  sandboxNothingToMerge: "sessions_sandbox_nothing_to_merge",
+  /** 沙盒已经合入或废弃，不能启动它的会话（409）。 */
+  sandboxClosed: "sessions_sandbox_closed",
+  /** 合入撞上冲突，默认分支没动（409）。 */
+  sandboxConflict: "sessions_sandbox_conflict",
+  /** 废弃时要带强制：有未合入的提交，或者有未提交的改动（409）。 */
+  sandboxUnmerged: "sessions_sandbox_unmerged",
+  /** 检查件判了拦截（发消息、交回执两条路，422）。 */
+  messageBlocked: "sessions_message_blocked",
+  /** 附件超过上限（413）。 */
+  attachmentTooLarge: "sessions_attachment_too_large",
+  /** 交回执时的会话凭据没带、不对或已作废（401）。 */
+  badCredential: "sessions_bad_credential",
+  /** 代理进程拉不起来（500）。 */
+  startFailed: "sessions_start_failed",
+  /** 合入时 git 失败或超时，不是冲突（500）。 */
+  mergeFailed: "sessions_merge_failed",
+} as const;

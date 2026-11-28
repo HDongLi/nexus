@@ -29,10 +29,13 @@ export interface ProjectHead {
 }
 
 /**
- * 目录名取编号不取短名（规格 P-19，2026-11-27 新决定）：短名以后可能随删除功能被重用，
- * 崩溃留下的半截目录也不该占住一个短名。旧系统是 `<短名>.git`。
+ * 裸仓库的目录规则（规格 P-19）：`<PROJECTS_ROOT>/<编号>.git`。目录名取编号不取短名
+ * （2026-11-27 新决定）：短名以后可能随删除功能被重用，崩溃留下的半截目录也不该占住一个短名。
+ * 旧系统是 `<短名>.git`。第 4 片起随出口导出（2026-11-29，T-0028）：会话模块要用工程的裸仓，
+ * 规则只写这一处，别的模块不自己拼路径。
  */
-const bareRepo = (root: string, id: string): string => join(root, `${id}.git`);
+export const projectRepoPath = (root: string, id: string): string => join(root, `${id}.git`);
+const bareRepo = projectRepoPath;
 const scratchRepo = (root: string, id: string): string => join(root, SCRATCH_DIR, id);
 
 /**

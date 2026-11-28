@@ -1,0 +1,155 @@
+import { z } from "zod";
+
+/**
+ * 会话模块发出的十个事件（规格 A-67 的表）。名字全是三段，现有 eventName 放行；source 都是 sessions。
+ * payload 的形状全部 strictObject：发出去之前先过形状（shared.ts 的上下文），多一个键当场抛——
+ * A-68（事件不带正文、不带路径、不带凭据）靠这道闸保住，不靠自觉。
+ *
+ * 本卡（T-0028）发其中六个：session.created/started/stopped、message.sent、message.redacted、
+ * receipt.recorded；三个 sandbox.* 跟着沙盒走（T-0029），这里一并声明形状，让事件表只有一个出处。
+ */
+
+export const SESSION_CREATED = "sessions.session.created" as const;
+export const SESSION_STARTED = "sessions.session.started" as const;
+export const SESSION_STOPPED = "sessions.session.stopped" as const;
+export const MESSAGE_SENT = "sessions.message.sent" as const;
+export const MESSAGE_REDACTED = "sessions.message.redacted" as const;
+export const SANDBOX_CREATED = "sessions.sandbox.created" as const;
+export const SANDBOX_MERGED = "sessions.sandbox.merged" as const;
+export const SANDBOX_CONFLICTED = "sessions.sandbox.conflicted" as const;
+export const SANDBOX_DISCARDED = "sessions.sandbox.discarded" as const;
+export const RECEIPT_RECORDED = "sessions.receipt.recorded" as const;
+
+const id = z.string().uuid();
+
+/** 一次安检命中的类型和次数。只有元数据，绝不落命中的原文（规格 A-68）。 */
+export const inspectionHits = z
+  .array(z.strictObject({ type: z.string().min(1), count: z.number().int().min(1) }))
+  .max(32);
+
+const sessionCreatedPayload = z.strictObject({
+  sessionId: id,
+  projectId: id,
+  kind: z.enum(["main", "chat", "sandbox"]),
+  name: z.string().max(64),
+  actorId: id,
+});
+
+export const sessionStartedPayload = z.strictObject({
+  sessionId: id,
+  projectId: id,
+  kind: z.enum(["main", "chat", "sandbox"]),
+  /** 谁带起的：人点启动是操作者；发消息带起是发消息的人；冲突派单是点合入的人（设计 04「事件」）。 */
+  actorId: id,
+  cause: z.enum(["person", "message", "sandbox_conflict"]),
+});
+
+/** reason 的五个值同 lastExit.reason（规格 A-01 的表）。 */
+export const exitReason = z.enum([
+  "person",
+  "platform",
+  "platform_restart",
+  "start_timeout",
+  "exited",
+]);
+
+/**
+ * stopped 的 payload 里 actorId 是可选的：由人的请求带起的才带（人停的、合入收回、废弃），
+ * 进程自己退出的不带（规格 A-67 的表）。strictObject 的 optional 键不出现在对象上就不过形状这道关。
+ */
+export const sessionStoppedPayload = z.strictObject({
+  sessionId: id,
+  projectId: id,
+  reason: exitReason,
+  exitCode: z.number().int().nullable(),
+  actorId: id.optional(),
+});
+
+export const messageSentPayload = z.strictObject({
+  sessionId: id,
+  seq: z.number().int().min(1),
+  actorId: id,
+  attachmentCount: z.number().int().min(0),
+  redacted: z.boolean(),
+});
+
+export const messageRedactedPayload = z.strictObject({
+  sessionId: id,
+  projectId: id,
+  direction: z.enum(["in", "out"]),
+  hits: inspectionHits,
+  /** 交回执的是代理，不带操作者（规格 A-67 的表）。 */
+  actorId: id.optional(),
+});
+
+const sandboxCreatedPayload = z.strictObject({
+  sandboxId: id,
+  projectId: id,
+  task: z.string().min(1).max(40),
+  branch: z.string().min(1),
+  baseCommit: z.string().min(1),
+  actorId: id,
+});
+
+const sandboxMergedPayload = z.strictObject({
+  sandboxId: id,
+  projectId: id,
+  task: z.string().min(1).max(40),
+  mergeCommit: z.string().min(1),
+  commits: z.number().int().min(0),
+  actorId: id,
+});
+
+const sandboxConflictedPayload = z.strictObject({
+  sandboxId: id,
+  projectId: id,
+  task: z.string().min(1).max(40),
+  commits: z.number().int().min(0),
+  actorId: id,
+  resolveDispatched: z.boolean(),
+});
+
+const sandboxDiscardedPayload = z.strictObject({
+  sandboxId: id,
+  projectId: id,
+  task: z.string().min(1).max(40),
+  unmergedCommits: z.number().int().min(0),
+  forced: z.boolean(),
+  actorId: id,
+});
+
+const receiptRecordedPayload = z.strictObject({
+  receiptSeq: z.number().int().min(1),
+  sessionId: id,
+  projectId: id,
+  sandboxId: id.nullable(),
+  audience: z.enum(["user", "platform"]),
+  status: z.enum(["done", "blocked", "failed"]),
+  asksCount: z.number().int().min(0),
+  emitsCount: z.number().int().min(0),
+});
+
+/** 事件类型到 payload 形状的登记。shared.ts 的 emit 按它查，多一个键当场抛。 */
+export const payloadSchemas: Record<string, z.ZodType> = {
+  [SESSION_CREATED]: sessionCreatedPayload,
+  [SESSION_STARTED]: sessionStartedPayload,
+  [SESSION_STOPPED]: sessionStoppedPayload,
+  [MESSAGE_SENT]: messageSentPayload,
+  [MESSAGE_REDACTED]: messageRedactedPayload,
+  [SANDBOX_CREATED]: sandboxCreatedPayload,
+  [SANDBOX_MERGED]: sandboxMergedPayload,
+  [SANDBOX_CONFLICTED]: sandboxConflictedPayload,
+  [SANDBOX_DISCARDED]: sandboxDiscardedPayload,
+  [RECEIPT_RECORDED]: receiptRecordedPayload,
+};
+
+export type SessionCreatedPayload = z.output<typeof sessionCreatedPayload>;
+export type SessionStartedPayload = z.output<typeof sessionStartedPayload>;
+export type SessionStoppedPayload = z.output<typeof sessionStoppedPayload>;
+export type MessageSentPayload = z.output<typeof messageSentPayload>;
+export type MessageRedactedPayload = z.output<typeof messageRedactedPayload>;
+export type SandboxCreatedPayload = z.output<typeof sandboxCreatedPayload>;
+export type SandboxMergedPayload = z.output<typeof sandboxMergedPayload>;
+export type SandboxConflictedPayload = z.output<typeof sandboxConflictedPayload>;
+export type SandboxDiscardedPayload = z.output<typeof sandboxDiscardedPayload>;
+export type ReceiptRecordedPayload = z.output<typeof receiptRecordedPayload>;

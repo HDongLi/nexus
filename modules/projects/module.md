@@ -6,6 +6,7 @@
 | 一句话 | 工程记录、平台替人建并管理的裸仓库、谁看得见哪个工程、显示名和头像字 |
 | 2026-11-27 | 随开发面重置第 2 片建立。行为以 [规格](../../docs/spec/projects.md) 为准，落在哪见 [设计 02](../../docs/changes/2026-11-26-dev-face/design-02-projects.md) |
 | 2026-11-28 | 随第 3 片加盖：关系表 `project_groups`、建工程自动挂组、一个组的可见工程两条路由、可见性接上用户组。以 [人员规格](../../docs/spec/people.md) G-31 到 G-35 为准，落在哪见 [设计 03](../../docs/changes/2026-11-26-dev-face/design-03-people.md) |
+| 2026-11-29 | 随第 4 片加盖（T-0028）：出口加三样只读小口——`projectRepoPath(root, 编号)`（裸仓库的目录规则，原本只在 `repository.ts` 内部用，会话模块要用工程的裸仓，规则只写一处）、`service.canSee(调用者, 编号)`（`Promise<boolean>`，只读库不跑 git——现有的 `service.get` 会为 `head` 跑一次 git，当不得总览和轨迹的「一个子进程都不许起」（规格 A-09））、`service.slugOf(编号)`（短名，合入提交的说明用，规格 A-50）。方向仍是 sessions → projects 单向，ADR 0006 的第一种关系：运行时只调这三个出口，工程模块对会话一无所知。见 [设计 04](../../docs/changes/2026-11-26-dev-face/design-04-ai-sessions.md) |
 
 ## 职责
 

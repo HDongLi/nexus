@@ -1,0 +1,96 @@
+import type { AgentHandle, AgentStore, PublishFn } from "./agent-store.ts";
+import type { parseAgentLine } from "./adapter.ts";
+import { SESSION_STARTED } from "./events.ts";
+import type { ResolvedDeps, SessionsContext, Timers } from "./shared.ts";
+
+/**
+ * 代理的事件翻成条目和状态（A-16、A-27）。逐件落库，链条保证次序。
+ * 自 supervisor.ts 挪出来只因为铁律 8 的行数上限；监管器的其余一生还在那边。
+ */
+export function applyAgentEvent(input: {
+  deps: ResolvedDeps;
+  ctx: SessionsContext;
+  store: AgentStore;
+  publish: PublishFn;
+  timers: Timers;
+  log: (level: "warn" | "error", info: Record<string, unknown>, message: string) => void;
+  handle: AgentHandle;
+  event: ReturnType<typeof parseAgentLine> | undefined;
+}): void {
+  const { deps, ctx, store, publish, timers, log, handle, event } = input;
+  if (event === undefined || handle.finalized) return;
+  handle.chain = handle.chain
+    .then(async () => {
+      if (handle.finalized) return;
+      switch (event.type) {
+        case "ready": {
+          if (handle.ready) break;
+          handle.ready = true;
+          if (handle.readyTimer !== undefined) timers.clear(handle.readyTimer);
+          await deps.repo.updateSession(deps.db, handle.sessionId, {
+            status: "running",
+          });
+          await ctx.emit(
+            undefined,
+            SESSION_STARTED,
+            handle.sessionId,
+            {
+              sessionId: handle.sessionId,
+              projectId: handle.projectId,
+              kind: handle.kind,
+              actorId: handle.actorId,
+              cause: handle.cause,
+            },
+            handle.traceId,
+          );
+          const session = await deps.repo.findSessionById(deps.db, handle.sessionId);
+          if (session !== undefined) publish(handle.sessionId, { kind: "status", session });
+          // 就绪前排下的消息按序投出去：一条不丢、一条不乱（A-13）。
+          for (const item of handle.pending.splice(0)) await store.deliver(handle, item);
+          break;
+        }
+        case "turn_start":
+          store.clearReminders(handle);
+          await store.setWorking(handle, true);
+          break;
+        case "turn_end":
+          await store.setWorking(handle, false);
+          break;
+        case "text":
+          await store.appendAgentEntry(handle, {
+            kind: "assistant",
+            text: event.text,
+            tool: "",
+            callId: "",
+          });
+          break;
+        case "thinking":
+          await store.appendAgentEntry(handle, {
+            kind: "thinking",
+            text: event.text,
+            tool: "",
+            callId: "",
+          });
+          break;
+        case "tool_call":
+          await store.appendAgentEntry(handle, {
+            kind: "tool_call",
+            text: "",
+            tool: event.tool,
+            callId: event.callId,
+          });
+          break;
+        case "tool_result":
+          await store.appendAgentEntry(handle, {
+            kind: "tool_result",
+            text: event.text ?? "",
+            tool: "",
+            callId: event.callId,
+          });
+          break;
+      }
+    })
+    .catch((err: unknown) => {
+      log("error", { sessionId: handle.sessionId, err }, "代理的输出没有落成轨迹");
+    });
+}

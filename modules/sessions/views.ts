@@ -1,0 +1,80 @@
+import type { AttachmentRow, EntryRow, ReceiptRow, SessionRow } from "./repo.ts";
+
+/**
+ * 记录怎么回给调用方（设计 04「契约」的形状表）。拆出这个文件只因为铁律 8 的行数上限：
+ * 出口的装配在 index.ts，视图的逐键映射在这里。
+ * 时间一律转成带时区的 ISO 8601；里面没有服务器上的路径（A-06）。
+ */
+
+/** Session 恰好十三个键（规格 A-01 的表）。 */
+export function toSession(row: SessionRow) {
+  return {
+    id: row.id,
+    projectId: row.projectId,
+    kind: row.kind as "main" | "chat" | "sandbox",
+    name: row.name,
+    assistant: row.assistant,
+    sandboxId: row.sandboxId ?? "",
+    status: row.status as "stopped" | "starting" | "running",
+    working: row.working,
+    createdById: row.createdById,
+    createdAt: row.createdAt.toISOString(),
+    lastActivityAt: row.lastActivityAt.toISOString(),
+    lastSeq: row.lastSeq,
+    lastExit:
+      row.lastExitAt === null
+        ? null
+        : {
+            at: row.lastExitAt.toISOString(),
+            code: row.lastExitCode,
+            reason: (row.lastExitReason ?? "exited") as
+              | "person"
+              | "platform"
+              | "platform_restart"
+              | "start_timeout"
+              | "exited",
+          },
+  };
+}
+
+/** Entry 恰好九个键。attachments 的 jsonb 已是 {id,name,size} 的数组（repo.ts 的写入方保证）。 */
+export function toEntry(row: EntryRow) {
+  return {
+    seq: row.seq,
+    kind: row.kind as "user" | "assistant" | "thinking" | "tool_call" | "tool_result" | "system",
+    text: row.text,
+    tool: row.tool,
+    callId: row.callId,
+    senderId: row.senderId,
+    attachments: row.attachments as Array<{ id: string; name: string; size: number }>,
+    at: row.at.toISOString(),
+    truncated: row.truncated,
+  };
+}
+
+/** Attachment 恰好四个键，没有路径（A-39 的契约测试盯它）。 */
+export function toAttachment(row: AttachmentRow) {
+  return {
+    id: row.id,
+    name: row.name,
+    size: row.sizeBytes,
+    kind: row.kind as "image" | "file",
+  };
+}
+
+/** Receipt 十一个键。沙盒会话之外 sandboxId 是空（本实现定下：A-61 没写，模块卡有记）。 */
+export function toReceipt(row: ReceiptRow) {
+  return {
+    seq: row.seq,
+    sessionId: row.sessionId,
+    projectId: row.projectId,
+    sandboxId: row.sandboxId,
+    audience: row.audience as "user" | "platform",
+    status: row.status as "done" | "blocked" | "failed",
+    report: row.report,
+    asks: row.asks as Array<{ title: string; options: string[]; key: string }>,
+    emits: row.emits as Array<{ type: string; object: string; summary: string }>,
+    text: row.text,
+    at: row.at.toISOString(),
+  };
+}

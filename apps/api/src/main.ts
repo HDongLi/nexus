@@ -24,7 +24,9 @@ async function main(): Promise<void> {
   log.info({ database: database.kind }, "数据库就绪");
 
   // 模块怎么接在一起只有一份，在 compose.ts 里；测试用的也是它。
-  const { app, bootId } = await composeApp({
+  // 组合根的启动顺序（设计 04「文件怎么分」）：连库、迁移（openDatabase）都在 compose 之前；
+  // 对账、附件清理和定时器在 compose 里面做；然后才是挂路由、听端口。
+  const composed = await composeApp({
     db: database.db,
     log,
     version: VERSION,
@@ -32,16 +34,28 @@ async function main(): Promise<void> {
     publicOrigin: config.PUBLIC_ORIGIN,
     passwordMinLength: config.PASSWORD_MIN_LENGTH,
     projectsRoot: config.PROJECTS_ROOT,
+    dataDir: config.DATA_DIR,
+    assistants: config.ASSISTANTS,
+    chatQuota: config.CHAT_QUOTA,
+    sandboxQuota: config.SANDBOX_QUOTA,
+    // 代理进程交回执要往哪打：优先对外地址；没配就是本机端口（端口有回落时以实际为准的误差可容忍，
+    // 回执真正要紧的是凭据那一样——设计 04「配置」）。
+    apiBase: config.PUBLIC_ORIGIN ?? `http://127.0.0.1:${String(config.PORT)}`,
   });
   const { server, port } = await listenWithFallback(
-    app,
+    composed.app,
     config.HOST,
     config.PORT,
     config.PORT_ATTEMPTS,
   );
-  log.info({ host: config.HOST, port, preferredPort: config.PORT, bootId }, "listening");
+  log.info(
+    { host: config.HOST, port, preferredPort: config.PORT, bootId: composed.bootId },
+    "listening",
+  );
 
   installShutdown(log, server, async () => {
+    // 先收代理进程（请退、宽限、强杀），再关库；会话状态和轨迹在库里，不怕（规格 A-64）。
+    await composed.sessions.service.shutdown();
     await database.close();
   });
 }

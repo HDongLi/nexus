@@ -76,8 +76,17 @@ export async function boot(options: {
   repo?: IdentityRepoInput;
   /** 工程仓库的根目录。建工程的用例必须指一个临时目录进来。 */
   projectsRoot?: string;
+  /** 附件文件的数据目录（DATA_DIR）。会话的用例指一个临时目录进来。 */
+  dataDir?: string;
+  /** 助手清单（ASSISTANTS）。会话的用例给假助手的配置。 */
+  assistants?: ComposeInput["assistants"];
+  chatQuota?: number;
+  /** 回执要往哪打（NEXUS_API_BASE）。 */
+  apiBase?: string;
   /** 工程模块的可替换件：可见性判定、git 执行器、仓储。 */
   projects?: ProjectsOptions;
+  /** 会话模块的可替换件：检查件、拉起器、检出抽取、仓储、定时器（规格 A-27、A-30 的验收缝）。 */
+  sessions?: ComposeInput["sessions"];
 }): Promise<TestApp> {
   const time = options.clock ?? clock();
   const memory = options.log ?? memoryLog();
@@ -90,8 +99,13 @@ export async function boot(options: {
     passwordMinLength: options.passwordMinLength ?? 8,
     now: time.now,
     projectsRoot: options.projectsRoot ?? unusedProjectsRoot,
+    dataDir: options.dataDir ?? unusedProjectsRoot,
+    ...(options.assistants === undefined ? {} : { assistants: options.assistants }),
+    ...(options.chatQuota === undefined ? {} : { chatQuota: options.chatQuota }),
+    ...(options.apiBase === undefined ? {} : { apiBase: options.apiBase }),
     ...(options.repo === undefined ? {} : { repo: options.repo }),
     ...(options.projects === undefined ? {} : { projects: options.projects }),
+    ...(options.sessions === undefined ? {} : { sessions: options.sessions }),
   });
   return { ...composed, clock: time, log: memory };
 }

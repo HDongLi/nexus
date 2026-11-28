@@ -25,6 +25,35 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
   return createClient<paths>(init);
 }
 
+/**
+ * 会话实时流（SSE）的地址。路径常量的类型取自生成的契约：这条路由哪天从契约里没了，这里编译不过，
+ * 页面不会拿着一个 404 的地址开流（规格 A-70：接口路径不手写——这一处字面量是唯一允许的落点，
+ * 它被编译期钉在生成的 paths 上，设计 04「契约」第十八条）。
+ */
+type StreamPath = {
+  [K in keyof paths]: K extends `${string}/stream` ? K : never;
+}[keyof paths];
+
+const STREAM_PATH: StreamPath = "/api/v1/projects/{projectId}/sessions/{sessionId}/stream";
+
+export interface SessionStreamOptions {
+  projectId: string;
+  sessionId: string;
+  /** 收过的最后序号：流先把这之后的条目补一遍（设计 04「契约」）。 */
+  after?: number | undefined;
+  baseUrl?: string | undefined;
+}
+
+/** 页面拿这个地址开 EventSource；URL 不是手写的。 */
+export function sessionStreamUrl(options: SessionStreamOptions): string {
+  const path = STREAM_PATH.replaceAll("{projectId}", options.projectId).replaceAll(
+    "{sessionId}",
+    options.sessionId,
+  );
+  const query = options.after === undefined ? "" : `?after=${String(options.after)}`;
+  return `${options.baseUrl ?? ""}${path}${query}`;
+}
+
 /** 一次失败，翻成了能直接显示给人的样子。 */
 export interface ApiFailure {
   status: number;

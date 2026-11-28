@@ -123,6 +123,7 @@ export { callerScope } from "./shared.ts";
 export { createGitRunner, GIT_IDENTITY, GIT_TIMEOUT_MS, GitError } from "./git.ts";
 export type { GitOutput, GitRunner, GitRunnerOptions } from "./git.ts";
 export { DEFAULT_BRANCH, INITIAL_FILES } from "./initial-files.ts";
+export { projectRepoPath } from "./repository.ts";
 export type { ProjectHead } from "./repository.ts";
 export { projectGroups } from "./schema.ts";
 export type { NewProject, ProjectRecord, ProjectRepo } from "./repo.ts";

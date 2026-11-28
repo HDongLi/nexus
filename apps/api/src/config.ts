@@ -29,6 +29,49 @@ const schema = z.object({
    * 留空算配错、起不来：一个空的路径配置多半是从模板抄下来忘了填，按「没给」处理会把仓库悄悄放进数据目录。
    */
   PROJECTS_ROOT: z.string().min(1).optional(),
+  /**
+   * 助手清单是配置，不是注册表（规格 A-07，2026-11-29 随第 4 片进内核）：JSON 数组，每条是编号、名字、
+   * 怎么拉起，可选声明支不支持续接（resume）、要给代理进程的环境变量（env）。
+   * 代码里不写死任何一家助手的名字、位置、旗标。启动时校验形状，不合法起不来。
+   */
+  ASSISTANTS: z
+    .string()
+    .default("[]")
+    .transform((raw, ctx) => {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(raw) as unknown;
+      } catch {
+        ctx.addIssue({ code: "custom", message: "不是合法的 JSON" });
+        return [];
+      }
+      const entry = z.strictObject({
+        id: z.string().min(1),
+        name: z.string().min(1),
+        command: z.array(z.string().min(1)).min(1),
+        resume: z.boolean().optional(),
+        env: z.record(z.string(), z.string()).optional(),
+      });
+      const check = z.array(entry).safeParse(parsed);
+      if (!check.success) {
+        const lines = check.error.issues.map((issue) => issue.path.join(".")).join("、");
+        ctx.addIssue({ code: "custom", message: `不是合法的助手清单（${lines}）` });
+        return [];
+      }
+      const ids = new Set<string>();
+      for (const assistant of check.data) {
+        if (ids.has(assistant.id)) {
+          ctx.addIssue({ code: "custom", message: `助手编号重复：${assistant.id}` });
+          return [];
+        }
+        ids.add(assistant.id);
+      }
+      return check.data;
+    }),
+  /** 每工程在跑聊天位的上限（规格 A-24，沿用旧值 3）。 */
+  CHAT_QUOTA: z.coerce.number().int().min(0).max(1000).default(3),
+  /** 每工程在役沙盒的上限（规格 A-45，沿用旧值 2）。 */
+  SANDBOX_QUOTA: z.coerce.number().int().min(0).max(1000).default(2),
 });
 
 /** 工程仓库根目录的缺省值：数据目录下的 projects（规格 P-23）。 */
