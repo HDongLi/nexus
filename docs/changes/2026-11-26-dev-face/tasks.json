@@ -959,7 +959,8 @@
     "depends_on": ["T-0047"],
     "scope": [
       "docs/changes/2026-11-26-dev-face/design-06a-servers.md",
-      "docs/changes/2026-11-26-dev-face/tasks.json"
+      "docs/changes/2026-11-26-dev-face/tasks.json",
+      "docs/spec/release.md"
     ],
     "acceptance": [
       "设计稿落在 docs/changes/2026-11-26-dev-face/design-06a-servers.md：契约（十条路由的请求体与响应）、表与迁移、六个事件、验活定时器、执行器的接缝与测试里的假执行器、页面与取数、验证表、卡拆分",
@@ -971,6 +972,77 @@
       "docs/spec/release.md",
       "docs/adr/0006-模块之间的三种关系.md",
       "docs/changes/2026-11-26-dev-face/design-05-queue.md"
+    ]
+  },
+  {
+    "id": "T-0049",
+    "title": "实现：服务器登记（后端）——模块 servers、迁移 0009、十条路由、可见性、设置、验证连接、验活定时器、六个事件、执行器的接口与真实实现、假执行器、组合根接线、配置两项",
+    "domain": "servers",
+    "depends_on": ["T-0048"],
+    "scope": [
+      "modules/servers/**",
+      "apps/api/**",
+      "packages/api-client/**",
+      "packages/contracts/**",
+      "packages/config/**",
+      "pnpm-workspace.yaml",
+      "pnpm-lock.yaml",
+      "turbo.json",
+      "README.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "规格 RL-01 到 RL-21、RL-60 到 RL-63 里归服务器模块的每一条都有落点的测试，先红后绿",
+      "pnpm contracts 之后契约一致性检查绿；migrate:check 绿（迁移 0009 空库可重放、重放幂等）；三张表在集成测试里真跑过",
+      "模块单元测试、集成测试（servers-* 六个文件）与既有全套集成全绿；pnpm verify",
+      "钥匙的已知串在全部响应、servers 的事件、日志里都不出现；pnpm run arch 通过"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/spec/release.md",
+      "docs/changes/2026-11-26-dev-face/design-06a-servers.md",
+      "docs/adr/0006-模块之间的三种关系.md"
+    ]
+  },
+  {
+    "id": "T-0050",
+    "title": "实现：服务器页与用户组页的「可见的服务器」（前端）——/servers、侧栏一项、服务器卡、登记和编辑对话框、验证连接的结果、两步确认、失败翻译、端到端",
+    "domain": "web",
+    "depends_on": ["T-0049"],
+    "scope": ["apps/web/**", "packages/ui-kit/**", "docs/changes/2026-11-26-dev-face/tasks.json"],
+    "acceptance": [
+      "设计 06a「端到端」的五步走查在真浏览器里全绿，全程没有浏览器原生弹窗",
+      "非管理员看得到页和自己看得见的卡、没有管理的按钮；两步确认第一下之后不点会复原",
+      "apps/web 单元测试与类型检查全绿；数值不进页面；单文件不超过 400 行；逐页截图亲眼看过"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/spec/release.md",
+      "docs/changes/2026-11-26-dev-face/design-06a-servers.md",
+      "docs/adr/0004-视觉语言.md"
+    ]
+  },
+  {
+    "id": "T-0051",
+    "title": "设计：发布（第 6 片第二波，模块 deploy）",
+    "domain": "deploy",
+    "depends_on": ["T-0048"],
+    "scope": [
+      "docs/changes/2026-11-26-dev-face/design-06b-deploy.md",
+      "docs/spec/release.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "设计稿落在 docs/changes/2026-11-26-dev-face/design-06b-deploy.md：十二条路由、表与迁移 0010、deploy 的事件、七步的状态机、预检、在途互斥、自动回退、启动对账、自动发布、一键回退、健康探测与待发布、假执行器的扩展、页面（绑定行、发布按钮、进度区、历史）、验证表、卡拆分",
+      "规格 RL-22 到 RL-59、RL-60 到 RL-69 里归发布模块的每一条都能在设计里找到落点；只调服务器模块出口的三样，不改它的签名",
+      "待裁点各带证据和推荐，由编排者裁决"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/spec/release.md",
+      "docs/changes/2026-11-26-dev-face/design-06a-servers.md",
+      "docs/changes/2026-11-26-dev-face/design-05-queue.md",
+      "docs/adr/0007-新建工程的耗时与预算例外.md"
     ]
   }
 ]
