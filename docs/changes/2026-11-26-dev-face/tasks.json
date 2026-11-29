@@ -737,5 +737,64 @@
       "docs/spec/queue.md",
       "docs/changes/2026-11-26-dev-face/design-05-queue.md"
     ]
+  },
+  {
+    "id": "T-0041",
+    "title": "修：派发的重试名不副实——发话没成下一拍却置在跑、之后各拍不重发不重拉（审查 D-01、D-02；连带 D-06、D-09、D-10、D-13、D-14）",
+    "domain": "queue",
+    "depends_on": ["T-0035", "T-0037", "T-0040"],
+    "scope": [
+      "modules/queue/dispatch.ts",
+      "modules/queue/enqueue.ts",
+      "modules/queue/transitions.ts",
+      "modules/queue/repo.ts",
+      "modules/queue/shared.ts",
+      "modules/queue/index.ts",
+      "modules/queue/*.test.ts",
+      "modules/queue/module.md",
+      "apps/api/src/queue-*.integration.test.ts",
+      "apps/api/src/testing/queue*.ts",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "审查 D-01、D-02 的复现场景在集成测试里先红后绿：发话没成的任务下一拍不置在跑、重发后才有用户条目；就绪失败的下一拍启动器调用数加一；连续三次是真尝试过三次才置失败",
+      "取消抢在先记账之前时，建出来的沙盒下一拍被队列废弃（在役数归零）",
+      "Q-32「代理报开始处理」那半边、Q-21 两个分支、平台内入队过检查件、判重撞上刚收场的赢家，各有用例",
+      "队列模块单元测试与 apps/api/src/queue-*.integration.test.ts 全绿；pnpm verify"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/spec/queue.md",
+      "docs/changes/2026-11-26-dev-face/design-05-queue.md",
+      "docs/changes/2026-11-26-dev-face/review-05-queue.md"
+    ]
+  },
+  {
+    "id": "T-0042",
+    "title": "修：被强制闸拦下的废弃已经把代理杀了（审查 D-05）；假助手的提交文件同名同内容（移交项 3）",
+    "domain": "sessions",
+    "depends_on": ["T-0034", "T-0037"],
+    "scope": [
+      "modules/sessions/sandboxes.ts",
+      "modules/sessions/*.test.ts",
+      "modules/sessions/module.md",
+      "modules/sessions/testing/fake-assistant.ts",
+      "apps/api/src/sessions-sandbox-discard*.integration.test.ts",
+      "apps/api/src/testing/sessions-fake-task-mode.integration.test.ts",
+      "apps/api/src/testing/sandboxes.ts",
+      "apps/web/e2e/queue.spec.ts",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "有未提交改动又没点强制时点废弃：回 unmerged，会话仍在役、代理进程没死，在跑的任务不转等人（先红后绿）",
+      "同一个工程里上一条提交任务合入之后，再入一条带提交暗号的任务能完成并合入",
+      "相关文件单跑全绿；pnpm verify；pnpm gate:l3"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/spec/ai-sessions.md",
+      "docs/changes/2026-11-26-dev-face/design-05-queue.md",
+      "docs/changes/2026-11-26-dev-face/review-05-queue.md"
+    ]
   }
 ]
