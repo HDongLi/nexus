@@ -249,6 +249,24 @@ export function explainFailure(failure: ApiFailure, details: FailureDetails = {}
         title: "沙盒已经被废弃",
         detail: "它的沙盒没有了，继续不了。先取消这个任务，再点「重试」换一个新沙盒来做。",
       };
+    // 服务器域的三个码（docs/spec/release.md 错误码表，第 6 片第一波接进来，2026-11-30）。都是预期内的 409：
+    // 说清楚怎么办就好，不带请求号。
+    case "servers_name_taken":
+      // 规格 RL-11：名字不分大小写全平台唯一。对话框把这句挪到名字那一栏挨着说（同建号的做法），这里的标题就是那一栏的话。
+      return { title: "服务器名字已被占用", detail: "换一个名字再试。名字不分大小写。" };
+    case "servers_has_bindings":
+      // 规格 RL-19：这台上还有工程绑着就不许删。原因是库的引用约束拒绝的，系统只把它翻成这个码。
+      return {
+        title: "这台服务器上还有工程绑着",
+        detail: "先把绑在这台上的工程移走，再来移除服务器。",
+      };
+    case "servers_unconfigured":
+      // 规格 RL-14、RL-20：两样原因服务器分不出是哪一样（它只知道「用不了」），两样都说到。
+      return {
+        title: "还不能验证连接",
+        detail:
+          "平台没有配置部署钥匙，或者这台服务器没有填连接档案。没填的话点「编辑」填上；部署钥匙是平台所在机器的配置项，要找装平台的人。",
+      };
     case "network_error":
       return { title: "连不上服务器", detail: "检查网络，稍后重试。" };
   }
@@ -259,6 +277,28 @@ export function explainFailure(failure: ApiFailure, details: FailureDetails = {}
       requestId: failure.requestId,
     };
   return { title: "没有成功", detail: failure.message, requestId: failure.requestId };
+}
+
+/** 一次取数的结果里「失败」的那一支（lib/api.ts 的 Outcome 展开后的样子；这里不 import 它，免得两个文件互相引用）。 */
+interface FailedOutcome {
+  ok: false;
+  failure: ApiFailure;
+  details: FailureDetails;
+}
+
+/**
+ * 几处取数里第一个失败的说明；都取到了、或者还没取回，是 null。
+ * 2026-11-30（T-0050）：可见性面板要候选项和已选集合两处取数，哪一处失败了都在面板里说——
+ * 取失败如实说，不显示成「还没有」。
+ */
+export function firstFailure(
+  ...outcomes: readonly (FailedOutcome | { ok: true } | undefined)[]
+): Explanation | null {
+  for (const outcome of outcomes) {
+    if (outcome !== undefined && !outcome.ok)
+      return explainFailure(outcome.failure, outcome.details);
+  }
+  return null;
 }
 
 /** 浏览器根本没连上（后端没起、断网）：fetch 直接抛，没有状态码也没有响应体。 */

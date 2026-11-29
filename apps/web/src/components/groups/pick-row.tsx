@@ -12,6 +12,11 @@ export interface PickRowProps {
   actionLabel: string;
   /** 做的时候按钮的字。 */
   busyLabel?: string;
+  /**
+   * 这一行自己不在途、也要锁住的时候（2026-11-30 T-0050）：可见性面板提交在途时整张清单一起锁——
+   * 两次加选挨得很近时，后一次算「替换后的全集」用的是还没更新的旧集合，会把前一次加的挤掉。
+   */
+  disabled?: boolean;
   onAction: () => Promise<void>;
 }
 
@@ -27,12 +32,14 @@ export function PickRow({
   badge,
   actionLabel,
   busyLabel = "正在改…",
+  disabled = false,
   onAction,
 }: PickRowProps) {
   const [pending, setPending] = useState(false);
+  const locked = pending || disabled;
 
   const act = async (): Promise<void> => {
-    if (pending) return;
+    if (locked) return;
     setPending(true);
     try {
       await onAction();
@@ -56,7 +63,7 @@ export function PickRow({
       <Button
         variant="ghost"
         size="sm"
-        disabled={pending}
+        disabled={locked}
         aria-busy={pending}
         onClick={() => void act()}
         className="shrink-0"

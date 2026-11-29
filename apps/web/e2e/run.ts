@@ -10,13 +10,16 @@
 //
 // Exit code: whatever Playwright returns.
 import { spawnSync } from "node:child_process";
-import { rmSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ALL_ACCOUNTS, type Account } from "./accounts.ts";
 import { freePort } from "./ports.ts";
 
 const dataDir = join(tmpdir(), "nexus-e2e");
+// 部署钥匙文件的记号：一行固定的字，不是钥匙（设计 06a「端到端」，2026-11-30 T-0050）。平台从头到尾不读它的内容，
+// 只查文件在、读得到；写它的位置就是 playwright.config.ts 交给后端的 DEPLOY_KEY_FILE。
+const DEPLOY_KEY_MARK = "nexus-e2e-not-a-key";
 try {
   // Every run starts from an empty database, so "migrations replay on an empty database" is part
   // of every end-to-end run.
@@ -60,6 +63,24 @@ function createAccount(account: Account): void {
   }
 }
 for (const account of ALL_ACCOUNTS) createAccount(account);
+
+/**
+ * The deploy key file, written before the API starts (design 06a, 2026-11-30 T-0050). The servers
+ * spec verifies connections through the in-repo fake executor, and the platform's real boot path
+ * checks this file when DEPLOY_KEY_FILE is set: it exists, it is readable, and on POSIX only the
+ * platform's own user may read it. That last check is skipped on Windows and the development
+ * machine is Windows, so a file written with the default mode (0644) would pass here every time
+ * and fail on the Linux runner with "权限太宽" at startup. Hence the explicit mode: 0600 survives
+ * the usual umask, and Node ignores it on Windows apart from the write bit. The content is a fixed
+ * marker, never a key; nothing reads it back.
+ */
+function writeDeployKey(): void {
+  writeFileSync(join(dataDir, "deploy-key"), `${DEPLOY_KEY_MARK}\n`, {
+    encoding: "utf8",
+    mode: 0o600,
+  });
+}
+writeDeployKey();
 
 // The page port is probed after the API port is known, starting one above it. Probing both from
 // fixed starting points can hand the same port to both: nothing listens yet while probing.

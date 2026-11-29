@@ -16,6 +16,7 @@ import { Route as GroupsIndexRouteImport } from './routes/groups/index'
 import { Route as GroupsGroupIdRouteImport } from './routes/groups/$groupId'
 import { Route as ProjectsIndexRouteImport } from './routes/projects/index'
 import { Route as ProjectsProjectIdRouteImport } from './routes/projects/$projectId'
+import { Route as ServersIndexRouteImport } from './routes/servers/index'
 import { Route as SessionsIndexRouteImport } from './routes/sessions/index'
 import { Route as SessionsProjectIdRouteImport } from './routes/sessions/$projectId'
 import { Route as ProjectsProjectIdQueueRouteImport } from './routes/projects/$projectId_.queue'
@@ -55,6 +56,11 @@ const ProjectsProjectIdRoute = ProjectsProjectIdRouteImport.update({
   path: '/projects/$projectId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ServersIndexRoute = ServersIndexRouteImport.update({
+  id: '/servers/',
+  path: '/servers/',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SessionsIndexRoute = SessionsIndexRouteImport.update({
   id: '/sessions/',
   path: '/sessions/',
@@ -80,6 +86,7 @@ export interface FileRoutesByFullPath {
   '/sessions/$projectId': typeof SessionsProjectIdRoute
   '/groups/': typeof GroupsIndexRoute
   '/projects/': typeof ProjectsIndexRoute
+  '/servers/': typeof ServersIndexRoute
   '/sessions/': typeof SessionsIndexRoute
   '/projects/$projectId/queue': typeof ProjectsProjectIdQueueRoute
 }
@@ -92,6 +99,7 @@ export interface FileRoutesByTo {
   '/sessions/$projectId': typeof SessionsProjectIdRoute
   '/groups': typeof GroupsIndexRoute
   '/projects': typeof ProjectsIndexRoute
+  '/servers': typeof ServersIndexRoute
   '/sessions': typeof SessionsIndexRoute
   '/projects/$projectId/queue': typeof ProjectsProjectIdQueueRoute
 }
@@ -105,6 +113,7 @@ export interface FileRoutesById {
   '/sessions/$projectId': typeof SessionsProjectIdRoute
   '/groups/': typeof GroupsIndexRoute
   '/projects/': typeof ProjectsIndexRoute
+  '/servers/': typeof ServersIndexRoute
   '/sessions/': typeof SessionsIndexRoute
   '/projects/$projectId_/queue': typeof ProjectsProjectIdQueueRoute
 }
@@ -119,6 +128,7 @@ export interface FileRouteTypes {
     | '/sessions/$projectId'
     | '/groups/'
     | '/projects/'
+    | '/servers/'
     | '/sessions/'
     | '/projects/$projectId/queue'
   fileRoutesByTo: FileRoutesByTo
@@ -131,6 +141,7 @@ export interface FileRouteTypes {
     | '/sessions/$projectId'
     | '/groups'
     | '/projects'
+    | '/servers'
     | '/sessions'
     | '/projects/$projectId/queue'
   id:
@@ -143,6 +154,7 @@ export interface FileRouteTypes {
     | '/sessions/$projectId'
     | '/groups/'
     | '/projects/'
+    | '/servers/'
     | '/sessions/'
     | '/projects/$projectId_/queue'
   fileRoutesById: FileRoutesById
@@ -156,6 +168,7 @@ export interface RootRouteChildren {
   SessionsProjectIdRoute: typeof SessionsProjectIdRoute
   GroupsIndexRoute: typeof GroupsIndexRoute
   ProjectsIndexRoute: typeof ProjectsIndexRoute
+  ServersIndexRoute: typeof ServersIndexRoute
   SessionsIndexRoute: typeof SessionsIndexRoute
   ProjectsProjectIdQueueRoute: typeof ProjectsProjectIdQueueRoute
 }
@@ -211,6 +224,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProjectsProjectIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/servers/': {
+      id: '/servers/'
+      path: '/servers'
+      fullPath: '/servers/'
+      preLoaderRoute: typeof ServersIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/sessions/': {
       id: '/sessions/'
       path: '/sessions'
@@ -244,6 +264,7 @@ const rootRouteChildren: RootRouteChildren = {
   SessionsProjectIdRoute: SessionsProjectIdRoute,
   GroupsIndexRoute: GroupsIndexRoute,
   ProjectsIndexRoute: ProjectsIndexRoute,
+  ServersIndexRoute: ServersIndexRoute,
   SessionsIndexRoute: SessionsIndexRoute,
   ProjectsProjectIdQueueRoute: ProjectsProjectIdQueueRoute,
 }

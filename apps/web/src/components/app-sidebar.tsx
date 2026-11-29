@@ -12,6 +12,7 @@ import {
   Activity,
   FolderGit2,
   MessagesSquare,
+  Server,
   Users,
   UsersRound,
   type LucideIcon,
@@ -48,6 +49,8 @@ const NAV_GROUPS: { label: string; items: readonly NavItem[] }[] = [
       { to: "/projects", label: "工程", icon: FolderGit2, exact: false },
       // 第 4 片（2026-11-29）：会话总览与会话页挂在「开发」组下，详情页 /sessions/{projectId} 同亮。
       { to: "/sessions", label: "会话", icon: MessagesSquare, exact: false },
+      // 第 6 片第一波（2026-11-30）：服务器页人人能开（规格 RL-65），不设 adminOnly；管理的闸在卡上。
+      { to: "/servers", label: "服务器", icon: Server, exact: false },
       { to: "/people", label: "人员", icon: Users, exact: false, adminOnly: true },
       { to: "/groups", label: "用户组", icon: UsersRound, exact: false, adminOnly: true },
     ],

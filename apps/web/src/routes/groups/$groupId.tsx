@@ -6,19 +6,19 @@ import {
   PageBody,
   PageHeader,
   Panel,
-  StatusBadge,
   buttonClass,
 } from "@nexus/ui-kit";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
-import { FolderGit2, Pencil, UserPlus, UsersRound } from "lucide-react";
+import { FolderGit2, Pencil, Server, UserPlus, UsersRound } from "lucide-react";
 import { useState } from "react";
 import { avatarLetter } from "../../components/account-menu.tsx";
 import { AdminRequired } from "../../components/admin-required.tsx";
-import { RenameGroupDialog } from "../../components/groups/rename-group-dialog.tsx";
 import { DisabledBadge, PickRow } from "../../components/groups/pick-row.tsx";
+import { RenameGroupDialog } from "../../components/groups/rename-group-dialog.tsx";
+import { VisibilityPanel } from "../../components/groups/visibility-panel.tsx";
 import { api, callApi, type Outcome } from "../../lib/api.ts";
-import { explainFailure, type Explanation } from "../../lib/failure.ts";
+import { explainFailure, firstFailure, type Explanation } from "../../lib/failure.ts";
 import {
   accountTitle,
   findPerson,
@@ -27,7 +27,8 @@ import {
   type Group,
   type GroupList,
 } from "../../lib/people.ts";
-import { avatarOf, displayNameOf, type Project } from "../../lib/projects.ts";
+import { avatarOf, displayNameOf } from "../../lib/projects.ts";
+import { serversListKey, serverLetter } from "../../lib/servers.ts";
 import { useCurrentUser, useExpireSession } from "../../lib/session.ts";
 import { useEndpoint } from "../../lib/use-endpoint.ts";
 
@@ -76,11 +77,16 @@ function GroupDetailPage() {
   const group = useEndpoint(["groups", "detail", groupId], () =>
     api.GET("/api/v1/groups/{groupId}", { params: { path: { groupId } } }),
   );
-  // 成员问身份模块，可见的工程问工程模块，两块分开取数（规格 G-31）。
+  // 成员问身份模块，可见的工程问工程模块，可见的服务器问服务器模块，各块分开取数（规格 G-31、RL-16）。
   const people = useEndpoint(["people"], () => api.GET("/api/v1/people"));
   const projects = useEndpoint(["projects", "list"], () => api.GET("/api/v1/projects"));
   const visible = useEndpoint(["groups", "projects", groupId], () =>
     api.GET("/api/v1/groups/{groupId}/projects", { params: { path: { groupId } } }),
+  );
+  // 2026-11-30 T-0050：可见的服务器和可见的工程是同一类操作，挨着放。清单和服务器页共用一份缓存（那边才轮询）。
+  const servers = useEndpoint(serversListKey, () => api.GET("/api/v1/servers"));
+  const visibleServers = useEndpoint(["groups", "servers", groupId], () =>
+    api.GET("/api/v1/groups/{groupId}/servers", { params: { path: { groupId } } }),
   );
   const expire = useExpireSession();
   const navigate = useNavigate();
@@ -88,6 +94,7 @@ function GroupDetailPage() {
   const [renameOpen, setRenameOpen] = useState(false);
   const [membersError, setMembersError] = useState<Explanation | null>(null);
   const [projectsError, setProjectsError] = useState<Explanation | null>(null);
+  const [serversError, setServersError] = useState<Explanation | null>(null);
   const [deleteError, setDeleteError] = useState<Explanation | null>(null);
 
   if (!isUuid(groupId)) return <MissingGroup />;
@@ -98,6 +105,9 @@ function GroupDetailPage() {
   const peopleData = people.data?.ok === true ? people.data.data.people : undefined;
   const projectList = projects.data?.ok === true ? projects.data.data.projects : undefined;
   const visibleIds = visible.data?.ok === true ? visible.data.data.projectIds : undefined;
+  const serverList = servers.data?.ok === true ? servers.data.data.servers : undefined;
+  const visibleServerIds =
+    visibleServers.data?.ok === true ? visibleServers.data.data.serverIds : undefined;
 
   /** 组的一条换进详情缓存，清单里的那一条也跟着换，两边不再各取一次。 */
   const applyGroup = (next: Group): void => {
@@ -155,6 +165,30 @@ function GroupDetailPage() {
       return;
     }
     setProjectsError(explainFailure(result.failure, result.details));
+  };
+
+  /** 可见的服务器也是整体替换（规格 RL-16）：被一个组认领的服务器，只有那个组的成员和管理员看得见（RL-15）。 */
+  const setVisibleServers = async (serverIds: string[]): Promise<void> => {
+    const result = await callApi(() =>
+      api.PUT("/api/v1/groups/{groupId}/servers", {
+        params: { path: { groupId } },
+        body: { serverIds },
+      }),
+    );
+    if (result.ok) {
+      const next: Outcome<{ serverIds: string[] }> = {
+        ok: true,
+        data: { serverIds: result.data.serverIds },
+      };
+      queryClient.setQueryData(["groups", "servers", groupId], next);
+      setServersError(null);
+      return;
+    }
+    if (result.failure.code === "auth_required") {
+      expire();
+      return;
+    }
+    setServersError(explainFailure(result.failure, result.details));
   };
 
   const removeGroup = async (): Promise<void> => {
@@ -298,56 +332,43 @@ function GroupDetailPage() {
               )}
             </Panel>
 
-            <Panel title="可见的工程" icon={<FolderGit2 />} aria-label="可见的工程">
-              {projectsError !== null ? (
-                <Notice
-                  tone="error"
-                  title={projectsError.title}
-                  requestId={projectsError.requestId}
-                  className="mb-3"
-                >
-                  {projectsError.detail}
-                </Notice>
-              ) : null}
-              {visible.data && !visible.data.ok ? (
-                <Notice
-                  tone="error"
-                  title={explainFailure(visible.data.failure, visible.data.details).title}
-                >
-                  {explainFailure(visible.data.failure, visible.data.details).detail}
-                </Notice>
-              ) : null}
-              {projects.isPending || visible.isPending ? (
-                <p className="text-ink-2">正在取工程……</p>
-              ) : projectList !== undefined && visibleIds !== undefined ? (
-                projectList.length > 0 ? (
-                  <ItemList aria-label="工程加选清单">
-                    {projectList.map((project: Project) => {
-                      const shown = visibleIds.includes(project.id);
-                      return (
-                        <PickRow
-                          key={project.id}
-                          letter={avatarOf(project)}
-                          title={displayNameOf(project)}
-                          subtitle={project.slug}
-                          badge={shown ? <StatusBadge tone="ok">组内可见</StatusBadge> : null}
-                          actionLabel={shown ? "移出" : "加入"}
-                          onAction={() =>
-                            setVisible(
-                              shown
-                                ? visibleIds.filter((id) => id !== project.id)
-                                : [...visibleIds, project.id],
-                            )
-                          }
-                        />
-                      );
-                    })}
-                  </ItemList>
-                ) : (
-                  <p className="text-ink-2">还没有工程。先在工程页建一个，再来给组看。</p>
-                )
-              ) : null}
-            </Panel>
+            <VisibilityPanel
+              title="可见的工程"
+              icon={<FolderGit2 />}
+              label="工程加选清单"
+              candidates={projectList?.map((project) => ({
+                id: project.id,
+                letter: avatarOf(project),
+                title: displayNameOf(project),
+                subtitle: project.slug,
+              }))}
+              selectedIds={visibleIds}
+              loadFailure={firstFailure(projects.data, visible.data)}
+              submitFailure={projectsError}
+              loading={projects.isPending || visible.isPending}
+              loadingHint="正在取工程……"
+              emptyHint="还没有工程。先在工程页建一个，再来给组看。"
+              onSubmit={setVisible}
+            />
+            {/* 可见的服务器（2026-11-30 T-0050，设计 06a「页面」）：认领是组的事，和「可见的工程」同一类操作，挨着放。 */}
+            <VisibilityPanel
+              title="可见的服务器"
+              icon={<Server />}
+              label="服务器加选清单"
+              candidates={serverList?.map((server) => ({
+                id: server.id,
+                letter: serverLetter(server),
+                title: server.name,
+                subtitle: server.baseUrl === "" ? "没有入口地址" : server.baseUrl,
+              }))}
+              selectedIds={visibleServerIds}
+              loadFailure={firstFailure(servers.data, visibleServers.data)}
+              submitFailure={serversError}
+              loading={servers.isPending || visibleServers.isPending}
+              loadingHint="正在取服务器……"
+              emptyHint="还没有服务器。先在服务器页登记一台，再来给组看。"
+              onSubmit={setVisibleServers}
+            />
           </>
         ) : null}
       </PageBody>

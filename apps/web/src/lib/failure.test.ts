@@ -1,6 +1,6 @@
 import type { ApiFailure } from "@nexus/api-client";
 import { describe, expect, it } from "vitest";
-import { detailsOf, explainFailure, waitingTime } from "./failure.ts";
+import { detailsOf, explainFailure, firstFailure, waitingTime } from "./failure.ts";
 
 const failure = (patch: Partial<ApiFailure>): ApiFailure => ({
   status: 500,
@@ -52,6 +52,16 @@ const QUEUE_CODES = [
   ["queue_not_waiting", 409, "任务不在等人"],
   ["queue_not_retryable", 409, "这个任务不能重试"],
   ["queue_sandbox_gone", 409, "沙盒已经被废弃"],
+] as const;
+
+/** 服务器登记这一片的三个码（docs/spec/release.md 错误码表，第 6 片第一波接进来，2026-11-30）：都是 409；第三样是话里要说到的事。 */
+const SERVER_CODES = [
+  // 重名：对话框把这句挪到名字那一栏，正文提醒不分大小写（规格 RL-11）。
+  ["servers_name_taken", "服务器名字已被占用", ["不分大小写"]],
+  // 还有工程绑着：先移走工程（规格 RL-19）。
+  ["servers_has_bindings", "这台服务器上还有工程绑着", ["移走"]],
+  // 没配钥匙、没配档案两样原因都说到（规格 RL-14、RL-20）。
+  ["servers_unconfigured", "还不能验证连接", ["部署钥匙", "连接档案"]],
 ] as const;
 
 describe("把失败翻成给人看的话", () => {
@@ -238,6 +248,17 @@ describe("把失败翻成给人看的话", () => {
     }
   });
 
+  it.each(SERVER_CODES)(
+    "服务器域的三个 409 %s 说得出是哪一种、下一步做什么（docs/spec/release.md 错误码表）",
+    (code, title, next) => {
+      const text = explainFailure(failure({ status: 409, code }));
+      expect(text.title).toBe(title);
+      for (const word of next) expect(text.detail).toContain(word);
+      // 都是预期内的失败：说清楚怎么办就好，不带请求号。
+      expect(text.requestId).toBeUndefined();
+    },
+  );
+
   it("工程域的三个码各有自己的说法（docs/spec/projects.md 错误码表）", () => {
     expect(explainFailure(failure({ status: 409, code: "projects_slug_taken" }))).toEqual({
       title: "短名已被占用",
@@ -260,6 +281,27 @@ describe("把失败翻成给人看的话", () => {
       detail: "我是茶壶",
       requestId: "r-1",
     });
+  });
+});
+
+describe("firstFailure", () => {
+  const lost = failure({ status: 0, code: "network_error" });
+  const taken = failure({ status: 404, code: "not_found" });
+
+  it("几处取数里第一个失败的说明；都取到了、或者还没取回，是 null", () => {
+    expect(firstFailure(undefined, { ok: true }, undefined)).toBeNull();
+    expect(firstFailure()).toBeNull();
+    // 失败排在前面的先说，后面还有失败也不重复说。
+    expect(firstFailure(undefined, { ok: false, failure: taken, details: {} })).toEqual(
+      explainFailure(taken),
+    );
+    expect(
+      firstFailure(
+        { ok: true },
+        { ok: false, failure: lost, details: {} },
+        { ok: false, failure: taken, details: {} },
+      ),
+    ).toEqual({ title: "连不上服务器", detail: "检查网络，稍后重试。" });
   });
 });
 

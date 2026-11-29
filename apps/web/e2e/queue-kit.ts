@@ -3,9 +3,10 @@
 // own file only because of the 400-line ceiling on queue.spec.ts; nothing here decides anything.
 // 2026-11-30 (T-0043): the spec's own project, its addresses and the steps every test opens with
 // moved here for the same reason (one more test would have taken the spec past the ceiling).
-import { mkdirSync } from "node:fs";
-import { join } from "node:path";
 import { expect, type Locator, type Page, type TestInfo } from "@playwright/test";
+
+// 截图件 2026-11-30 挪进了 shots.ts（服务器页的走查也要用）；这里原样转出，queue.spec.ts 的引用不动。
+export { shot } from "./shots.ts";
 
 export const flow = (page: Page) => page.locator('[aria-label="消息流"]');
 export const sandboxPanel = (page: Page) => page.getByRole("region", { name: "沙盒面板" });
@@ -66,17 +67,6 @@ export async function readSandboxes(
   const response = await page.request.get(`/api/v1/projects/${project}/sandboxes`);
   expect(response.status()).toBe(200);
   return ((await response.json()) as { sandboxes: SandboxRow[] }).sandboxes;
-}
-
-/**
- * Screenshots for a person to look at. Only when E2E_SHOTS_DIR is set (a reviewer's run); a normal
- * run, local or CI, leaves no files behind.
- */
-export async function shot(page: Page, name: string): Promise<void> {
-  const dir = process.env.E2E_SHOTS_DIR;
-  if (dir === undefined || dir === "") return;
-  mkdirSync(dir, { recursive: true });
-  await page.screenshot({ path: join(dir, `${name}.png`), fullPage: true });
 }
 
 /** 量到的时间记在注解里：规格 Q-60 的「10 秒内在跑」是实数，报告里要有真读数。 */

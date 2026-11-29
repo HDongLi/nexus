@@ -75,6 +75,11 @@ export default defineConfig({
         LOG_LEVEL: "warn",
         DATA_DIR: dataDir,
         ASSISTANTS,
+        // 服务器页的走查要仓里的假执行器（设计 06a「端到端」，2026-11-30 T-0050）：走的是和生产一样的配置
+        // 路径，没有为端到端开后门。钥匙文件由 e2e/run.ts 在起后端之前写进本轮的数据目录；路径和数据目录一样
+        // 在 run.ts 定一次、经环境带进来，这里只从同一个环境变量派生。平台只校验这个文件、不读它的内容。
+        SERVERS_EXECUTOR: "fake",
+        DEPLOY_KEY_FILE: join(dataDir, "deploy-key"),
       },
     },
     {
