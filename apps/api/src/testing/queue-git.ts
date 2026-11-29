@@ -87,8 +87,27 @@ export async function dirtyFile(dir: string, name: string): Promise<void> {
 /**
  * 「代理把默认分支并进来」：把 main 合进沙盒分支，冲突处按 resolution 写死，补一笔合并提交。
  * 合进来之前先解决冲突（改标题那一步的 add + commit 就是解冲突的提交）。
+ * 合完校验 main 确实在沙盒分支的历史里，不在就把 git 的输出抛出来——这个函数之前把 merge 的
+ * 报错吞掉了（2026-11-29 CI 实弹：Linux 上第二次合入仍冲突，现场只说「第 2 轮」，看不出是
+ * 这一步没合进去，还是合进去了平台仍判冲突）。
  */
 export async function mergeMainIn(dir: string, resolution: string): Promise<void> {
-  await git(["merge", "--no-edit", "refs/heads/main"], dir).catch(() => undefined);
+  // 冲突是预期的：merge 退出非零，但 MERGE_HEAD 已写，接着解冲突再提交就是合并提交。
+  const mergeOut = await git(["merge", "--no-edit", "refs/heads/main"], dir).catch(
+    (err: unknown) => `merge 没有干净合上（冲突是预期的）：${String(err)}`,
+  );
   await retitleReadme(dir, resolution);
+  const parents = await git(["log", "--format=%P", "-1", "HEAD"], dir);
+  const containsMain = await git(
+    ["merge-base", "--is-ancestor", "refs/heads/main", "HEAD"],
+    dir,
+  ).then(
+    () => true,
+    () => false,
+  );
+  if (!containsMain || parents.trim().split(" ").length !== 2) {
+    throw new Error(
+      `把 main 并进沙盒分支没有成为合并提交：父=${parents.trim() || "（空）"}；main 在历史里=${String(containsMain)}；merge 的输出：${mergeOut}`,
+    );
+  }
 }

@@ -676,5 +676,34 @@
       "docs/changes/2026-11-26-dev-face/tasks.json",
       "AGENTS.md"
     ]
+  },
+  {
+    "id": "T-0039",
+    "title": "工具：集成套件时长治理（460s→≤330s）",
+    "domain": "tools",
+    "depends_on": ["T-0035"],
+    "scope": [
+      "apps/api/src/create-user*.ts",
+      "apps/api/src/testing/create-user.ts",
+      "apps/api/src/*perf*.ts",
+      "apps/api/package.json",
+      "package.json",
+      "tools/gates/l2.ts",
+      "tools/gates/*.ts",
+      "docs/changes/2026-11-26-dev-face/tasks.json",
+      "AGENTS.md",
+      "README.md"
+    ],
+    "acceptance": [
+      "pnpm --filter @nexus/api test:integration 连续两轮墙钟 ≤ 330 秒",
+      "pnpm verify",
+      "量测挪出后 pnpm gate:perf 单独可跑"
+    ],
+    "context": [
+      "AGENTS.md",
+      "README.md",
+      "docs/adr/0003-工具链约定与质量闸.md",
+      "docs/changes/2026-11-26-dev-face/review-04-ai-sessions.md"
+    ]
   }
 ]
