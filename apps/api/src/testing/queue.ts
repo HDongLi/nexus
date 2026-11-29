@@ -30,7 +30,7 @@ import { FAKE_ASSISTANT } from "./sessions.ts";
 
 /**
  * 第 5 片（队列）集成测试的公用件（2026-11-29，T-0034 先立）：平台调用方的测试现场、回环桥、
- * 假助手的任务模式配置、沙盒与回执的直读。只有 *.integration.test.ts 会 import 它。
+ * 假助手的任务模式配置、沙盒与回执的直读。只有集成测试和量测（*.integration.test.ts、*.perf.test.ts）会 import 它。
  */
 
 // ---- 平台调用方的现场 ----

@@ -25,6 +25,7 @@ import { capturingLauncher } from "./testing/sessions.ts";
  * 实测（任务卡第 10 项，数字写进模块卡）：七条路由的 p95、一拍的耗时（只读 / 派发 / 合入）。
  * 断言只设「不离谱」的宽线（满载的机器上也要过），实测值见模块卡。计时用 performance.now()，
  * 每条路由取 10 到 20 次（全套并跑时这个文件是重活，样本数压着）。
+ * 住在量测套件，由 pnpm gate:perf 单独跑，不进合并闸（2026-11-29 T-0039）。
  */
 
 let database: DatabaseHandle;

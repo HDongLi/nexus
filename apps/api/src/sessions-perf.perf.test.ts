@@ -9,6 +9,7 @@ import { SESSIONS, projectFor, sessionOf, stageSessions } from "./testing/sessio
 /**
  * 实测（任务书 §10.3：写接口预算 p95 ≤ 200 毫秒）：稳态发消息（会话已在跑、走立即投递那条路）
  * 从发请求到收到 201 的时间。不设硬断言（预算算实测账，不算测试闸）；数字抄进模块卡。
+ * 住在量测套件，由 pnpm gate:perf 单独跑，不进合并闸（2026-11-29 T-0039）。
  */
 
 const execFileAsync = promisify(execFile);

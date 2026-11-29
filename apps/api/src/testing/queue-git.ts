@@ -6,7 +6,7 @@ import { git, TEST_IDENTITY } from "./sandboxes.ts";
 
 /**
  * 队列集成测试里 git 这一侧的小抄（2026-11-29，T-0035）：可以开关的失败桩、挂起桩，
- * 在沙盒工作树里造提交、造冲突、造没提交的改动。只有 *.integration.test.ts 会 import 它。
+ * 在沙盒工作树里造提交、造冲突、造没提交的改动。只有集成测试和量测（*.integration.test.ts、*.perf.test.ts）会 import 它。
  */
 
 /** 合入的备料那一步（会话模块 merge.ts）：一拍里只有合入才会跑它。 */

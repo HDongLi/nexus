@@ -15,7 +15,7 @@ import { migrationsFolder } from "../database.ts";
 
 /**
  * 集成测试的公用件：内存库加真迁移、照启动时一模一样的接线装出来的应用、可以拨的时钟，
- * 外加几个种数据和打请求的小工具。只有 *.integration.test.ts 会 import 它。
+ * 外加几个种数据和打请求的小工具。只有集成测试和量测（*.integration.test.ts、*.perf.test.ts）会 import 它。
  */
 
 /** 开发时页面服务器的地址：页面在 4261，接口经它转给后端，所以请求的 Host 就是它。 */

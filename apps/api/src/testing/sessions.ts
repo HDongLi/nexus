@@ -16,7 +16,7 @@ import { boot, loginAs, seedUser, type Reply, type TestApp } from "./kit.ts";
 
 /**
  * 会话模块集成测试的公用件：仓里假助手的配置、几样桩（挂起的拉起器、会抛错的拉起器、计数 git）、
- * 事件表与会话表的直读。只有 *.integration.test.ts 会 import 它。
+ * 事件表与会话表的直读。只有集成测试和量测（*.integration.test.ts、*.perf.test.ts）会 import 它。
  */
 
 /** 仓里假助手（规格 A-27）的路径：node 直接跑 .ts。 */

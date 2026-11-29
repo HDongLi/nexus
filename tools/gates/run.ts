@@ -1,4 +1,4 @@
-// Shared runner for the four gate levels (charter §6.5).
+// Shared runner for the four gate levels (charter §6.5) and the measurement run (PERF).
 // 2026-11-26: one place that runs commands in order, times each, and prints one table.
 import { spawn } from "node:child_process";
 import { withHeavyGateLock } from "./lock.ts";
@@ -18,8 +18,12 @@ interface Row {
   ok: boolean;
 }
 
-/** 要排队的闸：分钟级的两道，吃满处理器的那种。L0、L1 是秒级的，并排跑无妨。 */
-const EXCLUSIVE_LEVELS = new Set(["L2", "L3"]);
+/**
+ * 要排队的闸：分钟级、吃满处理器的那种。L0、L1 是秒级的，并排跑无妨。
+ * PERF（量测，不当验收）也排队，但是另一头的理由：满载的机器上量出来的数字没意义，宽线还会被顶破
+ * （2026-11-29 T-0039：量测从集成套件挪出来之后，它只在机器空闲时该跑）。
+ */
+const EXCLUSIVE_LEVELS = new Set(["L2", "L3", "PERF"]);
 
 export async function runGate(level: string, title: string, steps: Step[]): Promise<number> {
   const run = (): Promise<number> => runSteps(level, title, steps);

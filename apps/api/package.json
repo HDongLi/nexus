@@ -10,6 +10,7 @@
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
     "test:integration": "vitest run --config vitest.integration.config.ts",
+    "test:perf": "vitest run --config vitest.perf.config.ts",
     "db:generate": "drizzle-kit generate",
     "user:add": "node src/scripts/create-user.ts",
     "contracts": "node src/scripts/export-openapi.ts",

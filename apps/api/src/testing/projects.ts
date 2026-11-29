@@ -18,7 +18,7 @@ import { T0, boot, call, loginAs, seedUser, type Reply, type TestApp } from "./k
 
 /**
  * 工程模块集成测试的公用件：仓库根目录的临时目录、查表、测试自己用的真 git、几样桩。
- * 只有 *.integration.test.ts 会 import 它。
+ * 只有集成测试和量测（*.integration.test.ts、*.perf.test.ts）会 import 它。
  */
 
 export const PROJECTS = {

@@ -12,7 +12,7 @@ import { FAKE_ASSISTANT, projectFor, sessionsEvents } from "./sessions.ts";
 
 /**
  * 沙盒集成测试的公用件（规格 A-44…A-59）：工程的种法、四条路由的打包、现场 git 的小抄、
- * 失败桩（第 k 条命令失败、只让一个沙盒坏）。只有 *.integration.test.ts 会 import 它。
+ * 失败桩（第 k 条命令失败、只让一个沙盒坏）。只有集成测试和量测（*.integration.test.ts、*.perf.test.ts）会 import 它。
  */
 
 export interface Harness {

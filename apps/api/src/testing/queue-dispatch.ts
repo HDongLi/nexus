@@ -10,7 +10,7 @@ import { SESSIONS } from "./sessions.ts";
 /**
  * 队列集成测试里派发一类的小抄（2026-11-29，T-0035）：派出去一条、等回执、看沙盒。
  * 等待一律「等到条件成立」并有上限，不睡固定时长（设计 05「验证」；全套并跑下固定时长输过，审查 D-02）。
- * 只有 *.integration.test.ts 会 import 它。
+ * 只有集成测试和量测（*.integration.test.ts、*.perf.test.ts）会 import 它。
  */
 
 const WAIT_MS = 30_000;

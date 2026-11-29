@@ -1,6 +1,7 @@
 import { defineConfig } from "vitest/config";
 
 // 集成测试（L2）：进程内的 PGlite 加上真实的迁移，打真实的路由。仍然不需要装数据库。
+// 量数字的文件（*.perf.test.ts）不在这里，由 pnpm gate:perf 单独跑（2026-11-29 T-0039）。
 export default defineConfig({
   test: {
     include: ["src/**/*.integration.test.ts"],

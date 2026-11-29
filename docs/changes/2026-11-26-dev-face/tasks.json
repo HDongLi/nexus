@@ -685,7 +685,11 @@
     "scope": [
       "apps/api/src/create-user*.ts",
       "apps/api/src/testing/create-user.ts",
+      "apps/api/src/testing/*.ts",
       "apps/api/src/*perf*.ts",
+      "apps/api/vitest.config.ts",
+      "apps/api/vitest.integration.config.ts",
+      "apps/api/vitest.perf.config.ts",
       "apps/api/package.json",
       "package.json",
       "tools/gates/l2.ts",

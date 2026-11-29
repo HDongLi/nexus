@@ -14,6 +14,7 @@
     "gate:l1": "node tools/gates/l1.ts",
     "gate:l2": "node tools/gates/l2.ts",
     "gate:l3": "node tools/gates/l3.ts",
+    "gate:perf": "node tools/gates/perf.ts",
     "lint": "oxlint .",
     "test": "turbo run test",
     "typecheck": "turbo run typecheck",

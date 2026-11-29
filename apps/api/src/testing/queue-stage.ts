@@ -11,7 +11,7 @@ import { SESSIONS } from "./sessions.ts";
 
 /**
  * 队列集成测试的公用件（2026-11-29，T-0035）：一个由应用的时钟驱动的假定时器、七条路由的小抄、
- * 队列表与队列事件的直读。只有 *.integration.test.ts 会 import 它。
+ * 队列表与队列事件的直读。只有集成测试和量测（*.integration.test.ts、*.perf.test.ts）会 import 它。
  * 派发器一类的测试直接调 runTick()，定时器的行为用这里的假队列验（设计 05「测试怎么不踩审查 D-02 的坑」）。
  */
 

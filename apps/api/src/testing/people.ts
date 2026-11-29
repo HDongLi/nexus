@@ -4,7 +4,7 @@ import { sql } from "drizzle-orm";
 import { boot, loginAs, seedUser, type TestApp } from "./kit.ts";
 
 /**
- * 人员与用户组集成测试的公用件：种用户组、查表、清表。只有 *.integration.test.ts 会 import。
+ * 人员与用户组集成测试的公用件：种用户组、查表、清表。只有集成测试和量测（*.integration.test.ts、*.perf.test.ts）会 import。
  * 账号和登录的帮手在 kit.ts（seedUser、loginAs），工程的在 projects.ts。
  */
 
