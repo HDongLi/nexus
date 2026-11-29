@@ -1044,5 +1044,57 @@
       "docs/changes/2026-11-26-dev-face/design-05-queue.md",
       "docs/adr/0007-新建工程的耗时与预算例外.md"
     ]
+  },
+  {
+    "id": "T-0052",
+    "title": "实现：发布（后端）——deploy 模块、迁移 0010、十二条路由、绑定、预检、七步与自动回退、探测定时器、自动发布、一键回退、启动对账与关停、十个事件、部署声明的规则、远端命令、假服务器；只增三处（Executor.upload、ServersService.factsOf、会话模块的 onMerged）；定时器小包 packages/timers",
+    "domain": "deploy",
+    "depends_on": ["T-0049", "T-0051"],
+    "scope": [
+      "modules/deploy/**",
+      "modules/servers/**",
+      "modules/sessions/**",
+      "modules/queue/**",
+      "packages/timers/**",
+      "apps/api/**",
+      "packages/api-client/**",
+      "packages/contracts/**",
+      "packages/config/**",
+      "pnpm-workspace.yaml",
+      "pnpm-lock.yaml",
+      "turbo.json",
+      "README.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "规格 RL-22 到 RL-59、RL-60 到 RL-63 里归发布模块的每一条都有落点的测试，先红后绿",
+      "只增不改：服务器模块出口三样的签名一字不动；第 4、5 片的集成测试在定时器换包之后原样全绿",
+      "pnpm contracts 之后契约一致性检查绿；migrate:check 绿（迁移 0010 空库可重放、重放幂等）；三张表在集成测试里真跑过",
+      "模块单元测试、集成测试（deploy-* 十个文件）与既有全套集成全绿；pnpm run arch 通过；pnpm verify"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/spec/release.md",
+      "docs/changes/2026-11-26-dev-face/design-06b-deploy.md",
+      "docs/changes/2026-11-26-dev-face/design-06a-servers.md"
+    ]
+  },
+  {
+    "id": "T-0053",
+    "title": "实现：服务器页的绑定行、发布与进度、历史、回退（前端）——七种健康圆点、预检卡与两步确认、进度区、历史与详情、ConfirmButton 的三个可省属性、失败翻译、端到端",
+    "domain": "web",
+    "depends_on": ["T-0050", "T-0052"],
+    "scope": ["apps/web/**", "packages/ui-kit/**", "docs/changes/2026-11-26-dev-face/tasks.json"],
+    "acceptance": [
+      "规格 RL-69 的后半在真浏览器里全绿（设计 06b「端到端」的八步走查），全程没有浏览器原生弹窗",
+      "看不见那个工程的账号，那台服务器卡里没有那一行；预检不能发的几种原因逐条常显",
+      "apps/web 单元测试与类型检查全绿；数值不进页面；单文件不超过 400 行；逐页截图亲眼看过"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/spec/release.md",
+      "docs/changes/2026-11-26-dev-face/design-06b-deploy.md",
+      "docs/adr/0004-视觉语言.md"
+    ]
   }
 ]
