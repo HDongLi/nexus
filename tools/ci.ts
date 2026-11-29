@@ -61,15 +61,31 @@ function repo(): string {
   return `${owner}/${name}`;
 }
 
+// 有 GITHUB_TOKEN 就带上（认证请求每小时 5000 次；匿名的 60 次，等一轮 CI 就能耗尽——2026-11-29 实弹：
+// 一晚上查了十几轮，额度用完后监视脚本直接退出，CI 的结论反而拿不到）。没有就匿名。token 不进日志。
+const TOKEN = process.env["GITHUB_TOKEN"] ?? process.env["GH_TOKEN"];
+
 async function get<T>(path: string): Promise<T> {
   const res = await fetch(`${API}/repos/${repo()}${path}`, {
-    headers: { "user-agent": "nexus-tools-ci" },
+    headers: {
+      "user-agent": "nexus-tools-ci",
+      ...(TOKEN === undefined || TOKEN === "" ? {} : { authorization: `Bearer ${TOKEN}` }),
+    },
     signal: AbortSignal.timeout(30_000),
   });
-  if (!res.ok)
+  if (!res.ok) {
+    const anonymous = TOKEN === undefined || TOKEN === "";
+    const hint =
+      res.status === 403
+        ? anonymous
+          ? "（匿名额度每小时 60 次已用完：等一小时，或设 GITHUB_TOKEN 环境变量——认证请求每小时 5000 次）"
+          : "（token 没有读这个仓的权限，或已过期）"
+        : "";
+    const remaining = res.headers.get("x-ratelimit-remaining");
     throw new Error(
-      `${path} → HTTP ${res.status}${res.status === 403 ? "（匿名额度用完或需要权限，一小时后再试）" : ""}`,
+      `${path} → HTTP ${res.status}${hint}${remaining === null ? "" : `；剩余额度 ${remaining}`}`,
     );
+  }
   return (await res.json()) as T;
 }
 
@@ -115,20 +131,31 @@ if (flag("--history")) {
     value("--wait") ?? execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" })
   ).trim();
   const deadline = Date.now() + 30 * 60_000;
+  // 轮询退避：前两分钟每 30 秒（多数失败在 install 阶段就很早露头），之后每 75 秒——一轮 CI
+  // 约 10 分钟只要十来次请求，匿名的 60 次/小时也够等好几轮（2026-11-29 实弹：固定 45 秒把额度耗尽）。
+  let polls = 0;
   for (;;) {
-    const run = (await newest(5)).find((r) => r.head_sha.startsWith(sha));
-    if (run?.status === "completed") {
-      await describe(run);
-      process.exit(run.conclusion === "success" ? 0 : 1);
+    try {
+      const run = (await newest(5)).find((r) => r.head_sha.startsWith(sha));
+      if (run?.status === "completed") {
+        await describe(run);
+        process.exit(run.conclusion === "success" ? 0 : 1);
+      }
+      console.log(
+        run ? `run #${run.run_number} ${run.status}…` : `${sha.slice(0, 7)} 还没有触发 run…`,
+      );
+    } catch (err) {
+      // 额度用完不算失败：报一句、歇五分钟再问。真出错的结论在 Actions 页上也不会丢。
+      console.log(`这一轮没问出来：${String(err).slice(0, 200)}；五分钟后再问`);
+      await sleep(5 * 60_000);
+      continue;
     }
     if (Date.now() > deadline) {
       console.log(`等了 30 分钟，${sha.slice(0, 7)} 的 CI 还没有结论`);
       process.exit(2);
     }
-    console.log(
-      run ? `run #${run.run_number} ${run.status}…` : `${sha.slice(0, 7)} 还没有触发 run…`,
-    );
-    await sleep(45_000);
+    polls += 1;
+    await sleep(polls <= 4 ? 30_000 : 75_000);
   }
 } else {
   const [run] = (await newest(1)).reverse();
