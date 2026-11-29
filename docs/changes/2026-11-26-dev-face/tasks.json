@@ -533,14 +533,15 @@
     "domain": "queue",
     "depends_on": ["T-0032"],
     "scope": [
-      "docs/changes/2026-11-26-dev-face/design-05-queue.md",
-      "modules/sessions/module.md",
-      "docs/changes/2026-11-26-dev-face/tasks.json"
+      "docs/changes/2026-11-26-dev-face/**",
+      "docs/changes/2026-11-26-dev-face/tasks.json",
+      "docs/spec/queue.md",
+      "docs/changes/2026-11-26-dev-face/proposal.md"
     ],
     "acceptance": [
       "设计里每条契约、表、事件都对得上规格的 Q 编号",
-      "会话模块要加的几样写成只增不改的清单",
-      "全文不含内部名称"
+      "全文不含内部名称",
+      "会话模块要加的几样写成只增不改的清单（落在设计稿，随 T-0034 进模块卡）"
     ],
     "context": [
       "docs/spec/queue.md",
