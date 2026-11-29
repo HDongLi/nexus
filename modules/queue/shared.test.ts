@@ -76,9 +76,13 @@ describe("就绪判定 readinessOf（设计 05「派发」的后两行）", () =
   const session = (
     status: "stopped" | "starting" | "running",
     lastExitReason: string | null = null,
+    sandbox: { discardedAt: Date | null; mergedAt: Date | null } = {
+      discardedAt: null,
+      mergedAt: null,
+    },
   ) =>
     ({
-      sandbox: {},
+      sandbox,
       session: {
         status,
         working: false,
@@ -114,11 +118,41 @@ describe("就绪判定 readinessOf（设计 05「派发」的后两行）", () =
     expect(WAITING_FOR_READY).toBe("等代理就绪");
   });
 
-  it("快照不在：任务说明没有投进去", () => {
-    expect(readinessOf(undefined, start, start, tuning)).toEqual({
-      kind: "failed",
-      reason: DISPATCH_STEPS.textNotDelivered,
-    });
+  it("沙盒读不出来、已被废弃、已被合入：用不了了（gone），排在就绪之前——哪怕会话显是在跑", () => {
+    // T-0041（审查 D-01、D-02）：读不出沙盒过去记成「任务说明没有投进去」，和真的没投进去混在一起；
+    // 现在它是单独一种结局——记一次没派成、清掉沙盒编号，下一拍重新建。
+    const gone = { kind: "gone", reason: DISPATCH_STEPS.sandboxGone };
+    expect(readinessOf(undefined, start, start, tuning)).toEqual(gone);
+    expect(
+      readinessOf(
+        session("stopped", "platform", { discardedAt: start, mergedAt: null }),
+        start,
+        start,
+        tuning,
+      ),
+    ).toEqual(gone);
+    expect(
+      readinessOf(
+        session("running", null, { discardedAt: null, mergedAt: start }),
+        start,
+        start,
+        tuning,
+      ),
+    ).toEqual(gone);
+    expect(
+      readinessOf(
+        {
+          sandbox: { discardedAt: null, mergedAt: null },
+          session: undefined,
+          lastReceiptSeq: 0,
+        } as never,
+        start,
+        start,
+        tuning,
+      ),
+    ).toEqual(gone);
+    // 在役的沙盒照旧看会话：上面那几种之外，废弃与合入的时刻都是空才走到会话的判定。
+    expect(readinessOf(session("running"), start, start, tuning)).toEqual({ kind: "ready" });
   });
 });
 

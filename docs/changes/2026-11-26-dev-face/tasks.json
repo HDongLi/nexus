@@ -753,6 +753,7 @@
       "modules/queue/*.test.ts",
       "modules/queue/module.md",
       "apps/api/src/queue-*.integration.test.ts",
+      "apps/api/src/queue-perf.perf.test.ts",
       "apps/api/src/testing/queue*.ts",
       "docs/changes/2026-11-26-dev-face/tasks.json"
     ],

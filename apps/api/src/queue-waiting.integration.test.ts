@@ -8,6 +8,7 @@ import {
   untilThat,
   viewOf,
   waitAgentEntryAfter,
+  waitReceipts,
   waitTurnEnds,
   waitTurnSettledAfter,
 } from "./testing/queue-dispatch.ts";
@@ -19,6 +20,7 @@ import {
   retitleReadme,
 } from "./testing/queue-git.ts";
 import {
+  act,
   queueEvents,
   say,
   stageQueue,
@@ -49,6 +51,7 @@ import { capturingLauncher, entryRows, FAKE_ASSISTANT, SESSIONS } from "./testin
 /**
  * 转给人（规格 Q-27 到 Q-29）：合入撞冲突、停下了却没交回执的三种、进程不在了的两种。
  * 这些场景要「代理隔很久才交」的时序，回执多半是真凭据替它交的；等都是等到条件成立。
+ * 末尾一条是等人的任务回到在跑的那一半（Q-32「代理报开始处理」，2026-11-30 T-0041 补护栏，审查 D-09）。
  */
 
 let database: DatabaseHandle;
@@ -311,4 +314,67 @@ describe("进程不在了（Q-29）", () => {
       cause: "stopped",
     });
   }, 90_000);
+});
+
+describe("等人之后回到在跑（Q-32 的另一半，审查 D-09）", () => {
+  it("回话之后有真人条目、其后还没有代理的条目：任务还在等人；代理的条目出现才回到在跑", async () => {
+    // 给队列的快照包一层：把这个沙盒「最后一条代理条目」压回那句回话之前，造出「人回了话、代理还没动」的中间态。
+    // 假助手回声太快，不包的话一拍之内就看到代理的条目，用例看不到这个中间态（审查改坏 M14 存活）。
+    const hidden = { sandboxId: "", replySeq: 0 };
+    const held = await stageQueue(database.db, stage.h.root, {
+      apiBase: bridge.base,
+      git: recordingGit(gitCalls, swaps.runner),
+      wrapSessions: (real) => ({
+        ...real,
+        async sandboxSnapshot(sandboxId: string) {
+          const snap = await real.sandboxSnapshot(sandboxId);
+          if (sandboxId !== hidden.sandboxId || snap?.session === undefined) return snap;
+          return {
+            ...snap,
+            session: {
+              ...snap.session,
+              lastAgentEntrySeq: Math.min(snap.session.lastAgentEntrySeq, hidden.replySeq),
+            },
+          };
+        },
+      }),
+    });
+    try {
+      const p = await newProject(held.h, "q32agent");
+      const run = await dispatchTask(held, p, "下一步怎么走要人定 FAKE_BLOCKED FAKE_ASK");
+      await waitReceipts(held, run.sessionId, 1);
+      await held.tick();
+      expect(await statusOf(db(), run.taskId), dumpWarnings(held.app)).toBe("waiting");
+      const reply = await say(held, p, run.sessionId, "按原计划继续");
+      expect(reply.status).toBe(201);
+      const replySeq = (reply.body as { entry: { seq: number } }).entry.seq;
+      // 代理真的回声了（这里读的是没包过的那一份）；只是队列的快照还看不到它。
+      await waitAgentEntryAfter(held, run.sandboxId, replySeq);
+      await waitTurnEnds(held, run.sandboxId);
+      hidden.sandboxId = run.sandboxId;
+      hidden.replySeq = replySeq;
+      for (let i = 0; i < 2; i += 1) {
+        await held.tick();
+        expect(await statusOf(db(), run.taskId), "人回了话、代理还没动：不许回到在跑").toBe(
+          "waiting",
+        );
+      }
+      expect(await queueEvents(db(), "queue.task.resumed", run.taskId)).toEqual([]);
+      // 代理报开始处理（快照里代理的条目出现在回话之后）：回到在跑，原因是人回话。
+      hidden.sandboxId = "";
+      await held.tick();
+      expect(await statusOf(db(), run.taskId), dumpWarnings(held.app)).toBe("running");
+      expect((await queueEvents(db(), "queue.task.resumed", run.taskId))[0]?.payload).toMatchObject(
+        { cause: "message" },
+      );
+      // 收尾：取消在跑的，下一拍处置它零提交的沙盒。
+      expect((await act(held.app.app, p.cookie, p.projectId, run.taskId, "cancel")).status).toBe(
+        200,
+      );
+      await held.tick();
+      expect(await activeSandboxes(db(), p.projectId)).toBe(0);
+    } finally {
+      await held.stop();
+    }
+  }, 120_000);
 });

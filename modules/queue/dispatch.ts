@@ -1,6 +1,7 @@
 import { platformCaller, type CreateSandboxResult, type SandboxSnapshot } from "@nexus/sessions";
 import { disposePending } from "./dispose.ts";
 import { TASK_DISPATCHED, TASK_FAILED } from "./events.ts";
+import { isOpenStatus } from "./order.ts";
 import { dispatchText } from "./prompts.ts";
 import type { TaskRow } from "./repo.ts";
 import { taskName, type QueueContext, type QueueTuning } from "./shared.ts";
@@ -11,11 +12,21 @@ import type { LogThrottle } from "./throttle.ts";
  * 为什么：状态机没有「在跑 → 排队」，而「代理 60 秒内没就绪」要任务回到排队，所以置在跑只能在就绪之后；
  * 一拍又不能为一个工程等 60 秒。
  *
- * 第一拍：备名 → 建沙盒 → 先记账 → 发话 → 拍内等就绪（至多 5 秒，真时间）。
- * 之后各拍只读快照：就绪就完成，停了或过了就绪窗就记一次没派成，还在拉起就留着。
- * 派发不成任务回排队：重试用上一次的沙盒，不重复建；连续 3 次置失败。人工重试才换新沙盒（规格 Q-42）。
- * 先记账后动手：崩在建沙盒和记账之间留下的是一个零提交的沙盒，人在会话页两下就能废弃；
- * 崩在记账和发话之间，下一拍按「会话停了」记一次没派成，再发一遍话。次序反过来才会把同一份任务说明发两遍。
+ * 一次派发尝试从「先记账」（写 dispatchStartedAt）起，到三种结局之一止（2026-11-30 T-0041，审查 D-01、D-02）：
+ *   就绪 → 置在跑（完成）；还在拉起 → 留在排队等就绪（这次尝试还在途，之后各拍只读快照）；
+ *   没成 → 记一次失败，同时清掉 dispatchStartedAt。
+ * 在途标记非空，当且仅当「说明确实发出去了、还在等就绪」——任务不会在说明发出去之前置在跑
+ * （原先发话失败只记失败、不清标记，下一拍读到会话 running 就置了在跑，代理手里却没有任务说明）。
+ * 标记清了，下一拍对同一个沙盒从「先记账」起重走一遍（再记账 → 发话 → 拍内等就绪）：
+ * 「连续 3 次没有派成」数的从此是真尝试，不是三拍看到同一个失败。
+ * 重走的时候：说明没投进去、代理退出了，发消息自己把会话拉起来；会话还卡在启动中（过了就绪窗那种）先强停再发，
+ * 免得新说明排在一个起不来的进程后面——代价是上一份代理没来得及处理的说明留在轨迹里，任务说明会出现两遍；
+ * 沙盒用不了了（读不出来、已被废弃或合入）连 sandboxId 一起清，下一拍重新建。
+ * 自动重试重用上一次的沙盒；人工重试才换新沙盒（规格 Q-42）。
+ * 建沙盒不成在「先记账」之前：没有在途标记可清，一样记一次没派成。
+ * 先记账后动手。取消抢在记账之前（记账对不上现状）：建出来的沙盒记到任务的待处置上，下一拍收（审查 D-06）；
+ * 进程崩在建沙盒和记账之间留下的零提交沙盒没有人指着，收不到，不在其内（规格 Q-37）。
+ * 崩在记账和发话之间：下一拍读到会话是停的，记一次没派成，再发一遍话。
  */
 
 /** 派发不成时写进原因的那一步（设计 05「派发」的表；规格 Q-21「原因写明是哪一步」）。 */
@@ -23,6 +34,8 @@ export const DISPATCH_STEPS = {
   assistantUnavailable: "要用的助手现在用不了",
   sandboxNotCreated: "沙盒没有建起来",
   sandboxNameTaken: "沙盒没有建起来：名字被占了",
+  /** 建好之后用不了了：读不出来，或者被人废弃、合入了（T-0041）。 */
+  sandboxGone: "沙盒不在了",
   textBlocked: "任务说明没有过安检",
   textNotDelivered: "任务说明没有投进去",
   agentNotUp: "代理没有起来",
@@ -35,11 +48,18 @@ export const WAITING_FOR_READY = "等代理就绪";
 export type Readiness =
   | { kind: "ready" }
   | { kind: "pending" }
-  | { kind: "failed"; reason: string };
+  | { kind: "failed"; reason: string }
+  /** 沙盒用不了了：记一次没派成、清掉沙盒编号，下一拍重新建。 */
+  | { kind: "gone"; reason: string };
+
+/** 沙盒还用不用得了：读得出来，没废弃，没合入（会话模块不再往收场了的沙盒里起进程，A-54）。 */
+function sandboxUsable(snap: SandboxSnapshot | undefined): snap is SandboxSnapshot {
+  return snap !== undefined && snap.sandbox.discardedAt === null && snap.sandbox.mergedAt === null;
+}
 
 /**
- * 只读快照判就绪（设计 05「派发」的后两行）：就绪是 running；停了看退出原因；还在拉起看过没过就绪窗。
- * 纯函数，单元测试表驱动。
+ * 只读快照判就绪（设计 05「派发」的后两行）：沙盒用不了了的先挑出来；就绪是 running；
+ * 停了看退出原因；还在拉起看过没过就绪窗。纯函数，单元测试表驱动。
  */
 export function readinessOf(
   snap: SandboxSnapshot | undefined,
@@ -47,8 +67,8 @@ export function readinessOf(
   now: Date,
   tuning: Pick<QueueTuning, "readyWindowMs" | "readyGraceMs">,
 ): Readiness {
-  if (snap === undefined || snap.session === undefined) {
-    return { kind: "failed", reason: DISPATCH_STEPS.textNotDelivered };
+  if (!sandboxUsable(snap) || snap.session === undefined) {
+    return { kind: "gone", reason: DISPATCH_STEPS.sandboxGone };
   }
   const session = snap.session;
   if (session.status === "running") return { kind: "ready" };
@@ -134,16 +154,28 @@ async function createSandboxStep(
   }
 }
 
-/** 没派成（规格 Q-21）：回排队，原因写明哪一步、第几次；满 3 次置失败并发事件，不满 3 次不发。 */
-async function recordFailure(ctx: QueueContext, task: TaskRow, step: string): Promise<void> {
+/**
+ * 没派成（规格 Q-21）：回排队，原因写明哪一步、第几次；满 3 次置失败并发事件，不满 3 次不发。
+ * 记失败的同时清掉在途标记（T-0041）：下一拍从「先记账」起重走，才是真重试。
+ * 沙盒用不了了的连 sandboxId 一起清，下一拍重新建；置失败时也就没有沙盒要处置。
+ */
+async function recordFailure(
+  ctx: QueueContext,
+  task: TaskRow,
+  step: string,
+  sandboxGone = false,
+): Promise<void> {
   const max = ctx.deps.tuning.dispatchFailuresMax;
   const failures = task.dispatchFailures + 1;
   const now = ctx.now();
+  const kept = sandboxGone ? null : task.sandboxId;
+  const release = { dispatchStartedAt: null, ...(sandboxGone ? { sandboxId: null } : {}) };
   await ctx.deps.db.transaction(async (tx) => {
     if (failures < max) {
       await ctx.transition(tx, task, {
         reason: `没有派成（第 ${String(failures)} 次）：${step}`,
         dispatchFailures: failures,
+        ...release,
       });
       return;
     }
@@ -152,8 +184,9 @@ async function recordFailure(ctx: QueueContext, task: TaskRow, step: string): Pr
       reason: `连续 ${String(max)} 次没有派成：${step}`,
       dispatchFailures: failures,
       finishedAt: now,
-      // 已经建出来的沙盒待处置；一次都没建出来的没有这一项。
-      ...(task.sandboxId === null ? {} : { disposeSandboxId: task.sandboxId }),
+      ...release,
+      // 已经建出来的沙盒待处置；一次都没建出来的、用不了了的没有这一项。
+      ...(kept === null ? {} : { disposeSandboxId: kept }),
     });
     if (row === undefined) return;
     await ctx.emit(
@@ -163,12 +196,24 @@ async function recordFailure(ctx: QueueContext, task: TaskRow, step: string): Pr
       {
         taskId: task.id,
         projectId: task.projectId,
-        sandboxId: task.sandboxId ?? "",
+        sandboxId: kept ?? "",
         cause: "dispatch",
       },
       undefined,
     );
   });
+}
+
+/**
+ * 记账对不上现状：这几毫秒里任务被人收场了（取消是走得通的唯一一条）。重读一行——
+ * 取消那一侧看到的任务还没记下沙盒编号，这次建出来的沙盒就没人指着了：记到它的待处置上，下一拍的 ⓪ 收它（审查 D-06）。
+ * 只补取消竞争这一种；崩在建沙盒和记账之间留下的沙盒收不收得到，是规格 Q-37 的事。
+ */
+async function claimForDispose(ctx: QueueContext, task: TaskRow, sandboxId: string): Promise<void> {
+  const fresh = await ctx.deps.repo.findById(ctx.deps.db, task.id);
+  if (fresh === undefined || isOpenStatus(fresh.status)) return;
+  if (fresh.sandboxId !== null || fresh.disposeSandboxId !== null) return;
+  await ctx.transition(ctx.deps.db, fresh, { disposeSandboxId: sandboxId });
 }
 
 /** 留在排队，只换原因（不算派发失败，规格 Q-20 的配额、还在拉起）。 */
@@ -212,6 +257,14 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
+/** 按快照办：就绪完成；没成记一次失败（沙盒用不了了的连编号一起清）；还在拉起留着。 */
+async function actOn(ctx: QueueContext, task: TaskRow, verdict: Readiness): Promise<void> {
+  if (verdict.kind === "ready") return complete(ctx, task);
+  if (verdict.kind === "gone") return recordFailure(ctx, task, verdict.reason, true);
+  if (verdict.kind === "failed") return recordFailure(ctx, task, verdict.reason);
+  return stayQueued(ctx, task, WAITING_FOR_READY);
+}
+
 /** 拍内等就绪：每 readyPollMs 读一次快照，至多 budgetMs；就绪就完成，停了记没派成，还在拉起就留着。 */
 async function awaitReadiness(ctx: QueueContext, task: TaskRow, budgetMs: number): Promise<void> {
   const startedAt = task.dispatchStartedAt ?? ctx.now();
@@ -220,22 +273,18 @@ async function awaitReadiness(ctx: QueueContext, task: TaskRow, budgetMs: number
     const snap =
       task.sandboxId === null ? undefined : await ctx.deps.sessions.sandboxSnapshot(task.sandboxId);
     const verdict = readinessOf(snap, startedAt, ctx.now(), ctx.deps.tuning);
-    if (verdict.kind === "ready") return complete(ctx, task);
-    if (verdict.kind === "failed") return recordFailure(ctx, task, verdict.reason);
+    if (verdict.kind !== "pending") return actOn(ctx, task, verdict);
     if (performance.now() >= deadline) return stayQueued(ctx, task, WAITING_FOR_READY);
     await sleep(ctx.deps.tuning.readyPollMs);
   }
 }
 
-/** 之后各拍：只读快照（一拍只读库，规格 Q-46）。 */
+/** 之后各拍（尝试还在途）：只读快照（一拍只读库，规格 Q-46）。 */
 async function watchReadiness(ctx: QueueContext, task: TaskRow): Promise<void> {
   const startedAt = task.dispatchStartedAt ?? ctx.now();
   const snap =
     task.sandboxId === null ? undefined : await ctx.deps.sessions.sandboxSnapshot(task.sandboxId);
-  const verdict = readinessOf(snap, startedAt, ctx.now(), ctx.deps.tuning);
-  if (verdict.kind === "ready") return complete(ctx, task);
-  if (verdict.kind === "failed") return recordFailure(ctx, task, verdict.reason);
-  return stayQueued(ctx, task, WAITING_FOR_READY);
+  return actOn(ctx, task, readinessOf(snap, startedAt, ctx.now(), ctx.deps.tuning));
 }
 
 export async function dispatch(
@@ -245,6 +294,7 @@ export async function dispatch(
   throttle: LogThrottle,
   tickId: string,
 ): Promise<void> {
+  // 派发在途：上一拍说明已经发出去了，这次尝试还没等到结局。
   if (task.dispatchStartedAt !== null) return watchReadiness(ctx, task);
   let sandboxId = task.sandboxId;
   if (sandboxId === null) {
@@ -253,9 +303,21 @@ export async function dispatch(
     if (outcome.kind === "stay") return stayQueued(ctx, task, outcome.reason);
     sandboxId = outcome.sandboxId;
   }
-  // 先记账：沙盒编号、发话时刻、发话前快照里的最大回执序号（规格 Q-33 只认之后的回执）。
   const before = await ctx.deps.sessions.sandboxSnapshot(sandboxId);
-  if (before === undefined) return recordFailure(ctx, task, DISPATCH_STEPS.sandboxNotCreated);
+  if (!sandboxUsable(before) || before.session === undefined) {
+    return recordFailure(ctx, task, DISPATCH_STEPS.sandboxGone, true);
+  }
+  // 重走（上一次尝试没成、沙盒还在）：会话还卡在启动中的先强停，新说明才不会排在一个起不来的进程后面。
+  // 停会话在记账之前——停不成这一拍就什么都不记，下一拍从头再来，不会留下「记了账没发话」的尝试。
+  if (task.sandboxId !== null && before.session.status === "starting") {
+    await ctx.deps.sessions.stopSession(
+      platformCaller(task.createdById ?? undefined),
+      task.projectId,
+      before.sandbox.sessionId,
+      undefined,
+    );
+  }
+  // 先记账：沙盒编号、发话时刻、发话前快照里的最大回执序号（规格 Q-33 只认之后的回执）。
   const now = ctx.now();
   const recorded = await ctx.transition(ctx.deps.db, task, {
     sandboxId,
@@ -263,10 +325,11 @@ export async function dispatch(
     receiptSeq: before.lastReceiptSeq,
     reason: "",
   });
-  // 对不上现状（这一拍里被人取消了）：跳过。
-  if (recorded === undefined) return;
+  // 对不上现状（这一拍里被人收场了）。
+  if (recorded === undefined) return claimForDispose(ctx, task, sandboxId);
 
   // 发话：平台的说明在前，任务说明原样在后；发送人是入队的账号，平台自己入队的是空（规格 Q-17）。
+  // 会话没在跑的发消息自己拉起来；拉不起来它也回 ok、留一条没送达的系统条目，拍内等就绪头一次读快照就读到会话是停的。
   const sent = await ctx.deps.sessions
     .sendMessage(
       platformCaller(task.createdById ?? undefined),
@@ -279,11 +342,9 @@ export async function dispatch(
       ctx.deps.log.error({ err, taskId: task.id }, "任务说明没有投进去");
       return undefined;
     });
-  if (sent === undefined) return recordFailure(ctx, recorded, DISPATCH_STEPS.textNotDelivered);
-  if (sent.kind === "blocked") return recordFailure(ctx, recorded, DISPATCH_STEPS.textBlocked);
-  if (sent.kind !== "ok") return recordFailure(ctx, recorded, DISPATCH_STEPS.textNotDelivered);
-  const after = await ctx.deps.sessions.sandboxSnapshot(sandboxId);
-  if (after?.session === undefined)
+  if (sent === undefined || (sent.kind !== "ok" && sent.kind !== "blocked")) {
     return recordFailure(ctx, recorded, DISPATCH_STEPS.textNotDelivered);
+  }
+  if (sent.kind === "blocked") return recordFailure(ctx, recorded, DISPATCH_STEPS.textBlocked);
   return awaitReadiness(ctx, recorded, ctx.deps.tuning.readyWaitMs);
 }

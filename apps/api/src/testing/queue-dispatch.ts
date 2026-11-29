@@ -161,6 +161,44 @@ export function outputHeldLauncher(): { launcher: ProcessLauncher; release(): vo
 }
 
 /**
+ * 把任何拉起器变成「真进程一起来就退出」的：命令换成立刻退出的 node，别的（环境、目录、计数）照原样（2026-11-30 T-0041，
+ * 审查 D-02 的景一）。用法：capturingLauncher(launched, exitAtOnce())——launched.length 就是启动器被调的次数。
+ * 不用桩的原因：真进程退了，会话模块走的是真的收尾（状态落库、退出原因 exited），和实弹一样。
+ */
+export function exitAtOnce(inner: ProcessLauncher = createSpawnLauncher()): ProcessLauncher {
+  return (options) => inner({ ...options, command: [process.execPath, "-e", "process.exit(7)"] });
+}
+
+/**
+ * 永不就绪、但请它退出就退的拉起器（2026-11-30 T-0041，审查 D-02 的「过了就绪窗还卡在启动中」）。
+ * 和会话测试里 hangingLauncher 的差别只在 requestExit：那个要等宽限强杀才死（真等 10 秒），这个当场报退出。
+ * 派发重发之前要先强停卡在启动中的会话，会话模块要等旧进程落定才起新的——用这个桩，那一拍不等。
+ */
+export function stuckLauncher(calls: string[] = []): ProcessLauncher {
+  return () => {
+    calls.push("launch");
+    const exits: Array<(code: number | null) => void> = [];
+    return {
+      pid: 4_000_000 + calls.length,
+      stdout: new PassThrough(),
+      stderr: null,
+      writeLine() {
+        // 收下但不回话：卡在启动中的桩。
+      },
+      onExit(callback) {
+        exits.push(callback);
+      },
+      requestExit() {
+        for (const callback of exits.splice(0)) callback(0);
+      },
+      async forceKill() {
+        for (const callback of exits.splice(0)) callback(137);
+      },
+    };
+  };
+}
+
+/**
  * 入队并放掉叫醒的那一拍，等到任务在跑（拍内没等到代理就绪的，之后一拍一拍看到在跑，见 waitTaskRunning）。
  * 不成就把现场摊开。回这一条、在跑的那一行、沙盒和会话。
  */

@@ -5,6 +5,7 @@ import {
   dispatchTask,
   waitAgentEntryAfter,
   waitReceipts,
+  waitTaskRunning,
   waitTurnEnds,
 } from "./testing/queue-dispatch.ts";
 import {
@@ -13,6 +14,7 @@ import {
   stageQueue,
   statusOf,
   taskRow,
+  taskRowsOf,
   type QueueStage,
 } from "./testing/queue-stage.ts";
 import { call, createTestDatabase } from "./testing/kit.ts";
@@ -165,7 +167,15 @@ describe("一拍的耗时", () => {
     const dispatching: number[] = [];
     for (let i = 0; i < 6; i += 1) {
       dispatching.push(await timed(() => stage.tick()));
-      const running = await idsInStatus(p, "running");
+      // 派发跨拍（规格 Q-20）：拍内没等到代理就绪的那一拍之后任务还在排队、在途标记非空。计时之外等到在跑再数
+      // （T-0041；「跑了一拍就在跑」的假设持续集成 #34 已经红过一回，T-0040 改了集成用例，这里没覆盖到）。
+      const inFlight = (await taskRowsOf(db(), p.projectId)).find(
+        (row) => row.status === "queued" && row.dispatch_started_at !== null,
+      );
+      const running =
+        inFlight === undefined
+          ? await idsInStatus(p, "running")
+          : [(await waitTaskRunning(stage, inFlight.id)).id];
       expect(running).toHaveLength(1);
       // 取消之前等这一句的回声结束：处置那一拍看到会话还在处理会跳过，沙盒就还占着配额。
       const live = (await taskRow(db(), running[0] ?? ""))?.sandbox_id ?? "";

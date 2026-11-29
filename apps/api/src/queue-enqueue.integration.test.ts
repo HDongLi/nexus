@@ -2,6 +2,7 @@ import type { DatabaseHandle } from "@nexus/db";
 import { createQueueRepo, type QueueRepo } from "@nexus/queue";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { activeSandboxes } from "./testing/queue-dispatch.ts";
 import {
   act,
   enqueue,
@@ -367,6 +368,11 @@ describe("派发器撞上取消（Q-13 的集成那一半）", () => {
       // 沙盒建出来了，但任务说明没发出去：记账对不上现状，派发器跳过这一拍。
       const entries = await entryRows(db());
       expect(entries.filter((entry) => entry.text.includes(text))).toEqual([]);
+      // 不然这个沙盒就成了没人认领的孤儿（审查 D-06）：记到任务的待处置上，下一拍的 ⓪ 把它废弃，在役数归零。
+      expect(await taskRow(db(), taskId)).toMatchObject({ dispose_sandbox_id: expect.any(String) });
+      await racing.tick();
+      expect(await taskRow(db(), taskId)).toMatchObject({ disposed_at: expect.any(String) });
+      expect(await activeSandboxes(db(), p.projectId)).toBe(0);
     } finally {
       await shutdown(racing);
     }

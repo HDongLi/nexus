@@ -106,34 +106,37 @@ export async function enqueueCore(ctx: QueueContext, input: EnqueueCore): Promis
     disposeSandboxId: null,
     disposedAt: null,
   };
-  try {
-    const task = await db.transaction(async (tx) => {
-      const inserted = await repo.insert(tx, row);
-      await ctx.emit(
-        tx,
-        TASK_ENQUEUED,
-        inserted.id,
-        {
-          taskId: inserted.id,
-          projectId: input.projectId,
-          priority: input.priority,
-          attempt: 1,
-          source: input.source,
-          dedupeKey: dedupeKey ?? "",
-          // 人入的带入队的人；平台自己入队的不带这个键（规格 Q-53 的事件表）。
-          ...(createdById === null ? {} : { actorId: createdById }),
-        },
-        input.traceId,
-      );
-      return inserted;
-    });
-    return { kind: "created", task, hits: [...inspection.hits] };
-  } catch (err: unknown) {
-    // 撞上判重的唯一索引：事务已经回滚（事件也没发），回赢家的那条（规格 Q-12）。
-    if (dedupeKey !== null && isUniqueViolation(err)) {
+  // 至多插两回（2026-11-30 T-0041，审查 D-14）：撞了却读不到赢家，是它在这几毫秒里恰好收场了（索引只认在途的），
+  // 再插一回就成；再撞说明又来了一个赢家，照旧回它；还读不到才是真出了别的事，原样抛。
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      const task = await db.transaction(async (tx) => {
+        const inserted = await repo.insert(tx, row);
+        await ctx.emit(
+          tx,
+          TASK_ENQUEUED,
+          inserted.id,
+          {
+            taskId: inserted.id,
+            projectId: input.projectId,
+            priority: input.priority,
+            attempt: 1,
+            source: input.source,
+            dedupeKey: dedupeKey ?? "",
+            // 人入的带入队的人；平台自己入队的不带这个键（规格 Q-53 的事件表）。
+            ...(createdById === null ? {} : { actorId: createdById }),
+          },
+          input.traceId,
+        );
+        return inserted;
+      });
+      return { kind: "created", task, hits: [...inspection.hits] };
+    } catch (err: unknown) {
+      // 撞上判重的唯一索引：事务已经回滚（事件也没发），回赢家的那条（规格 Q-12）。
+      if (dedupeKey === null || !isUniqueViolation(err)) throw err;
       const existing = await repo.findOpenByDedupeKey(db, input.projectId, dedupeKey);
       if (existing !== undefined) return { kind: "existing", task: existing };
+      if (attempt >= 2) throw err;
     }
-    throw err;
   }
 }
