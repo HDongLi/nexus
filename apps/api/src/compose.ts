@@ -43,6 +43,18 @@ import {
   type Timers,
   type WorkspaceExtractor,
 } from "@nexus/sessions";
+import {
+  createFakeExecutor,
+  createServersModule,
+  createSshExecutor,
+  serversContract,
+  type Executor,
+  type GroupExists as ServersGroupExists,
+  type ServersModule,
+  type ServersRepo,
+  type TuningOverride,
+  type Visibility as ServersVisibility,
+} from "@nexus/servers";
 import { join } from "node:path";
 import {
   createSystemModule,
@@ -54,6 +66,7 @@ import { randomUUID } from "node:crypto";
 import type { Logger } from "pino";
 import { createApp } from "./app.ts";
 import { clientIp } from "./http/client-ip.ts";
+import { sshKnownHostsFile } from "./deploy-key.ts";
 import { createIdentityVerifier } from "./http/identity-verifier.ts";
 
 /** 工程模块的可替换件。不给就是真的；集成测试换进来（规格 P-10、P-20、P-22、G-31）。 */
@@ -97,6 +110,22 @@ export interface QueueOptions {
   wrapSessions?: (real: QueueSessions) => QueueSessions;
 }
 
+/** 服务器模块的可替换件（规格 RL-08、RL-09、RL-20、RL-21、RL-62 的验收缝）。不给就是真的；集成测试换桩。 */
+export interface ServersOptions {
+  /** 执行器：换成仓里的假执行器、会抛错的桩（规格 RL-20、RL-21）。 */
+  executor?: Executor;
+  /** 仓储：换成写入之后故意抛错的，验事件跟着回滚（规格 RL-62）。 */
+  repo?: ServersRepo;
+  /** 定时器：测试换成拨表就着的假队列，验活一轮不真等 180 秒（规格 RL-21）。 */
+  timers?: Timers;
+  /** 可见性判定：换成恒假、恒真的桩（规格 RL-08、RL-15 的验收）。 */
+  canSee?: ServersVisibility;
+  /** 「用户组在不在」的查询：换成恒假、恒真的桩（规格 RL-09、RL-16 的验收）。 */
+  groupExists?: ServersGroupExists;
+  /** 时长与上限的替换（就绪窗那一类的要求才拨，设计 06a「配置」）。 */
+  tuning?: TuningOverride;
+}
+
 export interface ComposeInput {
   db: Db;
   log: Logger;
@@ -127,6 +156,12 @@ export interface ComposeInput {
   sessions?: SessionsOptions;
   /** 队列模块的可替换件。不给就是真的。 */
   queue?: QueueOptions;
+  /** 配置项 DEPLOY_KEY_FILE：部署钥匙文件的位置。不给就是平台没有部署钥匙（规格 RL-14）。 */
+  deployKeyFile?: string | undefined;
+  /** 配置项 SERVERS_EXECUTOR：缺省 ssh（真实实现）；fake 是仓里的假执行器，只给端到端和手工走查用。 */
+  serversExecutor?: "ssh" | "fake";
+  /** 服务器模块的可替换件。不给就是真的。 */
+  servers?: ServersOptions;
 }
 
 export interface Composed {
@@ -137,6 +172,7 @@ export interface Composed {
   projects: ProjectsModule;
   sessions: SessionsModule;
   queue: QueueModule;
+  servers: ServersModule;
   /** 这一轮启动的编号，把这一轮的日志和事件串起来。 */
   bootId: string;
 }
@@ -248,6 +284,33 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
   await queue.service.reconcileAtBoot();
   queue.service.wake();
 
+  // 服务器模块对别的模块只问身份模块一件事：这个用户组在不在（设计 06a 的形状图）。
+  // 执行器从出口取（同 createGitRunner 的先例）：缺省是真实实现，起系统的 ssh，钥匙只认位置；
+  // 端到端和手工走查经配置 SERVERS_EXECUTOR=fake 换成仓里的假执行器（裁决第 4 题）。
+  // 2026-11-30 T-0049 接线。
+  const servers = createServersModule({
+    db: input.db,
+    eventLog,
+    groupExists: input.servers?.groupExists ?? identity.service.groupExists,
+    executor:
+      input.servers?.executor ??
+      (input.serversExecutor === "fake"
+        ? createFakeExecutor(clock).executor
+        : createSshExecutor({
+            keyFile: input.deployKeyFile,
+            knownHostsFile: sshKnownHostsFile(input.dataDir),
+          })),
+    timers: input.servers?.timers ?? createRealTimers(),
+    ...(input.servers?.canSee === undefined ? {} : { canSee: input.servers.canSee }),
+    ...(input.servers?.repo === undefined ? {} : { repo: input.servers.repo }),
+    ...(input.servers?.tuning === undefined ? {} : { tuning: input.servers.tuning }),
+    log: input.log,
+    ...clock,
+  });
+  // 启动的最后一步（设计 06a 的形状图）：看一眼有没有配了档案的服务器，有就约第一轮——
+  // 排在会话、队列的对账之后，听端口之前；约的是 180 秒之后的事，不拖启动。
+  await servers.service.startKeepalive();
+
   const { app } = createApp({
     log: input.log,
     modules: [
@@ -256,10 +319,11 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
       { name: projectsContract.name, bindings: projects.bindings },
       { name: sessionsContract.name, bindings: sessions.bindings },
       { name: queueContract.name, bindings: queue.bindings },
+      { name: serversContract.name, bindings: servers.bindings },
     ],
     verify: createIdentityVerifier(identity),
     publicOrigin: input.publicOrigin,
   });
 
-  return { app, eventLog, system, identity, projects, sessions, queue, bootId };
+  return { app, eventLog, system, identity, projects, sessions, queue, servers, bootId };
 }

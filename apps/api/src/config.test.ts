@@ -145,3 +145,35 @@ describe("助手清单与配额的缺省（规格 A-07、A-24、A-45；2026-11-2
     }
   });
 });
+
+describe("部署钥匙与执行器（规格 RL-14；设计 06a「配置」，2026-11-30 T-0049）", () => {
+  it("不配：没有部署钥匙，执行器是真实实现 ssh；配了就照配的来", () => {
+    const config = loadConfig({});
+    expect(config.DEPLOY_KEY_FILE).toBeUndefined();
+    expect(config.SERVERS_EXECUTOR).toBe("ssh");
+    expect(loadConfig({ SERVERS_EXECUTOR: "fake" }).SERVERS_EXECUTOR).toBe("fake");
+    expect(loadConfig({ DEPLOY_KEY_FILE: "/keys/deploy" }).DEPLOY_KEY_FILE).toBe("/keys/deploy");
+  });
+
+  it("钥匙的位置留空、只剩空白都按没配（同 PUBLIC_ORIGIN）；别的执行器名字启动即失败，并点名是哪一项", () => {
+    for (const value of ["", "   "]) {
+      expect(
+        loadConfig({ DEPLOY_KEY_FILE: value }).DEPLOY_KEY_FILE,
+        JSON.stringify(value),
+      ).toBeUndefined();
+    }
+    for (const value of ["", "Fake", "ssh2", "local"]) {
+      expect(() => loadConfig({ SERVERS_EXECUTOR: value }), value).toThrow(/SERVERS_EXECUTOR/);
+    }
+  });
+
+  it("生产环境取 fake 起不来，话里点名两项；生产和别处取 ssh、开发与测试取 fake 都可以", () => {
+    expect(() => loadConfig({ NODE_ENV: "production", SERVERS_EXECUTOR: "fake" })).toThrow(
+      /环境变量不合法：\nSERVERS_EXECUTOR: [^\n]*production[^\n]*fake/,
+    );
+    expect(loadConfig({ NODE_ENV: "production" }).SERVERS_EXECUTOR).toBe("ssh");
+    for (const env of ["development", "test"]) {
+      expect(loadConfig({ NODE_ENV: env, SERVERS_EXECUTOR: "fake" }).SERVERS_EXECUTOR).toBe("fake");
+    }
+  });
+});

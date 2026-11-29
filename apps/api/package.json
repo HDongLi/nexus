@@ -26,6 +26,7 @@
     "@nexus/identity": "workspace:*",
     "@nexus/projects": "workspace:*",
     "@nexus/queue": "workspace:*",
+    "@nexus/servers": "workspace:*",
     "@nexus/sessions": "workspace:*",
     "@nexus/system": "workspace:*",
     "drizzle-orm": "^0.45.4",

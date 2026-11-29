@@ -1,0 +1,173 @@
+import { createRealTimers, type TimerHandle, type Timers } from "@nexus/sessions";
+import {
+  ExecutorError,
+  type CommandResult,
+  type Connection,
+  type Executor,
+  type ExecutorFailure,
+} from "../executor.ts";
+
+/**
+ * 假执行器（设计 06a「假执行器」，2026-11-30）：集成测试和端到端用，从出口出门
+ * （组合根在端到端里要拿得到它，而应用层不许伸进模块的内部文件）。
+ *
+ * 记下收到的每一条命令；结局先看 script（一张「匹配加结局」的表，自上往下第一条对上的算数），
+ * 没命中走主机名约定——端到端靠它演「通」和「连不上」，登记时填什么主机名就演哪一种，不用另开接口：
+ *   unreachable. 开头  连不上        badkey. 开头  认不过钥匙
+ *   nohost. 开头      解析不出      hang. 开头    挂起，直到 timeoutMs 到（用注入的 timers 计时）
+ * 其余一律通，标准输出回一行固定的记号。标准错误是仿 OpenSSH 的英文固定串（分类靠认它们）。
+ * 失败一律拒绝成 ExecutorError，和真实实现同一个契约。
+ */
+
+export interface FakeCall {
+  host: string;
+  command: string[];
+  at: Date;
+}
+
+/** 一条脚本可以编排的结局。`fail` 是远端命令自己失败（退出码 1），标准错误的原文可编排。 */
+export type FakeOutcome =
+  | "ok"
+  | "auth_rejected"
+  | "host_unknown"
+  | "host_key_mismatch"
+  | "unreachable"
+  | "timeout"
+  | "hang"
+  | { kind: "fail"; stderr: string };
+
+export interface FakeScriptEntry {
+  host?: string;
+  commandIncludes?: string;
+  outcome: FakeOutcome;
+}
+
+export interface FakeExecutor {
+  executor: Executor;
+  /** 收到的每一条：主机、命令、时刻（取注入的时钟）。 */
+  calls: FakeCall[];
+  /** 一张表：自上往下，第一条对上的算数。测试往里推。 */
+  script: FakeScriptEntry[];
+}
+
+/** 通的时候标准输出回的那一行记号。 */
+export const FAKE_STDOUT = "nexus-fake-executor: ok\n";
+
+/** 仿 OpenSSH 的几句标准错误。 */
+export const FAKE_STDERR = {
+  unreachable: (target: Connection): string =>
+    `ssh: connect to host ${target.host} port ${String(target.port)}: Connection refused`,
+  authRejected: (target: Connection): string =>
+    `${target.user}@${target.host}: Permission denied (publickey).`,
+  hostUnknown: (target: Connection): string =>
+    `ssh: Could not resolve hostname ${target.host}: Name or service not known`,
+  hostKeyMismatch: "Host key verification failed.",
+  fail: "fake executor: the command failed",
+} as const;
+
+/** ssh 自己出错的退出码；远端命令自己失败是 1。 */
+const EXIT = { remote: 1, ssh: 255 } as const;
+
+function outcomeByHost(host: string): FakeOutcome {
+  if (host.startsWith("unreachable.")) return "unreachable";
+  if (host.startsWith("badkey.")) return "auth_rejected";
+  if (host.startsWith("nohost.")) return "host_unknown";
+  if (host.startsWith("hang.")) return "hang";
+  return "ok";
+}
+
+function pick(
+  script: readonly FakeScriptEntry[],
+  target: Connection,
+  command: readonly string[],
+): FakeOutcome {
+  const entry = script.find(
+    (item) =>
+      (item.host === undefined || item.host === target.host) &&
+      (item.commandIncludes === undefined || command.join(" ").includes(item.commandIncludes)),
+  );
+  return entry?.outcome ?? outcomeByHost(target.host);
+}
+
+const failure = (
+  kind: ExecutorFailure,
+  stderr: string,
+  exitCode: number | null,
+  command: readonly string[],
+): ExecutorError => new ExecutorError({ kind, stderr, exitCode, command });
+
+/** 一种结局对应的拒绝（ok、timeout、hang 不在此列）。 */
+function fakeFailure(
+  outcome: Exclude<FakeOutcome, "ok" | "timeout" | "hang">,
+  target: Connection,
+  command: readonly string[],
+): ExecutorError {
+  if (typeof outcome === "object")
+    return failure("remote_failed", outcome.stderr, EXIT.remote, command);
+  switch (outcome) {
+    case "auth_rejected":
+      return failure("auth_rejected", FAKE_STDERR.authRejected(target), EXIT.ssh, command);
+    case "host_unknown":
+      return failure("host_unknown", FAKE_STDERR.hostUnknown(target), EXIT.ssh, command);
+    case "host_key_mismatch":
+      return failure("host_key_mismatch", FAKE_STDERR.hostKeyMismatch, EXIT.ssh, command);
+    default:
+      return failure("unreachable", FAKE_STDERR.unreachable(target), EXIT.ssh, command);
+  }
+}
+
+/** 挂起：直到 timeoutMs 到按超时拒绝；中途被中止就按中止拒绝。用注入的 timers 计时，测试拨表就收。 */
+function hangUntilTimeout(
+  timers: Timers,
+  signal: AbortSignal | undefined,
+  timeoutMs: number,
+  command: readonly string[],
+): Promise<never> {
+  return new Promise<never>((_resolve, reject) => {
+    let handle: TimerHandle | undefined;
+    const onAbort = (): void => {
+      if (handle !== undefined) timers.clear(handle);
+      reject(failure("aborted", "", null, command));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    handle = timers.set(() => {
+      signal?.removeEventListener("abort", onAbort);
+      reject(failure("timed_out", "", null, command));
+    }, timeoutMs);
+  });
+}
+
+export function createFakeExecutor(
+  options: { now?: () => Date; timers?: Timers } = {},
+): FakeExecutor {
+  const calls: FakeCall[] = [];
+  const script: FakeScriptEntry[] = [];
+  const now = options.now ?? ((): Date => new Date());
+  const timers = options.timers ?? createRealTimers();
+
+  return {
+    calls,
+    script,
+    executor: {
+      // 假执行器恒真：它不需要部署钥匙。
+      configured: true,
+      run(target, command, runOptions): Promise<CommandResult> {
+        calls.push({ host: target.host, command: [...command], at: now() });
+        if (runOptions.signal?.aborted) {
+          return Promise.reject(failure("aborted", "", null, command));
+        }
+        const outcome = pick(script, target, command);
+        if (outcome === "ok") {
+          return Promise.resolve({ stdout: FAKE_STDOUT, stderr: "", exitCode: 0 });
+        }
+        if (outcome === "timeout") {
+          return Promise.reject(failure("timed_out", "", null, command));
+        }
+        if (outcome === "hang") {
+          return hangUntilTimeout(timers, runOptions.signal, runOptions.timeoutMs, command);
+        }
+        return Promise.reject(fakeFailure(outcome, target, command));
+      },
+    },
+  };
+}

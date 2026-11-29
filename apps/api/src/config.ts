@@ -72,6 +72,22 @@ const schema = z.object({
   CHAT_QUOTA: z.coerce.number().int().min(0).max(1000).default(3),
   /** 每工程在役沙盒的上限（规格 A-45，沿用旧值 2）。 */
   SANDBOX_QUOTA: z.coerce.number().int().min(0).max(1000).default(2),
+  /**
+   * 部署钥匙文件的位置（规格 RL-14，2026-11-30 随第 6 片进内核）。不给就是平台没有部署钥匙：
+   * 验证连接回 409 servers_unconfigured。给了就在启动时查文件在、读得到（deploy-key.ts）；
+   * 平台从头到尾不读它的内容，钥匙交给 ssh 自己用（设计 06a 裁决第 5 题）。钥匙必须不带口令。
+   * 留空、只剩空白都按没配（同 PUBLIC_ORIGIN）：可选项的空值意思是「不设」。
+   */
+  DEPLOY_KEY_FILE: z
+    .string()
+    .trim()
+    .optional()
+    .transform((value) => (value === "" ? undefined : value)),
+  /**
+   * 连服务器用哪一个执行器：缺省 ssh（真实实现，起系统的 ssh）；fake 是仓里的假执行器，
+   * 只给端到端和手工走查用——它对任何主机都演「通」，所以 NODE_ENV=production 时取它起不来（设计 06a 裁决第 4 题）。
+   */
+  SERVERS_EXECUTOR: z.enum(["ssh", "fake"]).default("ssh"),
 });
 
 /** 工程仓库根目录的缺省值：数据目录下的 projects（规格 P-23）。 */
@@ -114,6 +130,12 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     publicOrigin = parsePublicOrigin(parsed.data.PUBLIC_ORIGIN);
   } catch (err) {
     throw new Error(`环境变量不合法：\nPUBLIC_ORIGIN: ${(err as Error).message}`, { cause: err });
+  }
+  // 两项配置对不上，单看哪一项都合法，所以放在各项校验之后（设计 06a 裁决第 4 题）。
+  if (parsed.data.NODE_ENV === "production" && parsed.data.SERVERS_EXECUTOR === "fake") {
+    throw new Error(
+      "环境变量不合法：\nSERVERS_EXECUTOR: 生产环境（NODE_ENV=production）不能用假执行器 fake，只能是 ssh；fake 只给端到端和手工走查用",
+    );
   }
   return {
     ...parsed.data,

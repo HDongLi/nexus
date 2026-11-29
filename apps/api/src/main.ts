@@ -1,6 +1,7 @@
 import { pino, type Logger } from "pino";
 import { composeApp } from "./compose.ts";
 import { openDatabase } from "./database.ts";
+import { checkDeployKey } from "./deploy-key.ts";
 import { loadConfig } from "./config.ts";
 import { listenWithFallback, type Listening } from "./listen.ts";
 import { ensureProjectsRoot } from "./projects-root.ts";
@@ -24,6 +25,16 @@ async function main(): Promise<void> {
   // 工程仓库的根目录不在就建出来；建不出来就不往下走，原因由下面 main().catch 写到标准错误（规格 P-23）。
   await ensureProjectsRoot(config.PROJECTS_ROOT);
 
+  // 配了部署钥匙才查：文件在、读得到、用真执行器时 PATH 上有 ssh（设计 06a「配置」）。
+  // 没配不查：验证连接回 409 servers_unconfigured，平台照常起。排在连库之前，同上面那一步。
+  if (config.DEPLOY_KEY_FILE !== undefined) {
+    await checkDeployKey({
+      keyFile: config.DEPLOY_KEY_FILE,
+      dataDir: config.DATA_DIR,
+      realExecutor: config.SERVERS_EXECUTOR === "ssh",
+    });
+  }
+
   const database = await openDatabase(config);
   log.info({ database: database.kind }, "数据库就绪");
 
@@ -45,6 +56,8 @@ async function main(): Promise<void> {
     // 代理进程交回执要往哪打：优先对外地址；没配就是本机端口（端口有回落时以实际为准的误差可容忍，
     // 回执真正要紧的是凭据那一样——设计 04「配置」）。
     apiBase: config.PUBLIC_ORIGIN ?? `http://127.0.0.1:${String(config.PORT)}`,
+    ...(config.DEPLOY_KEY_FILE === undefined ? {} : { deployKeyFile: config.DEPLOY_KEY_FILE }),
+    serversExecutor: config.SERVERS_EXECUTOR,
   });
   const { server, port } = await listenWithFallback(
     composed.app,
@@ -58,8 +71,10 @@ async function main(): Promise<void> {
   );
 
   installShutdown(log, server, async () => {
+    // 服务器模块排最前（设计 06a 的平台关停）：清验活的定时器、中止在跑的那一轮，至多等 2 秒，不改任何服务器的状态。
     // 队列排在会话模块前（设计 05「派发器」）：在跑的那一拍可能正在调会话模块合入，先等它收手
     // （最多 10 秒，规格 Q-47），再收代理进程（请退、宽限、强杀），最后关库；状态和轨迹在库里，不怕（规格 A-64）。
+    await composed.servers.service.shutdown();
     await composed.queue.service.shutdown();
     await composed.sessions.service.shutdown();
     await database.close();

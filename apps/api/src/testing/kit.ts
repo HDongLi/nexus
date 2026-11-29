@@ -106,6 +106,12 @@ export async function boot(options: {
   sessions?: ComposeInput["sessions"];
   /** 队列模块的可替换件：仓储、定时器、时长与上限（规格 Q-45、Q-55 的验收缝）。 */
   queue?: ComposeInput["queue"];
+  /** 配置项 DEPLOY_KEY_FILE：部署钥匙文件的位置（规格 RL-14）。不给就是平台没有部署钥匙。 */
+  deployKeyFile?: string;
+  /** 配置项 SERVERS_EXECUTOR：集成测试直接给执行器，通常用不着它。 */
+  serversExecutor?: ComposeInput["serversExecutor"];
+  /** 服务器模块的可替换件：执行器、仓储、定时器、可见性判定、组在不在、时长与上限（规格 RL-08、RL-09、RL-21、RL-62 的验收缝）。 */
+  servers?: ComposeInput["servers"];
 }): Promise<TestApp> {
   const time = options.clock ?? clock();
   const memory = options.log ?? memoryLog();
@@ -127,6 +133,9 @@ export async function boot(options: {
     ...(options.projects === undefined ? {} : { projects: options.projects }),
     ...(options.sessions === undefined ? {} : { sessions: options.sessions }),
     ...(options.queue === undefined ? {} : { queue: options.queue }),
+    ...(options.deployKeyFile === undefined ? {} : { deployKeyFile: options.deployKeyFile }),
+    ...(options.serversExecutor === undefined ? {} : { serversExecutor: options.serversExecutor }),
+    ...(options.servers === undefined ? {} : { servers: options.servers }),
   });
   return { ...composed, clock: time, log: memory };
 }

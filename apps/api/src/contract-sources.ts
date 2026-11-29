@@ -1,6 +1,7 @@
 import { identityContract } from "@nexus/identity";
 import { queueContract } from "@nexus/queue";
 import { projectsContract } from "@nexus/projects";
+import { serversContract } from "@nexus/servers";
 import { sessionsContract } from "@nexus/sessions";
 import { systemContract } from "@nexus/system";
 import type { ApiInfo, ContractSource } from "./contract.ts";
@@ -15,6 +16,7 @@ export function contractSources(): ContractSource[] {
     projectsContract,
     sessionsContract,
     queueContract,
+    serversContract,
     docContract,
   ];
 }
