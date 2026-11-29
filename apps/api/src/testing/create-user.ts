@@ -14,8 +14,13 @@ import { boot, identityEvents, userRows } from "./kit.ts";
 
 /** apps/api 的目录：脚本约定在这里运行。 */
 export const API_DIR = join(import.meta.dirname, "../..");
-/** 每个用例都要起一两个真进程，测试进程这一边再开一次库也要一秒多。vitest 默认的 5 秒不够。 */
-export const SPAWNING = 60_000;
+/**
+ * 每个用例都要起一两个真进程，测试进程这一边再开一次库也要一秒多。vitest 默认的 5 秒不够。
+ * 120 秒（2026-11-29 第 4 片收口实弹）：单个建号子进程空载实测 4.25 秒（冷 node + 转译 + 库自举 +
+ * 迁移 + argon2）；起三个再加一次开库的用例（重名那条）空载约 17 秒，全套 39 文件并行自满载时
+ * 放大三四倍，60 秒的上限被撑破过（集成 236/237，单跑绿）。上限按工作量定，用例等的语义不变。
+ */
+export const SPAWNING = 120_000;
 export const PASSWORD = "first-admin-pw";
 
 export interface ScriptRun {

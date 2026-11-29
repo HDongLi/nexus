@@ -30,9 +30,9 @@ export const PASSWORD = "alice-password-1";
 
 /**
  * 本身就要起十几回真进程的用例的超时：单独跑也超过 vitest 默认的 5 秒，所以照建账号脚本的集成测试的办法（SPAWNING）
- * 显式给。别的用例用默认值。
+ * 显式给。别的用例用默认值。120 秒同 SPAWNING 的口径（2026-11-29，按满载工作量定）。
  */
-export const HEAVY = 60_000;
+export const HEAVY = 120_000;
 
 /** 装好的应用加三个已经登录的账号。 */
 export interface Troupe {
