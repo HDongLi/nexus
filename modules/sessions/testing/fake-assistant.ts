@@ -15,7 +15,9 @@
  *
  * 任务模式给队列（第 5 片）的集成测试与端到端用，缺省关着——第 4 片的测试环境里没有这个变量，行为逐字不变。
  * 开着的时候消息里带暗号才照办，不带照旧回声：端到端全程只有一个助手配置，主会话里人和代理的对话靠这个照旧回声。
- *   FAKE_COMMIT    在工作目录里写一个文件并提交一次（身份显式给、不签名：代理的环境里没有开发机的 git 配置可依赖）
+ *   FAKE_COMMIT    在工作目录里写一个文件并提交一次（身份显式给、不签名：代理的环境里没有开发机的 git 配置可依赖）。
+ *                   文件同名同内容、git 没东西可提交时（上一次的提交已经合入默认分支）退一步交一个空提交，回执照旧
+ *                   （2026-11-30 T-0042；旧版这时交 failed，一个工程只经得起一条提交任务）
  *   FAKE_BLOCKED   交 blocked 回执；再带 FAKE_ASK 就加一个 ask（要人裁决的事）
  *   FAKE_FAILED    交 failed 回执
  *   FAKE_ASK       给 blocked 回执加一个 ask；单独出现也算暗号，交一份不带 ask 的 done（「只交 done 不提交」的场景）
@@ -85,7 +87,28 @@ function taskSignalOf(text: string): TaskSignal | undefined {
 /** 受阻时要人裁决的那一件事：标题、不少于两个选项、键（规格 A-61 的形状）。 */
 const ASK = { key: "next", title: "下一步怎么走", options: ["按原计划继续", "换个思路重来"] };
 
-/** 在工作目录里写一个文件并提交一次。失败抛错（调用方把回执交成 failed，原因写 stderr）。 */
+/**
+ * git 说「没有东西可提交」的那句话在 stdout（stderr 是空的），各版本、各情形的措辞有出入，三种都认。
+ * 2026-11-30（T-0042，第 5 片审查移交项 3）。
+ */
+const NOTHING_TO_COMMIT = /nothing to commit|nothing added to commit|no changes added to commit/;
+
+function saysNothingToCommit(err: unknown): boolean {
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    "stdout" in err &&
+    typeof err.stdout === "string" &&
+    NOTHING_TO_COMMIT.test(err.stdout)
+  );
+}
+
+/**
+ * 在工作目录里写一个文件并提交一次。失败抛错（调用方把回执交成 failed，原因写 stderr）。
+ * 文件名和内容不随工程变（计数每个进程从 1 起）：上一次的提交已经合入默认分支之后再写，就是同名同内容、
+ * git 没东西可提交。这时退一步交一个空提交（2026-11-30，T-0042）：分支上有提交可合、回执照旧；
+ * 空提交永远不撞 add/add 冲突——「内容加标记」那个办法在同一个基线上两个沙盒各提交一次时第二次合入会撞。
+ */
 async function commitOnce(): Promise<string> {
   commits += 1;
   const name = `fake-commit-${String(commits)}.txt`;
@@ -98,15 +121,24 @@ async function commitOnce(): Promise<string> {
     "-c",
     "commit.gpgsign=false",
   ];
+  const message = `fake assistant: ${name}`;
   await git([...identity, "add", "-A"]);
-  await git([...identity, "commit", "-q", "-m", `fake assistant: ${name}`]);
+  try {
+    await git([...identity, "commit", "-q", "-m", message]);
+  } catch (err) {
+    // 别的失败照旧抛。
+    if (!saysNothingToCommit(err)) throw err;
+    process.stderr.write(`fake-assistant: 没东西可提交，交了一个空提交：${name}\n`);
+    await git([...identity, "commit", "-q", "--allow-empty", "-m", message]);
+  }
   return name;
 }
 
 function git(args: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
-    execFile("git", args, { cwd: process.cwd(), windowsHide: true }, (err, _stdout, stderr) => {
-      if (err) reject(new Error((stderr || err.message).trim()));
+    execFile("git", args, { cwd: process.cwd(), windowsHide: true }, (err, stdout, stderr) => {
+      // 带上 stdout：调用方认「没东西可提交」要读它。report 永远不放这段（见 runTask）。
+      if (err) reject(Object.assign(new Error((stderr || err.message).trim()), { stdout }));
       else resolve();
     });
   });

@@ -206,6 +206,53 @@ describe("任务模式：带暗号才照办", () => {
     });
     expect(await aheadOf(p, "tk-both")).toBe(1);
   }, 60_000);
+
+  it("同一个工程里上一条提交任务合入之后，再带 FAKE_COMMIT：文件同名同内容，没东西可提交就交一个空提交，仍是 done，合入走得通（移交项 3）", async () => {
+    const p = await newProject(h, "task-again");
+    const bare = barePath(h, p.projectId);
+    const rev = async (what: string): Promise<string> =>
+      (await git(["rev-parse", what], bare)).trim();
+    // 第一条：提交 fake-commit-1.txt，合入——默认分支上从此有这个文件。
+    const first = await task(p, "tk-again-1");
+    await send(first, "FAKE_COMMIT 第一次");
+    await waitReceipts(first.sessionId, 1);
+    await waitTurnEnds(first);
+    expect(
+      (await app.sessions.service.mergeSandbox(platformCaller(), p.projectId, first.id, undefined))
+        .kind,
+    ).toBe("ok");
+    const mainAfterFirst = await rev("refs/heads/main");
+
+    // 第二条：从新的默认分支切出，假助手再写一遍 fake-commit-1.txt——同名同内容，git 没东西可提交。
+    const second = await task(p, "tk-again-2");
+    await send(second, "FAKE_COMMIT 第二次");
+    await waitReceipts(second.sessionId, 1);
+    const [receipt] = await receiptRowsOf(db(), second.sessionId);
+    expect(receipt, "没东西可提交不是失败：退一步交空提交，回执照旧").toMatchObject({
+      status: "done",
+      asks: [],
+      report: "已提交 fake-commit-1.txt。任务做完。",
+    });
+    // 分支上有提交：只比主线多一个空提交（树和主线的一模一样），工作树干净。
+    const tip = await rev("refs/heads/nexus-task/tk-again-2");
+    expect(await aheadOf(p, "tk-again-2")).toBe(1);
+    expect(await rev(`${tip}^{tree}`)).toBe(await rev(`${mainAfterFirst}^{tree}`));
+    expect(await git(["status", "--porcelain"], sandboxDirOf(h, p.projectId, "tk-again-2"))).toBe(
+      "",
+    );
+    await waitTurnEnds(second);
+
+    // 合入走得通（合入协议 merge.ts 没改）：前置检查数的提交里有它，临时树里 --no-ff 合出一条合并提交，
+    // 它的第二父就是任务分支的那个空提交（别在标题里找：本机是 Windows、CI 是 Linux，见 AGENTS.md）。
+    expect(
+      (await app.sessions.service.mergeSandbox(platformCaller(), p.projectId, second.id, undefined))
+        .kind,
+    ).toBe("ok");
+    const parents = (await git(["log", "-1", "--format=%P", "refs/heads/main"], bare))
+      .trim()
+      .split(" ");
+    expect(parents).toEqual([mainAfterFirst, tip]);
+  }, 120_000);
 });
 
 describe("任务模式：不带暗号照旧回声，缺省不开", () => {

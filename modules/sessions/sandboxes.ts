@@ -227,9 +227,50 @@ async function cleanupBranchAndWorktree(
 }
 
 /**
- * 废弃（A-57、A-58）：工程锁 → 已废弃的直接 200（幂等）→ 先强杀会话进程（5 秒封顶，防代理往被摘的
- * 目录里写）→ 强制闸（未合入提交数从裸仓数，目录不在也查——旧系统跳过检查是个洞）→ 摘树、删分支
- * → 事务记 discarded_at + 发 sandbox.discarded。git 在事务前：摘了的树无法复活，失败就停在那里。
+ * 强制闸的清点（A-58）：未合入的提交数从裸仓数（分支在不在工作树都一样——旧系统目录不在就跳过检查是个洞）；
+ * 工作树里有没有没提交的改动（目录不在就没有）。废弃在强杀前后各数一遍，两遍同这一个函数。
+ */
+async function countUnmerged(
+  ctx: SessionsContext,
+  projectId: string,
+  row: SandboxRow,
+): Promise<{ commits: number; dirty: boolean }> {
+  let commits = 0;
+  try {
+    const { stdout } = await ctx.deps.git.run(
+      ["rev-list", "--count", `refs/heads/${DEFAULT_BRANCH}..refs/heads/${row.branch}`],
+      ctx.deps.projectRepoPath(projectId),
+    );
+    commits = Number(stdout.trim()) || 0;
+  } catch {
+    commits = 0; // 分支已经不在了：没有未合入的提交可数。
+  }
+  let dirty = false;
+  const dir = sandboxWorktreeDir(ctx.deps.projectsRoot, projectId, row.task);
+  if (await dirExists(dir)) {
+    try {
+      const { stdout } = await ctx.deps.git.run(["status", "--porcelain"], dir);
+      dirty = stdout.trim() !== "";
+    } catch {
+      dirty = true; // 数不出来按有改动算：宁可贵一手 force，不可悄悄吞掉别人的工作。
+    }
+  }
+  return { commits, dirty };
+}
+
+/**
+ * 废弃（A-57、A-58）：工程锁 → 已废弃的直接 200（幂等）→ **先判闸 → 再强杀 → 杀完再数一遍** →
+ * 摘树、删分支 → 事务记 discarded_at + 发 sandbox.discarded。git 在事务前：摘了的树无法复活，失败就停在那里。
+ *
+ * 2026-11-30 改次序（第 5 片审查 D-05）：被强制闸拦下的废弃不留副作用。
+ * - **先判闸**：有未合入提交或未提交改动、又没点强制，直接回 unmerged——会话进程、沙盒、分支一动不动。
+ *   旧次序是先强杀再查闸：人只是点了「废弃」并被拦下、并没打算强制，代理却已经死了，在跑的任务被拍成「会话被停掉了」。
+ * - **再强杀**（设计 04 裁决 3：终点动作不留宽限，当场强杀、5 秒封顶）。强杀仍在摘树之前，裁决要防的
+ *   「代理往正在被摘的目录里写」不破。
+ * - **杀完再数一遍，以这一遍为准**（事件里的 unmergedCommits、回 unmerged 时的数）：强杀前那一瞬间代理恰好又提交了
+ *   或改了东西、而人没点强制，这时不摘树、不删分支，照旧回 unmerged（会话已经停了，东西都在）。
+ *   点了强制的跳过第一遍（它的结果不被用），强杀后那一遍只为写事件。
+ * - 队列那头同一条规矩：队列收场处置沙盒从不带强制（规格 Q-36），「有东西的留给人」的那些从此不再被停掉会话。
  *
  * 2026-11-29 第 5 片加盖：收 Actor。平台调用方废弃的（队列收场、死工位回收）停会话的原因照旧是 platform，
  * 事件不带 actorId。队列永不带强制：这里的强制闸就是「有没有东西可看」的判据（设计 05「模块边界」）。
@@ -249,9 +290,18 @@ export async function discardSandbox(
   if (row === undefined || row.projectId !== projectId) return { kind: "not_found" };
   return locks.run(projectId, async () => {
     // 幂等（A-57 的另一头：废弃之后名字可以再用，重复的废弃不算错）。
-    if (row.discardedAt !== null) return { kind: "ok" };
+    if (row.discardedAt !== null) return { kind: "ok" as const };
 
-    // 先强杀（设计 04 裁决 3：终点动作不留宽限，当场强杀、5 秒封顶）。
+    // ① 先判闸（A-58）：有东西可看又没点强制，什么都还没动，直接回。
+    const forced = input.force === true;
+    if (!forced) {
+      const before = await countUnmerged(ctx, projectId, row);
+      if (before.commits > 0 || before.dirty) {
+        return { kind: "unmerged" as const, commits: before.commits, dirty: before.dirty };
+      }
+    }
+
+    // ② 再强杀（设计 04 裁决 3：终点动作不留宽限，当场强杀、5 秒封顶）。
     const live = supervisor.requestStop({
       sessionId: row.sessionId,
       reason: "platform",
@@ -276,32 +326,17 @@ export async function discardSandbox(
       });
     }
 
-    // 强制闸（A-58）：未合入的提交数从裸仓数（分支在不在工作树都一样）；目录不在就没有未提交改动。
-    let unmerged = 0;
-    let dirty = false;
-    const repoPath = ctx.deps.projectRepoPath(projectId);
-    try {
-      const { stdout } = await ctx.deps.git.run(
-        ["rev-list", "--count", `refs/heads/${DEFAULT_BRANCH}..refs/heads/${row.branch}`],
-        repoPath,
+    // ③ 杀完再数一遍，以这一遍为准：强杀前那一瞬间代理恰好留下了东西、人又没点强制——不摘树、不删分支。
+    const after = await countUnmerged(ctx, projectId, row);
+    if (!forced && (after.commits > 0 || after.dirty)) {
+      ctx.deps.log.info?.(
+        { sandboxId: row.id, requestId: traceId, commits: after.commits, dirty: after.dirty },
+        "废弃时强杀之后清点出东西，没点强制：不摘树、不删分支，回 unmerged",
       );
-      unmerged = Number(stdout.trim()) || 0;
-    } catch {
-      unmerged = 0; // 分支已经不在了：没有未合入的提交可数。
-    }
-    const dir = sandboxWorktreeDir(ctx.deps.projectsRoot, projectId, row.task);
-    if (await dirExists(dir)) {
-      try {
-        const { stdout } = await ctx.deps.git.run(["status", "--porcelain"], dir);
-        dirty = stdout.trim() !== "";
-      } catch {
-        dirty = true; // 数不出来按有改动算：宁可贵一手 force，不可悄悄吞掉别人的工作。
-      }
-    }
-    if ((unmerged > 0 || dirty) && input.force !== true) {
-      return { kind: "unmerged" as const, commits: unmerged, dirty };
+      return { kind: "unmerged" as const, commits: after.commits, dirty: after.dirty };
     }
 
+    // ④ 摘树、删分支、记账、发事件。
     await cleanupBranchAndWorktree(ctx, projectId, row.task, row.branch);
     await ctx.deps.db.transaction(async (tx) => {
       await ctx.deps.repo.updateSandbox(tx, row.id, { discardedAt: ctx.now() });
@@ -313,8 +348,8 @@ export async function discardSandbox(
           sandboxId: row.id,
           projectId,
           task: row.task,
-          unmergedCommits: unmerged,
-          forced: input.force === true,
+          unmergedCommits: after.commits,
+          forced,
           ...actorIdField(operatorOf(actor)),
         },
         traceId,

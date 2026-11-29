@@ -8,10 +8,11 @@
 | 2026-11-29 | 随开发面重置第 4 片（T-0028）填实：三种会话（主会话、聊天位）的一生、NDJSON 代理进程的监管、发消息与轨迹、附件、完工回执、凭据、安检检查点、启动对账与关停钩子。以 [规格](../../docs/spec/ai-sessions.md) 为准，落在哪见 [设计 04](../../docs/changes/2026-11-26-dev-face/design-04-ai-sessions.md) |
 | 2026-11-29 | 随 T-0029 填实：任务沙盒的建（配额、幂等、续挂）、清单（状态现算九态）、合入协议七步（临时树备料 + update-ref CAS 落锤 + 记账失败反向拨回）、冲突派单、废弃（强杀 + 强制闸）、清残对账。沙盒四条路由、`0005` 迁移、`sessions.sandbox.*` 四事件 |
 | 2026-11-29 | 随第 5 片加盖（T-0033 设计定下，T-0034 落地）：出口加没有账号的调用方（`platformCaller`、`isPlatform`，住在 `actor.ts`）、两条只读查询（`sandboxSnapshot`、`sessionReceipts`，住在 `snapshot.ts`）、`sandboxes` 的表定义和一列 `merged_by_id`（迁移 `0006`）；六个用例的调用方放宽成 `Actor`，七个事件的 `actorId` 放宽成可省、`started` 的 `cause` 加 `queue`；假助手加任务模式；沙盒面的 SQL 拆到 `repo-sandboxes.ts`。全部只增不改，逐条见文末「第 5 片为队列加的几样」。见 [设计 05](../../docs/changes/2026-11-26-dev-face/design-05-queue.md) |
+| 2026-11-30 | 随 T-0042 改两处（第 5 片审查 [D-05、移交项 3](../../docs/changes/2026-11-26-dev-face/review-05-queue.md)）：废弃的次序改成「先判闸、再强杀、杀完再数一遍」，被强制闸拦下的废弃不留副作用（队列那头的后果一并记着）；假助手的 `FAKE_COMMIT` 没东西可提交时退一步交空提交。逐条见「规格没写到、实现时定下的」和文末第 9 条 |
 
 ## 职责
 
-管「人跟代理的一问一答」：会话（主会话每工程一个、聊天位按名字一个）的一生——建、启动、停、打断、重置；每个会话一个代理子进程的拉起、监管、收尾；对话轨迹的落库与读；附件的流式上传与到期清扫；代理交回来的完工回执。凭据（32 字节、库只存散列）在这里铸、随进程结束作废；出进两方向的安检检查点在这里调用（检查件本身是构造参数，第 8 片换模型层时换构造参数）。任务沙盒也在这里：按任务名开一棵 `.sandboxes/` 下的工作树和它自己的会话（代理站在树里干活），合入协议把任务分支并回默认分支（临时树备料、CAS 落锤、失败反向拨回），废弃先强杀再摘树，废弃之后名字可以再用。
+管「人跟代理的一问一答」：会话（主会话每工程一个、聊天位按名字一个）的一生——建、启动、停、打断、重置；每个会话一个代理子进程的拉起、监管、收尾；对话轨迹的落库与读；附件的流式上传与到期清扫；代理交回来的完工回执。凭据（32 字节、库只存散列）在这里铸、随进程结束作废；出进两方向的安检检查点在这里调用（检查件本身是构造参数，第 8 片换模型层时换构造参数）。任务沙盒也在这里：按任务名开一棵 `.sandboxes/` 下的工作树和它自己的会话（代理站在树里干活），合入协议把任务分支并回默认分支（临时树备料、CAS 落锤、失败反向拨回），废弃先判强制闸、再强杀、杀完再数一遍才摘树（被拦下的废弃什么都不动），废弃之后名字可以再用。
 
 对工程模块的依赖只有三个只读出口（组合根接线）：`projectRepoPath`（裸仓库在哪）、`canSeeProject`（调用者看不看得见）、`slugOf`（短名）。代理进程是平台的孩子：请求触发、有登记可查、关停钩子逐个收掉；唯一常驻的是附件清扫的一个 `unref` 定时器。git 全走工程模块出口的 `createGitRunner`（异步带超时、不读用户配置、身份显式给）。
 
@@ -33,7 +34,7 @@
   | `saveAttachment/cleanupAttachments` | 流式收附件（边读边拒）、清过期的 |
   | `createReceipt/listReceipts` | 交回执（凭据验归属）、读回执（游标 + 可见性） |
   | `createSandbox/listSandboxes` | 建沙盒（配额前置查、幂等回 200、续挂）、清单（状态现算九态） |
-  | `mergeSandbox/discardSandbox` | 合入协议七步（冲突派单、CAS 落锤、反向拨回）、废弃（强杀、强制闸、幂等） |
+  | `mergeSandbox/discardSandbox` | 合入协议七步（冲突派单、CAS 落锤、反向拨回）、废弃（先判闸、再强杀、杀完再数、幂等；被拦下的什么都不动） |
   | `sandboxSnapshot/sessionReceipts` | 两条只读查询（2026-11-29 第 5 片加盖，规格 Q-51）：一个沙盒和它会话的当前状态（记账行加状态、工作态、最后一条人话、最后一条代理条目的序号、最大回执序号）；一个会话某个序号之后的回执。只读库、不跑 git、不判可见性、不挂路由 |
   | `subscribeStream` | SSE：先补 `after` 之后的，再订阅新的 |
   | `reconcileAtBoot` | 启动对账：starting/running 一律置 stopped（platform_restart）+ 系统条目 + 删凭据 + 未送达说明；沙盒半边跑 `worktree prune`、删空目录、端掉 `.merge` 残留 |
@@ -111,7 +112,7 @@
 | `sessions.sandbox.created` | 沙盒建成（与沙盒行、沙盒会话同一事务） | `sandboxId`、`projectId`、`task`、`branch`、`baseCommit`、`actorId`（平台自己建的不带） |
 | `sessions.sandbox.merged` | 落锤记账的事务里 | `sandboxId`、`projectId`、`task`、`mergeCommit`、`commits`、`actorId`（平台合的不带） |
 | `sessions.sandbox.conflicted` | 冲突记账的事务里（派单在前，结果进 `resolveDispatched`） | `sandboxId`、`projectId`、`task`、`commits`、`actorId`（平台合的不带）、`resolveDispatched` |
-| `sessions.sandbox.discarded` | 废弃记账的事务里（git 摘树在前） | `sandboxId`、`projectId`、`task`、`unmergedCommits`、`forced`、`actorId`（平台废弃的不带） |
+| `sessions.sandbox.discarded` | 废弃记账的事务里（git 摘树在前） | `sandboxId`、`projectId`、`task`、`unmergedCommits`（以强杀之后那一遍清点为准，2026-11-30）、`forced`、`actorId`（平台废弃的不带） |
 | `sessions.receipt.recorded` | 回执落库（与写入同事务） | `receiptSeq`、`sessionId`、`projectId`、`sandboxId`、`audience`、`status`、`asksCount`、`emitsCount` |
 
 订阅：无（SSE 流是模块内的订阅，不是事件日志的）。
@@ -175,8 +176,14 @@
 - **合入收回时 status 数不出来按脏算**：宁可多留一棵树等人废弃，不可吞掉别人的工作（A-54 的脏树不摘不删）。
 - **冲突派单不走安检**：指令是模块里的一段常量，没有凭据；拦了它冲突就永远解不了。指令以 user 条目落轨迹（senderId 空）、不另发 `message.sent`（沙盒的 conflicted 事件已记 `resolveDispatched`）。
 - **冲突先派单后记账**：事件的 `resolveDispatched` 要写派单结果，只能先派。派单的拉起与发消息自动拉起走同一条 `launchPreparedSession`（cause=sandbox_conflict）。
-- **废弃的强制闸从裸仓数提交**（rev-list 不需要工作树）：目录已不在时规矩不变（A-58 钉死的旧洞）；status 数不出来按有改动算。
+- **废弃的强制闸从裸仓数提交**（rev-list 不需要工作树）：目录已不在时规矩不变（A-58 钉死的旧洞）；status 数不出来按有改动算。清点是 `sandboxes.ts` 的 `countUnmerged`，强杀前后各跑一遍、同一个函数。
 - **废弃的 git 在事务前**（设计 04 的次序）：摘了的树无法复活；事务失败就是树没了、记录还在——清单显 missing，可以再废弃一次（幂等）收场。
+- **废弃先判闸、再强杀、杀完再数一遍**（2026-11-30 改，T-0042，第 5 片审查 D-05）。设计 04「废弃」一节写的是先强杀再查闸，这里偏离它；规格 A-57（先结束会话再摘树）、A-58（有东西必须带强制）的字面都不破，裁决 3 要防的「代理往正在被摘的目录里写」也不破：
+  - **被拦下的废弃不留副作用**。没点强制时先清点：有未合入提交或未提交改动就直接回 `unmerged`——会话进程、沙盒、树、分支、记录、事件一样都没动。审查的现场是人点了「废弃」被拦下、并没打算强制，代理却已经被杀，在跑的任务下一拍转等人。用例从启动器那侧（退出回调没触发）和库里（快照的会话是 running）两头钉着：`sessions-sandbox-discard-gate.integration.test.ts`。
+  - 点了强制或清点干净才强杀：当场强杀、`DISCARD_KILL_MS` 5 秒封顶，仍在摘树之前。点了强制的跳过第一遍清点（它的结果不被用）。
+  - **强杀之后以那一遍清点为准**：`sandbox.discarded` 的 `unmergedCommits` 用它；没点强制、而代理恰好在强杀前那一瞬间提交了或改了东西，这时不摘树、不删分支，照旧回 `unmerged`（数是这一遍的）——会话已经停了，东西都在，人看一眼再决定要不要强制。
+  - 代价：闸干净的那一路多两回 git（强杀前的 `rev-list` 和 `status`），量在「实测」里；点了强制的那一路调用数不变。
+  - **队列那头的后果**（队列模块一行没改，这里申报）：队列收场处置沙盒从不带强制（规格 Q-36，`modules/queue/dispose.ts`）——「有东西的留给人」的那些从此**不再被停掉会话**，以前会被杀；队列照旧记处置完毕、任务上留着沙盒编号。零提交又干净的那一路不变（清点干净 → 强杀 → 摘树）。`modules/queue/dispose.ts` 的头注和设计 05「收场时沙盒怎么处置」一句里的「它先强杀会话再查强制闸」从此不准，归队列那边改。
 - **合入的收回段收不干净不算失败**：请求 200 已落，工作树摘不掉、分支删不掉只进日志；脏树是唯一正常的不摘不删分支。
 - **沙盒会话的启动闸**（A-54）：已合入或废弃的，`start` 回 409 `sessions_sandbox_closed`（重置也救不回来）；发消息自动拉起同样拉不起，消息按「没送达」记轨迹。
 - **沙盒会话可以像普通会话一样发消息**（A-23 同一条路）：cwd 是任务工作树——代理干活就在树里，提交由它自己 `git`（不推送）。
@@ -185,7 +192,7 @@
   - 建沙盒以平台调用方建时，`createdById` 一律是空（带不带 `behalfOf` 都是，规格 Q-19）；事件与拉起链上的操作者才是 `behalfOf`。两者不是同一个，所以 `insertSessionInTx` 多一个可选的操作者参数，缺省是创建人——人调的路径不变。
   - 发消息以平台调用方发时，条目的 `senderId` 和 `message.sent`、`message.redacted` 两个事件的 `actorId` 都是 `behalfOf`，没有就是空与缺键；拉起的操作者同样是 `behalfOf`。
   - 快照的读法：`lastHumanEntry` 是 kind 为 `user` 且 `senderId` 非空的最后一条（冲突派单的指令也是 user 条目，但不是人发的）；`lastAgentEntrySeq` 只数 assistant、thinking、tool_call、tool_result（系统条目不算代理的）；`lastReceiptSeq` 取这个会话最大的回执序号。`receipts` 表没有按会话的索引（回执量小，先不加）。
-  - 假助手任务模式的几处定法：四个暗号任一出现才算任务指令，都不出现照旧回声；`FAKE_BLOCKED` 优先于 `FAKE_FAILED`；`FAKE_COMMIT` 可以和别的同带（先提交，再交那份回执——规格 Q-26「提交一次并交 failed」的形状）；`FAKE_ASK` 单独出现交一份不带 ask 的 done；提交没成交 `failed`，report 是固定的话，git 的报错只写 stderr（报错常带工作树的路径，不进轨迹）；回执在 `turn_end` 之后交（平台的「不在处理中」判在合入之前，Q-23）；`audience` 不给，落 user。
+  - 假助手任务模式的几处定法：四个暗号任一出现才算任务指令，都不出现照旧回声；`FAKE_BLOCKED` 优先于 `FAKE_FAILED`；`FAKE_COMMIT` 可以和别的同带（先提交，再交那份回执——规格 Q-26「提交一次并交 failed」的形状）；`FAKE_ASK` 单独出现交一份不带 ask 的 done；提交时 git 报没东西可提交（文件同名同内容：计数每个进程从 1 起，上一次的提交已经合入默认分支）就退一步用 `--allow-empty` 交一个空提交、仍交 `done`，回执照旧（2026-11-30，T-0042，第 5 片审查移交项 3；空提交永远不撞 add/add 冲突——「内容加标记」会让同一个基线上两个沙盒的第二次合入撞冲突；那句话在 git 的 stdout 上，所以 `git()` 把 stdout 带进失败里）；别的提交失败才交 `failed`，report 是固定的话，git 的报错只写 stderr（报错常带工作树的路径，不进轨迹）；回执在 `turn_end` 之后交（平台的「不在处理中」判在合入之前，Q-23）；`audience` 不给，落 user。
 - **模块自己的错误码**：`sessions_message_blocked`（进与出共用）、`sessions_bad_credential` 等，全表在 `codes.ts`。
 - **A-10 的并发半边没有自动化护栏**（2026-11-29，审查 D-06）：主会话恰一的库级唯一索引在进程内的库上打不出红——把 `0004_sessions.sql` 里 `sessions_project_main_unique` 的 UNIQUE 拆掉，「并发取主会话只多一条」仍绿（进程内库把两个请求串行化了，应用层预检盖住串行情形），`migrate:check` 也不红（它只重放 SQL，不比对 schema.ts 与 SQL 的漂移）。真并发交错的那半边照规格「未确定」挂账，等真多进程/真 PG 那天再补护栏。
 - **A-38 的「1 秒」只有人肉证据**（2026-11-29，审查 D-07）：e2e 断言的是出现（`toHaveCount`）不是时刻差，集成 perf 量的是服务器段（稳态发消息 p95 23ms），页面渲染段没有量——走查亲手量到整段 853ms，量级无碍，但「发送→自己的话出现→回话出现 ≤1 秒」这条时限目前没有自动断言钉着。
@@ -206,6 +213,8 @@ T-0029 沙盒预算实测（2026-11-29，同一台开发机单独跑 `sessions-s
 - **废弃** 8 次：189–206 毫秒，**p95 206** / 中位 198——预算 ≤ 2 秒，过。
 - **合入** 5 次：536–581 毫秒，**p95 581** / 中位 555——预算 ≤ 2 秒，过。成本大头是临时树 `worktree add --detach` + `merge --no-ff` 两回子进程。
 - 同日全套集成并行在跑时（perf 测试自报 CPU 99%）又量到过：建 646–859 / 废弃 434–735 / 合入 1559–2322 毫秒——合入在满载下会贴预算线，看量级结论不变：子进程回数是成本主体，机器闲时余量 3 倍以上。
+
+T-0042 改了废弃的次序之后（2026-11-30，同一台开发机单独跑 `sessions-sandbox-discard.integration.test.ts`，跑前负载探针 max=14、空闲 6.9 GB）：**废弃** 8 次 247–287 毫秒，**p95 287** / 中位 256——比上面 T-0029 的 189–206 多 50 到 80 毫秒，就是闸干净的那一路在强杀前多出的两回 git（`rev-list`、`status`）；预算 ≤ 2 秒，余量仍在 6 倍以上。同一轮建沙盒 244–258 毫秒、合入 514–564 毫秒，和上次同量级。
 
 ## 不做什么
 
@@ -246,6 +255,6 @@ T-0029 沙盒预算实测（2026-11-29，同一台开发机单独跑 `sessions-s
    - `receiptsAfter` 的 `filters` 加一个可选的 `sessionId`，不传就是原行为。
 7. **`sandboxes` 加一列 `merged_by_id`**（可空 uuid；`schema.ts` 一行，迁移 `apps/api/drizzle/0006_sandboxes_merged_by.sql`）：合入记账的事务里写合入的人，人合的是本人，平台合的是 `null`。清单接口的 `Sandbox` 十五键不变。
 8. **出口加表定义**（`index.ts`）：`export { sandboxes } from "./schema.ts"`，队列的外键引用它（ADR 0006 决定 1）；再导出第 1、6 条的类型与函数（`PLATFORM`、`platformCaller`、`isPlatform`、`Actor`、`PlatformCaller`、`LaunchCause`、`SandboxSnapshot`、`sandboxSnapshot`、`sessionReceipts`）。
-9. **假助手的任务模式**（`testing/fake-assistant.ts`）：`FAKE_TASK_MODE=1` 时，消息里带暗号才照办、不带照旧回声——`FAKE_COMMIT` 在工作目录里写一个文件并提交一次（身份显式给、不签名）；`FAKE_BLOCKED` 交 `blocked` 回执（再带 `FAKE_ASK` 加一个 ask）；`FAKE_FAILED` 交 `failed` 回执；都不是 blocked 也不是 failed 就交 `done`。回执照平台的说明交：POST 到它环境里 `NEXUS_API_BASE` 的 `/api/v1/receipts`，带 `NEXUS_SESSION_CREDENTIAL`，在一轮结束（`turn_end`）之后。缺省关着，第 4 片的测试行为逐字不变。几个暗号的组合与优先级见上面「规格没写到、实现时定下的」。集成测试里代理真交回执靠一座回环桥（`apps/api/src/testing/queue.ts`：`node:http` 起在回环的系统分配端口上，转给 `app.request()`）。
+9. **假助手的任务模式**（`testing/fake-assistant.ts`）：`FAKE_TASK_MODE=1` 时，消息里带暗号才照办、不带照旧回声——`FAKE_COMMIT` 在工作目录里写一个文件并提交一次（身份显式给、不签名；2026-11-30 T-0042：git 没东西可提交时退一步交一个空提交，仍交 `done`——同一个工程里第二条提交任务从此能完成并合入，分支只比默认分支多一个空提交）；`FAKE_BLOCKED` 交 `blocked` 回执（再带 `FAKE_ASK` 加一个 ask）；`FAKE_FAILED` 交 `failed` 回执；都不是 blocked 也不是 failed 就交 `done`。回执照平台的说明交：POST 到它环境里 `NEXUS_API_BASE` 的 `/api/v1/receipts`，带 `NEXUS_SESSION_CREDENTIAL`，在一轮结束（`turn_end`）之后。缺省关着，第 4 片的测试行为逐字不变。几个暗号的组合与优先级见上面「规格没写到、实现时定下的」。集成测试里代理真交回执靠一座回环桥（`apps/api/src/testing/queue.ts`：`node:http` 起在回环的系统分配端口上，转给 `app.request()`）。
 
 行数的处置（设计 05「遗留」第 2 条）：`index.ts` 加了八行到 386，没超，没有拆 `bind-core.ts`；`repo.ts` 拆出沙盒面（见「文件」表）；`shared.ts` 398、`supervisor.ts` 400、`lifecycle.ts` 399、`merge.ts` 399 都贴着 400 的上限，下一张动它们的卡要先想拆哪里。

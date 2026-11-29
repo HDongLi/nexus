@@ -238,10 +238,12 @@ test.describe.serial("队列页", () => {
     await expect(row.getByText("在跑", { exact: true })).toBeVisible({ timeout: 30_000 });
 
     // 再回一句带暗号的：端到端里回执只能由假助手交，话里得带暗号它才交。这里带的是 FAKE_ASK（单独出现＝
-    // 只交 done、不提交）。原本带的是 FAKE_COMMIT，2026-11-29 实弹走不通：假助手的提交文件名按它自己
+    // 只交 done、不提交）：这一步验的是「分支上没有改动」那条收场路径，下面断言的也是它，合入那条路由
+    // 第一条任务盖住。2026-11-30（T-0042）之前这里不得不绕开 FAKE_COMMIT：假助手的提交文件名按它自己
     // 进程里的计数起，fake-commit-1.txt 在第一条任务合入后已经在默认分支上，同名同内容再提交是
-    // 「nothing to commit」，它交的是 failed。一个工程里它只经得起一条提交任务——这是假助手的局限
-    // （modules/sessions/testing，不在本卡范围），这里绕开；合入那条路由第一条任务盖住。
+    // 「nothing to commit」，它交的是 failed。现在假助手没东西可提交时退一步交一个空提交，带 FAKE_COMMIT
+    // 也走得通——同一个工程里第二条提交任务的用例在
+    // apps/api/src/testing/sessions-fake-task-mode.integration.test.ts（提交、合入都验）。
     await page.goto(sessionsUrl(box.sessionId));
     await expect(sessionList(page).locator('[aria-current="true"]')).toContainText(box.task);
     await send(page, "FAKE_ASK 按原计划把活做完");

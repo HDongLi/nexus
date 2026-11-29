@@ -783,6 +783,7 @@
       "apps/api/src/testing/sessions-fake-task-mode.integration.test.ts",
       "apps/api/src/testing/sandboxes.ts",
       "apps/web/e2e/queue.spec.ts",
+      "modules/queue/module.md",
       "docs/changes/2026-11-26-dev-face/tasks.json"
     ],
     "acceptance": [
