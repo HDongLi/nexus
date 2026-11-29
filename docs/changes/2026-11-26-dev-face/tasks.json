@@ -927,5 +927,50 @@
       "docs/changes/2026-11-26-dev-face/review-05-queue.md",
       "tools/gates/l2.ts"
     ]
+  },
+  {
+    "id": "T-0047",
+    "title": "规格：发布与服务器（第 6 片，两个模块 servers 与 deploy）",
+    "domain": "docs",
+    "depends_on": ["T-0043"],
+    "scope": [
+      "docs/spec/release.md",
+      "docs/parity/backlog.md",
+      "docs/changes/2026-11-26-dev-face/proposal.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "规格落在 docs/spec/release.md：服务器登记与发布两件事都写全，每条要求带来源和可执行的验收方式",
+      "七道待裁题各带证据和推荐；编排者裁决定稿",
+      "全文不含内部拓扑名、机器名、真实账号名、钥匙或口令的任何片段"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/charter.md",
+      "docs/spec/people.md",
+      "docs/spec/ai-sessions.md",
+      "docs/spec/projects.md"
+    ]
+  },
+  {
+    "id": "T-0048",
+    "title": "设计：服务器登记（第 6 片第一波，模块 servers）",
+    "domain": "servers",
+    "depends_on": ["T-0047"],
+    "scope": [
+      "docs/changes/2026-11-26-dev-face/design-06a-servers.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "设计稿落在 docs/changes/2026-11-26-dev-face/design-06a-servers.md：契约（十条路由的请求体与响应）、表与迁移、六个事件、验活定时器、执行器的接缝与测试里的假执行器、页面与取数、验证表、卡拆分",
+      "规格 RL-01 到 RL-21 里归服务器模块的每一条都能在设计里找到落点",
+      "待裁点各带证据和推荐，由编排者裁决"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/spec/release.md",
+      "docs/adr/0006-模块之间的三种关系.md",
+      "docs/changes/2026-11-26-dev-face/design-05-queue.md"
+    ]
   }
 ]
