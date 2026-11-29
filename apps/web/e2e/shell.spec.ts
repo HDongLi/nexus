@@ -61,7 +61,11 @@ test("430 像素宽：导航收进抽屉，拉得开、关得上，关上后焦�
   // 点遮罩关上。
   await backdrop(page).click({ position: { x: 400, y: 400 } });
   await expect(backdrop(page)).toHaveCount(0);
-  expect((await aside.boundingBox())?.x ?? 0).toBeLessThan(0);
+  // 遮罩卸载时收起的过渡还没走完，抽屉仍在视口里；慢 runner 上立刻量到 x=0
+  // （2026-11-29 CI 实弹）。等它真的滑出窗口左边再量。
+  await expect
+    .poll(async () => (await aside.boundingBox())?.x ?? 0, { timeout: 5_000 })
+    .toBeLessThan(0);
 
   // Esc 也关得上，焦点回到拉开它的按钮。
   await navToggle(page).click();

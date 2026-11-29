@@ -57,7 +57,7 @@ function sandboxDir(task: string): string {
 async function openSessionsPage(page: Page): Promise<void> {
   await page.goto("/sessions");
   await sessionsNav(page).waitFor();
-  await page.getByRole("link", { name: displayName }).click();
+  await page.getByRole("link", { name: displayName }).first().click();
   await page.waitForURL(/\/sessions\/[0-9a-f-]{36}/);
   const found = /\/sessions\/([0-9a-f-]{36})/.exec(page.url());
   const id = found?.[1];
@@ -92,17 +92,25 @@ test.describe.serial("会话页与总览", () => {
     clean();
   });
 
-  test("打开工程：主会话已在、显示已就绪（A-73）", async ({ page }) => {
+  test("打开工程：主会话已在、显示已就绪（A-73）", async ({ page }, testInfo) => {
     const clean = watchForMistakes(page);
     await signIn(page);
-    // 先建一个自己的工程（工程页的同一套对话框）。
+    // 先建一个自己的工程（工程页的同一套对话框）。重试时上一次的工程还在库里（Playwright
+    // 的重试不重置后端数据，2026-11-29 CI 实弹：第二次建撞短名，总览里两个同名链接），
+    // 所以先找有没有，有就复用。
     await page.goto("/projects");
-    await page.getByRole("button", { name: "新建工程" }).first().click();
-    const dialog = page.getByRole("dialog", { name: "新建工程" });
-    await dialog.getByLabel("短名", { exact: true }).fill(slug);
-    await dialog.getByLabel("显示名", { exact: true }).fill(displayName);
-    await dialog.getByRole("button", { name: "创建" }).click();
-    await expect(dialog).toBeHidden({ timeout: 30_000 });
+    const createButton = page.getByRole("button", { name: "新建工程" }).first();
+    const alreadyThere = (await page.getByText(slug, { exact: true }).count()) > 0;
+    if (!alreadyThere) {
+      await createButton.click();
+      const dialog = page.getByRole("dialog", { name: "新建工程" });
+      await dialog.getByLabel("短名", { exact: true }).fill(slug);
+      await dialog.getByLabel("显示名", { exact: true }).fill(displayName);
+      await dialog.getByRole("button", { name: "创建" }).click();
+      await expect(dialog).toBeHidden({ timeout: 30_000 });
+    } else {
+      testInfo.annotations.push({ type: "retry", description: "复用上一次留下的工程" });
+    }
 
     // 侧栏的「会话」进总览，总览里点工程进行话页。
     await sessionsNav(page).click();
@@ -144,7 +152,9 @@ test.describe.serial("会话页与总览", () => {
     await expect(page.getByText("截图.png")).toBeVisible();
     await send(page, "这张图你看一下");
     const stream = flow(page);
-    await expect(stream.getByText("这张图你看一下", { exact: true })).toBeVisible({
+    // 假助手会把这句话原样回声，流里迟早有两个同样的 <p>；只认用户那一条（第一个）。
+    // 慢 runner 上回声先到，精确匹配到两个元素就 strict 冲突（2026-11-29 CI 实弹）。
+    await expect(stream.getByText("这张图你看一下", { exact: true }).first()).toBeVisible({
       timeout: 15_000,
     });
     await expect(stream.getByText("截图.png").first()).toBeVisible();

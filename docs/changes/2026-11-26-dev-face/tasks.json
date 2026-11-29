@@ -557,5 +557,29 @@
       "AGENTS.md",
       "docs/charter.md"
     ]
+  },
+  {
+    "id": "T-0038",
+    "title": "修正：CI 在 Linux 上的三处平台差异（awaitExit 早退、git log 断言、e2e 时序）",
+    "domain": "tools",
+    "depends_on": ["T-0031"],
+    "scope": [
+      "modules/sessions/supervisor.ts",
+      "apps/api/src/sessions-sandbox-merge.integration.test.ts",
+      "apps/web/e2e/**",
+      "docs/changes/2026-11-26-dev-face/tasks.json",
+      "AGENTS.md"
+    ],
+    "acceptance": [
+      "pnpm --filter @nexus/sessions test",
+      "pnpm --filter @nexus/api test:integration",
+      "pnpm gate:l3",
+      "GitHub Actions 全绿"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/adr/0003-工具链约定与质量闸.md",
+      "docs/changes/2026-11-26-dev-face/review-04-ai-sessions.md"
+    ]
   }
 ]

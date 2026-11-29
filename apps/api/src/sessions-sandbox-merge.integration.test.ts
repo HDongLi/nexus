@@ -124,6 +124,10 @@ describe("合入（A-49…A-50）", () => {
     await writeFile(join(dir, "feature.txt"), "做了什么\n", "utf8");
     await commitIn(dir, "feat: 加一个功能");
     expect(await credentialCount(database.db, sandbox.sessionId)).toBeGreaterThan(0);
+    // 合入前记下任务分支的提交号：合入后它该是合并提交的第二父。
+    const taskCommit = (
+      await git(["rev-parse", "nexus-task/feature"], join(h.root, `${p.projectId}.git`))
+    ).trim();
 
     const reply = await mergeSandbox(h, p, sandbox.id);
     expect(reply.status).toBe(200);
@@ -133,20 +137,24 @@ describe("合入（A-49…A-50）", () => {
     expect(view.mergedAt).not.toBeNull();
     expect(view.ahead).toBeNull();
 
-    // 裸仓：main 的最新提交是合并提交，说明、作者、提交者都照设计；任务分支的提交在里面。
+    // 裸仓：main 的最新提交是合并提交，说明、作者、提交者都照设计；两个父分别是旧 main 和任务分支。
     const after = await bareMain(h, p.projectId);
     expect(after).not.toBe(before);
     const log = await git(
-      ["log", "--format=%s|%an|%ce|-|%P", "-2", "refs/heads/main"],
+      ["log", "--format=%s|%an|%ce|-|%P", "-1", "refs/heads/main"],
       join(h.root, `${p.projectId}.git`),
     );
-    const lines = log.trim().split("\n");
-    const fields = lines[0]?.split("|") ?? [];
+    const fields = log.trim().split("|");
     expect(fields.slice(0, 4).join("|")).toBe(
       `sandbox(${p.slug}): 合入任务沙盒 feature|nexus|nexus@localhost|-`,
     );
-    expect(fields[4]?.split(" ")).toHaveLength(2); // 两个父：不快进。
-    expect(log).toContain("feat: 加一个功能");
+    // 两个父：不快进。第一父是合入前的 main，第二父是任务分支的提交。
+    // 不在 git log 的输出里找任务提交的标题：log -2 只走第一父那条线，任务分支是第二父，
+    // 遍历顺序因平台而异（2026-11-29 CI 实弹：Linux 上稳定红，Windows 上碰巧绿）。
+    const parents = (fields[4] ?? "").split(" ");
+    expect(parents).toHaveLength(2);
+    expect(parents[0]).toBe(before);
+    expect(parents[1]).toBe(taskCommit);
     // 收回：目录不在、分支不在、会话 stopped、凭据删行。
     expect(await dirThere(dir)).toBe(false);
     expect(await branchThere(h, p.projectId, "nexus-task/feature")).toBe(false);

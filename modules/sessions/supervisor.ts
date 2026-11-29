@@ -370,7 +370,11 @@ export function createSupervisor(deps: ResolvedDeps): Supervisor {
 
     async awaitExit(sessionId, timeoutMs) {
       const handle = handleOf(sessionId);
-      if (handle === undefined || handle.finalized) return true;
+      // 「落定」只认出册：finalized 在收尾序列的开头就置真，工作目录的收回排在它之后，
+      // 此时按 finalized 放行，紧跟着的重启抽好的新检出会被旧收尾删掉（2026-11-29 CI 实弹：
+      // Linux 上稳定复现 spawn tar ENOENT｜目录存在：false，Windows 上时序宽撞不上）。
+      // done 在 rm 与出册之后才兑现，等它才安全。
+      if (handle === undefined) return true;
       const outcome = await Promise.race([
         handle.done.then(() => true),
         new Promise<boolean>((resolve) => {
