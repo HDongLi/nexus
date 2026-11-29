@@ -46,9 +46,11 @@ function commitIn(dir: string, message: string): void {
   execFileSync("git", ["-C", dir, ...identity, "commit", "-m", message], { stdio: "pipe" });
 }
 
+/** API 的数据目录（run.ts 给后端的 E2E_DATA_DIR）：页面该不该出现服务器路径，拿它对照（A-74）。 */
+const dataDir = process.env.E2E_DATA_DIR ?? join(tmpdir(), "nexus-e2e");
+
 /** 沙盒工作树在数据目录下的位置（config.ts：PROJECTS_ROOT 缺省是 DATA_DIR/projects）。 */
 function sandboxDir(task: string): string {
-  const dataDir = process.env.E2E_DATA_DIR ?? join(tmpdir(), "nexus-e2e");
   return join(dataDir, "projects", ".sandboxes", projectId, task);
 }
 
@@ -145,16 +147,21 @@ test.describe.serial("会话页与总览", () => {
     await expect(stream.getByText("这张图你看一下", { exact: true })).toBeVisible({
       timeout: 15_000,
     });
-    await expect(stream.getByText("截图.png")).toBeVisible();
+    await expect(stream.getByText("截图.png").first()).toBeVisible();
     await expect(stream.getByText(`${png.length} B`)).toBeVisible();
-    // 附件只有名字和大小：用户条目与附件行都不带服务器路径（A-74、A-39）。
-    // 注：假助手会把投给它的 stdin 原文（含附件的服务器路径）整段学回来，那是
-    // modules/sessions 的投递形状与假助手 echo 的合谋（T-0028 的地界），这里的断言
-    // 钉住的是页面上「用户条目 + 附件行」的形状；已向编排者申报（2026-11-29）。
-    const chip = stream.locator("li").filter({ hasText: "截图.png" });
-    await expect(chip).toHaveCount(1);
-    expect(await chip.innerText()).not.toMatch(/[A-Z]:\\/);
-    expect(await chip.innerText()).not.toContain("attachments");
+    // 附件只有名字和大小；投给代理的命令带的是结构化字段（2026-11-29 审查 D-01 修订，不再把
+    // 服务器路径写进正文），假助手把收到的附件只回名字——所以整页（助手条目在内）都该干净：
+    // 没有 DATA_DIR 的值，也没有任何盘符路径（A-74、A-06 的红线按整页钉）。
+    await expect(stream.getByText("收到 1 个附件：截图.png", { exact: true })).toBeVisible({
+      timeout: 30_000,
+    });
+    const pageText = await page.innerText("body");
+    expect(pageText, "页面上出现了数据目录的路径").not.toContain(dataDir);
+    expect(pageText, "页面上出现了数据目录的路径（正斜杠形）").not.toContain(
+      dataDir.split("\\").join("/"),
+    );
+    expect(pageText, "页面上出现了盘符路径").not.toMatch(/[A-Z]:\\/);
+    expect(pageText).not.toContain("attachments");
     clean();
   });
 

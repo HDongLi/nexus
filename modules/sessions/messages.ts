@@ -32,16 +32,20 @@ export type SendMessageResult =
   /** 附件的编号有不存在或不是这个工程的（A-42）。调用方翻成 400。 */
   | { kind: "attachment_unknown" };
 
-/** 投给代理的正文：人的正文在最后，前面是附件行，每行一个服务器上的路径（A-42）。路径不进条目。 */
-function deliveryText(
-  text: string,
+/**
+ * 投给代理的附件走命令的结构化字段（2026-11-29 修订，审查 D-01；A-42 的意图不变：代理按路径读文件）。
+ * 原先把路径拼进正文的写法（deliveryText）退役了——任何回显正文的助手（假助手如此，真助手引述原话也是常事）
+ * 会把服务器路径带回轨迹，A-06（十七条路由的响应不含路径）与 A-74（页面没有服务器路径）就被穿。
+ */
+function deliveryAttachments(
   attachments: readonly AttachmentRow[],
   dataDir: string,
-): string {
-  const paths = attachments.map((attachment) =>
-    join(dataDir, "attachments", `${attachment.id}${attachment.storedExt}`),
-  );
-  return paths.length === 0 ? text : [...paths, "", text].join("\n");
+): Array<{ path: string; name: string; id: string }> {
+  return attachments.map((attachment) => ({
+    path: join(dataDir, "attachments", `${attachment.id}${attachment.storedExt}`),
+    name: attachment.name,
+    id: attachment.id,
+  }));
 }
 
 /**
@@ -131,11 +135,13 @@ export async function sendMessage(
   supervisor.publishStatus(session.id, written.session);
 
   // 投递在提交之后（A-28）：进程不在跑的先拉起来，就绪的立即投，就绪前的进队列。
+  // 正文只带人的话；附件在命令的结构化字段里（2026-11-29，审查 D-01）。
   const item: DeliveryItem = {
     seq: written.entry.seq,
     line: formatCommand({
       type: "message",
-      text: deliveryText(text, attachments, ctx.deps.dataDir),
+      text,
+      attachments: deliveryAttachments(attachments, ctx.deps.dataDir),
     }),
   };
   if (supervisor.isLive(session.id)) {

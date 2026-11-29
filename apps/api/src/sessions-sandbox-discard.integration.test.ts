@@ -27,7 +27,7 @@ import {
   type Project,
 } from "./testing/sandboxes.ts";
 import { SESSIONS, sessionsEvents, stageSessions } from "./testing/sessions.ts";
-import { createTestDatabase } from "./testing/kit.ts";
+import { createTestDatabase, dumpWarnings } from "./testing/kit.ts";
 import { projectRoots } from "./testing/projects.ts";
 
 /**
@@ -206,7 +206,9 @@ describe("同事务回滚（A-69 的建沙盒与废弃两景）", () => {
       stub.arm();
       const reply = await createSandbox(boomHarness, p, "rollback-task");
       stub.disarm();
-      expect(reply.status).toBe(500);
+      // 事务炸了是应用的 internal_error（2026-11-29，审查 D-02①：连码一起断，红时摊日志）。
+      expect(reply.status, dumpWarnings(boomApp)).toBe(500);
+      expect(reply.error?.code).toBe("internal_error");
       // 一行不落、一事不发；树和分支跟着退场——要么成、要么没发生。
       expect(await dirThere(sandboxDirOf(h, p.projectId, "rollback-task"))).toBe(false);
       expect(await branchThere(h, p.projectId, "nexus-task/rollback-task")).toBe(false);
@@ -235,7 +237,8 @@ describe("同事务回滚（A-69 的建沙盒与废弃两景）", () => {
       stub.arm();
       const reply = await discardSandbox(boomHarness, p, sandbox.id, { force: true });
       stub.disarm();
-      expect(reply.status).toBe(500);
+      expect(reply.status, dumpWarnings(boomApp)).toBe(500);
+      expect(reply.error?.code).toBe("internal_error");
       const row = await rawSandboxRow(database.db, sandbox.id);
       expect(row?.discarded_at).toBeNull();
       expect((await sessionsEvents(database.db, "sessions.sandbox.discarded")).length).toBe(

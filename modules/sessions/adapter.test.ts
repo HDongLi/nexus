@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { formatCommand, LineBuffer, parseAgentLine } from "./adapter.ts";
 
@@ -72,6 +73,36 @@ describe("平台的命令写成一行", () => {
       '{"type":"resume","contextId":"ctx-1"}',
     );
     expect(formatCommand({ type: "interrupt" })).toBe('{"type":"interrupt"}');
+  });
+
+  it("message 的附件是结构化字段（2026-11-29，审查 D-01）：路径、名字、编号各归各，正文不带路径", () => {
+    const line = formatCommand({
+      type: "message",
+      text: "看这两张",
+      attachments: [
+        { path: join("data", "attachments", "id-1.png"), name: "一.png", id: "id-1" },
+        { path: join("data", "attachments", "id-2.pdf"), name: "二.pdf", id: "id-2" },
+      ],
+    });
+    const command = JSON.parse(line) as {
+      type: string;
+      text: string;
+      attachments?: Array<{ path: string; name: string; id: string }>;
+    };
+    expect(command.text).toBe("看这两张");
+    expect(command.attachments).toEqual([
+      { path: join("data", "attachments", "id-1.png"), name: "一.png", id: "id-1" },
+      { path: join("data", "attachments", "id-2.pdf"), name: "二.pdf", id: "id-2" },
+    ]);
+  });
+
+  it("没有附件（或空数组）时 attachments 这个键整个不给", () => {
+    expect(formatCommand({ type: "message", text: "没有附件" })).toBe(
+      '{"type":"message","text":"没有附件"}',
+    );
+    expect(formatCommand({ type: "message", text: "空数组", attachments: [] })).toBe(
+      '{"type":"message","text":"空数组"}',
+    );
   });
 });
 

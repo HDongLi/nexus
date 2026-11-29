@@ -18,6 +18,7 @@ import {
   mutableGit,
   newProject,
   rawSandboxRow,
+  recordingGit,
   sandboxDirOf,
   sandboxOf,
   type Harness,
@@ -176,12 +177,25 @@ describe("失败桩 k 取遍（A-55）", () => {
       const head = await bareMain(h, p.projectId);
       const mergedEvents = (await sessionsEvents(database.db, "sessions.sandbox.merged")).length;
       armed.v = true;
+      // 抄下这一趟合入跑的每条 git 参数：落锤与反向拨回的期望值在这里按参数钉（2026-11-29，审查 D-05）。
+      const recorded: string[][] = [];
+      mutable.set(recordingGit(recorded, createGitRunner()));
       const reply = await mergeSandbox(boomHarness, p, sandbox.id);
       armed.v = false;
+      mutable.set(createGitRunner());
       expect(reply.status).toBe(500);
       expect(reply.error?.code).toBe("sessions_merge_failed");
       // 反向落锤：main 回到合入前；临时树收走；没有 merged 事件；记录没标合入。
       expect(await bareMain(h, p.projectId)).toBe(head);
+      // CAS 的两锤都带期望值：正向 [update-ref, refs/heads/main, <新提交>, <合入前的 main>]，
+      // 反向 [update-ref, refs/heads/main, <合入前的 main>, <新提交>]。改坏「去掉第三个参数」要在这里打红。
+      const refs = recorded.filter((args) => args[0] === "update-ref");
+      expect(refs, `落锤与反向拨回各一锤，实跑 ${JSON.stringify(refs)}`).toHaveLength(2);
+      const forward = refs[0];
+      const reverse = refs[1];
+      expect(forward).toEqual(["update-ref", "refs/heads/main", expect.any(String), head]);
+      expect(forward?.[2], "新提交不该等于合入前的 main").not.toBe(head);
+      expect(reverse).toEqual(["update-ref", "refs/heads/main", head, forward?.[2]]);
       expect(await readdir(join(h.root, ".merge")).catch(() => [] as string[])).toEqual([]);
       expect((await sessionsEvents(database.db, "sessions.sandbox.merged")).length).toBe(
         mergedEvents,

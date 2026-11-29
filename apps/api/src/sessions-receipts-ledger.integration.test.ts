@@ -2,7 +2,13 @@ import type { DatabaseHandle } from "@nexus/db";
 import { createSessionsRepo } from "@nexus/sessions";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createTestDatabase, loginAs, seedUser, type TestApp } from "./testing/kit.ts";
+import {
+  createTestDatabase,
+  dumpWarnings,
+  loginAs,
+  seedUser,
+  type TestApp,
+} from "./testing/kit.ts";
 import { projectRoots } from "./testing/projects.ts";
 import {
   SESSIONS,
@@ -182,7 +188,9 @@ describe("落库与事件（A-62、A-69）", () => {
       const countBefore = await receiptCount();
       const eventsBefore = await sessionsEvents(database.db, "sessions.receipt.recorded");
       const sent = await postReceipt(rollback, token, { status: "done", report: "会回滚的回执" });
-      expect(sent.status).toBe(500);
+      // 仓储炸了是应用的 internal_error（2026-11-29，审查 D-02①：连码一起断，红时摊日志）。
+      expect(sent.status, dumpWarnings(rollback)).toBe(500);
+      expect((sent.body as { error?: { code?: string } }).error?.code).toBe("internal_error");
       expect(await receiptCount()).toBe(countBefore);
       expect(await sessionsEvents(database.db, "sessions.receipt.recorded")).toHaveLength(
         eventsBefore.length,

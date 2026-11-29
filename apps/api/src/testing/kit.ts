@@ -57,6 +57,21 @@ export function memoryLog(): MemoryLog {
   return { log, entries: () => lines.map((line) => JSON.parse(line) as Record<string, unknown>) };
 }
 
+/**
+ * 把应用的 warn/error 日志行摊开成一段话（pino 的级别：40 warn、50 error）。塞进断言的 message 里：
+ * 用例红了 vitest 才打它出来——满载下的时敏假红（审查 D-02）当场就有「检出抽取失败还是未捕获异常」的现场，
+ * 不用再靠重跑碰运气。
+ */
+export function dumpWarnings(app: TestApp): string {
+  const lines = app.log
+    .entries()
+    .filter((entry) => entry.level === 40 || entry.level === 50)
+    .map((entry) => JSON.stringify(entry));
+  return lines.length === 0
+    ? "（此时 warn/error 日志零行）"
+    : `warn/error 日志：\n${lines.join("\n")}`;
+}
+
 /** 一个空的内存库，迁移已经跑完。调用方负责 close。 */
 export async function createTestDatabase(): Promise<DatabaseHandle> {
   const database = await createDatabase({});

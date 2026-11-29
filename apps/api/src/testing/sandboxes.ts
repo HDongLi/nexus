@@ -81,6 +81,20 @@ export function failingAtGit(failAt: number, inner: GitRunner): GitRunner {
   };
 }
 
+/**
+ * 把跑过的每条 git 命令的参数抄进 record 再照常跑真 git（2026-11-29 补，审查 D-05）：
+ * 合入落锤的 CAS（update-ref 带期望旧值）与反向拨回（带期望新值）在这里按参数钉住——
+ * 只数命令条数的桩打不出「去掉第三个参数」这类改坏。
+ */
+export function recordingGit(record: string[][], inner: GitRunner): GitRunner {
+  return {
+    async run(args, cwd) {
+      record.push([...args]);
+      return inner.run(args, cwd);
+    },
+  };
+}
+
 /** 只让一个沙盒的 git 坏的桩（A-47 的 unknown 隔离）：按分支名和工作目录认。 */
 export function failingForSandboxGit(
   branch: string,

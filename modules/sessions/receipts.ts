@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { RECEIPT_RECORDED } from "./events.ts";
 import type { ReceiptRow } from "./repo.ts";
-import { mergeHits, type InspectionHit } from "./inspection.ts";
+import { mergeHits, type InspectionHit, type InspectionVerdict } from "./inspection.ts";
 import { RECEIPT_PAGE_MAX } from "./schemas.ts";
 import { type Caller, type SessionsContext } from "./shared.ts";
 
@@ -56,20 +56,29 @@ export async function createReceipt(
 
   // 出方向的安检（A-30）：逐个文本字段过一遍检查件（report、text、asks 的标题和选项、emits 的摘要）。
   // 命中处换成 [REDACTED:类型]，只有脱敏版落库（A-32 的回执版）；拦截 422，回执不落。
+  // 拦截判定把每个字段的 verdict 都并进来（2026-11-29 修订，审查 D-03）：只看 report/text 的话，
+  // 第 8 片换模型层检查件后，ask 选项或 emit 摘要里的拦截会被静默放行。
   const hits: InspectionHit[] = [];
+  const verdicts: InspectionVerdict[] = [];
   const report = deps.inspect(input.body.report, "out", session.projectId);
   hits.push(...report.hits);
+  verdicts.push(report.verdict);
   const freeText =
     input.body.text === undefined
       ? undefined
       : deps.inspect(input.body.text, "out", session.projectId);
-  if (freeText !== undefined) hits.push(...freeText.hits);
+  if (freeText !== undefined) {
+    hits.push(...freeText.hits);
+    verdicts.push(freeText.verdict);
+  }
   const asks = (input.body.asks ?? []).map((ask) => {
     const title = deps.inspect(ask.title, "out", session.projectId);
     hits.push(...title.hits);
+    verdicts.push(title.verdict);
     const options = ask.options.map((option) => {
       const checked = deps.inspect(option, "out", session.projectId);
       hits.push(...checked.hits);
+      verdicts.push(checked.verdict);
       return checked.text;
     });
     return { key: ask.key, title: title.text, options };
@@ -77,10 +86,11 @@ export async function createReceipt(
   const emits = (input.body.emits ?? []).map((emit) => {
     const summary = deps.inspect(emit.summary, "out", session.projectId);
     hits.push(...summary.hits);
+    verdicts.push(summary.verdict);
     return { type: emit.type, object: emit.object, summary: summary.text };
   });
   const allHits = mergeHits(hits);
-  if (report.verdict === "blocked" || freeText?.verdict === "blocked") {
+  if (verdicts.some((verdict) => verdict === "blocked")) {
     return { kind: "blocked", hits: allHits };
   }
 

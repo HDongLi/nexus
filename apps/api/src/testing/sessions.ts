@@ -77,6 +77,37 @@ export function capturingLauncher(
   };
 }
 
+/**
+ * 真拉起（或接任意拉起器）但把每次写进代理标准输入的行抄一份：投递命令的形状在执行器这侧观测
+ * （2026-11-29，审查 D-01——附件的结构化字段、正文不带路径，靠它钉住，不靠助手的回声）。
+ */
+export function capturingStdin(
+  lines: string[],
+  inner: ProcessLauncher = createSpawnLauncher(),
+): ProcessLauncher {
+  return (options) => {
+    const proc = inner(options);
+    return {
+      pid: proc.pid,
+      stdout: proc.stdout,
+      stderr: proc.stderr,
+      writeLine(line: string) {
+        lines.push(line);
+        proc.writeLine(line);
+      },
+      onExit(callback) {
+        proc.onExit(callback);
+      },
+      requestExit() {
+        proc.requestExit();
+      },
+      forceKill() {
+        return proc.forceKill();
+      },
+    };
+  };
+}
+
 /** 计数的 git 桩（A-09、A-36：总览、会话状态、读轨迹一个子进程都不起）。 */
 export function countingGit(calls: string[][] = []): GitRunner {
   return {

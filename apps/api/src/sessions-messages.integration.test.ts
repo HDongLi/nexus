@@ -15,7 +15,13 @@ import {
   blockingInspection,
   passingInspection,
 } from "./testing/sessions.ts";
-import { createTestDatabase, loginAs, seedUser, type TestApp } from "./testing/kit.ts";
+import {
+  createTestDatabase,
+  dumpWarnings,
+  loginAs,
+  seedUser,
+  type TestApp,
+} from "./testing/kit.ts";
 import { join } from "node:path";
 import { projectRoots } from "./testing/projects.ts";
 
@@ -124,7 +130,8 @@ describe("先落轨迹再投递（A-28、A-69）", () => {
           text: "会回滚的一句",
         },
       );
-      expect(sent.status).toBe(500);
+      expect(sent.status, dumpWarnings(rollback.app)).toBe(500);
+      expect((sent.body as { error?: { code?: string } }).error?.code).toBe("internal_error");
       expect(await entryRows(database.db, rollback.sessionId)).toHaveLength(0);
       // 库整个文件共用：只看这一条消息之后有没有新增的 message.sent（A-69：事件和写入一起回滚）。
       const newEvents = (await sessionsEvents(database.db)).slice(eventsBefore.length);

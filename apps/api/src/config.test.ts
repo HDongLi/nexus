@@ -90,3 +90,58 @@ describe("对外地址（规格 I-38）", () => {
     }
   });
 });
+
+describe("助手清单与配额的缺省（规格 A-07、A-24、A-45；2026-11-29 补，审查 D-04）", () => {
+  it("不配：清单是空的，聊天位 3、沙盒 2；配了就照配的来", () => {
+    const empty = loadConfig({});
+    expect(empty.ASSISTANTS).toEqual([]);
+    expect(empty.CHAT_QUOTA).toBe(3);
+    expect(empty.SANDBOX_QUOTA).toBe(2);
+    const given = loadConfig({ CHAT_QUOTA: "7", SANDBOX_QUOTA: "0" });
+    expect(given.CHAT_QUOTA).toBe(7);
+    expect(given.SANDBOX_QUOTA).toBe(0);
+  });
+
+  it("合法的清单原样收下：编号、名字、命令，可选的 resume 与 env", () => {
+    const raw = JSON.stringify([
+      { id: "a", name: "甲", command: ["node", "a.ts"] },
+      { id: "b", name: "乙", command: ["b.exe"], resume: false, env: { K: "V" } },
+    ]);
+    expect(loadConfig({ ASSISTANTS: raw }).ASSISTANTS).toEqual([
+      { id: "a", name: "甲", command: ["node", "a.ts"] },
+      { id: "b", name: "乙", command: ["b.exe"], resume: false, env: { K: "V" } },
+    ]);
+  });
+
+  it("不合法的清单启动即失败，并点名是哪一项（表驱动）", () => {
+    const cases: Array<[string, string]> = [
+      ["不是合法的 JSON", "{不是"],
+      ["不是数组", '{"id":"a"}'],
+      ["缺 command", JSON.stringify([{ id: "a", name: "甲" }])],
+      ["command 是空的", JSON.stringify([{ id: "a", name: "甲", command: [] }])],
+      ["缺名字", JSON.stringify([{ id: "a", command: ["x"] }])],
+      ["编号是空串", JSON.stringify([{ id: "", name: "甲", command: ["x"] }])],
+      ["多一个不认识的键", JSON.stringify([{ id: "a", name: "甲", command: ["x"], yolo: true }])],
+    ];
+    for (const [label, raw] of cases) {
+      expect(() => loadConfig({ ASSISTANTS: raw }), label).toThrow(/ASSISTANTS/);
+    }
+  });
+
+  it("编号重复启动即失败，重复的编号写在问题清单里", () => {
+    const raw = JSON.stringify([
+      { id: "a", name: "甲", command: ["x"] },
+      { id: "a", name: "乙", command: ["y"] },
+    ]);
+    expect(() => loadConfig({ ASSISTANTS: raw })).toThrow(/ASSISTANTS.*助手编号重复：a/s);
+  });
+
+  it("配额越界、不是整数、不是数字：启动即失败并点名是哪一项", () => {
+    for (const key of ["CHAT_QUOTA", "SANDBOX_QUOTA"]) {
+      // 空串经 Number 强转是 0、落在 0..1000 里是合法的，不在失败清单里。
+      for (const value of ["-1", "1001", "2.5", "abc"]) {
+        expect(() => loadConfig({ [key]: value }), `${key}=${value}`).toThrow(new RegExp(key));
+      }
+    }
+  });
+});

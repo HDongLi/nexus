@@ -14,7 +14,13 @@ import {
   hangingLauncher,
   TEST_ASSISTANTS,
 } from "./testing/sessions.ts";
-import { createTestDatabase, loginAs, seedUser, type TestApp } from "./testing/kit.ts";
+import {
+  createTestDatabase,
+  dumpWarnings,
+  loginAs,
+  seedUser,
+  type TestApp,
+} from "./testing/kit.ts";
 import { projectRoots } from "./testing/projects.ts";
 
 /**
@@ -228,8 +234,11 @@ describe("响应不出服务器路径（A-06）", () => {
       headers: { cookie: p.cookie, host: "127.0.0.1:4261", "content-type": "application/json" },
       body: JSON.stringify({}),
     });
-    expect(started.status).toBe(500);
-    const bodyText = JSON.stringify(await started.json());
+    // 拉起器当场抛错是 sessions_start_failed，不是 internal_error（2026-11-29，审查 D-02①：连码一起断）。
+    expect(started.status, dumpWarnings(shaped)).toBe(500);
+    const body = (await started.json()) as { error?: { code?: string } };
+    expect(body.error?.code).toBe("sessions_start_failed");
+    const bodyText = JSON.stringify(body);
     expect(leaksPath(bodyText, root)).toBe(false);
     expect(leaksPath(bodyText, dataDir)).toBe(false);
     // 失败场景的日志里有同一请求号的报错行（A-06）。pino 的级别是数字：50 是 error。
@@ -259,7 +268,9 @@ describe("助手清单来自配置（A-07）", () => {
     for (const assistant of body.assistants) {
       expect(Object.keys(assistant).sort()).toEqual(["available", "id", "name"]);
     }
-  });
+    // 显式超时（2026-11-29，审查 D-02②）：可用性核对要按 PATH×PATHEXT 逐个 access，
+    // 满载下扫不完 PATH 会撞 vitest 缺省的 5 秒；与 until 的口径对齐给 15 秒。
+  }, 15_000);
 });
 
 describe("总览与会话状态只读库（A-09）", () => {

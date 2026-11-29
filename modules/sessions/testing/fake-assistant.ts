@@ -12,6 +12,10 @@
  *   FAKE_RESUME_ECHO   设了就把收到的续接标识原样交回一段（A-20 的验收）
  *   FAKE_IGNORE_TERM   设了就不理会退出请求（POSIX；Windows 的终止无从商量）
  *
+ * echo 只回命令的 text 字段（2026-11-29 修订，审查 D-01）：平台把附件放在命令的结构化字段里，正文只带
+ * 人的话；echo 把收到的附件**名字**（不报路径）回成一段「收到 N 个附件：…」，给 A-42 的集成观测当
+ * 不泄密的证据——回显路径会把服务器路径带进轨迹（A-06/A-74 被穿）。
+ *
  * 不 import 任何东西：脚本要能被 `node <本文件>` 直接跑（Node 24 直接运行 .ts）。
  */
 
@@ -19,6 +23,7 @@ interface IncomingCommand {
   type?: string;
   text?: unknown;
   contextId?: unknown;
+  attachments?: unknown;
 }
 
 interface OutgoingEvent {
@@ -78,6 +83,18 @@ function handleCommand(command: IncomingCommand): void {
   if (command.type !== "message") return;
   messagesSeen += 1;
   if (MODE === "silent") return;
+  // 附件在结构化字段里（D-01）：只报名字，不报路径——这段会进轨迹，路径是 A-06 的红线。
+  const attachments = Array.isArray(command.attachments) ? command.attachments : [];
+  const names = attachments
+    .map((attachment) =>
+      typeof attachment === "object" && attachment !== null && "name" in attachment
+        ? String((attachment as { name: unknown }).name)
+        : "",
+    )
+    .filter((name) => name !== "");
+  if (names.length > 0) {
+    send({ type: "text", text: `收到 ${String(names.length)} 个附件：${names.join("、")}` });
+  }
   if (MODE === "self_exit") {
     // 处理到一半自己退出（A-21）：报了开始、交了一段，然后进程没了，退出码 7。
     startTurn();

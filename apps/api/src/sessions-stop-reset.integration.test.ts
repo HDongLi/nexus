@@ -10,9 +10,10 @@ import {
   sessionOf,
   sessionsEvents,
   stageSessions,
+  type EntryTableRow,
   type StageOptions,
 } from "./testing/sessions.ts";
-import { createTestDatabase, type TestApp } from "./testing/kit.ts";
+import { createTestDatabase, dumpWarnings, type TestApp } from "./testing/kit.ts";
 import { projectRoots } from "./testing/projects.ts";
 
 /**
@@ -261,7 +262,12 @@ describe("停止、打断、重置、续接（A-16…A-20）", () => {
       );
       expect(reset.status).toBe(200);
       await waitRunning(setup.app, setup.cookie, setup.projectId, setup.sessionId);
-      const after = await entryRows(database.db, setup.sessionId);
+      // 续接的回声条目是异步落的（2026-11-29，审查 D-02③）：包进 until，等它落表再数。
+      let after: EntryTableRow[] = [];
+      await until("续接回声条目落表", async () => {
+        after = await entryRows(database.db, setup.sessionId);
+        return after.length >= before.length + 2;
+      });
       // 轨迹一条不删，多一条系统条目（重置的说明）加一条续接标识的回声（假助手把收到的标识原样交回）。
       expect(after.length).toBe(before.length + 2);
       expect(after.filter((row) => row.kind === "system")).toHaveLength(1);
@@ -302,7 +308,8 @@ describe("停止、打断、重置、续接（A-16…A-20）", () => {
         setup.cookie,
         {},
       );
-      expect(restart.status).toBe(200);
+      // 这里意外红了多半是「停完立刻起」的时敏缝（审查 D-02①）：红时把 warn/error 日志摊开当现场。
+      expect(restart.status, dumpWarnings(setup.app)).toBe(200);
       await waitRunning(setup.app, setup.cookie, setup.projectId, setup.sessionId);
       const entries = await entryRows(database.db, setup.sessionId);
       // 两次启动都有历史（第一次启动时那条消息已经落库），每次各记一条（A-20：每次启动都记）。

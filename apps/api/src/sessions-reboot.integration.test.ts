@@ -2,7 +2,7 @@ import type { DatabaseHandle } from "@nexus/db";
 import { STOP_GRACE_MS } from "@nexus/sessions";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createTestDatabase, type TestApp } from "./testing/kit.ts";
+import { createTestDatabase, dumpWarnings, type TestApp } from "./testing/kit.ts";
 import { projectRoots } from "./testing/projects.ts";
 import {
   FAKE_ASSISTANT,
@@ -333,7 +333,9 @@ describe("事件对表（A-67、A-68、A-69）", () => {
         const failed = await request(rollback, SESSIONS.sessionsOf(rb.projectId), rb.cookie, {
           kind: "main",
         });
-        expect(failed.status).toBe(500);
+        // 记账炸了是应用的 internal_error（2026-11-29，审查 D-02①：连码一起断，红时摊日志）。
+        expect(failed.status, dumpWarnings(rollback)).toBe(500);
+        expect((failed.body as { error?: { code?: string } }).error?.code).toBe("internal_error");
         expect((await sessionRows(database.db)).length).toBe(rowsBefore);
         expect((await sessionsEvents(database.db)).slice(rbBaseline)).toHaveLength(0);
       } finally {

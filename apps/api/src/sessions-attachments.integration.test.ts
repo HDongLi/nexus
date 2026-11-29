@@ -3,13 +3,21 @@ import type { Timers } from "@nexus/sessions";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { SESSIONS, projectFor, stageSessions, uploadForm } from "./testing/sessions.ts";
+import {
+  SESSIONS,
+  capturingStdin,
+  leaksPath,
+  projectFor,
+  stageSessions,
+  uploadForm,
+} from "./testing/sessions.ts";
 import { createTestDatabase, type TestApp } from "./testing/kit.ts";
 import { projectRoots } from "./testing/projects.ts";
 
 /**
  * 附件（规格 A-39…A-43）：一档上限多一字节 413 且盘上无文件、空文件 400、文件名取基本名、
- * 消息里投给代理的是路径而条目里没有、自净按拨表走（没人上传也清）。
+ * 消息里投给代理的命令带附件的结构化字段而条目里没有路径（2026-11-29 修订，审查 D-01）、
+ * 自净按拨表走（没人上传也清）。
  */
 
 let database: DatabaseHandle;
@@ -155,8 +163,10 @@ describe("上限与形状（A-39、A-40、A-41）", () => {
 });
 
 describe("附件在消息里（A-42）", () => {
-  it("投给代理的文本带服务器路径，条目里只有编号、名字、大小；不存在的编号 400", async () => {
-    const setup = await freshStage();
+  it("投给代理的命令带附件的结构化字段（路径、名字、编号），正文只带人的话；条目与助手回声里都没有路径", async () => {
+    // 抄下写进代理标准输入的每一行：投递命令的形状在这里直接观测（2026-11-29，审查 D-01）。
+    const stdinLines: string[] = [];
+    const setup = await freshStage({ launcher: capturingStdin(stdinLines) });
     try {
       const up1 = await uploadForm(setup.app.app, setup.cookie, setup.projectId, {
         name: "一.png",
@@ -171,7 +181,6 @@ describe("附件在消息里（A-42）", () => {
       const id1 = (up1.body as { attachment?: { id?: string } }).attachment?.id ?? "";
       const id2 = (up2.body as { attachment?: { id?: string } }).attachment?.id ?? "";
 
-      // 假助手把收到的正文原样回一遍：回声里能看到两个路径（A-42 的验收）。
       const sentRes = await setup.app.app.request(
         SESSIONS.messages(setup.projectId, setup.sessionId),
         {
@@ -192,15 +201,17 @@ describe("附件在消息里（A-42）", () => {
       const entry = (
         sent.body as { entry?: { attachments?: Array<Record<string, unknown>>; text?: string } }
       ).entry;
+      // 条目里只有编号、名字、大小（A-42），文本不含路径。
       expect(entry?.attachments?.map((ref) => Object.keys(ref).sort())).toEqual([
         ["id", "name", "size"],
         ["id", "name", "size"],
       ]);
       expect(entry?.text ?? "").not.toContain(setup.dataDir);
 
-      // 代理收到了带路径的正文：等回声，回声里有两个路径，文件都在盘上。
+      // 假助手把收到的附件**名字**（不报路径）回成一段：代理收到了两个附件（不泄密的观测证据，D-01）。
       const deadline = performance.now() + 15_000;
-      let echoText = "";
+      let reportText = "";
+      let transcriptEntries: Array<{ kind: string; text: string }> = [];
       while (performance.now() < deadline) {
         const res = await setup.app.app.request(
           SESSIONS.transcript(setup.projectId, setup.sessionId),
@@ -208,16 +219,40 @@ describe("附件在消息里（A-42）", () => {
             headers: { cookie: setup.cookie, host: "127.0.0.1:4261" },
           },
         );
-        const transcript = (await res.json()) as { entries: Array<{ kind: string; text: string }> };
-        const echo = transcript.entries.find((row) => row.kind === "assistant");
-        if (echo !== undefined) {
-          echoText = echo.text;
+        const transcript = (await res.json()) as {
+          entries: Array<{ kind: string; text: string }>;
+        };
+        transcriptEntries = transcript.entries;
+        const report = transcriptEntries.find((row) => row.text.includes("收到 2 个附件"));
+        if (report !== undefined) {
+          reportText = report.text;
           break;
         }
         await new Promise((resolve) => setTimeout(resolve, 80));
       }
-      expect(echoText).toContain(`${id1}.png`);
-      expect(echoText).toContain(`${id2}.pdf`);
+      expect(reportText).toBe("收到 2 个附件：一.png、二.pdf");
+
+      // 轨迹整页（用户条目、助手条目都在内）没有服务器路径：D-01 修的口子（A-06、A-74）。
+      for (const row of transcriptEntries) {
+        expect(leaksPath(row.text, setup.dataDir), `条目 ${String(row.kind)} 带了路径`).toBe(false);
+      }
+
+      // 投递命令（执行器这侧的观测）：正文只带人的话；路径、名字、编号在结构化字段里。
+      const commands = stdinLines
+        .map((line) => JSON.parse(line) as { type: string; text?: string })
+        .filter((command) => command.type === "message");
+      expect(commands).toHaveLength(1);
+      const command = commands[0] as {
+        text?: string;
+        attachments?: Array<{ path: string; name: string; id: string }>;
+      };
+      expect(command.text).toBe("看这两张");
+      expect(leaksPath(command.text ?? "", setup.dataDir)).toBe(false);
+      expect(command.attachments).toEqual([
+        { path: join(setup.attachmentsDir, `${id1}.png`), name: "一.png", id: id1 },
+        { path: join(setup.attachmentsDir, `${id2}.pdf`), name: "二.pdf", id: id2 },
+      ]);
+      // 文件都在盘上：代理按路径读得到（A-42 的验收原样保留）。
       for (const id of [id1, id2]) {
         const files = await readdir(setup.attachmentsDir);
         expect(files.some((name) => name.startsWith(id))).toBe(true);
