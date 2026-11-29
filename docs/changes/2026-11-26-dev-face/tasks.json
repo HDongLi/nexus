@@ -798,5 +798,46 @@
       "docs/changes/2026-11-26-dev-face/design-05-queue.md",
       "docs/changes/2026-11-26-dev-face/review-05-queue.md"
     ]
+  },
+  {
+    "id": "T-0043",
+    "title": "修：等人任务列的可能是旧回执、回执清单每 5 秒全量翻页（审查 D-03、D-04）；重试撞判重键时页面丢掉服务器原话（D-08）；主包预算线",
+    "domain": "queue",
+    "depends_on": ["T-0037", "T-0041", "T-0042"],
+    "scope": [
+      "modules/queue/schema.ts",
+      "modules/queue/schemas.ts",
+      "modules/queue/repo.ts",
+      "modules/queue/transitions.ts",
+      "modules/queue/waiting.ts",
+      "modules/queue/settle.ts",
+      "modules/queue/actions.ts",
+      "modules/queue/dispose.ts",
+      "modules/queue/*.test.ts",
+      "modules/queue/module.md",
+      "modules/sessions/service.ts",
+      "modules/sessions/routes-sandbox.ts",
+      "apps/api/drizzle/**",
+      "apps/api/src/queue-contract.test.ts",
+      "apps/api/src/queue-*.integration.test.ts",
+      "apps/api/src/testing/queue*.ts",
+      "packages/api-client/openapi.json",
+      "packages/api-client/src/schema.d.ts",
+      "apps/web/**",
+      "docs/changes/2026-11-26-dev-face/design-05-queue.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "受阻进等人时任务行和接口里带着那份回执的序号；回到在跑、因别的原因进等人时是空；迁移空库可重放、重放幂等",
+      "页面按序号只取那一份回执，不再全量翻页；端到端：等人→回话回到在跑→废弃沙盒→再等人，行上不再列旧的裁决事项（先红后绿）",
+      "重试撞判重键时页面显示服务器那句具体的话；六个队列错误码都有单元测试",
+      "契约测试（Task 十七个键）、契约一致性检查、队列模块单元测试、相关集成文件单跑、queue.spec 端到端全绿；pnpm gate:l0"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/spec/queue.md",
+      "docs/changes/2026-11-26-dev-face/design-05-queue.md",
+      "docs/changes/2026-11-26-dev-face/review-05-queue.md"
+    ]
   }
 ]
