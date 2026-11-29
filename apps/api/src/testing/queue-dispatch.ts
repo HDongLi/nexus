@@ -15,12 +15,27 @@ import { SESSIONS } from "./sessions.ts";
 
 const WAIT_MS = 30_000;
 
-/** 轮询到条件成立；超时把提示抛出来。 */
-export async function untilThat(what: string, probe: () => Promise<boolean>): Promise<void> {
+/**
+ * 轮询到条件成立；超时把提示连同现场一起抛出来。
+ * 现场由调用方给（任务行、会话快照之类），红的时候才知道卡在哪一步（2026-11-29 CI 实弹：
+ * 「等不到合进去」在 Linux 上一轮一轮地红，注解里只有这一句，看不出是回执没到、会话还在忙、
+ * 还是合入回了别的——本机 Windows 又绿，没处复现）。
+ */
+export async function untilThat(
+  what: string,
+  probe: () => Promise<boolean>,
+  scene?: () => Promise<string>,
+): Promise<void> {
   const deadline = performance.now() + WAIT_MS;
   for (;;) {
     if (await probe()) return;
-    if (performance.now() > deadline) throw new Error(`等不到「${what}」`);
+    if (performance.now() > deadline) {
+      const around =
+        scene === undefined
+          ? ""
+          : `；现场：${await scene().catch((err: unknown) => `现场读不出来 ${String(err)}`)}`;
+      throw new Error(`等不到「${what}」${around}`);
+    }
     await new Promise((resolve) => setTimeout(resolve, 60));
   }
 }
@@ -95,6 +110,21 @@ export async function waitTurnEnds(stage: QueueStage, sandboxId: string): Promis
   await untilThat("这一轮结束", async () => {
     return (await snapshot(stage, sandboxId))?.session?.working === false;
   });
+}
+
+/**
+ * 等代理对 seq 之后收到的那句话「开工再收工」：先等它在 seq 之后留下条目（这一轮真的开始过），
+ * 再等这一轮结束。只等「不在处理中」会在消息刚投出、这一轮还没开始时就立刻返回（下面的
+ * waitAgentEntryAfter 的注释），紧跟的操作就撞在代理开工的头上——合入回「在忙」，一拍一拍地等
+ * （2026-11-29 CI 实弹：Q-27 冲突后等解冲突指令那一轮，Linux 上稳定红「等不到合进去」）。
+ */
+export async function waitTurnSettledAfter(
+  stage: QueueStage,
+  sandboxId: string,
+  seq: number,
+): Promise<void> {
+  await waitAgentEntryAfter(stage, sandboxId, seq);
+  await waitTurnEnds(stage, sandboxId);
 }
 
 /**

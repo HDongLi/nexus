@@ -9,6 +9,7 @@ import {
   viewOf,
   waitAgentEntryAfter,
   waitTurnEnds,
+  waitTurnSettledAfter,
 } from "./testing/queue-dispatch.ts";
 import {
   dirtyFile,
@@ -97,6 +98,13 @@ async function dispatchedWithRetitledReadme(
   return run;
 }
 
+/** 等不到的时候把现场摊开：任务行、会话快照、应用的 warn/error（2026-11-29 CI 实弹补）。 */
+async function sceneOf(run: { taskId: string; sandboxId: string }): Promise<string> {
+  const row = await taskRow(db(), run.taskId);
+  const snap = await stage.app.sessions.service.sandboxSnapshot(run.sandboxId);
+  return `任务 status=${String(row?.status)} reason=${String(row?.reason)} rounds=${String(row?.conflict_rounds)} mergeFailures=${String(row?.merge_failures)} receiptSeq=${String(row?.receipt_seq)}；会话 ${JSON.stringify(snap?.session ?? null)}；日志 ${dumpWarnings(stage.app)}`;
+}
+
 describe("合入撞冲突（Q-27）", () => {
   it("主线与沙盒改了同一行：交 done 合入回冲突，任务仍在跑、原因含「冲突」，代理收到解冲突的指令；把主线并进来再交 done：合入成功", async () => {
     const p = await newProject(stage.h, "q27a");
@@ -112,16 +120,24 @@ describe("合入撞冲突（Q-27）", () => {
     const later = (await entryRows(db(), run.sessionId)).filter((entry) => entry.seq > 2);
     expect(later.some((entry) => entry.kind === "user")).toBe(true);
     // 代理把主线并进来（冲突处写死）、再交 done：合入成功，任务完成。
-    await waitTurnEnds(stage, run.sandboxId);
+    // 先等代理对解冲突指令的那一轮回声开工再收工——只等「不在处理中」会在指令刚投出、这一轮
+    // 还没开始时立刻返回，接着交的 done 就撞在开工的头上，合入一拍一拍地回「在忙」
+    // （2026-11-29 CI 实弹：Linux 上稳定红「等不到合进去」）。
+    const dispatchSeq = (await entryRows(db(), run.sessionId)).length;
+    await waitTurnSettledAfter(stage, run.sandboxId, dispatchSeq);
     await mergeMainIn(
       sandboxDir(stage, p.projectId, (await viewOf(stage, p, run.sandboxId)).task),
       "合起来的标题",
     );
     await receiptFrom(stage, captured, run.sessionId, { status: "done", report: "解完冲突了" });
-    await untilThat("合进去", async () => {
-      await stage.tick();
-      return (await statusOf(db(), run.taskId)) === "done";
-    });
+    await untilThat(
+      "合进去",
+      async () => {
+        await stage.tick();
+        return (await statusOf(db(), run.taskId)) === "done";
+      },
+      () => sceneOf(run),
+    );
     const done = await taskRow(db(), run.taskId);
     expect(done?.reason).toContain("合入");
     expect(done?.merge_commit).toBe(await bareMain(stage.h, p.projectId));
@@ -133,8 +149,13 @@ describe("合入撞冲突（Q-27）", () => {
     await moveMainOnLine(stage.h, p, "主线又改了标题");
     const head = await bareMain(stage.h, p.projectId);
     let lastSeq = 0;
+    // 上一轮冲突派的解冲突指令要先被代理开工再收工，这一轮的 done 才不会撞在忙头上
+    // （只等「不在处理中」会在指令刚投出、这一轮还没开始时立刻返回，2026-11-29 CI 实弹）。
+    // 每轮开头记下当时的条目数：下一轮就等代理在这之后留下条目。第一轮之前没有指令。
+    let seenBefore = (await entryRows(db(), run.sessionId)).length;
     for (let round = 1; round <= 5; round += 1) {
-      await waitTurnEnds(stage, run.sandboxId);
+      if (round > 1) await waitTurnSettledAfter(stage, run.sandboxId, seenBefore);
+      seenBefore = (await entryRows(db(), run.sessionId)).length;
       lastSeq = await receiptFrom(stage, captured, run.sessionId, {
         status: "done",
         report: `第 ${String(round)} 轮只交 done`,
