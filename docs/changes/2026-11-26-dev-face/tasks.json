@@ -840,5 +840,92 @@
       "docs/changes/2026-11-26-dev-face/design-05-queue.md",
       "docs/changes/2026-11-26-dev-face/review-05-queue.md"
     ]
+  },
+  {
+    "id": "T-0044",
+    "title": "修：同一毫秒里入队的任务按编号定先后，不是「入队早的先」（审查 D-07，低）",
+    "domain": "queue",
+    "depends_on": ["T-0043"],
+    "scope": [
+      "modules/queue/order.ts",
+      "modules/queue/enqueue.ts",
+      "modules/queue/repo.ts",
+      "modules/queue/schema.ts",
+      "modules/queue/*.test.ts",
+      "modules/queue/module.md",
+      "apps/api/drizzle/**",
+      "apps/api/src/queue-*.integration.test.ts",
+      "apps/api/src/queue-contract.test.ts",
+      "packages/api-client/openapi.json",
+      "packages/api-client/src/schema.d.ts",
+      "docs/spec/queue.md",
+      "docs/changes/2026-11-26-dev-face/design-05-queue.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "同一毫秒里连着入队的几条任务，清单次序等于入队的先后（先红后绿；测试里注固定时钟就会落到同一毫秒）",
+      "改坏次序比较函数的任一档（置顶、优先级、入队时刻），单元测试红；不同毫秒的次序不变",
+      "迁移空库可重放、重放幂等；契约一致性检查绿；队列集成家族、queue.spec 端到端全绿；pnpm gate:l0"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/spec/queue.md",
+      "docs/changes/2026-11-26-dev-face/design-05-queue.md",
+      "docs/changes/2026-11-26-dev-face/review-05-queue.md"
+    ]
+  },
+  {
+    "id": "T-0045",
+    "title": "修：建账号脚本判「库被占」只看 postmaster.pid，服务起进程到 pid 落盘之间有一个几秒钟的窗口（审查 D-11，低；移交项 4）",
+    "domain": "identity",
+    "depends_on": ["T-0043"],
+    "scope": [
+      "apps/api/src/scripts/**",
+      "apps/api/src/create-user*.integration.test.ts",
+      "apps/api/src/testing/**",
+      "apps/api/src/database.ts",
+      "apps/api/src/config.ts",
+      "packages/db/**",
+      "apps/api/src/main.ts",
+      "modules/identity/module.md",
+      "README.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "「起服务后紧接着建号」真重叠时，两头都给一句说得清的结果（谁占着数据目录），不卡死、不丢账号（先红后绿）",
+      "服务被强杀后留下的锁或 pid 文件，报错教人怎么处理；连真库（DATABASE_URL）时不受影响",
+      "相关集成文件单跑、契约一致性检查绿；pnpm gate:l0"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/spec/identity.md",
+      "docs/changes/2026-11-26-dev-face/review-05-queue.md"
+    ]
+  },
+  {
+    "id": "T-0046",
+    "title": "工具：评估集成套件并跑时关掉文件隔离（isolate: false）能省多少时间（审查移交项 8）",
+    "domain": "tools",
+    "depends_on": ["T-0039"],
+    "scope": [
+      "apps/api/vitest.integration.config.ts",
+      "apps/api/src/testing/**",
+      "apps/api/src/**/*.integration.test.ts",
+      "modules/*/module.md",
+      "README.md",
+      "docs/charter.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "静机上开隔离、关隔离各量三轮，墙钟对比写进 README（开发机与持续集成各一份；拿不到的写明拿不到）",
+      "跨文件的模块级状态逐条清点并给出处置（审查点了 availabilityCache、configFile、projectSeq 三处）",
+      "结论二选一并写明理由：省得多就改进配置并让全套与持续集成各绿一轮；省得少或要改用例才绿就不做",
+      "pnpm gate:l0"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/changes/2026-11-26-dev-face/review-05-queue.md",
+      "tools/gates/l2.ts"
+    ]
   }
 ]

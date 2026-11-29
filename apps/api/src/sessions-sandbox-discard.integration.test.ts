@@ -31,9 +31,10 @@ import { createTestDatabase, dumpWarnings } from "./testing/kit.ts";
 import { projectRoots } from "./testing/projects.ts";
 
 /**
- * 废弃（规格 A-57、A-58）：强制闸（未合入提交、未提交改动、目录已不在时规矩不变）、先强杀进程、
- * 幂等、名字可再用。加 A-69 的两景（建沙盒、废弃在事务里抛错各自回滚）和预算实测
- * （设计 04「预算」：建 ≤500ms、合入/废弃 ≤2s，记模块卡）。
+ * 废弃（规格 A-57、A-58）：强制闸（未合入提交、未提交改动、目录已不在时规矩不变）、闸过了才强杀进程、
+ * 杀完再数一遍未合入的提交、幂等、名字可再用（次序 2026-11-30 T-0042 改：原先是先强杀再查闸，
+ * 被闸拦下的废弃也把代理杀了）。加 A-69 的两景（建沙盒、废弃在事务里抛错各自回滚）。
+ * 预算实测不在这里：2026-11-30 T-0039 起归 `sessions-perf.perf.test.ts`（`pnpm gate:perf`）。
  */
 
 let database: DatabaseHandle;
@@ -117,7 +118,7 @@ describe("废弃（A-57、A-58）", () => {
     expect(await credentialCount(database.db, sandbox.sessionId)).toBe(0);
   }, 60_000);
 
-  it("废弃先强杀进程（A-57）：在跑的长回合代理被收掉，目录摘掉", async () => {
+  it("废弃时在跑的长回合代理被收掉，目录摘掉（A-57）", async () => {
     const busyApp = await stageSessions(database.db, h.root, {
       sandboxQuota: 3,
       assistants: SLOW_ASSISTANTS,
