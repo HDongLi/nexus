@@ -581,5 +581,99 @@
       "docs/adr/0003-工具链约定与质量闸.md",
       "docs/changes/2026-11-26-dev-face/review-04-ai-sessions.md"
     ]
+  },
+  {
+    "id": "T-0034",
+    "title": "实现：会话模块为队列加盖（后端）",
+    "domain": "sessions",
+    "depends_on": ["T-0033"],
+    "scope": [
+      "modules/sessions/**",
+      "apps/api/drizzle/**",
+      "apps/api/src/testing/**",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "pnpm --filter @nexus/sessions test",
+      "pnpm --filter @nexus/api test:integration",
+      "pnpm contracts -- --check",
+      "pnpm --filter @nexus/api migrate:check",
+      "pnpm verify"
+    ],
+    "context": [
+      "docs/spec/queue.md",
+      "docs/spec/ai-sessions.md",
+      "docs/changes/2026-11-26-dev-face/design-05-queue.md",
+      "modules/sessions/module.md",
+      "AGENTS.md"
+    ]
+  },
+  {
+    "id": "T-0035",
+    "title": "实现：队列本体（后端）",
+    "domain": "queue",
+    "depends_on": ["T-0034"],
+    "scope": [
+      "modules/queue/**",
+      "apps/api/**",
+      "packages/api-client/**",
+      "packages/contracts/**",
+      "pnpm-workspace.yaml",
+      "turbo.json",
+      "docs/changes/2026-11-26-dev-face/tasks.json",
+      "AGENTS.md",
+      "README.md"
+    ],
+    "acceptance": [
+      "pnpm contracts",
+      "pnpm contracts -- --check",
+      "pnpm --filter @nexus/queue test",
+      "pnpm --filter @nexus/api test:integration",
+      "pnpm verify"
+    ],
+    "context": [
+      "docs/charter.md",
+      "docs/spec/queue.md",
+      "docs/spec/ai-sessions.md",
+      "docs/changes/2026-11-26-dev-face/design-05-queue.md",
+      "docs/adr/0002-模块解剖与契约管线.md",
+      "docs/adr/0006-模块之间的三种关系.md",
+      "modules/sessions/module.md",
+      "AGENTS.md"
+    ]
+  },
+  {
+    "id": "T-0036",
+    "title": "实现：队列页（前端）",
+    "domain": "web",
+    "depends_on": ["T-0035"],
+    "scope": ["apps/web/**", "packages/ui-kit/**"],
+    "acceptance": [
+      "pnpm --filter @nexus/web test",
+      "pnpm --filter @nexus/web typecheck",
+      "pnpm gate:l3"
+    ],
+    "context": [
+      "docs/spec/queue.md",
+      "docs/changes/2026-11-26-dev-face/design-05-queue.md",
+      "docs/adr/0004-视觉语言.md",
+      "packages/api-client/openapi.json",
+      "AGENTS.md"
+    ]
+  },
+  {
+    "id": "T-0037",
+    "title": "审查：第 5 片",
+    "domain": "queue",
+    "depends_on": ["T-0036"],
+    "scope": ["docs/changes/2026-11-26-dev-face/review-05-queue.md"],
+    "acceptance": ["审查报告里每条结论都有复现步骤或命令输出作证"],
+    "context": [
+      "docs/spec/queue.md",
+      "docs/spec/ai-sessions.md",
+      "docs/changes/2026-11-26-dev-face/design-05-queue.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json",
+      "AGENTS.md"
+    ]
   }
 ]
