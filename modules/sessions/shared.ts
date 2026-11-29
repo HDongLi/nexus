@@ -3,6 +3,7 @@ import type { Db, Tx } from "@nexus/db";
 import type { EventLog, EventRecord } from "@nexus/event-log";
 import type { GitRunner } from "@nexus/projects";
 import type { ZodType } from "zod";
+import { join } from "node:path";
 import type { Inspection } from "./inspection.ts";
 import { payloadSchemas } from "./events.ts";
 import type { AppendEntryInput, EntryRow, SessionRow, SessionsRepo } from "./repo.ts";
@@ -50,6 +51,67 @@ export const NO_RESPONSE_MS = 60_000;
 export const STREAM_HEARTBEAT_MS = 15_000;
 /** 会话凭据的长度：32 字节随机数、base64url（设计 04「进程」）。 */
 export const CREDENTIAL_BYTES = 32;
+/** 任务分支的前缀（设计 04「沙盒与合入」：nexus-task/<任务名>）。 */
+export const SANDBOX_BRANCH_PREFIX = "nexus-task/";
+/**
+ * 废弃时等进程死透的封顶（设计 04 裁决 3：终点动作不留宽限，当场强杀、5 秒封顶）。
+ * A-57 的教训是防代理往被摘的目录里写。
+ */
+export const DISCARD_KILL_MS = 5_000;
+/**
+ * 合入收回时等进程退出的宽限（设计 04「沙盒与合入」第 7 步：短宽限停掉会话进程）。
+ * 比停止路由的 10 秒短：合入的预算是 2 秒（设计 04「预算」），等不起太久；
+ * 等不到也照收（收不干净不算合入失败，A-54），强删靠 worktree remove --force 兜底。
+ */
+export const MERGE_RECLAIM_GRACE_MS = 2_000;
+/** 任务工作树的目录规则（设计 04「形状」）：<PROJECTS_ROOT>/.sandboxes/<工程编号>/<任务名>/。 */
+export function sandboxWorktreeDir(projectsRoot: string, projectId: string, task: string): string {
+  return join(projectsRoot, ".sandboxes", projectId, task);
+}
+/** 合入临时树的目录规则：<PROJECTS_ROOT>/.merge/<沙盒编号>/。成败都收（设计 04「形状」）。 */
+export function mergeTempDir(projectsRoot: string, sandboxId: string): string {
+  return join(projectsRoot, ".merge", sandboxId);
+}
+
+/**
+ * 工程级的合入/废弃互斥锁（设计 04「沙盒与合入」第 1 步）：同一工程同一时刻只跑一个合入或废弃。
+ * 进程内的按工程排队，不占数据库锁——锁横跨多次 git，占库锁会把事务拖过子进程。
+ * 键是工程编号；等前一个跑完（成败都算）才轮到自己。平台是单进程的（2026-11-29 实现定下），
+ * 多实例那天的第二道保险是落锤的 update-ref CAS（merge.ts）。
+ */
+export interface ProjectLocks {
+  run<T>(projectId: string, work: () => Promise<T>): Promise<T>;
+}
+
+export function createProjectLocks(): ProjectLocks {
+  const tails = new Map<string, Promise<void>>();
+  return {
+    run(projectId, work) {
+      const tail = tails.get(projectId) ?? Promise.resolve();
+      const result = tail.then(work);
+      // 新尾巴无论成败都算跑完：一个用例的失败不拖死排它后面的（它照常拿到锁）。
+      tails.set(
+        projectId,
+        result.then(
+          () => undefined,
+          () => undefined,
+        ),
+      );
+      return result;
+    },
+  };
+}
+
+/** 建一个会话行的入参（lifecycle 的两个 insert 用；主键之外的库列由仓储补）。 */
+export interface NewSessionRow {
+  id: string;
+  projectId: string;
+  kind: "main" | "chat" | "sandbox";
+  name: string;
+  assistant: string;
+  createdById: string | undefined;
+  sandboxId?: string;
+}
 
 /** 模块要记日志时的最小形状：应用把它的日志器传进来，模块不依赖具体的日志库。 */
 export interface SessionsLog {
@@ -136,8 +198,14 @@ export interface Supervisor {
     cause: "person" | "message" | "sandbox_conflict";
     actorId: string;
     traceId: string | undefined;
-    /** 说会话的检出目录（A-15）。沙盒会话是任务工作树（T-0029 接）。 */
+    /**
+     * 说会话的检出目录（A-15）：进程的 cwd，进程结束就收回。
+     * 沙盒会话不给这个字段——任务工作树的收回归合入与废弃管（A-54、A-57），进程退出不摘；
+     * 它的工作目录走下面单独的 cwd（2026-11-29，T-0029 定下）。
+     */
     workspaceDir: string | undefined;
+    /** 沙盒会话的任务工作树：只当工作目录，不随进程退出收回。 */
+    cwd?: string | undefined;
   }): Promise<"launched" | "already" | "failed">;
   /** 请代理退出：立即回，宽限强杀序列在后台走完（A-17、设计 04「进程」）。没有登记时回 false。 */
   requestStop(input: {

@@ -1,6 +1,7 @@
 import { bind, fail, requireUser, type AnyRouteBinding, type AppEnv } from "@nexus/http-kit";
 import type { Context } from "hono";
 import { createSessionsRepo } from "./repo.ts";
+import { sandboxBindings } from "./bind-sandboxes.ts";
 import { toAttachment, toEntry, toReceipt, toSession } from "./views.ts";
 import { sessionStreamResponse } from "./stream.ts";
 import { createArchiveExtractor } from "./workspace.ts";
@@ -131,6 +132,9 @@ export function createSessionsModule(input: SessionsDeps): SessionsModule {
         if (result.kind === "quota_exceeded") {
           return fail(c, 409, "sessions_quota_exceeded", "在跑的聊天位到配额了，停掉一个再开");
         }
+        if (result.kind === "sandbox_closed") {
+          return fail(c, 409, "sessions_sandbox_closed", "这个沙盒已经合入或废弃，会话不能再启动");
+        }
         if (result.kind === "start_failed") {
           return fail(
             c,
@@ -237,6 +241,14 @@ export function createSessionsModule(input: SessionsDeps): SessionsModule {
           signal: c.req.raw.signal,
         });
       }),
+      // 沙盒四条的绑定在 bind-sandboxes.ts（铁律 8 拆文件）：结果翻话在那里，装配在这里。
+      ...sandboxBindings({
+        service,
+        caller,
+        notFound,
+        traceId,
+        quota: deps.sandboxQuota,
+      }),
       bind(createReceiptRoute, async (c) => {
         const result = await service.createReceipt(
           { authorization: c.req.header("authorization"), body: c.req.valid("json") },
@@ -288,10 +300,34 @@ export type {
   AttachmentRow,
   EntryRow,
   NewEntry,
+  NewSandbox,
   ReceiptRow,
+  SandboxPatch,
+  SandboxRow,
   SessionRow,
   SessionsRepo,
 } from "./repo.ts";
+export {
+  createSandbox,
+  discardSandbox,
+  reconcileSandboxes,
+  type CreateSandboxResult,
+  type DiscardResult,
+} from "./sandboxes.ts";
+export {
+  computeSandboxState,
+  describeSandbox,
+  listSandboxes,
+  sandboxBranch,
+  type SandboxObservation,
+} from "./sandbox-state.ts";
+export {
+  CONFLICT_INSTRUCTION,
+  mergeCommitMessage,
+  mergeSandbox,
+  type MergeResult,
+} from "./merge.ts";
+export { toSandbox, type SandboxView } from "./views.ts";
 export { createSessionsService } from "./service.ts";
 export type { SessionsService } from "./service.ts";
 export { createSupervisor } from "./supervisor.ts";
@@ -325,6 +361,18 @@ export {
   assistantSchema,
   projectStateSchema,
   inspectionSchema,
+  sandboxSchema,
+  sandboxStateSchema,
+  createSandboxRequest,
+  discardSandboxRequest,
 } from "./schemas.ts";
+export type { SandboxState } from "./schemas.ts";
 export { parseAgentLine, formatCommand, LineBuffer } from "./adapter.ts";
 export type { AgentEvent, PlatformCommand } from "./adapter.ts";
+export {
+  createProjectLocks,
+  mergeTempDir,
+  sandboxWorktreeDir,
+  SANDBOX_BRANCH_PREFIX,
+} from "./shared.ts";
+export type { ProjectLocks } from "./shared.ts";

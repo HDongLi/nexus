@@ -1,0 +1,130 @@
+import { DEFAULT_BRANCH } from "@nexus/projects";
+import { access } from "node:fs/promises";
+import type { SandboxRow } from "./repo.ts";
+import type { SandboxView } from "./views.ts";
+import type { SandboxState } from "./schemas.ts";
+import {
+  SANDBOX_BRANCH_PREFIX,
+  sandboxWorktreeDir,
+  type Caller,
+  type SessionsContext,
+} from "./shared.ts";
+
+/**
+ * 沙盒的状态现算与观察（规格 A-47、A-48）。拆出这个文件只因为铁律 8 的行数上限：
+ * 建、废弃、清残在 sandboxes.ts，合入协议在 merge.ts。git 至多三条一个沙盒（领先、落后、脏树）。
+ */
+
+/** 一个沙盒现场观察出来的四样（A-48：不存库，清单按它现算）。 */
+export interface SandboxObservation {
+  /** 任务工作树在不在盘上。不在是 missing（第一判，不用跑 git）。 */
+  present: boolean;
+  /** 这一轮要跑的 git 有失败或超时的：unknown，ahead、behind 留空（A-47）。 */
+  failed: boolean;
+  ahead: number | null;
+  behind: number | null;
+  dirty: boolean;
+}
+
+/**
+ * 状态怎么判（A-48 的次序，设计 04「沙盒与合入」）：废弃 discarded（清单里不回，函数总管它）
+ * → 已合入 merged（判在 dirty 之前：合入时没收走的脏树，状态仍是 merged、带 dirty 标记，A-54）
+ * → 目录不在 missing → git 失败 unknown → 撞过冲突未合：落后 >0 conflict、=0 resolved
+ * → 有未合入提交 ready → 有未提交改动 dirty → 其余 idle。
+ * 纯函数：单元测试表驱动九态（设计 04「验证」），不碰数据库、不起 git。
+ */
+export function computeSandboxState(
+  row: Pick<SandboxRow, "mergedAt" | "discardedAt" | "lastConflictAt">,
+  obs: Pick<SandboxObservation, "present" | "failed" | "ahead" | "behind" | "dirty">,
+): SandboxState {
+  if (row.discardedAt !== null) return "discarded";
+  if (row.mergedAt !== null) return "merged";
+  if (!obs.present) return "missing";
+  if (obs.failed) return "unknown";
+  if (row.lastConflictAt !== null) {
+    return (obs.behind ?? 1) > 0 ? "conflict" : "resolved";
+  }
+  if ((obs.ahead ?? 0) > 0) return "ready";
+  if (obs.dirty) return "dirty";
+  return "idle";
+}
+
+/**
+ * 一个沙盒的现场观察。git 至多三条：领先、落后、脏树（A-47 的预算是四条，还有富余）；
+ * 已合入的不再数提交（分支已删，数了也失败）：ahead、behind 留空。一个沙盒的 git 出事只它自己
+ * unknown、字段留空，别的照常（A-47）。
+ */
+async function observeSandbox(ctx: SessionsContext, row: SandboxRow): Promise<SandboxObservation> {
+  const repoPath = ctx.deps.projectRepoPath(row.projectId);
+  const dir = sandboxWorktreeDir(ctx.deps.projectsRoot, row.projectId, row.task);
+  const present = await dirExists(dir);
+  let ahead: number | null = null;
+  let behind: number | null = null;
+  let failed = false;
+  if (row.mergedAt === null) {
+    for (const direction of ["ahead", "behind"] as const) {
+      const range =
+        direction === "ahead"
+          ? `refs/heads/${DEFAULT_BRANCH}..refs/heads/${row.branch}`
+          : `refs/heads/${row.branch}..refs/heads/${DEFAULT_BRANCH}`;
+      try {
+        const { stdout } = await ctx.deps.git.run(["rev-list", "--count", range], repoPath);
+        const count = Number(stdout.trim());
+        if (!Number.isInteger(count) || count < 0)
+          throw new Error(`rev-list 的输出读不懂：${stdout}`);
+        if (direction === "ahead") ahead = count;
+        else behind = count;
+      } catch {
+        failed = true;
+      }
+    }
+  }
+  let dirty = false;
+  if (present) {
+    try {
+      const { stdout } = await ctx.deps.git.run(["status", "--porcelain"], dir);
+      dirty = stdout.trim() !== "";
+    } catch {
+      failed = true;
+    }
+  }
+  return { present, failed, ahead, behind, dirty };
+}
+
+/** 一个沙盒的完整视图：库里的行加现场算的四样。建、清单、合入的回应都用它。 */
+export async function describeSandbox(ctx: SessionsContext, row: SandboxRow): Promise<SandboxView> {
+  const obs = await observeSandbox(ctx, row);
+  return {
+    row,
+    state: computeSandboxState(row, obs),
+    ahead: obs.ahead,
+    behind: obs.behind,
+    dirty: obs.dirty,
+  };
+}
+
+/** 清单（A-47）：没废弃的，状态现算。看不见的工程回 undefined（调用方翻 404）。 */
+export async function listSandboxes(
+  ctx: SessionsContext,
+  caller: Caller,
+  projectId: string,
+): Promise<SandboxView[] | undefined> {
+  if (!(await ctx.deps.canSeeProject(caller, projectId))) return undefined;
+  const rows = await ctx.deps.repo.listActiveOfProject(ctx.deps.db, projectId);
+  const views: SandboxView[] = [];
+  for (const row of rows) views.push(await describeSandbox(ctx, row));
+  return views;
+}
+
+/** 任务分支名（设计 04：nexus-task/<任务名>）。 */
+export function sandboxBranch(task: string): string {
+  return `${SANDBOX_BRANCH_PREFIX}${task}`;
+}
+
+/** 目录在不在盘上（异步；闸不许请求路径上有同步文件调用）。废弃与合入的收场也用它。 */
+export async function dirExists(path: string): Promise<boolean> {
+  return access(path).then(
+    () => true,
+    () => false,
+  );
+}

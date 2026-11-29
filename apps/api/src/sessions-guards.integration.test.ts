@@ -142,11 +142,12 @@ describe("旧路径一律 404（A-03）", () => {
 });
 
 describe("看不见回 404，逐字相等（A-05）", () => {
-  it("乙访问甲的工程：十条路由逐条 404，正文（去掉 requestId）和访问不存在的编号逐字相等", async () => {
+  it("乙访问甲的工程：十三条路由逐条 404，正文（去掉 requestId）和访问不存在的编号逐字相等", async () => {
     await seedUser(database.db, { username: "bob-outside", password: "bob-password-1" });
     const bob = await loginAs(api.app, "bob-outside", "bob-password-1");
     const missingProjectId = "00000000-0000-4000-8000-0000000000ff";
     const missingSessionId = "00000000-0000-4000-8000-0000000000fe";
+    const missingSandboxId = "00000000-0000-4000-8000-0000000000fd";
     const strip = (body: unknown): unknown =>
       JSON.parse(
         JSON.stringify((body as { error?: { requestId?: string } }).error ?? {}, (key, value) =>
@@ -171,6 +172,16 @@ describe("看不见回 404，逐字相等（A-05）", () => {
       [SESSIONS.transcript(alice.projectId, missingSessionId), { method: "GET" }],
       [SESSIONS.attachments(alice.projectId), { method: "POST" }],
       [SESSIONS.stream(alice.projectId, missingSessionId), { method: "GET" }],
+      [SESSIONS.sandboxesOf(alice.projectId), { method: "GET" }],
+      [
+        SESSIONS.sandboxesOf(alice.projectId),
+        { method: "POST", body: JSON.stringify({ task: "nope" }) },
+      ],
+      [SESSIONS.sandboxMerge(alice.projectId, missingSandboxId), { method: "POST" }],
+      [
+        SESSIONS.sandboxDiscard(alice.projectId, missingSandboxId),
+        { method: "POST", body: JSON.stringify({}) },
+      ],
     ];
     for (const [path, init] of routes) {
       const outsider = await api.app.request(path, {

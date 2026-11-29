@@ -1,10 +1,23 @@
-import type { AttachmentRow, EntryRow, ReceiptRow, SessionRow } from "./repo.ts";
+import type { AttachmentRow, EntryRow, ReceiptRow, SandboxRow, SessionRow } from "./repo.ts";
+import type { SandboxState } from "./schemas.ts";
 
 /**
  * 记录怎么回给调用方（设计 04「契约」的形状表）。拆出这个文件只因为铁律 8 的行数上限：
  * 出口的装配在 index.ts，视图的逐键映射在这里。
  * 时间一律转成带时区的 ISO 8601；里面没有服务器上的路径（A-06）。
  */
+
+/**
+ * 沙盒回给调用方的一条：库里的行加现场算出来的四个字段（A-48：ahead、behind、dirty、state 不存库）。
+ * 观察在 sandboxes.ts 里做（那里管 git），这里只管逐键映射。
+ */
+export interface SandboxView {
+  row: SandboxRow;
+  state: SandboxState;
+  ahead: number | null;
+  behind: number | null;
+  dirty: boolean;
+}
 
 /** Session 恰好十三个键（规格 A-01 的表）。 */
 export function toSession(row: SessionRow) {
@@ -76,5 +89,27 @@ export function toReceipt(row: ReceiptRow) {
     emits: row.emits as Array<{ type: string; object: string; summary: string }>,
     text: row.text,
     at: row.at.toISOString(),
+  };
+}
+
+/** Sandbox 十五个键。时间还没有就是空（规格「路由与总则」）。 */
+export function toSandbox(view: SandboxView) {
+  const row = view.row;
+  return {
+    id: row.id,
+    projectId: row.projectId,
+    task: row.task,
+    branch: row.branch,
+    sessionId: row.sessionId,
+    state: view.state,
+    ahead: view.ahead,
+    behind: view.behind,
+    dirty: view.dirty,
+    baseCommit: row.baseCommit,
+    mergeCommit: row.mergeCommit,
+    createdById: row.createdById,
+    createdAt: row.createdAt.toISOString(),
+    mergedAt: row.mergedAt === null ? null : row.mergedAt.toISOString(),
+    lastConflictAt: row.lastConflictAt === null ? null : row.lastConflictAt.toISOString(),
   };
 }

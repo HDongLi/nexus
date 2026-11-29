@@ -23,9 +23,9 @@ import {
 } from "./shared.ts";
 
 /**
- * 进程监管器（设计 04「进程」）。代理进程是平台的孩子：随会话起、随请求或关停结束。
- * 它不是后台工作线程，是请求触发的、有登记可查、关停钩子会逐个收掉的孩子（铁律 15「不留永生线程」
- * 的相容理由）：定时器全部登记在监管器里，关停时逐个清掉，进程退出后不留任何会再醒来的东西。
+ * 进程监管器（设计 04「进程」）。代理进程是平台的孩子：随会话起、随请求或关停结束。它不是后台
+ * 工作线程，是请求触发的、有登记可查、关停钩子逐个收掉的孩子（铁律 15 的相容理由）：定时器全部
+ * 登记在监管器里，关停时逐个清掉，进程退出后不留任何会再醒来的东西。
  */
 
 export function createSupervisor(deps: ResolvedDeps): Supervisor {
@@ -107,21 +107,16 @@ export function createSupervisor(deps: ResolvedDeps): Supervisor {
     handle.doneResolve();
   }
 
-  async function launchInner({
-    session,
-    assistant,
-    cause,
-    actorId,
-    traceId,
-    workspaceDir,
-  }: {
+  async function launchInner(input: {
     session: SessionRow;
     assistant: AssistantConfig;
     cause: "person" | "message" | "sandbox_conflict";
     actorId: string;
     traceId: string | undefined;
     workspaceDir: string | undefined;
+    cwd?: string | undefined;
   }): Promise<"launched" | "already" | "failed"> {
+    const { session, assistant, cause, actorId, traceId, workspaceDir, cwd } = input;
     // 收尾中的旧进程先等它落定（停止是异步序列，登记要等它出册才许新进程进来），防两个进程抢一个会话。
     const existing = registry.get(session.id);
     if (existing !== undefined) {
@@ -161,7 +156,8 @@ export function createSupervisor(deps: ResolvedDeps): Supervisor {
           apiBase: deps.apiBase ?? "",
           assistant,
         }),
-        cwd: workspaceDir,
+        // 说会话站在自己的检出里；沙盒会话站在任务工作树里（只有 cwd，进程退出不摘树）。
+        cwd: workspaceDir ?? cwd,
       });
     } catch (err) {
       // 启动器当场报错：不留进程（A-14）。凭据行删掉、状态回 stopped；底层原因进日志（A-06）。
@@ -271,11 +267,19 @@ export function createSupervisor(deps: ResolvedDeps): Supervisor {
     },
     isWorking: (sessionId) => handleOf(sessionId)?.working === true,
 
-    async launch({ session, assistant, cause, actorId, traceId, workspaceDir }) {
+    async launch({ session, assistant, cause, actorId, traceId, workspaceDir, cwd }) {
       if (reserving.has(session.id)) return "already";
       reserving.add(session.id);
       try {
-        return await launchInner({ session, assistant, cause, actorId, traceId, workspaceDir });
+        return await launchInner({
+          session,
+          assistant,
+          cause,
+          actorId,
+          traceId,
+          workspaceDir,
+          ...(cwd === undefined ? {} : { cwd }),
+        });
       } finally {
         reserving.delete(session.id);
       }

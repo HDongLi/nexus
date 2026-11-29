@@ -115,6 +115,39 @@ export const assistantSchema = z.strictObject({
   available: z.boolean(),
 });
 
+/** 沙盒的九个状态（A-48 的次序判出来的，设计 04「沙盒与合入」）。 */
+export const sandboxStateSchema = z.enum([
+  "idle",
+  "dirty",
+  "ready",
+  "conflict",
+  "resolved",
+  "merged",
+  "missing",
+  "unknown",
+  "discarded",
+]);
+export type SandboxState = z.output<typeof sandboxStateSchema>;
+
+/** Sandbox 恰好十五个键（规格「路由与总则」）。ahead、behind 算不出来是空；还没的时间也是空。 */
+export const sandboxSchema = z.strictObject({
+  id: uuid,
+  projectId: uuid,
+  task: z.string().min(1),
+  branch: z.string().min(1),
+  sessionId: uuid,
+  state: sandboxStateSchema,
+  ahead: z.number().int().min(0).nullable(),
+  behind: z.number().int().min(0).nullable(),
+  dirty: z.boolean(),
+  baseCommit: z.string().min(1),
+  mergeCommit: z.string().min(1).nullable(),
+  createdById: uuid.nullable(),
+  createdAt: datetime,
+  mergedAt: datetime.nullable(),
+  lastConflictAt: datetime.nullable(),
+});
+
 /** ProjectState 五个键（A-08）。主会话还没建出来的时候 session 是空。 */
 export const projectStateSchema = z.strictObject({
   projectId: uuid,
@@ -235,3 +268,18 @@ export const createReceiptRequest = z.strictObject({
 /** 路径参数都是编号，不是短名、任务名（A-01）。 */
 export const projectIdParam = z.strictObject({ projectId: uuid });
 export const sessionIdParam = z.strictObject({ projectId: uuid, sessionId: uuid });
+export const sandboxIdParam = z.strictObject({ projectId: uuid, sandboxId: uuid });
+
+/**
+ * 建沙盒：任务名合任务名的规则（A-11），能选的只有助手编号（A-02；同建会话）。
+ * strictObject：多一个键（cwd、args、env……）一律 400。
+ */
+export const createSandboxRequest = z.strictObject({
+  task: z.string().regex(TASK_NAME_PATTERN, TASK_NAME_RULE),
+  assistant: z.string().min(1).optional(),
+});
+
+/** 废弃（A-58）：有未合入提交或未提交改动时必须带 force。 */
+export const discardSandboxRequest = z.strictObject({
+  force: z.boolean().optional(),
+});

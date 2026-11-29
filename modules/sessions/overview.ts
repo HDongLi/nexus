@@ -108,10 +108,12 @@ export async function projectState(
   const runningChats = await ctx.deps.repo.countChatsInStatuses(ctx.deps.db, projectId, [
     "running",
   ]);
-  // 沙盒表跟着迁移 0005 归 T-0029：仓储的两个数法还没有，这里先数出零（repo.ts 的那两个可选方法）。
-  const activeSandboxes = (await ctx.deps.repo.countActiveSandboxes?.(ctx.deps.db, projectId)) ?? 0;
-  const conflictSandboxes =
-    (await ctx.deps.repo.countSandboxesWithConflictMark?.(ctx.deps.db, projectId)) ?? 0;
+  // 两个沙盒数都是数库（A-09；冲突数是库内近似口径：撞过冲突还没收场的，设计 04 裁决 5）。
+  const activeSandboxes = await ctx.deps.repo.countActiveSandboxes(ctx.deps.db, projectId);
+  const conflictSandboxes = await ctx.deps.repo.countSandboxesWithConflictMark(
+    ctx.deps.db,
+    projectId,
+  );
   return { session: main, activeSandboxes, conflictSandboxes, runningChats };
 }
 

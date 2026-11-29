@@ -1,4 +1,5 @@
 import { isUniqueViolation } from "@nexus/db";
+import type { Tx } from "@nexus/db";
 import { DEFAULT_BRANCH } from "@nexus/projects";
 import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
@@ -8,6 +9,8 @@ import type { SessionRow } from "./repo.ts";
 import {
   appendStandaloneEntry,
   findAssistant,
+  sandboxWorktreeDir,
+  type NewSessionRow,
   STOP_GRACE_MS,
   type Caller,
   type SessionsContext,
@@ -16,9 +19,8 @@ import {
 import { isAssistantAvailable } from "./overview.ts";
 
 /**
- * 会话的一生（设计 04「文件怎么分」）：建（主会话唯一约束、并发只成一个）、启动（幂等、超时）、
- * 停止、打断、重置、续接（规格 A-10…A-23）。业务规则只住在这里；SQL 在 repo.ts，进程的登记与收尾在
- * supervisor.ts。处理函数只做解析、调用、回话（index.ts）。
+ * 会话的一生（设计 04「文件怎么分」）：建（主会话唯一约束、并发只成一个）、启动（幂等、超时）、停止、
+ * 打断、重置、续接（规格 A-10…A-23）。业务规则只住在这里；SQL 在 repo.ts，登记与收尾在 supervisor.ts。
  */
 
 export type CreateSessionResult =
@@ -33,6 +35,8 @@ export type StartSessionResult =
   | { kind: "not_found" }
   | { kind: "assistant_unavailable" }
   | { kind: "quota_exceeded" }
+  /** 沙盒已经合入或废弃：终点，会话不能再启动（A-54）。 */
+  | { kind: "sandbox_closed" }
   | { kind: "start_failed" };
 
 export type SessionResult = { kind: "ok"; session: SessionRow } | { kind: "not_found" };
@@ -50,63 +54,58 @@ async function loadVisibleSession(
   return session;
 }
 
-/** 建一个会话行（事务里发 SESSION_CREATED，A-69）。 */
-async function insertSession(
+/**
+ * 建一个会话行（事务里发 SESSION_CREATED，A-69）。沙盒建会话走 `insertSessionInTx` 跟沙盒行同一事务
+ * （嵌套的 db.transaction 在单连接的库上互等，会把建沙盒整条路由吊死，2026-11-29 实弹）；
+ * 事务外来的调用走本函数开自己的事务。
+ */
+export async function insertSession(
   ctx: SessionsContext,
-  row: {
-    id: string;
-    projectId: string;
-    kind: "main" | "chat" | "sandbox";
-    name: string;
-    assistant: string;
-    createdById: string | undefined;
-    sandboxId?: string;
-  },
+  row: NewSessionRow,
+  traceId: string | undefined,
+): Promise<SessionRow> {
+  return ctx.deps.db.transaction((tx) => insertSessionInTx(ctx, tx, row, traceId));
+}
+
+/** insertSession 的内半边：调用方已在一个事务里（建沙盒的路）。 */
+export async function insertSessionInTx(
+  ctx: SessionsContext,
+  tx: Tx,
+  row: NewSessionRow,
   traceId: string | undefined,
 ): Promise<SessionRow> {
   const at = ctx.now();
-  return ctx.deps.db.transaction(async (tx) => {
-    const session = await ctx.deps.repo.insertSession(tx, {
-      id: row.id,
+  const session = await ctx.deps.repo.insertSession(tx, {
+    ...row,
+    status: "stopped",
+    working: false,
+    createdById: row.createdById ?? null,
+    contextId: randomUUID(),
+    createdAt: at,
+    lastActivityAt: at,
+    lastSeq: 0,
+  });
+  await ctx.emit(
+    tx,
+    SESSION_CREATED,
+    session.id,
+    {
+      sessionId: session.id,
       projectId: row.projectId,
       kind: row.kind,
       name: row.name,
-      assistant: row.assistant,
-      status: "stopped",
-      working: false,
-      createdById: row.createdById ?? null,
-      contextId: randomUUID(),
-      createdAt: at,
-      lastActivityAt: at,
-      lastSeq: 0,
-      ...(row.sandboxId === undefined ? {} : { sandboxId: row.sandboxId }),
-    });
-    await ctx.emit(
-      tx,
-      SESSION_CREATED,
-      session.id,
-      {
-        sessionId: session.id,
-        projectId: row.projectId,
-        kind: row.kind,
-        name: row.name,
-        actorId: row.createdById ?? "",
-      },
-      traceId,
-    );
-    return session;
-  });
+      actorId: row.createdById ?? "",
+    },
+    traceId,
+  );
+  return session;
 }
 
 export async function createSession(
   ctx: SessionsContext,
   caller: Caller,
   projectId: string,
-  input: {
-    kind: "main" | "chat";
-    name?: string | undefined;
-    assistant?: string | undefined;
-  },
+  input: { kind: "main" | "chat"; name?: string | undefined; assistant?: string | undefined },
   traceId: string | undefined,
 ): Promise<CreateSessionResult> {
   if (!(await ctx.deps.canSeeProject(caller, projectId))) return { kind: "not_found" };
@@ -168,18 +167,45 @@ export async function createSession(
   }
 }
 
+/** 平台写的系统条目的公共形状（重置、打断两处用；reconcile.ts 另有一份同款）。 */
+function systemEntry(ctx: SessionsContext, text: string) {
+  return {
+    kind: "system" as const,
+    text,
+    tool: "",
+    callId: "",
+    senderId: null,
+    attachments: [],
+    at: ctx.now(),
+    truncated: false,
+    delivered: true,
+  };
+}
+
+/** 沙盒会话所属的沙盒行（A-54 的 closed 判定与工作目录都靠它；查询收在一处）。 */
+async function sandboxOf(ctx: SessionsContext, session: SessionRow) {
+  return session.sandboxId === null
+    ? undefined
+    : await ctx.deps.repo.findSandboxById(ctx.deps.db, session.sandboxId);
+}
+
 /**
- * 把一个已过闸的会话踢起来：解出助手、验可用、抽说会话的检出、登记进程。
- * 启动路由和「发消息自动拉起」（A-23）走同一条路，保证两条路踢出来的东西一模一样。
+ * 把一个已过闸的会话踢起来：解出助手、验可用、抽检出、登记进程。启动、发消息自动拉起（A-23）、
+ * 冲突派单（A-52）走同一条路；沙盒已收场的回 "closed"（A-54 终点），调用方各自翻话。
  */
 export async function launchPreparedSession(
   ctx: SessionsContext,
   supervisor: Supervisor,
   session: SessionRow,
-  cause: "person" | "message",
+  cause: "person" | "message" | "sandbox_conflict",
   actorId: string,
   traceId: string | undefined,
-): Promise<"launched" | "already" | "unavailable" | "failed"> {
+): Promise<"launched" | "already" | "unavailable" | "closed" | "failed"> {
+  // 沙盒会话先问它所属沙盒的死活（A-54）：已合入或废弃的是终点，进程不再起。
+  if (session.kind === "sandbox") {
+    const box = await sandboxOf(ctx, session);
+    if (box === undefined || box.mergedAt !== null || box.discardedAt !== null) return "closed";
+  }
   if (supervisor.isLive(session.id)) return "already";
   const assistant = findAssistant(ctx.deps.assistants, session.assistant);
   if (assistant === undefined) return "unavailable";
@@ -193,9 +219,15 @@ export async function launchPreparedSession(
     return "failed";
   }
 
-  // 说会话的检出（A-15）：平台给的目录，默认分支当时提交的一份、没有 .git。抽不出来算启动失败。
+  // 说会话的检出（A-15）抽不出来算启动失败；沙盒会话不抽检出：它站在任务工作树里（只有 cwd，
+  // 进程退出不摘树——摘树归合入与废弃，A-54、A-57）。
   let workspaceDir: string | undefined;
-  if (session.kind !== "sandbox") {
+  let cwd: string | undefined;
+  if (session.kind === "sandbox") {
+    const box = await sandboxOf(ctx, session);
+    if (box !== undefined)
+      cwd = sandboxWorktreeDir(ctx.deps.projectsRoot, session.projectId, box.task);
+  } else {
     workspaceDir = join(ctx.deps.projectsRoot, ".workspaces", session.id);
     try {
       await ctx.deps.extractWorkspace({
@@ -220,6 +252,7 @@ export async function launchPreparedSession(
     actorId,
     traceId,
     workspaceDir,
+    ...(cwd === undefined ? {} : { cwd }),
   });
   if (outcome === "failed" && workspaceDir !== undefined) {
     await rm(workspaceDir, { recursive: true, force: true }).catch(() => undefined);
@@ -239,19 +272,25 @@ export async function startSession(
   let session = await loadVisibleSession(ctx, caller, projectId, sessionId);
   if (session === undefined) return { kind: "not_found" };
 
-  // 幂等（A-12）：在跑、或在拉起的，直接回，什么都不做。已在跑的聊天位不占新位（A-24）。
-  // 重置是例外（A-19）：它就是要结束在跑的进程、从空的上下文重来，幂等闸放它过去。
+  // 沙盒会话先问它所属沙盒的死活（A-54）：已合入或废弃的是终点，重置也救不回来。
+  if (session.kind === "sandbox") {
+    const box = await sandboxOf(ctx, session);
+    if (box === undefined || box.mergedAt !== null || box.discardedAt !== null)
+      return { kind: "sandbox_closed" };
+  }
+
+  // 幂等（A-12）：在跑、或在拉起的直接回；聊天位不占新位（A-24）。重置是例外（A-19），幂等闸放行。
   if (input.reset !== true && (supervisor.isLive(session.id) || session.status !== "stopped")) {
     return { kind: "ok", session };
   }
 
-  // 能选的只有助手编号（A-02）。没点名就按会话上记的，会话上没有就按配置里的第一个（shared.ts 的次序）。
+  // 能选的只有助手编号（A-02）；没点名按会话上记的，会话上没有按配置里的第一个。
   if (
     input.assistant !== undefined &&
     input.assistant !== "" &&
     session.assistant !== input.assistant
   ) {
-    // 启动时点了名就记住：会话上记的是「用的是哪个助手」（规格「明确不做的」：按工程存会话配置没有）。
+    // 点了名就记住（会话上记「用的是哪个助手」；按工程存会话配置没有）。
     await ctx.deps.repo.updateSession(ctx.deps.db, session.id, { assistant: input.assistant });
     session = (await ctx.deps.repo.findSessionById(ctx.deps.db, session.id)) ?? session;
   }
@@ -270,7 +309,7 @@ export async function startSession(
     if (running >= ctx.deps.chatQuota) return { kind: "quota_exceeded" };
   }
 
-  // 重置（A-19）：结束当前进程，等它死透，换个上下文标识，让代理从空的上下文重新开始；轨迹一条不删。
+  // 重置（A-19）：收掉当前进程、换上下文标识，从空的上下文重新开始；轨迹一条不删。
   if (input.reset === true && supervisor.isLive(session.id)) {
     supervisor.requestStop({
       sessionId: session.id,
@@ -286,17 +325,11 @@ export async function startSession(
   }
   if (input.reset === true) {
     await ctx.deps.repo.updateSession(ctx.deps.db, session.id, { contextId: randomUUID() });
-    await appendStandaloneEntry(ctx.deps, session.id, {
-      kind: "system",
-      text: "重置了：从这里起，代理看不到上面的对话。",
-      tool: "",
-      callId: "",
-      senderId: null,
-      attachments: [],
-      at: ctx.now(),
-      truncated: false,
-      delivered: true,
-    });
+    await appendStandaloneEntry(
+      ctx.deps,
+      session.id,
+      systemEntry(ctx, "重置了：从这里起，代理看不到上面的对话。"),
+    );
     session = (await ctx.deps.repo.findSessionById(ctx.deps.db, session.id)) ?? session;
   }
 
@@ -342,7 +375,7 @@ export async function stopSession(
   return { kind: "ok", session: updated ?? session };
 }
 
-/** 打断（A-18）：让代理停掉手上这一轮，进程留着。没在处理的（含没在跑的）回 200 什么都不做。 */
+/** 打断（A-18）：让代理停掉这一轮，进程留着。没在处理的回 200 什么都不做。 */
 export async function interruptSession(
   ctx: SessionsContext,
   supervisor: Supervisor,
@@ -353,18 +386,8 @@ export async function interruptSession(
   const session = await loadVisibleSession(ctx, caller, projectId, sessionId);
   if (session === undefined) return { kind: "not_found" };
   if (!supervisor.sendInterrupt(session.id)) return { kind: "ok", session };
-  // 本轮记成被打断：轨迹一条系统条目，工作态立即翻假（A-18）；代理稍后的 turn_end 不再改它。
-  await appendStandaloneEntry(ctx.deps, session.id, {
-    kind: "system",
-    text: "这一轮被打断了。",
-    tool: "",
-    callId: "",
-    senderId: null,
-    attachments: [],
-    at: ctx.now(),
-    truncated: false,
-    delivered: true,
-  });
+  // 本轮记成被打断（轨迹一条系统条目，工作态立即翻假；代理稍后的 turn_end 不再改它）。
+  await appendStandaloneEntry(ctx.deps, session.id, systemEntry(ctx, "这一轮被打断了。"));
   await ctx.deps.repo.updateSession(ctx.deps.db, session.id, { working: false });
   const updated = await ctx.deps.repo.findSessionById(ctx.deps.db, session.id);
   if (updated !== undefined) supervisor.publishStatus(session.id, updated);

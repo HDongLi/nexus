@@ -45,6 +45,10 @@ const T = {
   stream: () => op("/api/v1/projects/{projectId}/sessions/{sessionId}/stream", "get"),
   receiptIn: () => op("/api/v1/receipts", "post"),
   receiptsOut: () => op("/api/v1/receipts", "get"),
+  sandboxCreate: () => op("/api/v1/projects/{projectId}/sandboxes", "post"),
+  sandboxList: () => op("/api/v1/projects/{projectId}/sandboxes", "get"),
+  sandboxMerge: () => op("/api/v1/projects/{projectId}/sandboxes/{sandboxId}/merge", "post"),
+  sandboxDiscard: () => op("/api/v1/projects/{projectId}/sandboxes/{sandboxId}/discard", "post"),
 } as const;
 
 const USER_ROUTES = [
@@ -60,6 +64,10 @@ const USER_ROUTES = [
   "transcript",
   "upload",
   "stream",
+  "sandboxCreate",
+  "sandboxList",
+  "sandboxMerge",
+  "sandboxDiscard",
   "receiptsOut",
 ] as const;
 
@@ -142,6 +150,10 @@ describe("十三条路由加 SSE 流的访问级别与参数名（A-01）", () =
       T.transcript(),
       T.upload(),
       T.stream(),
+      T.sandboxCreate(),
+      T.sandboxList(),
+      T.sandboxMerge(),
+      T.sandboxDiscard(),
       T.receiptIn(),
       T.receiptsOut(),
     ].map((o) => o.operationId);
@@ -158,10 +170,41 @@ describe("十三条路由加 SSE 流的访问级别与参数名（A-01）", () =
       "getTranscript",
       "uploadAttachment",
       "streamSession",
+      "createSandbox",
+      "listProjectSandboxes",
+      "mergeSandbox",
+      "discardSandbox",
       "createReceipt",
       "listReceipts",
     ]);
     expect(T.stream().responses["200"]?.content).toHaveProperty("text/event-stream");
+  });
+
+  it("沙盒四条：路径参数是编号，合入没有请求体，废弃只有 force（A-01、A-02）", () => {
+    for (const name of ["sandboxCreate", "sandboxList"] as const) {
+      const o = T[name]();
+      const pathParams = (o.parameters ?? []).filter((parameter) => parameter.in === "path");
+      expect(
+        pathParams.map((parameter) => parameter.name),
+        o.operationId,
+      ).toEqual(["projectId"]);
+    }
+    for (const name of ["sandboxMerge", "sandboxDiscard"] as const) {
+      const o = T[name]();
+      const pathParams = (o.parameters ?? []).filter((parameter) => parameter.in === "path");
+      expect(
+        pathParams.map((parameter) => parameter.name),
+        o.operationId,
+      ).toEqual(["projectId", "sandboxId"]);
+      for (const parameter of pathParams) {
+        expect(parameter.required).toBe(true);
+        expect(parameter.schema).toMatchObject(UUID);
+      }
+    }
+    expect(T.sandboxMerge().requestBody).toBeUndefined();
+    expect(body(T.sandboxCreate()).additionalProperties).toBe(false);
+    expect(keysOf(body(T.sandboxCreate()))).toEqual(["assistant", "task"]);
+    expect(keysOf(body(T.sandboxDiscard()))).toEqual(["force"]);
   });
 });
 
@@ -294,5 +337,33 @@ describe("Session、Entry、Receipt 的键集（规格「路由与总则」）",
     );
     const page = T.receiptsOut().responses["200"]?.content?.["application/json"]?.schema ?? {};
     expect(keysOf(page)).toEqual(["hasMore", "nextAfter", "receipts"].sort());
+  });
+
+  it("Sandbox 十五个键（规格「路由与总则」）：ahead、behind、mergeCommit、时间三样可空", () => {
+    const sandbox = field(
+      T.sandboxCreate().responses["201"]?.content?.["application/json"]?.schema ?? {},
+      "sandbox",
+    );
+    expect(keysOf(sandbox)).toEqual(
+      [
+        "id",
+        "projectId",
+        "task",
+        "branch",
+        "sessionId",
+        "state",
+        "ahead",
+        "behind",
+        "dirty",
+        "baseCommit",
+        "mergeCommit",
+        "createdById",
+        "createdAt",
+        "mergedAt",
+        "lastConflictAt",
+      ].sort(),
+    );
+    const page = T.sandboxList().responses["200"]?.content?.["application/json"]?.schema ?? {};
+    expect(keysOf(page)).toEqual(["quota", "sandboxes"].sort());
   });
 });

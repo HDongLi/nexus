@@ -81,6 +81,8 @@ export async function boot(options: {
   /** 助手清单（ASSISTANTS）。会话的用例给假助手的配置。 */
   assistants?: ComposeInput["assistants"];
   chatQuota?: number;
+  /** 配置项 SANDBOX_QUOTA（规格 A-45）。缺省 2。 */
+  sandboxQuota?: number;
   /** 回执要往哪打（NEXUS_API_BASE）。 */
   apiBase?: string;
   /** 工程模块的可替换件：可见性判定、git 执行器、仓储。 */
@@ -102,6 +104,7 @@ export async function boot(options: {
     dataDir: options.dataDir ?? unusedProjectsRoot,
     ...(options.assistants === undefined ? {} : { assistants: options.assistants }),
     ...(options.chatQuota === undefined ? {} : { chatQuota: options.chatQuota }),
+    ...(options.sandboxQuota === undefined ? {} : { sandboxQuota: options.sandboxQuota }),
     ...(options.apiBase === undefined ? {} : { apiBase: options.apiBase }),
     ...(options.repo === undefined ? {} : { repo: options.repo }),
     ...(options.projects === undefined ? {} : { projects: options.projects }),

@@ -156,11 +156,18 @@ export const SESSIONS = {
   stream: (projectId: string, sessionId: string): string =>
     `/api/v1/projects/${projectId}/sessions/${sessionId}/stream`,
   receipts: "/api/v1/receipts",
+  sandboxesOf: (projectId: string): string => `/api/v1/projects/${projectId}/sandboxes`,
+  sandboxMerge: (projectId: string, sandboxId: string): string =>
+    `/api/v1/projects/${projectId}/sandboxes/${sandboxId}/merge`,
+  sandboxDiscard: (projectId: string, sandboxId: string): string =>
+    `/api/v1/projects/${projectId}/sandboxes/${sandboxId}/discard`,
 } as const;
 
 export interface StageOptions {
   assistants?: readonly AssistantConfig[];
   chatQuota?: number;
+  /** 每工程在役沙盒的上限（A-45，缺省 2）。 */
+  sandboxQuota?: number;
   launcher?: ProcessLauncher;
   inspect?: Inspection;
   repo?: SessionsRepo;
@@ -183,6 +190,7 @@ export async function stageSessions(
     dataDir: options.dataDir ?? root,
     assistants: options.assistants ?? TEST_ASSISTANTS,
     ...(options.chatQuota === undefined ? {} : { chatQuota: options.chatQuota }),
+    ...(options.sandboxQuota === undefined ? {} : { sandboxQuota: options.sandboxQuota }),
     ...(options.now === undefined ? {} : { now: options.now }),
     ...(options.launcher === undefined &&
     options.inspect === undefined &&

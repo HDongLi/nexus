@@ -14,8 +14,8 @@ import {
 } from "drizzle-orm/pg-core";
 
 /**
- * 会话模块的五张表（设计 04「表」，迁移 0004）。只声明表，不依赖本模块的任何别的文件。
- * 沙盒表（sandboxes）跟着迁移 0005，归任务卡 T-0029，这里不建。
+ * 会话模块的六张表（设计 04「表」）。只声明表，不依赖本模块的任何别的文件。
+ * 五张跟迁移 0004（T-0028），sandboxes 跟迁移 0005（T-0029）。
  */
 
 /**
@@ -161,5 +161,45 @@ export const receipts = pgTable(
   (table) => [
     // 读回执按工程过滤（A-63）。
     index("receipts_project_id_idx").on(table.projectId),
+  ],
+);
+
+/**
+ * 任务沙盒（规格 A-44…A-59，迁移 0005）。ahead、behind、dirty、state 不存库：清单按 A-48 现算
+ * （设计 04「表」），库里只有身份与几个时间戳。
+ *
+ * 部分唯一索引 (project_id, task) WHERE discarded_at IS NULL：在役的不重名（A-11、A-46），
+ * 废弃之后名字可以再用（A-57）——已合入未废弃的还占着名字（A-46 的 409）。
+ */
+export const sandboxes = pgTable(
+  "sandboxes",
+  {
+    id: uuid("id").primaryKey(),
+    projectId: uuid("project_id").notNull(),
+    /** 任务名，按原样保存（规格 A-11）。 */
+    task: text("task").notNull(),
+    /** 任务分支：nexus-task/<任务名>（设计 04「沙盒与合入」）。 */
+    branch: text("branch").notNull(),
+    /** 一个沙盒一个会话（设计 04「表」），sessions.sandbox_id 指回来。 */
+    sessionId: uuid("session_id").notNull(),
+    /** 建沙盒时默认分支指向的提交（A-44：基线是当时的提交）。 */
+    baseCommit: text("base_commit").notNull(),
+    /** 合入产生的合并提交；没合入是空。 */
+    mergeCommit: text("merge_commit"),
+    /** 只存编号，不建指向账号表的外键（同 sessions，规格 A-10 的同一条理由）。 */
+    createdById: uuid("created_by_id"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+    mergedAt: timestamp("merged_at", { withTimezone: true }),
+    discardedAt: timestamp("discarded_at", { withTimezone: true }),
+    /** 上次合入撞冲突的时刻（A-51）；解完没再撞不清掉，收场看 mergedAt。 */
+    lastConflictAt: timestamp("last_conflict_at", { withTimezone: true }),
+  },
+  (table) => [
+    // 在役沙盒不重名；废弃之后名字可以再用（A-57）。
+    uniqueIndex("sandboxes_project_task_unique")
+      .on(table.projectId, table.task)
+      .where(sql`discarded_at is null`),
+    // 清单、配额、总览按工程读沙盒。
+    index("sandboxes_project_id_idx").on(table.projectId),
   ],
 );

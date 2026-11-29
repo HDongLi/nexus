@@ -1,19 +1,20 @@
-# 模块卡：AI 会话核心：会话与轨迹、代理进程、附件、回执（sessions）
+# 模块卡：AI 会话核心：会话与轨迹、代理进程、附件、回执、沙盒与合入（sessions）
 
 | 项 | 内容 |
 |---|---|
 | 名字 | `@nexus/sessions` |
-| 一句话 | AI 会话核心：会话与轨迹、代理进程、附件、回执 |
+| 一句话 | AI 会话核心：会话与轨迹、代理进程、附件、回执、沙盒与合入 |
 | 2026-11-28 | 由模块模板生成。下面每一节都要填实，填不出来的那一节就是还没想清楚的地方 |
-| 2026-11-29 | 随开发面重置第 4 片（T-0028）填实：三种会话（主会话、聊天位）的一生、NDJSON 代理进程的监管、发消息与轨迹、附件、完工回执、凭据、安检检查点、启动对账与关停钩子。沙盒会话的建、合入、冲突、废弃是 T-0029 的（本卡相应小节标着）。以 [规格](../../docs/spec/ai-sessions.md) 为准，落在哪见 [设计 04](../../docs/changes/2026-11-26-dev-face/design-04-ai-sessions.md) |
+| 2026-11-29 | 随开发面重置第 4 片（T-0028）填实：三种会话（主会话、聊天位）的一生、NDJSON 代理进程的监管、发消息与轨迹、附件、完工回执、凭据、安检检查点、启动对账与关停钩子。以 [规格](../../docs/spec/ai-sessions.md) 为准，落在哪见 [设计 04](../../docs/changes/2026-11-26-dev-face/design-04-ai-sessions.md) |
+| 2026-11-29 | 随 T-0029 填实：任务沙盒的建（配额、幂等、续挂）、清单（状态现算九态）、合入协议七步（临时树备料 + update-ref CAS 落锤 + 记账失败反向拨回）、冲突派单、废弃（强杀 + 强制闸）、清残对账。沙盒四条路由、`0005` 迁移、`sessions.sandbox.*` 四事件 |
 
 ## 职责
 
-管「人跟代理的一问一答」：会话（主会话每工程一个、聊天位按名字一个）的一生——建、启动、停、打断、重置；每个会话一个代理子进程的拉起、监管、收尾；对话轨迹的落库与读；附件的流式上传与到期清扫；代理交回来的完工回执。凭据（32 字节、库只存散列）在这里铸、随进程结束作废；出进两方向的安检检查点在这里调用（检查件本身是构造参数，第 8 片换模型层时换构造参数）。
+管「人跟代理的一问一答」：会话（主会话每工程一个、聊天位按名字一个）的一生——建、启动、停、打断、重置；每个会话一个代理子进程的拉起、监管、收尾；对话轨迹的落库与读；附件的流式上传与到期清扫；代理交回来的完工回执。凭据（32 字节、库只存散列）在这里铸、随进程结束作废；出进两方向的安检检查点在这里调用（检查件本身是构造参数，第 8 片换模型层时换构造参数）。任务沙盒也在这里：按任务名开一棵 `.sandboxes/` 下的工作树和它自己的会话（代理站在树里干活），合入协议把任务分支并回默认分支（临时树备料、CAS 落锤、失败反向拨回），废弃先强杀再摘树，废弃之后名字可以再用。
 
-对工程模块的依赖只有三个只读出口（组合根接线）：`projectRepoPath`（裸仓库在哪）、`canSeeProject`（调用者看不看得见）、`slugOf`（短名）。代理进程是平台的孩子：请求触发、有登记可查、关停钩子逐个收掉；唯一常驻的是附件清扫的一个 `unref` 定时器。
+对工程模块的依赖只有三个只读出口（组合根接线）：`projectRepoPath`（裸仓库在哪）、`canSeeProject`（调用者看不看得见）、`slugOf`（短名）。代理进程是平台的孩子：请求触发、有登记可查、关停钩子逐个收掉；唯一常驻的是附件清扫的一个 `unref` 定时器。git 全走工程模块出口的 `createGitRunner`（异步带超时、不读用户配置、身份显式给）。
 
-不管：沙盒会话的建与合入（T-0029）；检查件用什么模型（构造参数）；回执的收件箱页面与已读位置（第 8 片）；助手的真适配器（每种一个文件，以后进来，各配一份录好的输出样本一致性测试）。
+不管：检查件用什么模型（构造参数）；回执的收件箱页面与已读位置（第 8 片）；助手的真适配器（每种一个文件，以后进来，各配一份录好的输出样本一致性测试）。
 
 ## 公开接口
 
@@ -23,15 +24,17 @@
   | 用例 | 做什么 |
   |---|---|
   | `listAssistants()` | 配置里有哪些助手、在不在 PATH 上（60 秒缓存，核不起子进程） |
-  | `overview(caller)` | 每个看得见的工程一条：在役的主会话、聊天位数、沙盒数（T-0029 前恒 0） |
+  | `overview(caller)` | 每个看得见的工程一条：在役的主会话、聊天位数、在役沙盒数、冲突记录数 |
   | `listSessions/createSession/getSession` | 会话的清单、建（主会话并发只成一个、聊天位撞名 409）、一条 |
   | `startSession` | 启动：幂等；抽检出、铸凭据、踢进程；重置为真时先收掉旧进程、换上下文标识 |
   | `stopSession/interruptSession` | 停（立即回 200，收尾在后台）、打断本轮（进程留着） |
   | `sendMessage/readTranscript` | 发消息（先落轨迹再投递；不在跑的自动拉起）、读轨迹三种取法（只读库） |
   | `saveAttachment/cleanupAttachments` | 流式收附件（边读边拒）、清过期的 |
   | `createReceipt/listReceipts` | 交回执（凭据验归属）、读回执（游标 + 可见性） |
+  | `createSandbox/listSandboxes` | 建沙盒（配额前置查、幂等回 200、续挂）、清单（状态现算九态） |
+  | `mergeSandbox/discardSandbox` | 合入协议七步（冲突派单、CAS 落锤、反向拨回）、废弃（强杀、强制闸、幂等） |
   | `subscribeStream` | SSE：先补 `after` 之后的，再订阅新的 |
-  | `reconcileAtBoot` | 启动对账：starting/running 一律置 stopped（platform_restart）+ 系统条目 + 删凭据 + 未送达说明 |
+  | `reconcileAtBoot` | 启动对账：starting/running 一律置 stopped（platform_restart）+ 系统条目 + 删凭据 + 未送达说明；沙盒半边跑 `worktree prune`、删空目录、端掉 `.merge` 残留 |
   | `shutdown` | 关停钩子：清定时器、逐个请退（10 秒宽限、强杀）、等全部落定 |
 
 - 路由（声明在 `routes-core.ts`、`routes-receipts.ts`，纯数据）：
@@ -50,6 +53,10 @@
   | `GET /api/v1/projects/{projectId}/sessions/{sessionId}/transcript` | user | 读轨迹 |
   | `POST /api/v1/projects/{projectId}/attachments` | user | 传附件（multipart） |
   | `GET /api/v1/projects/{projectId}/sessions/{sessionId}/stream` | user | SSE 流 |
+  | `POST /api/v1/projects/{projectId}/sandboxes` | user | 建沙盒（同名在役的回 200 已有的） |
+  | `GET /api/v1/projects/{projectId}/sandboxes` | user | 清单 + 配额 |
+  | `POST /api/v1/projects/{projectId}/sandboxes/{sandboxId}/merge` | user | 合入（冲突 409 带派单结果） |
+  | `POST /api/v1/projects/{projectId}/sandboxes/{sandboxId}/discard` | user | 废弃（`force` 旁路强制闸） |
   | `POST /api/v1/receipts` | public | 交回执：访问闸放行，处理函数自己验 `Authorization: Bearer` 会话凭据 |
   | `GET /api/v1/receipts` | user | 读回执 |
 
@@ -58,40 +65,48 @@
 | 文件 | 放什么 |
 |---|---|
 | `index.ts` | 唯一出口：装配、路由绑定、错误码翻译、导出 |
-| `routes-core.ts`、`routes-receipts.ts`、`routes-contract.ts` | 路由声明，纯数据 |
-| `service.ts` | 全部用例的门面 + 清扫定时器 + 关停 |
-| `lifecycle.ts` | 会话的一生：建、启动、停、打断、重置；自动拉起走同一条路 |
+| `routes-core.ts`、`routes-sandbox.ts`、`routes-receipts.ts`、`routes-contract.ts` | 路由声明，纯数据 |
+| `bind-sandboxes.ts` | 沙盒四条路由的绑定（结果翻话；拆出来是铁律 8 的行数上限） |
+| `service.ts` | 全部用例的门面 + 清扫定时器 + 关停 + 工程级互斥锁的装配 |
+| `lifecycle.ts` | 会话的一生：建、启动、停、打断、重置；自动拉起与冲突派单走同一条路 |
 | `supervisor.ts` | 进程监管器：登记、NDJSON 事件翻条目、就绪前队列、收尾序列 |
 | `agent-store.ts` | 条目落库（人的、代理的、系统的）与投递 |
-| `reconcile.ts` | 启动对账（A-65、A-66） |
+| `reconcile.ts` | 启动对账的会话半边（A-65、A-66）；沙盒半边在 `sandboxes.ts` |
 | `messages.ts` | 发消息（安检、落轨迹、投递）与读轨迹 |
 | `attachments.ts` | 流式 multipart、过期清扫 |
 | `receipts.ts` | 回执入口、凭据校验、带游标的读 |
+| `sandboxes.ts` | 建沙盒、废弃、清残对账（A-44…A-46、A-56…A-59） |
+| `sandbox-state.ts` | 沙盒的现场观察与状态现算九态（A-47、A-48；纯函数表驱动可测） |
+| `merge.ts` | 合入协议七步、冲突派单指令、临时树（A-49…A-55） |
 | `inspection.ts` | 九类凭据的规则与单遍跨度消解 |
 | `adapter.ts` | NDJSON 线协议：进来的事件、出去的命令 |
 | `process.ts` | 缺省定时器（unref）、缺省拉起器（Windows 强杀走 `taskkill /T /F`）、子进程环境白名单 |
 | `workspace.ts` | 说会话的检出：`git archive` 成 tar、`tar -x` 解包 |
 | `overview.ts` | 助手可用性、清单、总览、单条 |
 | `schemas.ts`、`views.ts`、`codes.ts`、`events.ts` | 请求/回应形状、视图、失败码、事件 payload 形状 |
-| `shared.ts` | 依赖与结果的形状、上下文（`emit`、独立系统条目）、助手的解出次序 |
-| `repo.ts`、`schema.ts` | 这个模块唯一写 SQL 的地方；五张表 |
+| `shared.ts` | 依赖与结果的形状、上下文（`emit`、独立系统条目）、目录规则、工程级互斥锁 |
+| `repo.ts`、`schema.ts` | 这个模块唯一写 SQL 的地方；六张表（沙盒面按设计预案并回 repo.ts——架构闸只认 repo.ts/schema.ts 的字面） |
 | `testing/fake-assistant.ts` | 假助手（规格 A-27）：行为用环境变量拨，`node` 直接跑 |
-| `*.test.ts` | 规则层、适配器、事件名、请求形状的单元测试 |
+| `*.test.ts` | 规则层、适配器、事件名、请求形状、状态现算九态的单元测试 |
 
 ## 事件
 
-都走事件日志，`source` 是 `sessions`，subject 是会话编号（沙盒四件的 subject 是沙盒编号，T-0029），请求里发的带 `traceId`（等于该请求的请求号；对账与关停发的不带）。要写库的事件和写入在同一个事务里。发出去之前先过 `events.ts` 里的形状，多一个键当场抛——A-68（事件不带正文、路径、凭据）靠这道闸保住。
+都走事件日志，`source` 是 `sessions`，subject 是会话编号（沙盒四件的 subject 是沙盒编号），请求里发的带 `traceId`（等于该请求的请求号；对账与关停发的不带）。要写库的事件和写入在同一个事务里。发出去之前先过 `events.ts` 里的形状，多一个键当场抛——A-68（事件不带正文、路径、凭据）靠这道闸保住。
 
 | 事件 | 什么时候发 | payload |
 |---|---|---|
-| `sessions.session.created` | 会话建成 | `sessionId`、`projectId`、`kind`、`name`、`actorId` |
+| `sessions.session.created` | 会话建成（沙盒会话与沙盒行同一个事务） | `sessionId`、`projectId`、`kind`、`name`、`actorId` |
 | `sessions.session.started` | 代理报就绪、状态翻 running | `sessionId`、`projectId`、`kind`、`actorId`、`cause` |
-| `sessions.session.stopped` | 进程收尾（人停、平台关停、重启对账、启动超时、自己退出） | `sessionId`、`projectId`、`reason`、`exitCode`、`actorId`（人带起的才带） |
+| `sessions.session.stopped` | 进程收尾（人停、平台关停、重启对账、启动超时、自己退出） | `sessionId`、`projectId`、`reason`、`exitCode`、`actorId`（人带起的才带：人停、合入收回、废弃） |
 | `sessions.message.sent` | 用户消息落轨迹（与写入同事务） | `sessionId`、`seq`、`actorId`、`attachmentCount`、`redacted` |
 | `sessions.message.redacted` | 进方向脱敏（与写入同事务） | `sessionId`、`projectId`、`direction`、`hits`、`actorId` |
+| `sessions.sandbox.created` | 沙盒建成（与沙盒行、沙盒会话同一事务） | `sandboxId`、`projectId`、`task`、`branch`、`baseCommit`、`actorId` |
+| `sessions.sandbox.merged` | 落锤记账的事务里 | `sandboxId`、`projectId`、`task`、`mergeCommit`、`commits`、`actorId` |
+| `sessions.sandbox.conflicted` | 冲突记账的事务里（派单在前，结果进 `resolveDispatched`） | `sandboxId`、`projectId`、`task`、`commits`、`actorId`、`resolveDispatched` |
+| `sessions.sandbox.discarded` | 废弃记账的事务里（git 摘树在前） | `sandboxId`、`projectId`、`task`、`unmergedCommits`、`forced`、`actorId` |
 | `sessions.receipt.recorded` | 回执落库（与写入同事务） | `receiptSeq`、`sessionId`、`projectId`、`sandboxId`、`audience`、`status`、`asksCount`、`emitsCount` |
 
-`sessions.sandbox.created/merged/conflicted/discarded` 四件的 payload 形状已按规格表备好（`events.ts`），随 T-0029 接上。订阅：无（SSE 流是模块内的订阅，不是事件日志的）。
+订阅：无（SSE 流是模块内的订阅，不是事件日志的）。
 
 ## 拥有的表
 
@@ -102,8 +117,9 @@
 | `session_credentials` | 会话凭据的 SHA-256，散列上唯一。随进程结束（含重启对账）删行 |
 | `session_attachments` | 附件的编号、基本名、大小、kind、存盘扩展名；过期清扫按 `created_at` |
 | `receipts` | 完工回执。`seq` 是 bigserial 全平台连续递增，就是读接口的游标 |
+| `sandboxes` | 任务沙盒：任务名、分支、基线与合并提交、三个时间戳（合入/废弃/撞冲突）。部分唯一索引 `(project_id, task) WHERE discarded_at IS NULL`：在役不重名、废弃后名字可再用。`ahead`、`behind`、`dirty`、`state` 不存库（A-48 现算） |
 
-迁移：`apps/api/drizzle/0004_sessions.sql`（drizzle-kit 生成，`migrate:check` 过）。
+迁移：`apps/api/drizzle/0004_sessions.sql`、`0005_sandboxes.sql`（drizzle-kit 生成后按卡改名，`migrate:check` 过）。
 
 ## 进程的一生（怎么监管）
 
@@ -122,8 +138,7 @@
 
 - **助手的解出次序**：启动请求点名的 > 会话行上记的 > 配置里的第一个。启动时点了名就记住（写会话行）；「按工程存会话配置」没有（规格「明确不做的」）。
 - **建会话就验助手的编号，可用性到启动那天再核**：选错号码当场 400 说不合；在不在 PATH 上是启动的事，核不起子进程（A-07 的启动器调用数是 0）。
-- **聊天位配额数 starting + running**，沙盒配额（T-0029）按在役数：starting 马上要跑，算占位。
-- **总览的沙盒数、冲突数在 T-0029 前恒 0**：`countActiveSandboxes` 等是仓储的可选成员，缺省零。
+- **聊天位配额数 starting + running**，沙盒配额按在役数（没合入、没废弃）：已合入的不占位（A-45）。
 - **回执的 `sandboxId` 对主会话和聊天位是 null**：从凭据的会话行推出来，请求自报的一律 400（A-60）。
 - **读回执的可见性逐条问 `canSeeProject`，管理员全量**；`hasMore` 的探测往下多扫几批，封顶 25 批（`PROBE_BATCH_LIMIT`）——回执量小，够用；旧系统「回最后 200 条、游标按全量算」的形状不进新版。
 - **读轨迹的探针切片**：`limit+1` 多取一条探 `hasMore`；`after` 模式掐头、`before`/`latest` 模式去最旧那条探针，回的都是窗口内的（2026-11-29 实弹：不切片会把探针条目也回给页面）。
@@ -140,6 +155,24 @@
 - **SSE 每 15 秒发一拍心跳**，带 `x-accel-buffering: no`；订阅先于重放（补发 `after` 之后的），按条目序号去重。
 - **安检的命中消解是单遍跨度收集**：规则按次序找跨度、重叠取先/取长，不在脱敏结果上再跑一遍规则——`[REDACTED:...]` 的产物会撞上别的规则（2026-11-29 实弹后重写）。
 - **停止路由先落库再等进程**：回应里的会话就是 stopped，退出码等真的死了再补（A-01 的表）。
+- **沙盒目录的规则只写在 shared.ts**（`sandboxWorktreeDir`/`mergeTempDir`）：`.sandboxes/<工程编号>/<任务名>/`、`.merge/<沙盒编号>/`；说会话的 `.workspaces/` 归 T-0028。
+- **沙盒会话的进程只有 cwd、没有 workspaceDir**：任务工作树是合入与废弃的账（A-54、A-57），进程退出不许摘它——监管器的 `launch` 收两个参数，`workspaceDir`（退出就收）与 `cwd`（只当工作目录）。
+- **沙盒的整个备料（幂等查、配额、git、事务）在工程锁里**：锁是进程内按工程排队（`createProjectLocks`），建沙盒也吃锁——同任务并发的第二个只会看到已有的回 200；踢进程在锁外。合入与废弃吃同一把锁（设计 04 第 1 步）；多实例那天的第二道保险是落锤的 update-ref CAS。
+- **在役的定义**：没合入、没废弃。配额（A-45）和总览的在役数数的是同一批，一个 SQL 两个名字；已合入未废弃的还占着名字（A-46 的 409），但不再占配额。
+- **建沙盒的幂等回 200 不重踢进程**：A-46 只要「回已有的 + 目录不在就挂回去」；续挂是尽力而为，挂不上记警告——清单会显成 missing，合入废弃照样从裸仓走。
+- **建沙盒的事务失败，盘上的枝叶跟着退场**（worktree remove + branch -D）：要么成、要么没发生；并发同任务的输家撞部分唯一索引，认出来转 200 回已有的。
+- **清单的 missing 按目录在不在盘上判**（fs access，A-48 第一判），不跑 `git worktree list`：比设计的「至多 4 次 git + 一次工作树清单」更省（实现是每沙盒至多 3 条：领先、落后、脏树；已合入的不再数提交）。残登记由启动对账的 `worktree prune` 清（A-59）。
+- **已合入的清单不再数 ahead/behind**（分支已删，数了必失败）：字段留空，状态 merged；脏树照样数（status 一条）——merged 判在 dirty 之前，带 dirty 标记（A-54）。
+- **合入的冲突判据是 `ls-files --unmerged` 非空**，不猜 merge 的退出码：退出码各版本有出入，未解路径是白纸黑字。
+- **合入收回时 status 数不出来按脏算**：宁可多留一棵树等人废弃，不可吞掉别人的工作（A-54 的脏树不摘不删）。
+- **冲突派单不走安检**：指令是模块里的一段常量，没有凭据；拦了它冲突就永远解不了。指令以 user 条目落轨迹（senderId 空）、不另发 `message.sent`（沙盒的 conflicted 事件已记 `resolveDispatched`）。
+- **冲突先派单后记账**：事件的 `resolveDispatched` 要写派单结果，只能先派。派单的拉起与发消息自动拉起走同一条 `launchPreparedSession`（cause=sandbox_conflict）。
+- **废弃的强制闸从裸仓数提交**（rev-list 不需要工作树）：目录已不在时规矩不变（A-58 钉死的旧洞）；status 数不出来按有改动算。
+- **废弃的 git 在事务前**（设计 04 的次序）：摘了的树无法复活；事务失败就是树没了、记录还在——清单显 missing，可以再废弃一次（幂等）收场。
+- **合入的收回段收不干净不算失败**：请求 200 已落，工作树摘不掉、分支删不掉只进日志；脏树是唯一正常的不摘不删分支。
+- **沙盒会话的启动闸**（A-54）：已合入或废弃的，`start` 回 409 `sessions_sandbox_closed`（重置也救不回来）；发消息自动拉起同样拉不起，消息按「没送达」记轨迹。
+- **沙盒会话可以像普通会话一样发消息**（A-23 同一条路）：cwd 是任务工作树——代理干活就在树里，提交由它自己 `git`（不推送）。
+- **架构闸不认 `repo-sandboxes.ts` 的字面**（铁律 4 的白名单只有 repo.ts/schema.ts）：照设计 04 的预案把沙盒面并回 `repo.ts`，接口上是一个 `SessionsRepo`（沙盒方法集中在文件尾段）。
 - **模块自己的错误码**：`sessions_message_blocked`（进与出共用）、`sessions_bad_credential` 等，全表在 `codes.ts`。
 
 ## 实测
@@ -148,11 +181,20 @@
 
 同一台机器上、全套集成测试并行在跑时（CPU 四成五）又量到过：min 13 / 中位 19 / p95 27 / max 28 毫秒——比平静那轮高三成上下，看量级：这台机器上稳态发消息的中位 15 到 20 毫秒、p95 23 到 27 毫秒。
 
-集成测试（34 个文件、206 个用例，进程内库 + 真假助手 + 桩）全绿；规格 A-01…A-66 在本片范围内的验收逐条落了用例，A-67/A-68/A-69 的事件表与同事务回滚在 `sessions-reboot.integration.test.ts` 逐场景对表。沙盒三景（A-69 的建沙盒、合入、废弃回滚）随 T-0029。
+集成测试（38 个文件、234 个用例，进程内库 + 真假助手 + 桩；T-0028 时是 34/206，T-0029 增沙盒四文件 28 用例）全绿；规格 A-01…A-66 在本片范围内的验收逐条落了用例，A-67/A-68/A-69 的事件表与同事务回滚在 `sessions-reboot.integration.test.ts` 逐场景对表。沙盒三景（A-69 的建沙盒、合入、废弃回滚）已随 T-0029 落在 `sessions-sandboxes.integration.test.ts`。
+
+T-0029 沙盒预算实测（2026-11-29，同一台开发机单独跑 `sessions-sandbox-discard.integration.test.ts`、机器平静时逐次取样，`PERF` 行直写 stdout）：
+
+- **建沙盒** 8 次：270–317 毫秒，**p95 317** / 中位 288——预算 p95 ≤ 500 毫秒，过。成本大头是 `git worktree add` 那一回子进程。
+- **废弃** 8 次：189–206 毫秒，**p95 206** / 中位 198——预算 ≤ 2 秒，过。
+- **合入** 5 次：536–581 毫秒，**p95 581** / 中位 555——预算 ≤ 2 秒，过。成本大头是临时树 `worktree add --detach` + `merge --no-ff` 两回子进程。
+- 同日全套集成并行在跑时（perf 测试自报 CPU 99%）又量到过：建 646–859 / 废弃 434–735 / 合入 1559–2322 毫秒——合入在满载下会贴预算线，看量级结论不变：子进程回数是成本主体，机器闲时余量 3 倍以上。
 
 ## 不做什么
 
-- 不做沙盒会话的建、合入、冲突、废弃（T-0029）；总览里的沙盒计数在它之前恒 0。
+- 不做合入审批与历史改写：看得见工程的人就能合入（规格裁决 3），机械上冲突整体撤回、默认分支不动，事件记操作人。
+- 不做队列派发与自动合入：解完冲突后人再点一次合入（A-53）。
+- 不做沙盒的 OS 级隔离（B-017 另立片）：这一片靠环境白名单、会话凭据、不按地址放行三样收紧。
 - 不做回执的收件箱页面、已读位置、分流（第 8 片）；这里只做数据面：入库加带游标的读。
 - 不做检查件的模型层（第 8 片换构造参数）；本片只带规则层。
 - 不做真助手的适配器：通用 NDJSON 适配器 + 仓里的假助手；真的一种一个文件进来，各配录好的输出样本一致性测试。

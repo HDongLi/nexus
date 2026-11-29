@@ -1,0 +1,333 @@
+import { DEFAULT_BRANCH } from "@nexus/projects";
+import { isUniqueViolation } from "@nexus/db";
+import { mkdir, readdir, rm } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { randomUUID } from "node:crypto";
+import { SANDBOX_CREATED, SANDBOX_DISCARDED } from "./events.ts";
+import { insertSessionInTx, launchPreparedSession } from "./lifecycle.ts";
+import { isAssistantAvailable } from "./overview.ts";
+import { describeSandbox, dirExists, sandboxBranch } from "./sandbox-state.ts";
+import type { SandboxRow } from "./repo.ts";
+import type { SandboxView } from "./views.ts";
+import {
+  DISCARD_KILL_MS,
+  findAssistant,
+  mergeTempDir,
+  sandboxWorktreeDir,
+  type Caller,
+  type ProjectLocks,
+  type SessionsContext,
+  type Supervisor,
+} from "./shared.ts";
+
+/**
+ * 任务沙盒的建、废弃、清残对账（规格 A-44…A-46、A-56…A-59）。状态现算与清单在 sandbox-state.ts，
+ * 合入协议在 merge.ts；SQL 在 repo.ts（沙盒面），处理函数在 index.ts。
+ * 跑 git 的规矩全盘照工程模块：异步带超时、不读用户配置、分支显式给（A-56，执行器是构造参数）。
+ */
+
+export type CreateSandboxResult =
+  | { kind: "created"; view: SandboxView }
+  | { kind: "existing"; view: SandboxView }
+  | { kind: "not_found" }
+  | { kind: "name_taken" }
+  | { kind: "assistant_unknown" }
+  | { kind: "assistant_unavailable" }
+  | { kind: "quota_exceeded" };
+
+export type DiscardResult =
+  | { kind: "ok" }
+  | { kind: "not_found" }
+  /** 有未合入提交或未提交改动，废弃必须带 force（A-58）。 */
+  | { kind: "unmerged"; commits: number; dirty: boolean };
+
+/**
+ * 工作树目录不在就重新挂上（A-46 的续挂）：分支在、提交都在。尽力而为：挂不上记警告不拦路——
+ * 清单会显成 missing，合入与废弃照样能从裸仓走（分支在裸仓里）。
+ */
+async function reattachWorktree(ctx: SessionsContext, row: SandboxRow): Promise<void> {
+  const repoPath = ctx.deps.projectRepoPath(row.projectId);
+  const dir = sandboxWorktreeDir(ctx.deps.projectsRoot, row.projectId, row.task);
+  if (await dirExists(dir)) return;
+  try {
+    await ctx.deps.git.run(["worktree", "add", dir, `refs/heads/${row.branch}`], repoPath);
+  } catch (err: unknown) {
+    // 残登记挡路（目录被手工删了、登记还在）：prune 一把再试一次；还不行就交给清单显 missing。
+    try {
+      await ctx.deps.git.run(["worktree", "prune"], repoPath);
+      await ctx.deps.git.run(["worktree", "add", dir, `refs/heads/${row.branch}`], repoPath);
+    } catch {
+      ctx.deps.log.warn({ sandboxId: row.id, err }, "沙盒的工作树没有挂回去");
+    }
+  }
+}
+
+/**
+ * 建沙盒（A-44…A-46）：配额前置查 → 助手可用 → git（worktree add -b，基线是默认分支当时的提交）
+ * → 事务写沙盒行 + 沙盒会话行 + sandbox.created → 铸凭据、踢进程（拉不起来不影响 201）。
+ * 备料在工程锁里（同任务并发的第二个进来只会看到已有的，回 200）。
+ */
+export async function createSandbox(
+  ctx: SessionsContext,
+  supervisor: Supervisor,
+  locks: ProjectLocks,
+  caller: Caller,
+  projectId: string,
+  input: { task: string; assistant?: string | undefined },
+  traceId: string | undefined,
+): Promise<CreateSandboxResult> {
+  if (!(await ctx.deps.canSeeProject(caller, projectId))) return { kind: "not_found" };
+  if (
+    input.assistant !== undefined &&
+    !ctx.deps.assistants.some((assistant) => assistant.id === input.assistant)
+  ) {
+    return { kind: "assistant_unknown" };
+  }
+  const assistant = findAssistant(
+    ctx.deps.assistants,
+    input.assistant ?? ctx.deps.assistants[0]?.id ?? "",
+  );
+  // 可用性的核不起子进程（A-07）；不可用 409，git 都不跑（设计 04「沙盒与合入」）。
+  if (assistant === undefined || !(await isAssistantAvailable(ctx.deps, assistant))) {
+    return { kind: "assistant_unavailable" };
+  }
+  return locks.run(projectId, async () => {
+    // 幂等与续挂（A-46）：在役的同名沙盒回 200；已合入未废弃的还占着名字，409。
+    const existing = await ctx.deps.repo.findActiveByTask(ctx.deps.db, projectId, input.task);
+    if (existing !== undefined) {
+      if (existing.mergedAt !== null) return { kind: "name_taken" as const };
+      await reattachWorktree(ctx, existing);
+      return { kind: "existing" as const, view: await describeSandbox(ctx, existing) };
+    }
+    // 配额（A-45）：建之前查，数的是在役的（没合入、没废弃）；已合入的不占位。
+    const running = await ctx.deps.repo.countRunningSandboxes(ctx.deps.db, projectId);
+    if (running >= ctx.deps.sandboxQuota) return { kind: "quota_exceeded" as const };
+
+    const repoPath = ctx.deps.projectRepoPath(projectId);
+    const dir = sandboxWorktreeDir(ctx.deps.projectsRoot, projectId, input.task);
+    const branch = sandboxBranch(input.task);
+    // 基线是默认分支当时的提交（A-44）；备料失败按 500 走（日志里有原因，A-06），不回业务码。
+    let baseCommit: string;
+    try {
+      const { stdout } = await ctx.deps.git.run(
+        ["rev-parse", `refs/heads/${DEFAULT_BRANCH}`],
+        repoPath,
+      );
+      baseCommit = stdout.trim();
+      await mkdir(dirname(dir), { recursive: true });
+      await ctx.deps.git.run(
+        ["worktree", "add", "-b", branch, dir, `refs/heads/${DEFAULT_BRANCH}`],
+        repoPath,
+      );
+    } catch (err: unknown) {
+      ctx.deps.log.error({ projectId, requestId: traceId, err }, "沙盒的工作树没有建起来");
+      throw err;
+    }
+
+    const sandboxId = randomUUID();
+    const sessionId = randomUUID();
+    const at = ctx.now();
+    try {
+      const written = await ctx.deps.db.transaction(async (tx) => {
+        const inserted = await ctx.deps.repo.insertSandbox(tx, {
+          id: sandboxId,
+          projectId,
+          task: input.task,
+          branch,
+          sessionId,
+          baseCommit,
+          mergeCommit: null,
+          createdById: caller.id,
+          createdAt: at,
+          mergedAt: null,
+          discardedAt: null,
+          lastConflictAt: null,
+        });
+        const session = await insertSessionInTx(
+          ctx,
+          tx,
+          {
+            id: sessionId,
+            projectId,
+            kind: "sandbox",
+            name: input.task,
+            assistant: assistant.id,
+            createdById: caller.id,
+            sandboxId,
+          },
+          traceId,
+        );
+        await ctx.emit(
+          tx,
+          SANDBOX_CREATED,
+          sandboxId,
+          { sandboxId, projectId, task: input.task, branch, baseCommit, actorId: caller.id },
+          traceId,
+        );
+        return { inserted, session };
+      });
+      // 踢进程在锁外（事务已落，锁不再挡人）。拉不起来不影响 201：会话是 stopped，人可以再启动。
+      const outcome = await launchPreparedSession(
+        ctx,
+        supervisor,
+        written.session,
+        "person",
+        caller.id,
+        traceId,
+      );
+      if (outcome === "failed" || outcome === "unavailable") {
+        ctx.deps.log.warn({ sandboxId, outcome }, "沙盒的代理没有跟着拉起来");
+      }
+      return { kind: "created" as const, view: await describeSandbox(ctx, written.inserted) };
+    } catch (err: unknown) {
+      // 事务失败（含并发同任务的输家撞唯一索引）：一行不落，盘上的枝叶也跟着退场——要么成、要么没发生。
+      if (isUniqueViolation(err)) {
+        const winner = await ctx.deps.repo.findActiveByTask(ctx.deps.db, projectId, input.task);
+        if (winner !== undefined) {
+          await cleanupBranchAndWorktree(ctx, projectId, input.task, branch);
+          return { kind: "existing" as const, view: await describeSandbox(ctx, winner) };
+        }
+      }
+      await cleanupBranchAndWorktree(ctx, projectId, input.task, branch);
+      throw err;
+    }
+  });
+}
+
+/** 摘任务工作树、删任务分支（建沙盒的事务失败退场与废弃共用；尽力而为，失败记日志）。 */
+async function cleanupBranchAndWorktree(
+  ctx: SessionsContext,
+  projectId: string,
+  task: string,
+  branch: string,
+): Promise<void> {
+  const repoPath = ctx.deps.projectRepoPath(projectId);
+  const dir = sandboxWorktreeDir(ctx.deps.projectsRoot, projectId, task);
+  await ctx.deps.git
+    .run(["worktree", "remove", "--force", dir], repoPath)
+    .catch(() => ctx.deps.git.run(["worktree", "prune"], repoPath).then(() => undefined));
+  await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  await ctx.deps.git.run(["branch", "-D", branch], repoPath).catch(() => undefined);
+}
+
+/**
+ * 废弃（A-57、A-58）：工程锁 → 已废弃的直接 200（幂等）→ 先强杀会话进程（5 秒封顶，防代理往被摘的
+ * 目录里写）→ 强制闸（未合入提交数从裸仓数，目录不在也查——旧系统跳过检查是个洞）→ 摘树、删分支
+ * → 事务记 discarded_at + 发 sandbox.discarded。git 在事务前：摘了的树无法复活，失败就停在那里。
+ */
+export async function discardSandbox(
+  ctx: SessionsContext,
+  supervisor: Supervisor,
+  locks: ProjectLocks,
+  caller: Caller,
+  projectId: string,
+  sandboxId: string,
+  input: { force?: boolean | undefined },
+  traceId: string | undefined,
+): Promise<DiscardResult> {
+  if (!(await ctx.deps.canSeeProject(caller, projectId))) return { kind: "not_found" };
+  const row = await ctx.deps.repo.findSandboxById(ctx.deps.db, sandboxId);
+  if (row === undefined || row.projectId !== projectId) return { kind: "not_found" };
+  return locks.run(projectId, async () => {
+    // 幂等（A-57 的另一头：废弃之后名字可以再用，重复的废弃不算错）。
+    if (row.discardedAt !== null) return { kind: "ok" };
+
+    // 先强杀（设计 04 裁决 3：终点动作不留宽限，当场强杀、5 秒封顶）。
+    const live = supervisor.requestStop({
+      sessionId: row.sessionId,
+      reason: "platform",
+      actorId: caller.id,
+      traceId,
+      graceMs: 0,
+    });
+    if (live && !(await supervisor.awaitExit(row.sessionId, DISCARD_KILL_MS))) {
+      ctx.deps.log.error(
+        { sandboxId: row.id, requestId: traceId },
+        "沙盒的代理 5 秒内没有死透，照收",
+      );
+    }
+    const session = await ctx.deps.repo.findSessionById(ctx.deps.db, row.sessionId);
+    if (!live && session !== undefined && session.status !== "stopped") {
+      // 没有在册的进程但库里还挂着 starting/running（重启后的残状态）：按平台收场记。
+      await ctx.deps.repo.updateSession(ctx.deps.db, row.sessionId, {
+        status: "stopped",
+        working: false,
+        lastExitAt: ctx.now(),
+        lastExitReason: "platform",
+      });
+    }
+
+    // 强制闸（A-58）：未合入的提交数从裸仓数（分支在不在工作树都一样）；目录不在就没有未提交改动。
+    let unmerged = 0;
+    let dirty = false;
+    const repoPath = ctx.deps.projectRepoPath(projectId);
+    try {
+      const { stdout } = await ctx.deps.git.run(
+        ["rev-list", "--count", `refs/heads/${DEFAULT_BRANCH}..refs/heads/${row.branch}`],
+        repoPath,
+      );
+      unmerged = Number(stdout.trim()) || 0;
+    } catch {
+      unmerged = 0; // 分支已经不在了：没有未合入的提交可数。
+    }
+    const dir = sandboxWorktreeDir(ctx.deps.projectsRoot, projectId, row.task);
+    if (await dirExists(dir)) {
+      try {
+        const { stdout } = await ctx.deps.git.run(["status", "--porcelain"], dir);
+        dirty = stdout.trim() !== "";
+      } catch {
+        dirty = true; // 数不出来按有改动算：宁可贵一手 force，不可悄悄吞掉别人的工作。
+      }
+    }
+    if ((unmerged > 0 || dirty) && input.force !== true) {
+      return { kind: "unmerged" as const, commits: unmerged, dirty };
+    }
+
+    await cleanupBranchAndWorktree(ctx, projectId, row.task, row.branch);
+    await ctx.deps.db.transaction(async (tx) => {
+      await ctx.deps.repo.updateSandbox(tx, row.id, { discardedAt: ctx.now() });
+      await ctx.emit(
+        tx,
+        SANDBOX_DISCARDED,
+        row.id,
+        {
+          sandboxId: row.id,
+          projectId,
+          task: row.task,
+          unmergedCommits: unmerged,
+          forced: input.force === true,
+          actorId: caller.id,
+        },
+        traceId,
+      );
+    });
+    return { kind: "ok" as const };
+  });
+}
+
+/**
+ * 清残对账（A-59）：平台启动时按有沙盒的工程逐个跑 worktree prune（手工删目录的残登记清掉，
+ * 记录在目录不在的沙盒在清单里自然显成 missing）、删 .merge/ 下的残留临时树、删空的项目目录。
+ * 不是路由（设计 04 裁决 6）。组合根在迁移之后、听端口之前调。
+ */
+export async function reconcileSandboxes(ctx: SessionsContext): Promise<void> {
+  const projectIds = await ctx.deps.repo.listProjectsWithSandboxes(ctx.deps.db);
+  for (const projectId of projectIds) {
+    await ctx.deps.git
+      .run(["worktree", "prune"], ctx.deps.projectRepoPath(projectId))
+      .catch((err: unknown) => {
+        ctx.deps.log.warn({ projectId, err }, "沙盒的 worktree prune 没有跑成");
+      });
+    const projectRoot = join(ctx.deps.projectsRoot, ".sandboxes", projectId);
+    if (await dirExists(projectRoot)) {
+      const left = await readdir(projectRoot);
+      if (left.length === 0) {
+        await rm(projectRoot, { recursive: true, force: true }).catch(() => undefined);
+      }
+    }
+  }
+  // 残留的合入临时树整个端掉（设计 04 清残：.merge/ 下的都删）；合入按需重建父目录。
+  await rm(mergeTempDir(ctx.deps.projectsRoot, ""), { recursive: true, force: true }).catch(
+    () => undefined,
+  );
+}

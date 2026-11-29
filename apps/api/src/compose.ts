@@ -189,7 +189,7 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
   });
 
   // 启动对账在迁移之后、听端口之前（设计 04「文件怎么分」）：把 starting/running 的会话收场、
-  // 附件自净一遍，然后起后台定时器。这一片的对账只做会话半边，沙盒残枝跟着 T-0029。
+  // 沙盒残枝对一遍账（worktree prune、空目录、.merge 残留），附件自净一遍，然后起后台定时器。
   await sessions.service.reconcileAtBoot();
   await sessions.service.runAttachmentCleanup();
   // 真正常驻的定时器只有这一个（A-43）：unref、关停时清、不碰请求路径（设计 04「进程」）。
