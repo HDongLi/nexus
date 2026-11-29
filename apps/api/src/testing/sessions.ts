@@ -199,6 +199,8 @@ export interface StageOptions {
   chatQuota?: number;
   /** 每工程在役沙盒的上限（A-45，缺省 2）。 */
   sandboxQuota?: number;
+  /** 回执要往哪打（NEXUS_API_BASE）：代理进程的环境变量，第 5 片的任务模式假助手照它交回执。 */
+  apiBase?: string;
   launcher?: ProcessLauncher;
   inspect?: Inspection;
   repo?: SessionsRepo;
@@ -222,6 +224,7 @@ export async function stageSessions(
     assistants: options.assistants ?? TEST_ASSISTANTS,
     ...(options.chatQuota === undefined ? {} : { chatQuota: options.chatQuota }),
     ...(options.sandboxQuota === undefined ? {} : { sandboxQuota: options.sandboxQuota }),
+    ...(options.apiBase === undefined ? {} : { apiBase: options.apiBase }),
     ...(options.now === undefined ? {} : { now: options.now }),
     ...(options.launcher === undefined &&
     options.inspect === undefined &&

@@ -1,6 +1,7 @@
 import { LineBuffer } from "./adapter.ts";
 import {
   appendStandaloneEntry,
+  type LaunchCause,
   NO_RESPONSE_MS,
   truncateForEntry,
   type DeliveryItem,
@@ -37,9 +38,12 @@ export interface AgentHandle {
   ready: boolean;
   working: boolean;
   finalized: boolean;
-  /** 启动的动因与操作者：就绪时发 started 事件用（A-67）。 */
-  readonly cause: "person" | "message" | "sandbox_conflict";
-  readonly actorId: string;
+  /**
+   * 启动的动因与操作者：就绪时发 started 事件用（A-67）。
+   * 2026-11-29 第 5 片加盖：动因加 queue；操作者可以没有（平台自己带起的），started 里就不带 actorId。
+   */
+  readonly cause: LaunchCause;
+  readonly actorId: string | undefined;
   readonly traceId: string | undefined;
   /** 请退时定下的结束原因与操作者；没被请过退就是 exited / start_timeout。 */
   exitReason: "person" | "platform" | "start_timeout" | "exited" | undefined;

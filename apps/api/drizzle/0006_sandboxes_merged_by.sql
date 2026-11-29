@@ -1,0 +1,1 @@
+ALTER TABLE "sandboxes" ADD COLUMN "merged_by_id" uuid;

@@ -3,6 +3,7 @@ import { isUniqueViolation } from "@nexus/db";
 import { mkdir, readdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
+import { actorCanSee, actorIdField, isPlatform, operatorOf, type Actor } from "./actor.ts";
 import { SANDBOX_CREATED, SANDBOX_DISCARDED } from "./events.ts";
 import { insertSessionInTx, launchPreparedSession } from "./lifecycle.ts";
 import { isAssistantAvailable } from "./overview.ts";
@@ -14,7 +15,6 @@ import {
   findAssistant,
   mergeTempDir,
   sandboxWorktreeDir,
-  type Caller,
   type ProjectLocks,
   type SessionsContext,
   type Supervisor,
@@ -66,17 +66,21 @@ async function reattachWorktree(ctx: SessionsContext, row: SandboxRow): Promise<
  * 建沙盒（A-44…A-46）：配额前置查 → 助手可用 → git（worktree add -b，基线是默认分支当时的提交）
  * → 事务写沙盒行 + 沙盒会话行 + sandbox.created → 铸凭据、踢进程（拉不起来不影响 201）。
  * 备料在工程锁里（同任务并发的第二个进来只会看到已有的，回 200）。
+ *
+ * 2026-11-29 第 5 片加盖（设计 05「记法」第 3 条）：收 Actor。平台自己建的（队列派发）沙盒行与沙盒会话行
+ * 的 createdById 都是空、事件不带 actorId（规格 Q-19：队列建的沙盒不归任何账号），拉起的动因是 queue。
+ * 平台替人建的（behalfOf）创建人仍是空，事件里带上那个人（规格裁决 5）。人建的照旧。
  */
 export async function createSandbox(
   ctx: SessionsContext,
   supervisor: Supervisor,
   locks: ProjectLocks,
-  caller: Caller,
+  actor: Actor,
   projectId: string,
   input: { task: string; assistant?: string | undefined },
   traceId: string | undefined,
 ): Promise<CreateSandboxResult> {
-  if (!(await ctx.deps.canSeeProject(caller, projectId))) return { kind: "not_found" };
+  if (!(await actorCanSee(ctx, actor, projectId))) return { kind: "not_found" };
   if (
     input.assistant !== undefined &&
     !ctx.deps.assistants.some((assistant) => assistant.id === input.assistant)
@@ -127,6 +131,9 @@ export async function createSandbox(
     const sandboxId = randomUUID();
     const sessionId = randomUUID();
     const at = ctx.now();
+    // 创建人：人是本人，平台是空（Q-19）。事件与拉起链上的操作者另算：平台替人建的带上那个人。
+    const createdById = isPlatform(actor) ? null : actor.id;
+    const operator = operatorOf(actor);
     try {
       const written = await ctx.deps.db.transaction(async (tx) => {
         const inserted = await ctx.deps.repo.insertSandbox(tx, {
@@ -137,7 +144,7 @@ export async function createSandbox(
           sessionId,
           baseCommit,
           mergeCommit: null,
-          createdById: caller.id,
+          createdById,
           createdAt: at,
           mergedAt: null,
           discardedAt: null,
@@ -152,16 +159,24 @@ export async function createSandbox(
             kind: "sandbox",
             name: input.task,
             assistant: assistant.id,
-            createdById: caller.id,
+            createdById,
             sandboxId,
           },
           traceId,
+          operator,
         );
         await ctx.emit(
           tx,
           SANDBOX_CREATED,
           sandboxId,
-          { sandboxId, projectId, task: input.task, branch, baseCommit, actorId: caller.id },
+          {
+            sandboxId,
+            projectId,
+            task: input.task,
+            branch,
+            baseCommit,
+            ...actorIdField(operator),
+          },
           traceId,
         );
         return { inserted, session };
@@ -171,8 +186,9 @@ export async function createSandbox(
         ctx,
         supervisor,
         written.session,
-        "person",
-        caller.id,
+        // 平台建的动因是 queue（队列派发）；人建的是 person。
+        isPlatform(actor) ? "queue" : "person",
+        operator,
         traceId,
       );
       if (outcome === "failed" || outcome === "unavailable") {
@@ -214,18 +230,21 @@ async function cleanupBranchAndWorktree(
  * 废弃（A-57、A-58）：工程锁 → 已废弃的直接 200（幂等）→ 先强杀会话进程（5 秒封顶，防代理往被摘的
  * 目录里写）→ 强制闸（未合入提交数从裸仓数，目录不在也查——旧系统跳过检查是个洞）→ 摘树、删分支
  * → 事务记 discarded_at + 发 sandbox.discarded。git 在事务前：摘了的树无法复活，失败就停在那里。
+ *
+ * 2026-11-29 第 5 片加盖：收 Actor。平台调用方废弃的（队列收场、死工位回收）停会话的原因照旧是 platform，
+ * 事件不带 actorId。队列永不带强制：这里的强制闸就是「有没有东西可看」的判据（设计 05「模块边界」）。
  */
 export async function discardSandbox(
   ctx: SessionsContext,
   supervisor: Supervisor,
   locks: ProjectLocks,
-  caller: Caller,
+  actor: Actor,
   projectId: string,
   sandboxId: string,
   input: { force?: boolean | undefined },
   traceId: string | undefined,
 ): Promise<DiscardResult> {
-  if (!(await ctx.deps.canSeeProject(caller, projectId))) return { kind: "not_found" };
+  if (!(await actorCanSee(ctx, actor, projectId))) return { kind: "not_found" };
   const row = await ctx.deps.repo.findSandboxById(ctx.deps.db, sandboxId);
   if (row === undefined || row.projectId !== projectId) return { kind: "not_found" };
   return locks.run(projectId, async () => {
@@ -236,7 +255,7 @@ export async function discardSandbox(
     const live = supervisor.requestStop({
       sessionId: row.sessionId,
       reason: "platform",
-      actorId: caller.id,
+      ...(isPlatform(actor) ? {} : { actorId: actor.id }),
       traceId,
       graceMs: 0,
     });
@@ -296,7 +315,7 @@ export async function discardSandbox(
           task: row.task,
           unmergedCommits: unmerged,
           forced: input.force === true,
-          actorId: caller.id,
+          ...actorIdField(operatorOf(actor)),
         },
         traceId,
       );

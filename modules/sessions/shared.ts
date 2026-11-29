@@ -102,14 +102,17 @@ export function createProjectLocks(): ProjectLocks {
   };
 }
 
-/** 建一个会话行的入参（lifecycle 的两个 insert 用；主键之外的库列由仓储补）。 */
+/**
+ * 建一个会话行的入参（lifecycle 的两个 insert 用；主键之外的库列由仓储补）。
+ * createdById 自 2026-11-29（第 5 片加盖）起可以是 null：平台建的沙盒会话没有创建人（规格 Q-19）。
+ */
 export interface NewSessionRow {
   id: string;
   projectId: string;
   kind: "main" | "chat" | "sandbox";
   name: string;
   assistant: string;
-  createdById: string | undefined;
+  createdById: string | null | undefined;
   sandboxId?: string;
 }
 
@@ -165,6 +168,9 @@ export type ProcessLauncher = (options: {
 /** lastExit.reason 的五个值（规格 A-01 的表）。 */
 export type ExitReason = "person" | "platform" | "platform_restart" | "start_timeout" | "exited";
 
+/** 拉起一个代理的动因：就绪时发 sessions.session.started 带它（A-67）。2026-11-29 第 5 片加盖加 queue：队列带起的。 */
+export type LaunchCause = "person" | "message" | "sandbox_conflict" | "queue";
+
 /** 待投递的一条消息：写进代理标准输入的那一行加它的序号（A-13 的就绪前排队）。 */
 export interface DeliveryItem {
   readonly seq: number;
@@ -194,9 +200,12 @@ export interface Supervisor {
   launch(input: {
     session: SessionRow;
     assistant: AssistantConfig;
-    /** 启动的动因与操作者：就绪时发 sessions.session.started 用（A-67）。 */
-    cause: "person" | "message" | "sandbox_conflict";
-    actorId: string;
+    /**
+     * 启动的动因与操作者：就绪时发 sessions.session.started 用（A-67）。
+     * actorId 自 2026-11-29（第 5 片加盖）起可以没有：平台自己带起的没有操作者，started 里就不带 actorId。
+     */
+    cause: LaunchCause;
+    actorId: string | undefined;
     traceId: string | undefined;
     /**
      * 说会话的检出目录（A-15）：进程的 cwd，进程结束就收回。

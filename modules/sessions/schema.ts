@@ -165,8 +165,8 @@ export const receipts = pgTable(
 );
 
 /**
- * 任务沙盒（规格 A-44…A-59，迁移 0005）。ahead、behind、dirty、state 不存库：清单按 A-48 现算
- * （设计 04「表」），库里只有身份与几个时间戳。
+ * 任务沙盒（规格 A-44…A-59，迁移 0005；merged_by_id 是迁移 0006）。ahead、behind、dirty、state 不存库：
+ * 清单按 A-48 现算（设计 04「表」），库里只有身份与几个时间戳。
  *
  * 部分唯一索引 (project_id, task) WHERE discarded_at IS NULL：在役的不重名（A-11、A-46），
  * 废弃之后名字可以再用（A-57）——已合入未废弃的还占着名字（A-46 的 409）。
@@ -193,6 +193,12 @@ export const sandboxes = pgTable(
     discardedAt: timestamp("discarded_at", { withTimezone: true }),
     /** 上次合入撞冲突的时刻（A-51）；解完没再撞不清掉，收场看 mergedAt。 */
     lastConflictAt: timestamp("last_conflict_at", { withTimezone: true }),
+    /**
+     * 合入的人（2026-11-29 第 5 片加盖，迁移 0006；设计 05 第 7 条）：人合的是本人，平台合的（队列收尾）是空。
+     * 队列靠它发 queue.task.done 里「人合的带合入的人」（规格 Q-24）。同 createdById，不建指向账号表的外键。
+     * 声明在最后一列：ALTER TABLE ADD COLUMN 只会接在表尾，声明的次序、盘上的次序、迁移快照的次序三处一致。
+     */
+    mergedById: uuid("merged_by_id"),
   },
   (table) => [
     // 在役沙盒不重名；废弃之后名字可以再用（A-57）。

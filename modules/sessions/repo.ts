@@ -1,18 +1,19 @@
 import type { Executor, Tx } from "@nexus/db";
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, lt, sql, type SQL } from "drizzle-orm";
 import {
   receipts,
-  sandboxes,
   sessionAttachments,
   sessionCredentials,
   sessionEntries,
   sessions,
 } from "./schema.ts";
+import { createSandboxRepo, type SandboxRepo } from "./repo-sandboxes.ts";
 
 /**
  * 本模块唯一写 SQL 的地方（铁律 4）。接口形状是为了换假的测用例、写入后故意抛错验回滚（A-69）；
- * 每个方法都收一个执行者：连接池，或调用方打开的事务。面按迁移拆（0004 会话五张表、0005 沙盒）：
- * 设计 04 本想把沙盒面拆进单独文件，架构闸只认 repo.ts/schema.ts 的字面，照它的预案并回（T-0029）。
+ * 每个方法都收一个执行者：连接池，或调用方打开的事务。面按迁移拆（0004 会话五张表、0005 沙盒）。
+ * 沙盒面 2026-11-29（第 5 片加盖）挪到了 repo-sandboxes.ts，只因为行数上限；接口上仍是一个 SessionsRepo
+ * （本文件的接口继承那边的 SandboxRepo），类型从这里照旧转出口。
  */
 
 export type SessionRow = typeof sessions.$inferSelect;
@@ -23,8 +24,7 @@ export type AttachmentRow = typeof sessionAttachments.$inferSelect;
 export type NewAttachment = typeof sessionAttachments.$inferInsert;
 export type ReceiptRow = typeof receipts.$inferSelect;
 export type NewReceipt = typeof receipts.$inferInsert;
-export type SandboxRow = typeof sandboxes.$inferSelect;
-export type NewSandbox = typeof sandboxes.$inferInsert;
+export type { NewSandbox, SandboxPatch, SandboxRow } from "./repo-sandboxes.ts";
 
 /** appendEntry 的输入：序号和会话编号由方法自己管（seq 原子生成，sessionId 是参数）。 */
 export type AppendEntryInput = Omit<NewEntry, "seq" | "sessionId">;
@@ -40,15 +40,7 @@ export interface SessionPatch {
   lastExitReason?: string | null;
 }
 
-/** 沙盒的记账字段（ahead、behind、dirty、state 不在库：清单按 A-48 现算）。 */
-export interface SandboxPatch {
-  mergeCommit?: string | null;
-  mergedAt?: Date | null;
-  discardedAt?: Date | null;
-  lastConflictAt?: Date | null;
-}
-
-export interface SessionsRepo {
+export interface SessionsRepo extends SandboxRepo {
   /** 建会话行。撞上「主会话恰一」「聊天位不重名」的唯一索引时按唯一约束的错失败（调用方认它）。 */
   insertSession(ex: Executor, row: NewSession): Promise<SessionRow>;
   findSessionById(ex: Executor, id: string): Promise<SessionRow | undefined>;
@@ -85,6 +77,16 @@ export interface SessionsRepo {
   /** 启动对账用：一个会话里没送达的用户条目（规格 A-66）。 */
   undeliveredUserEntries(ex: Executor, sessionId: string): Promise<EntryRow[]>;
 
+  /**
+   * 队列的只读快照要的三样（2026-11-29 第 5 片加盖，规格 Q-51；设计 05 第 6 条）。
+   * 最后一条真人发的消息：kind 是 user 且 senderId 非空（冲突派单的指令也是 user 条目，但不是人发的）。
+   */
+  lastHumanEntry(ex: Executor, sessionId: string): Promise<EntryRow | undefined>;
+  /** 最后一条代理条目（assistant、thinking、tool_call、tool_result）的序号，没有是 0。系统条目不算代理的。 */
+  lastAgentEntrySeq(ex: Executor, sessionId: string): Promise<number>;
+  /** 一个会话最大的回执序号，没有是 0。 */
+  lastReceiptSeqOfSession(ex: Executor, sessionId: string): Promise<number>;
+
   /** 铸凭据、按散列查会话（回执入口）、进程结束删行（A-25：随进程结束作废）。 */
   insertCredential(ex: Executor, row: typeof sessionCredentials.$inferInsert): Promise<void>;
   findSessionIdByTokenHash(ex: Executor, tokenHash: string): Promise<string | undefined>;
@@ -103,31 +105,21 @@ export interface SessionsRepo {
 
   /** 落回执，seq 由 bigserial 给（A-62）；同一个事务里还发事件（调用方）。 */
   insertReceipt(tx: Tx, row: NewReceipt): Promise<ReceiptRow>;
-  /** 读回执的一页：seq 大于 after、升序、至多 limit 条（A-63）。可见性调用方逐条过，不进 SQL。 */
+  /**
+   * 读回执的一页：seq 大于 after、升序、至多 limit 条（A-63）。可见性调用方逐条过，不进 SQL。
+   * filters.sessionId（2026-11-29 第 5 片加盖）：只读一个会话的，队列的回执游标用；不传就是原行为。
+   */
   receiptsAfter(
     ex: Executor,
     after: number,
     limit: number,
-    filters: { audience?: string; projectId?: string },
+    filters: { audience?: string; projectId?: string; sessionId?: string },
   ): Promise<ReceiptRow[]>;
-
-  // ---- 沙盒面（迁移 0005，A-44…A-48、A-56…A-59）。insertSandbox 撞「在役不重名」按唯一约束的错失败
-  // （调用方认它）；findActiveByTask 分幂等回 200 与已合入占名 409（A-46）；清单回没废弃的（A-47）；
-  // countRunningSandboxes 数在役 = 没合入没废弃（A-45）；updateSandbox 改记账四字段；清残按工程
-  // 枚举（A-59）；countActive 总览与配额同口径，冲突数是库内近似（撞过冲突未收场，设计 04 裁决 5）。
-  insertSandbox(ex: Executor, row: NewSandbox): Promise<SandboxRow>;
-  findSandboxById(ex: Executor, id: string): Promise<SandboxRow | undefined>;
-  findActiveByTask(ex: Executor, projectId: string, task: string): Promise<SandboxRow | undefined>;
-  listActiveOfProject(ex: Executor, projectId: string): Promise<SandboxRow[]>;
-  countRunningSandboxes(ex: Executor, projectId: string): Promise<number>;
-  updateSandbox(ex: Executor, id: string, patch: SandboxPatch): Promise<void>;
-  listProjectsWithSandboxes(ex: Executor): Promise<string[]>;
-  countActiveSandboxes(ex: Executor, projectId: string): Promise<number>;
-  countSandboxesWithConflictMark(ex: Executor, projectId: string): Promise<number>;
 }
 
 export function createSessionsRepo(): SessionsRepo {
   return {
+    ...createSandboxRepo(),
     // ---- 会话与轨迹（0004）----
     async insertSession(ex, row) {
       const rows = await ex.insert(sessions).values(row).returning();
@@ -259,6 +251,44 @@ export function createSessionsRepo(): SessionsRepo {
         .orderBy(asc(sessionEntries.seq));
     },
 
+    // ---- 队列的只读快照（2026-11-29 第 5 片加盖，规格 Q-51）：只读库，不跑 git。 ----
+    async lastHumanEntry(ex, sessionId) {
+      const rows = await ex
+        .select()
+        .from(sessionEntries)
+        .where(
+          and(
+            eq(sessionEntries.sessionId, sessionId),
+            eq(sessionEntries.kind, "user"),
+            isNotNull(sessionEntries.senderId),
+          ),
+        )
+        .orderBy(desc(sessionEntries.seq))
+        .limit(1);
+      return rows[0];
+    },
+    async lastAgentEntrySeq(ex, sessionId) {
+      const rows = await ex
+        .select({ seq: sql<number>`coalesce(max(${sessionEntries.seq}), 0)::int` })
+        .from(sessionEntries)
+        .where(
+          and(
+            eq(sessionEntries.sessionId, sessionId),
+            inArray(sessionEntries.kind, ["assistant", "thinking", "tool_call", "tool_result"]),
+          ),
+        );
+      return rows[0]?.seq ?? 0;
+    },
+    async lastReceiptSeqOfSession(ex, sessionId) {
+      const rows = await ex
+        .select({ seq: receipts.seq })
+        .from(receipts)
+        .where(eq(receipts.sessionId, sessionId))
+        .orderBy(desc(receipts.seq))
+        .limit(1);
+      return rows[0]?.seq ?? 0;
+    },
+
     async insertCredential(tx, row) {
       await tx.insert(sessionCredentials).values(row);
     },
@@ -309,86 +339,14 @@ export function createSessionsRepo(): SessionsRepo {
       if (filters.audience !== undefined) conditions.push(eq(receipts.audience, filters.audience));
       if (filters.projectId !== undefined)
         conditions.push(eq(receipts.projectId, filters.projectId));
+      if (filters.sessionId !== undefined)
+        conditions.push(eq(receipts.sessionId, filters.sessionId));
       return ex
         .select()
         .from(receipts)
         .where(and(...conditions))
         .orderBy(asc(receipts.seq))
         .limit(limit);
-    },
-
-    // ---- 沙盒（0005）----
-    async insertSandbox(ex, row) {
-      const rows = await ex.insert(sandboxes).values(row).returning();
-      const inserted = rows[0];
-      if (!inserted) throw new Error("沙盒写进去了却读不回来");
-      return inserted;
-    },
-    async findSandboxById(ex, id) {
-      const rows = await ex.select().from(sandboxes).where(eq(sandboxes.id, id));
-      return rows[0];
-    },
-    async findActiveByTask(ex, projectId, task) {
-      const rows = await ex
-        .select()
-        .from(sandboxes)
-        .where(
-          and(
-            eq(sandboxes.projectId, projectId),
-            eq(sandboxes.task, task),
-            isNull(sandboxes.discardedAt),
-          ),
-        );
-      return rows[0];
-    },
-    async listActiveOfProject(ex, projectId) {
-      return ex
-        .select()
-        .from(sandboxes)
-        .where(and(eq(sandboxes.projectId, projectId), isNull(sandboxes.discardedAt)))
-        .orderBy(asc(sandboxes.createdAt), asc(sandboxes.id));
-    },
-    async countRunningSandboxes(ex, projectId) {
-      const rows = await ex
-        .select({ count: sql<number>`count(*)::int` })
-        .from(sandboxes)
-        .where(
-          and(
-            eq(sandboxes.projectId, projectId),
-            isNull(sandboxes.discardedAt),
-            isNull(sandboxes.mergedAt),
-          ),
-        );
-      return rows[0]?.count ?? 0;
-    },
-    async updateSandbox(ex, id, patch) {
-      if (Object.keys(patch).length === 0) return;
-      await ex.update(sandboxes).set(patch).where(eq(sandboxes.id, id));
-    },
-    async listProjectsWithSandboxes(ex) {
-      const rows = await ex
-        .selectDistinct({ projectId: sandboxes.projectId })
-        .from(sandboxes)
-        .orderBy(asc(sandboxes.projectId));
-      return rows.map((row) => row.projectId);
-    },
-    // 在役（A-45 配额、A-08 总览同一口径）：一个实现两个名字。
-    countActiveSandboxes(ex, projectId) {
-      return this.countRunningSandboxes(ex, projectId);
-    },
-    async countSandboxesWithConflictMark(ex, projectId) {
-      const rows = await ex
-        .select({ count: sql<number>`count(*)::int` })
-        .from(sandboxes)
-        .where(
-          and(
-            eq(sandboxes.projectId, projectId),
-            isNotNull(sandboxes.lastConflictAt),
-            isNull(sandboxes.discardedAt),
-            isNull(sandboxes.mergedAt),
-          ),
-        );
-      return rows[0]?.count ?? 0;
     },
   };
 }

@@ -3,12 +3,8 @@ import { access } from "node:fs/promises";
 import type { SandboxRow } from "./repo.ts";
 import type { SandboxView } from "./views.ts";
 import type { SandboxState } from "./schemas.ts";
-import {
-  SANDBOX_BRANCH_PREFIX,
-  sandboxWorktreeDir,
-  type Caller,
-  type SessionsContext,
-} from "./shared.ts";
+import { SANDBOX_BRANCH_PREFIX, sandboxWorktreeDir, type SessionsContext } from "./shared.ts";
+import { actorCanSee, type Actor } from "./actor.ts";
 
 /**
  * 沙盒的状态现算与观察（规格 A-47、A-48）。拆出这个文件只因为铁律 8 的行数上限：
@@ -103,13 +99,16 @@ export async function describeSandbox(ctx: SessionsContext, row: SandboxRow): Pr
   };
 }
 
-/** 清单（A-47）：没废弃的，状态现算。看不见的工程回 undefined（调用方翻 404）。 */
+/**
+ * 清单（A-47）：没废弃的，状态现算。看不见的工程回 undefined（调用方翻 404）。
+ * 2026-11-29 第 5 片加盖：收 Actor——平台调用方（队列转等人时看一眼分支上有没有改动）不判可见性。
+ */
 export async function listSandboxes(
   ctx: SessionsContext,
-  caller: Caller,
+  actor: Actor,
   projectId: string,
 ): Promise<SandboxView[] | undefined> {
-  if (!(await ctx.deps.canSeeProject(caller, projectId))) return undefined;
+  if (!(await actorCanSee(ctx, actor, projectId))) return undefined;
   const rows = await ctx.deps.repo.listActiveOfProject(ctx.deps.db, projectId);
   const views: SandboxView[] = [];
   for (const row of rows) views.push(await describeSandbox(ctx, row));

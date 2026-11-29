@@ -7,6 +7,10 @@ import { z } from "zod";
  *
  * 本卡（T-0028）发其中六个：session.created/started/stopped、message.sent、message.redacted、
  * receipt.recorded；三个 sandbox.* 跟着沙盒走（T-0029），这里一并声明形状，让事件表只有一个出处。
+ *
+ * 2026-11-29 第 5 片加盖（设计 05「会话模块要加的几样」第 4 条）：七个事件的 actorId 放宽成可省——
+ * 队列模块以「平台自己」这个没有账号的调用方调本模块的用例，平台自己做的事没有操作者，事件里就不带这个键
+ * （规格裁决 5）。人触发的路径永远带，已有事件的键集合一个字节不变。stopped、message.redacted 本来就可省。
  */
 
 export const SESSION_CREATED = "sessions.session.created" as const;
@@ -32,16 +36,21 @@ const sessionCreatedPayload = z.strictObject({
   projectId: id,
   kind: z.enum(["main", "chat", "sandbox"]),
   name: z.string().max(64),
-  actorId: id,
+  /** 人建的是人；平台建的（队列，2026-11-29）没有操作者就不带这个键。 */
+  actorId: id.optional(),
 });
 
 export const sessionStartedPayload = z.strictObject({
   sessionId: id,
   projectId: id,
   kind: z.enum(["main", "chat", "sandbox"]),
-  /** 谁带起的：人点启动是操作者；发消息带起是发消息的人；冲突派单是点合入的人（设计 04「事件」）。 */
-  actorId: id,
-  cause: z.enum(["person", "message", "sandbox_conflict"]),
+  /**
+   * 谁带起的：人点启动是操作者；发消息带起是发消息的人；冲突派单是点合入的人（设计 04「事件」）。
+   * 平台自己带起的（队列，2026-11-29）没有操作者就不带这个键。
+   */
+  actorId: id.optional(),
+  /** queue：队列以平台调用方建沙盒、发消息带起的（2026-11-29 第 5 片加盖，规格 Q-17、Q-19）。 */
+  cause: z.enum(["person", "message", "sandbox_conflict", "queue"]),
 });
 
 /** reason 的五个值同 lastExit.reason（规格 A-01 的表）。 */
@@ -68,7 +77,8 @@ export const sessionStoppedPayload = z.strictObject({
 export const messageSentPayload = z.strictObject({
   sessionId: id,
   seq: z.number().int().min(1),
-  actorId: id,
+  /** 人发的是人；平台发的（队列，2026-11-29）没有替谁就缺键。 */
+  actorId: id.optional(),
   attachmentCount: z.number().int().min(0),
   redacted: z.boolean(),
 });
@@ -88,7 +98,8 @@ const sandboxCreatedPayload = z.strictObject({
   task: z.string().min(1).max(40),
   branch: z.string().min(1),
   baseCommit: z.string().min(1),
-  actorId: id,
+  /** 平台建的沙盒没有操作者，不带这个键（Q-19）。 */
+  actorId: id.optional(),
 });
 
 const sandboxMergedPayload = z.strictObject({
@@ -97,7 +108,8 @@ const sandboxMergedPayload = z.strictObject({
   task: z.string().min(1).max(40),
   mergeCommit: z.string().min(1),
   commits: z.number().int().min(0),
-  actorId: id,
+  /** 平台合的（队列）没有操作者，不带这个键。 */
+  actorId: id.optional(),
 });
 
 const sandboxConflictedPayload = z.strictObject({
@@ -105,7 +117,7 @@ const sandboxConflictedPayload = z.strictObject({
   projectId: id,
   task: z.string().min(1).max(40),
   commits: z.number().int().min(0),
-  actorId: id,
+  actorId: id.optional(),
   resolveDispatched: z.boolean(),
 });
 
@@ -115,7 +127,8 @@ const sandboxDiscardedPayload = z.strictObject({
   task: z.string().min(1).max(40),
   unmergedCommits: z.number().int().min(0),
   forced: z.boolean(),
-  actorId: id,
+  /** 平台废弃的（队列收场）没有操作者，不带这个键。 */
+  actorId: id.optional(),
 });
 
 const receiptRecordedPayload = z.strictObject({

@@ -27,6 +27,13 @@ const notTestOrConfig = {
   pathNot: "^apps/[^/]+/e2e/|\\.(test|spec|config)\\.[cm]?[jt]sx?$",
 };
 
+// 哪些文件名算「仓储」（2026-11-29 放宽，设计 05「编排者裁决」第 6 条）：repo.ts 本身，和按面拆出去的
+// repo-<面>.ts——会话模块的 repo.ts 贴着 400 行的上限，队列的只读查询加不进去，沙盒面拆成了 repo-sandboxes.ts。
+// 原先是字面的 repo。下面三条规则点到仓储的都用这同一个式子：新文件名不会在某一条的姊妹规则里开出洞。
+// 只认「repo」或者「repo-一段小写字母数字」：repository.ts、report.ts、repo-sandboxes.test.ts 都不算仓储。
+// 写成并列而不是 (?:-…+)? 这样的分组：检查器自带的正则安全检查不接受「量词套量词」，整份配置都会拒绝加载。
+const REPO_FILES = "repo|repo-[a-z0-9]+";
+
 export default {
   forbidden: [
     {
@@ -84,7 +91,7 @@ export default {
       severity: "error",
       comment: "routes.ts 只做解析、鉴权、调用用例，不直接碰仓储和表（任务书 §5.3）。",
       from: { path: "^modules/[^/]+/routes\\.ts$" },
-      to: { path: "^modules/[^/]+/(repo|schema)\\.ts$" },
+      to: { path: `^modules/[^/]+/(${REPO_FILES}|schema)\\.ts$` },
     },
     // 一个模块一条：只拦「伸进自己模块的内部」。写成一条不限模块的规则，会把别的模块走出口的
     // 合法引用也拦下——工程表对身份出口的引用是设计定下的（2026-11-28 修，T-0024）。
@@ -93,14 +100,14 @@ export default {
       severity: "error",
       comment: "表定义不依赖本模块的用例、仓储、路由和出口，免得类型链成环。",
       from: { path: `^modules/${name}/schema\\.ts$` },
-      to: { path: `^modules/${name}/(repo|service|routes|index)\\.ts$` },
+      to: { path: `^modules/${name}/(${REPO_FILES}|service|routes|index)\\.ts$` },
     })),
     {
       name: "sql-only-in-repo-and-schema",
       severity: "error",
       comment:
-        "领域模块里只有 repo.ts 和 schema.ts 可以碰 ORM；别处出现 SQL 就是越界（任务书 §5.3）。",
-      from: { path: "^modules/", pathNot: "/(repo|schema)\\.ts$" },
+        "领域模块里只有仓储（repo.ts、repo-*.ts）和 schema.ts 可以碰 ORM；别处出现 SQL 就是越界（任务书 §5.3）。",
+      from: { path: "^modules/", pathNot: `/(${REPO_FILES}|schema)\\.ts$` },
       to: { path: "drizzle-orm" },
     },
 

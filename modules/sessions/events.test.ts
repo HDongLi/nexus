@@ -118,3 +118,107 @@ describe("payload 的形状闸（A-68 的那道闸）", () => {
     ).toBe(true);
   });
 });
+
+/**
+ * 七个事件的 actorId 可省（2026-11-29 第 5 片加盖，设计 05「会话模块要加的几样」第 4 条）：
+ * 队列以平台自己的身份调本模块的用例，平台自己做的事没有操作者，事件里就不带这个键。
+ * 人触发的路径永远带——带键的形状照旧过，发出去的事件一个字节不变。
+ */
+const U1 = "00000000-0000-4000-8000-000000000001";
+const U2 = "00000000-0000-4000-8000-000000000002";
+const U3 = "00000000-0000-4000-8000-000000000003";
+
+/** 七个事件各自的 payload，去掉 actorId 之后的那个形状。 */
+const WITHOUT_ACTOR: Record<string, Record<string, unknown>> = {
+  "sessions.session.created": { sessionId: U1, projectId: U2, kind: "sandbox", name: "t" },
+  "sessions.session.started": { sessionId: U1, projectId: U2, kind: "sandbox", cause: "queue" },
+  "sessions.message.sent": { sessionId: U1, seq: 1, attachmentCount: 0, redacted: false },
+  "sessions.sandbox.created": {
+    sandboxId: U1,
+    projectId: U2,
+    task: "t",
+    branch: "nexus-task/t",
+    baseCommit: "b",
+  },
+  "sessions.sandbox.merged": {
+    sandboxId: U1,
+    projectId: U2,
+    task: "t",
+    mergeCommit: "m",
+    commits: 1,
+  },
+  "sessions.sandbox.conflicted": {
+    sandboxId: U1,
+    projectId: U2,
+    task: "t",
+    commits: 1,
+    resolveDispatched: true,
+  },
+  "sessions.sandbox.discarded": {
+    sandboxId: U1,
+    projectId: U2,
+    task: "t",
+    unmergedCommits: 0,
+    forced: false,
+  },
+};
+
+describe("七个事件的 actorId 可省（第 5 片加盖）", () => {
+  it("表驱动：带键照旧过、缺键也过；空串、null、不是 uuid 不过；多一个键照旧不过", () => {
+    expect(Object.keys(WITHOUT_ACTOR)).toHaveLength(7);
+    for (const [name, base] of Object.entries(WITHOUT_ACTOR)) {
+      const check = payloadSchemas[name];
+      expect(check, name).toBeDefined();
+      expect(check?.safeParse({ ...base, actorId: U3 }).success, `${name} 带 actorId`).toBe(true);
+      expect(check?.safeParse(base).success, `${name} 缺 actorId`).toBe(true);
+      // 没有操作者是缺键，不是空串（原先 insertSessionInTx 写的 `?? ""` 过不了 uuid），也不是 null。
+      expect(check?.safeParse({ ...base, actorId: "" }).success, `${name} 空串`).toBe(false);
+      expect(check?.safeParse({ ...base, actorId: null }).success, `${name} null`).toBe(false);
+      expect(check?.safeParse({ ...base, actorId: "nope" }).success, `${name} 不是 uuid`).toBe(
+        false,
+      );
+      // strictObject 的闸没松：多一个键（比如正文）照样当场抛。
+      expect(check?.safeParse({ ...base, text: "不该在" }).success, `${name} 多一个键`).toBe(false);
+    }
+  });
+
+  it("started 的 cause 四个值：person、message、sandbox_conflict、queue；别的不过", () => {
+    const started = payloadSchemas["sessions.session.started"];
+    const base = { sessionId: U1, projectId: U2, kind: "chat", actorId: U3 };
+    for (const cause of ["person", "message", "sandbox_conflict", "queue"]) {
+      expect(started?.safeParse({ ...base, cause }).success, cause).toBe(true);
+      // 平台自己带起的：缺 actorId、cause 是 queue。
+      expect(
+        started?.safeParse({ sessionId: U1, projectId: U2, kind: "sandbox", cause }).success,
+        `${cause} 缺键`,
+      ).toBe(true);
+    }
+    for (const cause of ["dispatch", "", "Queue"]) {
+      expect(started?.safeParse({ ...base, cause }).success, cause).toBe(false);
+    }
+  });
+
+  it("另外三个的形状没动：stopped、message.redacted 的 actorId 本来就可省；receipt.recorded 没有这个键", () => {
+    const stoppedBase = { sessionId: U1, projectId: U2, reason: "platform", exitCode: null };
+    const stopped = payloadSchemas["sessions.session.stopped"];
+    expect(stopped?.safeParse(stoppedBase).success).toBe(true);
+    expect(stopped?.safeParse({ ...stoppedBase, actorId: U3 }).success).toBe(true);
+    const redacted = payloadSchemas["sessions.message.redacted"];
+    const redactedBase = { sessionId: U1, projectId: U2, direction: "in", hits: [] };
+    expect(redacted?.safeParse(redactedBase).success).toBe(true);
+    expect(redacted?.safeParse({ ...redactedBase, actorId: U3 }).success).toBe(true);
+    const receipt = payloadSchemas["sessions.receipt.recorded"];
+    const receiptBase = {
+      receiptSeq: 1,
+      sessionId: U1,
+      projectId: U2,
+      sandboxId: null,
+      audience: "user",
+      status: "done",
+      asksCount: 0,
+      emitsCount: 0,
+    };
+    expect(receipt?.safeParse(receiptBase).success).toBe(true);
+    expect(receipt?.safeParse({ ...receiptBase, actorId: U3 }).success).toBe(false);
+  });
+});

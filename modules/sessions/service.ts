@@ -31,6 +31,10 @@ import {
 } from "./sandboxes.ts";
 import { listSandboxes } from "./sandbox-state.ts";
 import { mergeSandbox, type MergeResult } from "./merge.ts";
+import { sandboxSnapshot, sessionReceipts } from "./snapshot.ts";
+import type { SandboxSnapshot } from "./snapshot.ts";
+import type { ReceiptRow } from "./repo.ts";
+import type { Actor } from "./actor.ts";
 import {
   ATTACHMENT_CLEANUP_INTERVAL_MS,
   createProjectLocks,
@@ -49,6 +53,10 @@ import type { SandboxView } from "./views.ts";
  * 会话模块的门面（设计 04「文件怎么分」）：所有用例的入口，只做分派。
  * 业务规则在 lifecycle / messages / attachments / overview / receipts / supervisor 里；
  * 这一行到 300 行是上限，超了就拆，不调限额（铁律 8）。
+ *
+ * 2026-11-29 第 5 片加盖（规格 Q-51、设计 05「会话模块要加的几样」第 2、6 条）：队列模块要调的六个用例
+ * （建沙盒、发消息、停会话、合入、废弃、清单）第一个参数放宽成 Actor——人照旧，平台自己（没有账号）也认；
+ * 另加两条只读查询（沙盒快照、会话回执）。都是只增不改：传 Caller 的调用方不用动。
  */
 export interface SessionsService {
   listAssistants(): Promise<Array<{ id: string; name: string; available: boolean }>>;
@@ -73,14 +81,14 @@ export interface SessionsService {
     traceId: string | undefined,
   ): Promise<StartSessionResult>;
   stopSession(
-    caller: Caller,
+    actor: Actor,
     projectId: string,
     sessionId: string,
     traceId: string | undefined,
   ): Promise<SessionResult>;
   interruptSession(caller: Caller, projectId: string, sessionId: string): Promise<SessionResult>;
   sendMessage(
-    caller: Caller,
+    actor: Actor,
     projectId: string,
     sessionId: string,
     input: { text: string; attachmentIds?: string[] | undefined },
@@ -97,30 +105,37 @@ export interface SessionsService {
     },
   ): Promise<Awaited<ReturnType<typeof readTranscript>>>;
   uploadAttachment(request: UploadRequest): Promise<UploadResult>;
-  /** 建沙盒（A-44…A-46）：配额前置查、幂等与续挂；201 时会话已经拉起。 */
+  /** 建沙盒（A-44…A-46）：配额前置查、幂等与续挂；201 时会话已经拉起。平台建的创建人是空（Q-19）。 */
   createSandbox(
-    caller: Caller,
+    actor: Actor,
     projectId: string,
     input: { task: string; assistant?: string | undefined },
     traceId: string | undefined,
   ): Promise<CreateSandboxResult>;
   /** 清单（A-47）：状态现算九态；看不见的工程回 undefined。 */
-  listSandboxes(caller: Caller, projectId: string): Promise<SandboxView[] | undefined>;
+  listSandboxes(actor: Actor, projectId: string): Promise<SandboxView[] | undefined>;
   /** 合入协议（A-49…A-55）：工程锁内七步；冲突回 409 带派单结果。 */
   mergeSandbox(
-    caller: Caller,
+    actor: Actor,
     projectId: string,
     sandboxId: string,
     traceId: string | undefined,
   ): Promise<MergeResult>;
   /** 废弃（A-57、A-58）：先强杀进程、强制闸、force 旁路、幂等。 */
   discardSandbox(
-    caller: Caller,
+    actor: Actor,
     projectId: string,
     sandboxId: string,
     input: { force?: boolean | undefined },
     traceId: string | undefined,
   ): Promise<DiscardResult>;
+  /**
+   * 一个沙盒和它会话的当前状态（2026-11-29 第 5 片加盖，规格 Q-51）：只读库、不跑 git、不判可见性。
+   * 队列的派发器一拍里靠它判「停了没」「在不在处理」「人回没回话」。沙盒不存在回 undefined。
+   */
+  sandboxSnapshot(sandboxId: string): Promise<SandboxSnapshot | undefined>;
+  /** 一个会话在某个序号之后的回执，升序、至多 limit 条（规格 Q-33、Q-51）：只读库。 */
+  sessionReceipts(sessionId: string, after: number, limit: number): Promise<ReceiptRow[]>;
   createReceipt(
     input: { authorization: string | undefined; body: ReceiptInput },
     traceId: string | undefined,
@@ -180,22 +195,24 @@ export function createSessionsService(deps: ResolvedDeps, supervisor: Supervisor
       createSession(ctx, caller, projectId, input, traceId),
     startSession: (caller, projectId, sessionId, input, traceId) =>
       startSession(ctx, supervisor, caller, projectId, sessionId, input, traceId),
-    stopSession: (caller, projectId, sessionId, traceId) =>
-      stopSession(ctx, supervisor, caller, projectId, sessionId, traceId),
+    stopSession: (actor, projectId, sessionId, traceId) =>
+      stopSession(ctx, supervisor, actor, projectId, sessionId, traceId),
     interruptSession: (caller, projectId, sessionId) =>
       interruptSession(ctx, supervisor, caller, projectId, sessionId),
-    sendMessage: (caller, projectId, sessionId, input, traceId) =>
-      sendMessage(ctx, supervisor, caller, projectId, sessionId, input, traceId),
+    sendMessage: (actor, projectId, sessionId, input, traceId) =>
+      sendMessage(ctx, supervisor, actor, projectId, sessionId, input, traceId),
     readTranscript: (caller, projectId, sessionId, query) =>
       readTranscript(ctx, caller, projectId, sessionId, query),
     uploadAttachment: (request) => uploadAttachment(ctx, request),
-    createSandbox: (caller, projectId, input, traceId) =>
-      createSandbox(ctx, supervisor, locks, caller, projectId, input, traceId),
-    listSandboxes: (caller, projectId) => listSandboxes(ctx, caller, projectId),
-    mergeSandbox: (caller, projectId, sandboxId, traceId) =>
-      mergeSandbox({ ctx, supervisor, locks }, caller, projectId, sandboxId, traceId),
-    discardSandbox: (caller, projectId, sandboxId, input, traceId) =>
-      discardSandbox(ctx, supervisor, locks, caller, projectId, sandboxId, input, traceId),
+    createSandbox: (actor, projectId, input, traceId) =>
+      createSandbox(ctx, supervisor, locks, actor, projectId, input, traceId),
+    listSandboxes: (actor, projectId) => listSandboxes(ctx, actor, projectId),
+    mergeSandbox: (actor, projectId, sandboxId, traceId) =>
+      mergeSandbox({ ctx, supervisor, locks }, actor, projectId, sandboxId, traceId),
+    discardSandbox: (actor, projectId, sandboxId, input, traceId) =>
+      discardSandbox(ctx, supervisor, locks, actor, projectId, sandboxId, input, traceId),
+    sandboxSnapshot: (sandboxId) => sandboxSnapshot(ctx, sandboxId),
+    sessionReceipts: (sessionId, after, limit) => sessionReceipts(ctx, sessionId, after, limit),
     createReceipt: (input, traceId) => createReceipt(ctx, input, traceId),
     listReceipts: (caller, query) => listReceipts(ctx, caller, query),
     async streamSnapshot(caller, projectId, sessionId, after) {

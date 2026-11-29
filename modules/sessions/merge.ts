@@ -1,6 +1,7 @@
 import { DEFAULT_BRANCH } from "@nexus/projects";
 import { mkdir, rm } from "node:fs/promises";
 import { dirname } from "node:path";
+import { actorCanSee, actorIdField, isPlatform, operatorOf, type Actor } from "./actor.ts";
 import { SANDBOX_CONFLICTED, SANDBOX_MERGED } from "./events.ts";
 import { launchPreparedSession } from "./lifecycle.ts";
 import type { SandboxRow, SessionRow } from "./repo.ts";
@@ -10,7 +11,6 @@ import {
   mergeTempDir,
   MERGE_RECLAIM_GRACE_MS,
   sandboxWorktreeDir,
-  type Caller,
   type ProjectLocks,
   type SessionsContext,
   type Supervisor,
@@ -75,7 +75,7 @@ async function dispatchResolution(
   ctx: SessionsContext,
   supervisor: Supervisor,
   session: SessionRow,
-  actorId: string,
+  actorId: string | undefined,
   traceId: string | undefined,
 ): Promise<{ dispatched: boolean; note: string }> {
   // 指令先落轨迹（A-52）：以 user 条目记，senderId 为空；派没派成都留着（轨迹一条不少）。
@@ -132,25 +132,27 @@ async function dispatchResolution(
 /**
  * 合入（A-49…A-55）。前置三查（看不见、没得合、在忙）都不动任何东西；备料在临时树里做，
  * main 的引用到落锤前一个字节没动；落锤是带期望旧值的 CAS；记账失败反向拨回。
+ * 2026-11-29 第 5 片加盖：收 Actor。平台调用方合的（队列收尾）记账里 mergedById 是空、事件不带 actorId、
+ * 停会话的原因照旧是 platform、冲突派单不带操作者。人合的照旧，另把人记进 mergedById（Q-24 要「人合的带合入的人」）。
  */
 export async function mergeSandbox(
   deps: MergeDeps,
-  caller: Caller,
+  actor: Actor,
   projectId: string,
   sandboxId: string,
   traceId: string | undefined,
 ): Promise<MergeResult> {
   const { ctx, supervisor, locks } = deps;
-  if (!(await ctx.deps.canSeeProject(caller, projectId))) return { kind: "not_found" };
+  if (!(await actorCanSee(ctx, actor, projectId))) return { kind: "not_found" };
   const row = await ctx.deps.repo.findSandboxById(ctx.deps.db, sandboxId);
   if (row === undefined || row.projectId !== projectId) return { kind: "not_found" };
-  return locks.run(projectId, () => mergeLocked(ctx, supervisor, caller, projectId, row, traceId));
+  return locks.run(projectId, () => mergeLocked(ctx, supervisor, actor, projectId, row, traceId));
 }
 
 async function mergeLocked(
   ctx: SessionsContext,
   supervisor: Supervisor,
-  caller: Caller,
+  actor: Actor,
   projectId: string,
   row: SandboxRow,
   traceId: string | undefined,
@@ -196,7 +198,7 @@ async function mergeLocked(
   } catch (err: unknown) {
     // 撞冲突是预期内的结果（A-51）：整体撤回 + 派单 + 记冲突。别的失败：删临时树、回 500，main 没动。
     if (await isConflict(ctx, row.id)) {
-      return mergeConflicted(ctx, supervisor, caller, projectId, row, session, unmerged, traceId);
+      return mergeConflicted(ctx, supervisor, actor, projectId, row, session, unmerged, traceId);
     }
     ctx.deps.log.error({ sandboxId: row.id, requestId: traceId, err }, "合入的备料没有做完");
     await removeTempTree(ctx, projectId, row.id);
@@ -219,12 +221,15 @@ async function mergeLocked(
     return { kind: "merge_failed" };
   }
 
-  // ---- 记账（同事务）：合并提交、时刻 + 结束沙盒会话 + 发事件。失败反向拨回（A-55）。 ----
+  // ---- 记账（同事务）：合并提交、时刻、合入的人 + 结束沙盒会话 + 发事件。失败反向拨回（A-55）。 ----
+  // 合入的人：人是本人，平台是空（2026-11-29 第 5 片加盖，设计 05 第 7 条）。
+  const mergedById = isPlatform(actor) ? null : actor.id;
   try {
     await ctx.deps.db.transaction(async (tx) => {
       await ctx.deps.repo.updateSandbox(tx, row.id, {
         mergeCommit: newCommit,
         mergedAt: ctx.now(),
+        mergedById,
       });
       await ctx.deps.repo.updateSession(tx, row.sessionId, {
         status: "stopped",
@@ -242,7 +247,7 @@ async function mergeLocked(
           task: row.task,
           mergeCommit: newCommit,
           commits: unmerged,
-          actorId: caller.id,
+          ...actorIdField(mergedById),
         },
         traceId,
       );
@@ -269,7 +274,7 @@ async function mergeLocked(
   }
 
   // ---- 收回（A-54）：短宽限停进程、删凭据、摘临时树；脏树不摘不删，等人废弃。收不干净不算失败。 ----
-  const view = await reclaim(ctx, supervisor, caller, projectId, row, traceId);
+  const view = await reclaim(ctx, supervisor, actor, projectId, row, traceId);
   return { kind: "ok", view };
 }
 
@@ -288,7 +293,7 @@ async function isConflict(ctx: SessionsContext, sandboxId: string): Promise<bool
 async function mergeConflicted(
   ctx: SessionsContext,
   supervisor: Supervisor,
-  caller: Caller,
+  actor: Actor,
   projectId: string,
   row: SandboxRow,
   session: SessionRow,
@@ -300,7 +305,7 @@ async function mergeConflicted(
   await ctx.deps.git.run(["merge", "--abort"], dir).catch(() => undefined);
   await removeTempTree(ctx, projectId, row.id);
   // 先派单再记账：事件的 resolveDispatched 要写派单的结果（A-52）。
-  const dispatch = await dispatchResolution(ctx, supervisor, session, caller.id, traceId);
+  const dispatch = await dispatchResolution(ctx, supervisor, session, operatorOf(actor), traceId);
   try {
     await ctx.deps.db.transaction(async (tx) => {
       await ctx.deps.repo.updateSandbox(tx, row.id, { lastConflictAt: ctx.now() });
@@ -313,7 +318,7 @@ async function mergeConflicted(
           projectId,
           task: row.task,
           commits: unmerged,
-          actorId: caller.id,
+          ...actorIdField(operatorOf(actor)),
           resolveDispatched: dispatch.dispatched,
         },
         traceId,
@@ -335,7 +340,7 @@ async function mergeConflicted(
 async function reclaim(
   ctx: SessionsContext,
   supervisor: Supervisor,
-  caller: Caller,
+  actor: Actor,
   projectId: string,
   row: SandboxRow,
   traceId: string | undefined,
@@ -348,7 +353,7 @@ async function reclaim(
     supervisor.requestStop({
       sessionId: row.sessionId,
       reason: "platform",
-      actorId: caller.id,
+      ...(isPlatform(actor) ? {} : { actorId: actor.id }),
       traceId,
     })
   ) {

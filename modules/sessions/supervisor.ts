@@ -13,6 +13,7 @@ import {
   START_TIMEOUT_MS,
   STOP_GRACE_MS,
   type AssistantConfig,
+  type LaunchCause,
   type LaunchedProcess,
   type ResolvedDeps,
   type SessionsContext,
@@ -110,8 +111,9 @@ export function createSupervisor(deps: ResolvedDeps): Supervisor {
   async function launchInner(input: {
     session: SessionRow;
     assistant: AssistantConfig;
-    cause: "person" | "message" | "sandbox_conflict";
-    actorId: string;
+    /** 2026-11-29 第 5 片加盖：动因加 queue，操作者可以没有（平台自己带起的）——形状同 Supervisor.launch。 */
+    cause: LaunchCause;
+    actorId: string | undefined;
     traceId: string | undefined;
     workspaceDir: string | undefined;
     cwd?: string | undefined;

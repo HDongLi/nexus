@@ -330,6 +330,13 @@ export {
 export { toSandbox, type SandboxView } from "./views.ts";
 export { createSessionsService } from "./service.ts";
 export type { SessionsService } from "./service.ts";
+// 2026-11-29 第 5 片加盖（规格 Q-51、ADR 0006 决定 1；设计 05 第 1、6、8 条）：队列模块要的三样——
+// 没有账号的调用方、两条只读查询、sandboxes 的表定义（队列的外键引用它，不伸进 schema.ts）。
+export { PLATFORM, isPlatform, platformCaller } from "./actor.ts";
+export type { Actor, PlatformCaller } from "./actor.ts";
+export { sandboxSnapshot, sessionReceipts } from "./snapshot.ts";
+export type { SandboxSnapshot } from "./snapshot.ts";
+export { sandboxes } from "./schema.ts";
 export { createSupervisor } from "./supervisor.ts";
 export { buildAgentEnv, createRealTimers, createSpawnLauncher } from "./process.ts";
 export { interruptSession, startSession, stopSession, createSession } from "./lifecycle.ts";
@@ -340,6 +347,7 @@ export type {
   Caller,
   DeliveryItem,
   ExitReason,
+  LaunchCause,
   LaunchedProcess,
   ProcessLauncher,
   SessionsDeps,

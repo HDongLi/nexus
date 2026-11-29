@@ -1,4 +1,5 @@
 import { formatCommand } from "./adapter.ts";
+import { actorCanSee, actorIdField, isPlatform, operatorOf, type Actor } from "./actor.ts";
 import { MESSAGE_REDACTED, MESSAGE_SENT } from "./events.ts";
 import { launchPreparedSession } from "./lifecycle.ts";
 import type { AttachmentRow, EntryRow, SessionRow } from "./repo.ts";
@@ -51,17 +52,21 @@ function deliveryAttachments(
 /**
  * 发一条消息（A-23、A-28…A-32）。会话不在跑的先把它拉起来（拉不起来不影响「已经记下」）；
  * 就绪前的消息进待投递队列，ready 一到按序投。
+ *
+ * 2026-11-29 第 5 片加盖（设计 05「记法」第 3 条）：收 Actor。平台调用方发的（队列派发、继续）条目的
+ * senderId 是它替的人（behalfOf），没有就是空（规格 Q-17：平台自己入队的发送人是空）；拉起的动因是 queue。
+ * 人发的照旧：发送人是本人，自动拉起的动因是 message。
  */
 export async function sendMessage(
   ctx: SessionsContext,
   supervisor: Supervisor,
-  caller: Caller,
+  actor: Actor,
   projectId: string,
   sessionId: string,
   input: { text: string; attachmentIds?: string[] | undefined },
   traceId: string | undefined,
 ): Promise<SendMessageResult> {
-  if (!(await ctx.deps.canSeeProject(caller, projectId))) return { kind: "not_found" };
+  if (!(await actorCanSee(ctx, actor, projectId))) return { kind: "not_found" };
   const session = await ctx.deps.repo.findSessionById(ctx.deps.db, sessionId);
   if (session === undefined || session.projectId !== projectId) return { kind: "not_found" };
 
@@ -78,6 +83,8 @@ export async function sendMessage(
       : await ctx.deps.repo.findAttachmentsOfProject(ctx.deps.db, projectId, attachmentIds);
   if (attachments.length !== attachmentIds.length) return { kind: "attachment_unknown" };
 
+  // 发消息的人：人是本人，平台是它替的人，平台自己是空。事件里的 actorId 跟着它，没有就缺键。
+  const sender = operatorOf(actor);
   const at = ctx.now();
   const written = await ctx.deps.db.transaction(async (tx) => {
     const entry = await ctx.deps.repo.appendEntry(tx, session.id, {
@@ -85,7 +92,7 @@ export async function sendMessage(
       text,
       tool: "",
       callId: "",
-      senderId: caller.id,
+      senderId: sender ?? null,
       attachments: attachments.map((attachment) => ({
         id: attachment.id,
         name: attachment.name,
@@ -103,7 +110,7 @@ export async function sendMessage(
       {
         sessionId: session.id,
         seq: entry.seq,
-        actorId: caller.id,
+        ...actorIdField(sender),
         attachmentCount: attachments.length,
         redacted: inspection.verdict === "redacted",
       },
@@ -120,7 +127,7 @@ export async function sendMessage(
           projectId,
           direction: "in",
           hits: [...inspection.hits],
-          actorId: caller.id,
+          ...actorIdField(sender),
         },
         traceId,
       );
@@ -161,8 +168,9 @@ export async function sendMessage(
     ctx,
     supervisor,
     written.session,
-    "message",
-    caller.id,
+    // 平台发的（队列派发、继续）动因是 queue；人发的自动拉起是 message。
+    isPlatform(actor) ? "queue" : "message",
+    sender,
     traceId,
   );
   if (outcome === "launched") {

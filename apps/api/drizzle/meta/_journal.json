@@ -43,6 +43,13 @@
       "when": 1795903858179,
       "tag": "0005_sandboxes",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795950389131,
+      "tag": "0006_sandboxes_merged_by",
+      "breakpoints": true
     }
   ]
 }

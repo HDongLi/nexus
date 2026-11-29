@@ -38,7 +38,8 @@ export function applyAgentEvent(input: {
               sessionId: handle.sessionId,
               projectId: handle.projectId,
               kind: handle.kind,
-              actorId: handle.actorId,
+              // 没有操作者就不带这个键（2026-11-29 第 5 片加盖）：平台自己带起的没有 actorId，空串过不了 uuid。
+              ...(handle.actorId === undefined ? {} : { actorId: handle.actorId }),
               cause: handle.cause,
             },
             handle.traceId,

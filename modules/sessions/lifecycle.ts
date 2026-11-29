@@ -6,10 +6,12 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { SESSION_CREATED } from "./events.ts";
 import type { SessionRow } from "./repo.ts";
+import { actorCanSee, actorIdField, stopRequestOf, type Actor } from "./actor.ts";
 import {
   appendStandaloneEntry,
   findAssistant,
   sandboxWorktreeDir,
+  type LaunchCause,
   type NewSessionRow,
   STOP_GRACE_MS,
   type Caller,
@@ -44,11 +46,11 @@ export type SessionResult = { kind: "ok"; session: SessionRow } | { kind: "not_f
 /** 看不见的工程和不存在的编号回同一个 404（A-05），会话不属于这个工程也一样（A-37 的同一条）。 */
 async function loadVisibleSession(
   ctx: SessionsContext,
-  caller: Caller,
+  actor: Actor,
   projectId: string,
   sessionId: string,
 ): Promise<SessionRow | undefined> {
-  if (!(await ctx.deps.canSeeProject(caller, projectId))) return undefined;
+  if (!(await actorCanSee(ctx, actor, projectId))) return undefined;
   const session = await ctx.deps.repo.findSessionById(ctx.deps.db, sessionId);
   if (session === undefined || session.projectId !== projectId) return undefined;
   return session;
@@ -73,6 +75,8 @@ export async function insertSessionInTx(
   tx: Tx,
   row: NewSessionRow,
   traceId: string | undefined,
+  /** 事件里的操作者，缺省是创建人；2026-11-29 第 5 片加盖：平台替人建的沙盒会话创建人是空、操作者是它替的人。 */
+  operator: string | null | undefined = row.createdById,
 ): Promise<SessionRow> {
   const at = ctx.now();
   const session = await ctx.deps.repo.insertSession(tx, {
@@ -94,7 +98,7 @@ export async function insertSessionInTx(
       projectId: row.projectId,
       kind: row.kind,
       name: row.name,
-      actorId: row.createdById ?? "",
+      ...actorIdField(operator),
     },
     traceId,
   );
@@ -192,13 +196,14 @@ async function sandboxOf(ctx: SessionsContext, session: SessionRow) {
 /**
  * 把一个已过闸的会话踢起来：解出助手、验可用、抽检出、登记进程。启动、发消息自动拉起（A-23）、
  * 冲突派单（A-52）走同一条路；沙盒已收场的回 "closed"（A-54 终点），调用方各自翻话。
+ * 2026-11-29 第 5 片加盖：动因加 queue（队列以平台调用方建沙盒、发消息带起的）；操作者可以没有。
  */
 export async function launchPreparedSession(
   ctx: SessionsContext,
   supervisor: Supervisor,
   session: SessionRow,
-  cause: "person" | "message" | "sandbox_conflict",
-  actorId: string,
+  cause: LaunchCause,
+  actorId: string | undefined,
   traceId: string | undefined,
 ): Promise<"launched" | "already" | "unavailable" | "closed" | "failed"> {
   // 沙盒会话先问它所属沙盒的死活（A-54）：已合入或废弃的是终点，进程不再起。
@@ -347,29 +352,28 @@ export async function startSession(
   return { kind: "ok", session: updated ?? session };
 }
 
-/** 停止（A-17）：请代理退出，立即回 200；宽限强杀序列在监管器的后台走完。没在跑的什么都不做。 */
+/**
+ * 停止（A-17）：请代理退出，立即回 200；宽限强杀序列在监管器的后台走完。没在跑的什么都不做。
+ * 2026-11-29 第 5 片加盖：收 Actor，三种请法（人、平台替人、平台自己）都在 stopRequestOf 里。
+ */
 export async function stopSession(
   ctx: SessionsContext,
   supervisor: Supervisor,
-  caller: Caller,
+  actor: Actor,
   projectId: string,
   sessionId: string,
   traceId: string | undefined,
 ): Promise<SessionResult> {
-  const session = await loadVisibleSession(ctx, caller, projectId, sessionId);
+  const session = await loadVisibleSession(ctx, actor, projectId, sessionId);
   if (session === undefined) return { kind: "not_found" };
-  const live = supervisor.requestStop({
-    sessionId: session.id,
-    reason: "person",
-    actorId: caller.id,
-    traceId,
-  });
+  const stop = stopRequestOf(session.id, actor, traceId);
+  const live = supervisor.requestStop(stop);
   if (!live) return { kind: "ok", session };
   // 状态先落库：响应里的会话就是 stopped（规格 A-01 的表），退出码等进程真的死了再补。
   await ctx.deps.repo.updateSession(ctx.deps.db, session.id, {
     status: "stopped",
     lastExitAt: ctx.now(),
-    lastExitReason: "person",
+    lastExitReason: stop.reason,
   });
   const updated = await ctx.deps.repo.findSessionById(ctx.deps.db, session.id);
   return { kind: "ok", session: updated ?? session };
