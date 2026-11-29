@@ -32,6 +32,9 @@ beforeEach(async () => {
   await mkdir(dataDir);
   await mkdir(binDir);
   await writeFile(keyFile, KEY_MARK, "utf8");
+  // POSIX 上先给成只许自己读写：缺省权限（644）会被检查按「权限太宽」拒掉，而下面几条用例验的又不是这一样
+  //（2026-11-30 持续集成 #44 实弹：Windows 不查权限位，所以开发机上是绿的）。专门验权限的那几条自己再 chmod。
+  if (!IS_WINDOWS) await chmod(keyFile, 0o600);
   savedPath = process.env.PATH;
   savedPathext = process.env.PATHEXT;
   process.env.PATH = binDir;
