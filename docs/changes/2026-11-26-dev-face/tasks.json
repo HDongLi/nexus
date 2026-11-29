@@ -584,14 +584,15 @@
   },
   {
     "id": "T-0034",
-    "title": "实现：会话模块为队列加盖（后端）",
+    "title": "实现：会话模块为队列加盖（后端）+ 架构闸认 repo-<面>.ts",
     "domain": "sessions",
     "depends_on": ["T-0033"],
     "scope": [
       "modules/sessions/**",
       "apps/api/drizzle/**",
       "apps/api/src/testing/**",
-      "docs/changes/2026-11-26-dev-face/tasks.json"
+      "docs/changes/2026-11-26-dev-face/tasks.json",
+      "packages/config/dependency-cruiser.mjs"
     ],
     "acceptance": [
       "pnpm --filter @nexus/sessions test",
