@@ -93,9 +93,13 @@ export async function dirtyFile(dir: string, name: string): Promise<void> {
  */
 export async function mergeMainIn(dir: string, resolution: string): Promise<void> {
   // 冲突是预期的：merge 退出非零，但 MERGE_HEAD 已写，接着解冲突再提交就是合并提交。
-  const mergeOut = await git(["merge", "--no-edit", "refs/heads/main"], dir).catch(
-    (err: unknown) => `merge 没有干净合上（冲突是预期的）：${String(err)}`,
-  );
+  // 带上测试身份：merge 冲突后接着提交要写提交者，CI 的 runner 上没有全局 git 身份，
+  // 不带就「Committer identity unknown」、merge 根本不执行（2026-11-29 CI #31 实弹：之前这句报错被
+  // 吞掉，表现为「第二次合入仍冲突」）。冲突是预期的：退出非零但 MERGE_HEAD 已写。
+  const mergeOut = await git(
+    [...TEST_IDENTITY, "merge", "--no-edit", "refs/heads/main"],
+    dir,
+  ).catch((err: unknown) => `merge 没有干净合上（冲突是预期的）：${String(err)}`);
   await retitleReadme(dir, resolution);
   const parents = await git(["log", "--format=%P", "-1", "HEAD"], dir);
   const containsMain = await git(

@@ -8,6 +8,7 @@ import {
   activeSandboxes,
   dispatchTask,
   receiptCount,
+  receiptFrom,
   sandboxList,
   viewOf,
   waitReceipts,
@@ -198,7 +199,10 @@ describe("派发做了什么（Q-17、Q-18、Q-19）", () => {
 describe("一个工程同时只跑一条（Q-15）", () => {
   it("在跑一条、排队一条高优先：连跑三拍拉起进程的次数不变；在跑那条收场后，那一拍的 ③ 才派下一条", async () => {
     const p = await newProject(stage.h, "q15");
-    const first = await dispatchTask(stage, p, "第一件 FAKE_FAILED");
+    // 第一件不带暗号：假助手只回声、不自己交回执，这条任务稳稳在跑。收场的时机由下面测试自己掌握
+    // （2026-11-29 CI 实弹：原来带 FAKE_FAILED 让假助手自己交，慢 runner 上回执在三拍之内就到了，
+    // 第三拍已经把第二件派出去，断言「三拍里没有再拉起进程」红）。
+    const first = await dispatchTask(stage, p, "第一件，只回声");
     const secondId = enqueuedId(
       await enqueue(stage.app.app, p.cookie, p.projectId, {
         text: "第二件 FAKE_ASK",
@@ -210,8 +214,8 @@ describe("一个工程同时只跑一条（Q-15）", () => {
     expect(await activeSandboxes(db(), p.projectId)).toBe(1);
     expect(captured.length, "三拍里没有再拉起进程").toBe(launchesBefore);
     expect(await statusOf(db(), secondId)).toBe("queued");
-    // 在跑那条收场：假助手交 failed，下一拍置失败、② 把零提交的沙盒废弃、③ 派下一条。
-    await waitReceipts(stage, first.sessionId, 1);
+    // 在跑那条收场：交一份 failed，下一拍置失败、② 把零提交的沙盒废弃、③ 派下一条。
+    await receiptFrom(stage, captured, first.sessionId, { status: "failed", report: "不做了" });
     await stage.tick();
     expect(await statusOf(db(), first.taskId)).toBe("failed");
     expect(await statusOf(db(), secondId), dumpWarnings(stage.app)).toBe("running");
