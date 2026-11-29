@@ -18,7 +18,8 @@
     "test": "turbo run test",
     "typecheck": "turbo run typecheck",
     "typecheck:root": "tsc -p tsconfig.tools.json",
-    "verify": "node tools/gates/verify.ts"
+    "verify": "node tools/gates/verify.ts",
+    "ci": "node tools/ci.ts"
   },
   "devDependencies": {
     "@nexus/config": "workspace:*",
