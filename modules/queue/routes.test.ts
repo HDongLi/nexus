@@ -60,7 +60,7 @@ describe("七条路由（规格 Q-01）", () => {
   });
 });
 
-describe("Task 恰好十六个键（规格「路由与总则」），严格对象", () => {
+describe("Task 恰好十七个键（规格「路由与总则」；2026-11-30 T-0043 加了触发等人的回执序号），严格对象", () => {
   it("键集合逐个对上；优先级三档、状态六者、账号编号和时间可空", () => {
     expect(Object.keys(taskSchema.shape).sort()).toEqual(
       [
@@ -80,6 +80,7 @@ describe("Task 恰好十六个键（规格「路由与总则」），严格对�
         "createdAt",
         "dispatchedAt",
         "finishedAt",
+        "waitingReceiptSeq",
       ].sort(),
     );
     const parsed = taskSchema.safeParse({
@@ -99,11 +100,41 @@ describe("Task 恰好十六个键（规格「路由与总则」），严格对�
       createdAt: "2026-11-29T00:00:00.000Z",
       dispatchedAt: null,
       finishedAt: null,
+      waitingReceiptSeq: null,
     });
     expect(parsed.success).toBe(true);
     expect(taskSchema.safeParse({ ...parsed.data, extra: 1 }).success).toBe(false);
     expect(taskSchema.safeParse({ ...parsed.data, priority: "urgent" }).success).toBe(false);
     expect(taskSchema.safeParse({ ...parsed.data, status: "preview" }).success).toBe(false);
+  });
+
+  it("触发等人的回执序号：空，或从 1 起的整数；0、小数、字符串、缺这个键都不合", () => {
+    const base = {
+      id: "00000000-0000-4000-8000-000000000001",
+      projectId: "00000000-0000-4000-8000-000000000002",
+      text: "x",
+      priority: "normal",
+      pinnedAt: null,
+      status: "waiting",
+      reason: "",
+      createdById: null,
+      source: "api",
+      dedupeKey: "",
+      attempt: 1,
+      sandboxId: "00000000-0000-4000-8000-000000000003",
+      mergeCommit: "",
+      createdAt: "2026-11-29T00:00:00.000Z",
+      dispatchedAt: null,
+      finishedAt: null,
+    };
+    const seq = (value: unknown) => taskSchema.safeParse({ ...base, waitingReceiptSeq: value });
+    expect(seq(null).success).toBe(true);
+    expect(seq(7).success).toBe(true);
+    expect(seq(Number.MAX_SAFE_INTEGER).success).toBe(true);
+    // 缺这个键：不合（空要写 null，不靠缺省）。
+    expect(taskSchema.safeParse(base).success).toBe(false);
+    for (const bad of [0, -1, 1.5, "7", Number.NaN])
+      expect(seq(bad).success, String(bad)).toBe(false);
   });
 });
 

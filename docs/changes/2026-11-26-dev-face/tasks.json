@@ -813,6 +813,7 @@
       "modules/queue/settle.ts",
       "modules/queue/actions.ts",
       "modules/queue/dispose.ts",
+      "modules/queue/index.ts",
       "modules/queue/*.test.ts",
       "modules/queue/module.md",
       "modules/sessions/service.ts",

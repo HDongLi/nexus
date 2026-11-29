@@ -377,3 +377,24 @@ describe("等人的任务让位（Q-31）", () => {
     expect(ids).toEqual([first.sandboxId, second.sandboxId].sort());
   }, 120_000);
 });
+
+describe("同一个工程里连着两条提交任务（第 5 片审查移交项 3，2026-11-30 T-0043 补队列级的用例）", () => {
+  it("第一条完成并合入之后，第二条带 FAKE_COMMIT 的经队列收尾也完成并合入：默认分支往前走了一步", async () => {
+    const p = await newProject(stage.h, "q24twice");
+    const first = await dispatchTask(stage, p, "第一条提交的活 FAKE_COMMIT FAKE_ASK");
+    await waitReceipts(stage, first.sessionId, 1);
+    await stage.tick();
+    expect(await statusOf(db(), first.taskId), dumpWarnings(stage.app)).toBe("done");
+    const afterFirst = await bareMain(stage.h, p.projectId);
+    const second = await dispatchTask(stage, p, "第二条提交的活 FAKE_COMMIT FAKE_ASK");
+    await waitReceipts(stage, second.sessionId, 1);
+    await stage.tick();
+    const row = await taskRow(db(), second.taskId);
+    expect(row?.status, dumpWarnings(stage.app)).toBe("done");
+    // 同名同内容的文件已经在默认分支上：假助手没东西可提交时交一个空提交（T-0042），分支上有提交可合，照常合入。
+    expect(row?.reason).toContain("合入");
+    expect(row?.merge_commit).toBe(await bareMain(stage.h, p.projectId));
+    expect(row?.merge_commit).not.toBe(afterFirst);
+    expect(await activeSandboxes(db(), p.projectId)).toBe(0);
+  }, 120_000);
+});

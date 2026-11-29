@@ -28,6 +28,8 @@ export interface TaskPatch {
   conflictRounds?: number;
   mergeFailures?: number;
   waitingSeq?: number | null;
+  /** 触发等人的那份回执的序号；进等人时每次都写（受阻是序号，其余是空），回到在跑、重试清空（2026-11-30 T-0043）。 */
+  waitingReceiptSeq?: number | null;
   disposeSandboxId?: string | null;
   disposedAt?: Date | null;
 }

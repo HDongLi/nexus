@@ -121,7 +121,7 @@ export interface SessionsService {
     sandboxId: string,
     traceId: string | undefined,
   ): Promise<MergeResult>;
-  /** 废弃（A-57、A-58）：先强杀进程、强制闸、force 旁路、幂等。 */
+  /** 废弃（A-57、A-58）：幂等、先判强制闸、过了闸再强杀进程、杀完再数一遍；force 旁路（2026-11-30 T-0042 改的次序）。 */
   discardSandbox(
     actor: Actor,
     projectId: string,

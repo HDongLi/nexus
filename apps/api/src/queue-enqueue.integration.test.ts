@@ -56,11 +56,6 @@ async function drainQueued(projectId: string, cookie: string): Promise<void> {
   }
 }
 
-async function shutdown(app: QueueStage): Promise<void> {
-  await app.app.queue.service.shutdown();
-  await app.app.sessions.service.shutdown();
-}
-
 /** 登一个新人，和甲放进同一个用户组，组看得见这个工程。回能直接带上的 cookie 和账号编号。 */
 async function colleague(
   projectId: string,
@@ -79,7 +74,7 @@ async function colleague(
 }
 
 describe("条目的形状（Q-07、Q-08、Q-11）", () => {
-  it("入队后读表逐字段对上；读单条与清单里的那一条、201 带回的那一条逐键相等；接口上一共十六个键（Q-07）", async () => {
+  it("入队后读表逐字段对上；读单条与清单里的那一条、201 带回的那一条逐键相等；接口上一共十七个键（Q-07）", async () => {
     const p = await projectFor(database.db, stage.app, "alice-q07");
     const created = await enqueue(stage.app.app, p.cookie, p.projectId, { text: "把登录页改一下" });
     expect(created.status).toBe(201);
@@ -107,6 +102,7 @@ describe("条目的形状（Q-07、Q-08、Q-11）", () => {
       conflict_rounds: 0,
       merge_failures: 0,
       waiting_seq: null,
+      waiting_receipt_seq: null,
       dispose_sandbox_id: null,
       disposed_at: null,
     });
@@ -121,11 +117,11 @@ describe("条目的形状（Q-07、Q-08、Q-11）", () => {
     expect((fromGet.body as { task: unknown }).task).toEqual(createdTask);
     const task = createdTask;
     expect(Object.keys(task).sort()).toEqual(
-      "attempt createdAt createdById dedupeKey dispatchedAt finishedAt id mergeCommit pinnedAt priority projectId reason sandboxId source status text".split(
+      "attempt createdAt createdById dedupeKey dispatchedAt finishedAt id mergeCommit pinnedAt priority projectId reason sandboxId source status text waitingReceiptSeq".split(
         " ",
       ),
     );
-    // 没有的东西在接口上的记法：字符串是空串，时间与账号编号是 null。
+    // 没有的东西在接口上的记法：字符串是空串，时间与账号编号是 null（触发等人的回执序号同，T-0043）。
     expect(task).toMatchObject({
       dedupeKey: "",
       sandboxId: "",
@@ -133,6 +129,7 @@ describe("条目的形状（Q-07、Q-08、Q-11）", () => {
       pinnedAt: null,
       dispatchedAt: null,
       finishedAt: null,
+      waitingReceiptSeq: null,
     });
     await drainQueued(p.projectId, p.cookie);
   }, 30_000);
@@ -183,7 +180,7 @@ describe("入队过检查件（Q-09）", () => {
       expect(await taskCount(db())).toBe(tasksBefore);
       expect(await queueEvents(db())).toHaveLength(eventsBefore);
     } finally {
-      await shutdown(blockedApp);
+      await blockedApp.stop();
     }
   }, 30_000);
 
@@ -200,7 +197,7 @@ describe("入队过检查件（Q-09）", () => {
       expect((await taskRow(db(), taskId))?.text).toBe(secret);
       await drainQueued(p.projectId, p.cookie);
     } finally {
-      await shutdown(passingApp);
+      await passingApp.stop();
     }
     const p = await projectFor(database.db, stage.app, "alice-rule");
     const reply = await enqueue(stage.app.app, p.cookie, p.projectId, { text: secret });
@@ -374,7 +371,7 @@ describe("派发器撞上取消（Q-13 的集成那一半）", () => {
       expect(await taskRow(db(), taskId)).toMatchObject({ disposed_at: expect.any(String) });
       expect(await activeSandboxes(db(), p.projectId)).toBe(0);
     } finally {
-      await shutdown(racing);
+      await racing.stop();
     }
   }, 60_000);
 });

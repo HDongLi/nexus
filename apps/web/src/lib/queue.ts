@@ -16,10 +16,11 @@ type ReceiptsOk = NonNullable<
 
 /**
  * 队列页的取数与展示逻辑（设计 05「页面」，2026-11-29）：形状全部来自生成的契约（规格 Q-56），
- * 这里不手写接口路径和类型。纯函数集中在上半段，单元测试也在这里；下半段是翻页取回执和进门的判定。
+ * 这里不手写接口路径和类型。纯函数集中在上半段，单元测试也在这里；下半段是取一份回执和进门的判定。
+ * 2026-11-30（T-0043，审查 D-03、D-04）：要裁决的事来自任务行上记着序号的那一份回执，不再翻整个工程的回执清单去猜。
  */
 
-/** 一条任务：恰好十六个键（规格 Q-01）。 */
+/** 一条任务：恰好十七个键（规格 Q-01；2026-11-30 T-0043 加了 waitingReceiptSeq）。 */
 export type QueueTask = NonNullable<TasksOk>["tasks"][number];
 
 /** 任务清单接口的成功回体。 */
@@ -39,6 +40,16 @@ export type Receipt = NonNullable<ReceiptsOk>["receipts"][number];
 
 /** 回执清单的一页：清单、这批最后的序号、后面还有没有。 */
 export type ReceiptPage = NonNullable<ReceiptsOk>;
+
+/**
+ * 等人的那一行要列裁决事项，取的那份回执到了哪一步（2026-11-30 T-0043）。
+ * failed 是取失败（原因照实给人看）；missing 是取到了一页、里面却没有那一份——都是异常，不冒充「没有裁决」。
+ */
+export type RulingState =
+  | { kind: "pending" }
+  | { kind: "failed"; explanation: Explanation }
+  | { kind: "missing" }
+  | { kind: "ready"; receipt: Receipt };
 
 export type QueueStatus = QueueTask["status"];
 export type QueuePriority = QueueTask["priority"];
@@ -187,20 +198,42 @@ export function sandboxOf(
 }
 
 /**
- * 等人的任务要人裁决的事（规格 Q-57）：页面不解析 reason（文案不固定），带沙盒的等人任务
- * 取这个沙盒最新的一份 blocked 回执，有就列；没有就不列。
+ * 要列裁决事项的等人任务（规格 Q-25、Q-57）：状态是等人，且任务行上记着「触发等人的那份回执」的序号。
+ * 页面不解析 reason（文案不固定）。因别的原因等人的任务序号是空，不列、也不冒充（2026-11-30 T-0043，审查 D-03）。
  */
-export function blockedReceiptOf(
-  sandboxId: string,
-  receipts: readonly Receipt[] | undefined,
-): Receipt | undefined {
-  if (sandboxId === "" || receipts === undefined) return undefined;
-  let latest: Receipt | undefined;
-  for (const receipt of receipts) {
-    if (receipt.sandboxId !== sandboxId || receipt.status !== "blocked") continue;
-    if (latest === undefined || receipt.seq > latest.seq) latest = receipt;
-  }
-  return latest;
+export function hasRuling(task: QueueTask): task is QueueTask & { waitingReceiptSeq: number } {
+  return task.status === "waiting" && task.waitingReceiptSeq !== null;
+}
+
+/** 取来的一页回执里，序号相等的那一份；页还没到、或页里没有，都是 undefined。 */
+export function receiptOfSeq(seq: number, page: ReceiptPage | undefined): Receipt | undefined {
+  return page?.receipts.find((receipt) => receipt.seq === seq);
+}
+
+/**
+ * 一条等人任务那份回执取到哪一步了：取数还没回是 pending；取失败原样翻给人看；
+ * 取到了页里却没有那一份是 missing（不冒充「没有裁决」）；有就是 ready。
+ */
+export function rulingStateOf(
+  outcome: Outcome<ReceiptPage> | undefined,
+  receiptSeq: number,
+): RulingState {
+  if (outcome === undefined) return { kind: "pending" };
+  if (!outcome.ok)
+    return { kind: "failed", explanation: explainFailure(outcome.failure, outcome.details) };
+  const receipt = receiptOfSeq(receiptSeq, outcome.data);
+  return receipt === undefined ? { kind: "missing" } : { kind: "ready", receipt };
+}
+
+/** 那份回执没取到时多久再试一次：同页面 5 秒一轮的轮询（规格 Q-59）。 */
+export const RECEIPT_RETRY_MS = 5000;
+
+/**
+ * 那份回执多久重取一次：取到了回 false——一份回执不会变，取到一次就留着；还没回、或取失败，照轮询间隔再试。
+ * 给 useOutcomes 的 refetch 用（2026-11-30 T-0043，审查 D-04：不再每 5 秒翻整个工程的回执清单）。
+ */
+export function receiptRefetch(data: Outcome<ReceiptPage> | undefined): number | false {
+  return data?.ok === true ? false : RECEIPT_RETRY_MS;
 }
 
 /** 命中的类型和次数给人看的一行：「github-token × 1、jwt × 2」。 */
@@ -208,39 +241,17 @@ export function inspectionHitsLine(hits: readonly InspectionHit[]): string {
   return hits.map((hit) => `${hit.type} × ${String(hit.count)}`).join("、");
 }
 
-/** 回执清单的一页：全平台的清单，按工程过滤；after 是游标（升序，每次至多 200 条）。 */
+/**
+ * 回执清单的一页：全平台的清单，按工程过滤；after 是游标（升序，每次至多 200 条）。
+ * 2026-11-30（T-0043，审查 D-04）起队列页只用它按序号取一份（after 是序号减一），不再从头翻整份清单：
+ * 旧做法在 1300 份回执的工程里每 5 秒 6 到 7 个串行请求，按序号取一份 36 毫秒。
+ */
 export function fetchReceiptPage(projectId: string, after?: number): Promise<Outcome<ReceiptPage>> {
   return callApi(() =>
     api.GET("/api/v1/receipts", {
       params: { query: { projectId, ...(after === undefined ? {} : { after }) } },
     }),
   );
-}
-
-/**
- * 一个工程的全部回执：按游标往后翻到 hasMore 为假（设计 05「页面」），页面自己按 sandboxId 挑。
- * 任何一页失败就停在那页，把失败原样交回，不冒充「没有」。
- * 「取一页」是参数（缺省是真的调用）：单元测试交一份假的，不碰网络。
- */
-export async function fetchProjectReceipts(
-  projectId: string,
-  page: (after: number | undefined) => Promise<Outcome<ReceiptPage>> = (after) =>
-    fetchReceiptPage(projectId, after),
-): Promise<Outcome<Receipt[]>> {
-  const all: Receipt[] = [];
-  let after: number | undefined;
-  for (;;) {
-    const outcome = await page(after);
-    if (!outcome.ok) return outcome;
-    const { receipts, hasMore, nextAfter } = outcome.data;
-    // 说还有下一页、游标却不往前走（服务器不该这样）：这页不收、就此停住，
-    // 别让一次坏响应把同一页并进去两遍，或者把页面转成死循环（2026-11-29 单元测试实弹）。
-    if (hasMore && receipts.length > 0 && nextAfter <= (after ?? 0)) break;
-    all.push(...receipts);
-    if (!hasMore || receipts.length === 0) break;
-    after = nextAfter;
-  }
-  return { ok: true, data: all };
 }
 
 /** 队列页的门：进得去、看不见、取失败、还在取。页面只管照着画。 */

@@ -27,5 +27,9 @@ export default defineConfig({
     // 冒烟做了再按实测调整（决策记录 0001）。
     target: "chrome120",
     sourcemap: false,
+    // 主包的提示线对齐到 600 kB（2026-11-30 T-0043，第 5 片审查移交项 6，编排者定的预算线）：第 5 片收口时
+    // 主包 500.49 kB（gzip 153.89），压过了 Vite 缺省的 500 kB 提示线，每次构建都响一声却不是真越线。
+    // 现在不做路由拆分（gzip 才 154 kB）；真长过 600 kB 时提示再出现，那时再按路由懒加载。
+    chunkSizeWarningLimit: 600,
   },
 });

@@ -1,0 +1,1 @@
+ALTER TABLE "queue_tasks" ADD COLUMN "waiting_receipt_seq" bigint;

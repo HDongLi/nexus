@@ -34,6 +34,7 @@ function row(input: Partial<TaskRow> & { id: string }): TaskRow {
     conflictRounds: 0,
     mergeFailures: 0,
     waitingSeq: null,
+    waitingReceiptSeq: null,
     disposeSandboxId: null,
     disposedAt: null,
     ...input,

@@ -667,7 +667,7 @@ export interface paths {
         put?: never;
         /**
          * 废弃沙盒
-         * @description 先强杀它的会话进程（5 秒封顶），再摘工作树、删分支；名字之后可以再用。有未合入的提交或有未提交改动时必须带 force，否则 409（工作树目录已经不在时这条规矩不变）。已废弃的再废弃一次回 200。
+         * @description 先查有没有未合入的提交或未提交的改动：有的话必须带 force，否则回 409，这时会话进程、工作树、分支都没动（工作树目录已经不在时这条规矩不变）。过了这一关才强杀它的会话进程（5 秒封顶），杀完再数一遍，这时才数出东西而没点强制的同样回 409、不摘树不删分支；否则摘工作树、删分支；名字之后可以再用。已废弃的再废弃一次回 200。
          */
         post: operations["discardSandbox"];
         delete?: never;
@@ -6068,6 +6068,7 @@ export interface operations {
                             dispatchedAt: string | null;
                             /** Format: date-time */
                             finishedAt: string | null;
+                            waitingReceiptSeq: number | null;
                         }[];
                     };
                 };
@@ -6181,6 +6182,7 @@ export interface operations {
                             dispatchedAt: string | null;
                             /** Format: date-time */
                             finishedAt: string | null;
+                            waitingReceiptSeq: number | null;
                         };
                         inspection?: {
                             hits: {
@@ -6224,6 +6226,7 @@ export interface operations {
                             dispatchedAt: string | null;
                             /** Format: date-time */
                             finishedAt: string | null;
+                            waitingReceiptSeq: number | null;
                         };
                         inspection?: {
                             hits: {
@@ -6371,6 +6374,7 @@ export interface operations {
                             dispatchedAt: string | null;
                             /** Format: date-time */
                             finishedAt: string | null;
+                            waitingReceiptSeq: number | null;
                         };
                     };
                 };
@@ -6476,6 +6480,7 @@ export interface operations {
                             dispatchedAt: string | null;
                             /** Format: date-time */
                             finishedAt: string | null;
+                            waitingReceiptSeq: number | null;
                         };
                     };
                 };
@@ -6599,6 +6604,7 @@ export interface operations {
                             dispatchedAt: string | null;
                             /** Format: date-time */
                             finishedAt: string | null;
+                            waitingReceiptSeq: number | null;
                         };
                     };
                 };
@@ -6722,6 +6728,7 @@ export interface operations {
                             dispatchedAt: string | null;
                             /** Format: date-time */
                             finishedAt: string | null;
+                            waitingReceiptSeq: number | null;
                         };
                     };
                 };
@@ -6863,6 +6870,7 @@ export interface operations {
                             dispatchedAt: string | null;
                             /** Format: date-time */
                             finishedAt: string | null;
+                            waitingReceiptSeq: number | null;
                         };
                     };
                 };

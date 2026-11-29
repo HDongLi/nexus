@@ -174,13 +174,12 @@ describe("把失败翻成给人看的话", () => {
   it.each(QUEUE_CODES)(
     "队列域的六个码 %s 说得出是哪一种（docs/spec/queue.md 错误码表）",
     (code, status, title) => {
-      const text = explainFailure(failure({ status, code }));
+      // 服务器没给话时（message 是空的）每个码都有页面自己的一句。四个状态对不上的码服务器给了话就照它说，见下面两条。
+      const text = explainFailure(failure({ status, code, message: "" }));
       expect(text.title).toBe(title);
       expect(text.detail.length).toBeGreaterThan(6);
       // 都是预期内的失败：说清楚怎么办就好，不带请求号。
       expect(text.requestId).toBeUndefined();
-      // 是自己的话，不是服务器那句原样搬过来的。
-      expect(text.detail).not.toBe("服务器内部错误");
     },
   );
 
@@ -191,9 +190,52 @@ describe("把失败翻成给人看的话", () => {
     expect(explainFailure(failure({ status: 409, code: "queue_sandbox_gone" })).detail).toContain(
       "重试",
     );
-    // 状态对不上的那几个：都指一句「刷新」，页面紧接着的重取会把人带到现状。
+    // 这两个码的话是页面自己的（怎么办写在里面）：不转述服务器的那句。
+    for (const [status, code] of [
+      [422, "queue_text_blocked"],
+      [409, "queue_sandbox_gone"],
+    ] as const)
+      expect(explainFailure(failure({ status, code, message: "服务器的话" })).detail).not.toBe(
+        "服务器的话",
+      );
+    // 状态对不上的那三个（重试那一码的固定文案不说刷新）：服务器没给话时指一句「刷新」，页面紧接着的重取会把人带到现状。
     for (const code of ["queue_task_closed", "queue_not_queued", "queue_not_waiting"] as const)
-      expect(explainFailure(failure({ status: 409, code })).detail).toContain("刷新");
+      expect(explainFailure(failure({ status: 409, code, message: "" })).detail).toContain("刷新");
+  });
+
+  it("状态对不上的四个码：服务器给了话就照它说的（审查 D-08，2026-11-30 T-0043）", () => {
+    // 重试撞上判重键：这条任务正是已取消的，固定文案「只有失败或已取消的任务能重试」会让人以为页面坏了；
+    // 服务器说得出是哪一种，标题照旧、正文用它那句。
+    expect(
+      explainFailure(
+        failure({
+          status: 409,
+          code: "queue_not_retryable",
+          message: "同一判重键的另一条任务还没有收场，不能重试",
+        }),
+      ),
+    ).toEqual({ title: "这个任务不能重试", detail: "同一判重键的另一条任务还没有收场，不能重试" });
+    for (const [code, title] of [
+      ["queue_task_closed", "任务已经收场"],
+      ["queue_not_queued", "任务不在排队中"],
+      ["queue_not_waiting", "任务不在等人"],
+    ] as const) {
+      const text = explainFailure(failure({ status: 409, code, message: "服务器看得到的那一句" }));
+      expect(text, code).toEqual({ title, detail: "服务器看得到的那一句" });
+    }
+  });
+
+  it("那四个码服务器没给话（空串、全是空白）：用页面自己的固定文案", () => {
+    for (const code of [
+      "queue_task_closed",
+      "queue_not_queued",
+      "queue_not_waiting",
+      "queue_not_retryable",
+    ] as const) {
+      const own = explainFailure(failure({ status: 409, code, message: "   " }));
+      expect(own.detail.length, code).toBeGreaterThan(6);
+      expect(explainFailure(failure({ status: 409, code, message: "" })), code).toEqual(own);
+    }
   });
 
   it("工程域的三个码各有自己的说法（docs/spec/projects.md 错误码表）", () => {

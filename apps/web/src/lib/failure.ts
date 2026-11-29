@@ -88,6 +88,17 @@ export interface Explanation {
 }
 
 /**
+ * 服务器给了话就用它那句，没给（空的、全是空白）才用页面自己的。
+ * 2026-11-30（T-0043，审查 D-08）：队列里状态对不上的四个码用它——服务器看得到这条任务此刻的状态，说得出是哪一种；
+ * 页面的固定文案有时正好说反（重试撞上判重键时那句「只有失败或已取消的任务能重试」，对一条已取消的任务说，
+ * 人会以为页面坏了）。
+ */
+function saidByServer(failure: ApiFailure, own: string): string {
+  const said = failure.message.trim();
+  return said === "" ? own : said;
+}
+
+/**
  * 把一次失败翻成给人看的一句话，必要时带上「现在能怎么办」。
  * 认识的码照规格的错误码表来说（docs/spec/identity.md）；不认识的，5xx 说成服务器的问题，
  * 其余原样转述服务器的话。
@@ -202,7 +213,9 @@ export function explainFailure(failure: ApiFailure, details: FailureDetails = {}
       };
     // 队列域的六个码（docs/spec/queue.md 错误码表，第 5 片接进来，2026-11-29）。都是预期内的失败：
     // 说清楚怎么办就好，不带请求号。状态对不上的四个多半是别人（或派发器）刚改了这条任务——
-    // 紧跟着的一次重取会把页面带到现状，所以话里都说「刷新后再看」。
+    // 紧跟着的一次重取会把页面带到现状，所以固定文案里都说「刷新后再看」（重试那一码说的是谁能重试）。
+    // 2026-11-30（T-0043，审查 D-08）：状态对不上的这四个码，服务器给了 message 就照它那句（saidByServer）；
+    // 被拦下、沙盒没了这两个码「怎么办」的话在页面这边，不转述服务器的。
     case "queue_text_blocked":
       return {
         title: "任务说明被拦下了",
@@ -211,22 +224,25 @@ export function explainFailure(failure: ApiFailure, details: FailureDetails = {}
     case "queue_task_closed":
       return {
         title: "任务已经收场",
-        detail: "它已经完成、失败或被取消，不能再这样操作。刷新后就是最新的状态。",
+        detail: saidByServer(
+          failure,
+          "它已经完成、失败或被取消，不能再这样操作。刷新后就是最新的状态。",
+        ),
       };
     case "queue_not_queued":
       return {
         title: "任务不在排队中",
-        detail: "只有排队中的任务能置顶。它可能已经开始跑了，刷新后再看。",
+        detail: saidByServer(failure, "只有排队中的任务能置顶。它可能已经开始跑了，刷新后再看。"),
       };
     case "queue_not_waiting":
       return {
         title: "任务不在等人",
-        detail: "只有等人的任务能继续。它可能已经回到在跑，刷新后再看。",
+        detail: saidByServer(failure, "只有等人的任务能继续。它可能已经回到在跑，刷新后再看。"),
       };
     case "queue_not_retryable":
       return {
         title: "这个任务不能重试",
-        detail: "只有失败或已取消的任务能重试。",
+        detail: saidByServer(failure, "只有失败或已取消的任务能重试。"),
       };
     case "queue_sandbox_gone":
       return {

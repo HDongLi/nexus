@@ -9,18 +9,22 @@ import { api, callApi, type Outcome } from "../../lib/api.ts";
 import { explainFailure, type Explanation } from "../../lib/failure.ts";
 import { displayNameOf, type ProjectDetail } from "../../lib/projects.ts";
 import {
-  fetchProjectReceipts,
+  fetchReceiptPage,
+  hasRuling,
   queueGate,
+  receiptRefetch,
+  rulingStateOf,
   splitTasks,
   upsertTask,
   type EnqueueResult,
   type QueueTask,
   type QueueTaskList,
+  type RulingState,
   type TaskAction,
 } from "../../lib/queue.ts";
 import { redactedCount } from "../../lib/sessions.ts";
 import { useExpireSession } from "../../lib/session.ts";
-import { useEndpoint, useOutcome } from "../../lib/use-endpoint.ts";
+import { useEndpoint, useOutcomes } from "../../lib/use-endpoint.ts";
 
 /**
  * 队列页 `/projects/{projectId}/queue`（设计 05「页面」，规格 Q-56 到 Q-59，2026-11-29）。
@@ -32,7 +36,7 @@ export const Route = createFileRoute("/projects/$projectId_/queue")({
   component: QueuePageRoute,
 });
 
-/** 三处取数都 5 秒轮询：任务的状态变了 5 秒内页面要跟着变（规格 Q-59）。 */
+/** 轮询间隔 5 秒：任务的状态变了 5 秒内页面要跟着变（规格 Q-59）。任务清单总在轮询，沙盒清单有带沙盒的在途任务时才轮询。 */
 const POLL_MS = 5000;
 
 /** 人合了它的沙盒之后，队列要到下一拍才把任务收尾成完成（规格 Q-24）：先说一句处境。 */
@@ -40,7 +44,13 @@ const MERGED_NOTE = "已合入默认分支。队列会在下一拍把这个任�
 
 const tasksKey = (projectId: string): string[] => ["queue", "tasks", projectId];
 const sandboxesKey = (projectId: string): string[] => ["sandboxes", "list", projectId];
-const receiptsKey = (projectId: string): string[] => ["receipts", "project", projectId];
+/** 一条等人任务的那份回执的缓存键：按工程和序号。一份回执不会变，同一个键取到一次就留着。 */
+const receiptKey = (projectId: string, seq: number): string[] => [
+  "receipts",
+  "one",
+  projectId,
+  String(seq),
+];
 
 /** 编号不存在、或者看不见（规格 Q-05：看不见和不存在回同一个 404）：同一张卡，一条走得通的路。 */
 function MissingProject() {
@@ -121,7 +131,7 @@ function QueuePage({ projectId, project }: { projectId: string; project: Project
     POLL_MS,
   );
   const split = tasks.data?.ok === true ? splitTasks(tasks.data.data.tasks) : undefined;
-  // 有带沙盒的在途任务时才取沙盒清单和回执清单（设计 05「页面」）：没有要对着看的沙盒就不问。
+  // 有带沙盒的在途任务时才取沙盒清单（设计 05「页面」）：没有要对着看的沙盒就不问。
   const needExtras = split?.open.some((task) => task.sandboxId !== "") ?? false;
   const sandboxes = useEndpoint(
     sandboxesKey(projectId),
@@ -132,12 +142,20 @@ function QueuePage({ projectId, project }: { projectId: string; project: Project
     POLL_MS,
     needExtras,
   );
-  const receipts = useOutcome(
-    receiptsKey(projectId),
-    () => fetchProjectReceipts(projectId),
-    POLL_MS,
-    needExtras,
+  // 等人且带着回执序号的在途任务，各按序号取那一份回执（2026-11-30 T-0043，审查 D-03、D-04）：列哪一份由后端定，
+  // 页面不再翻整个工程的回执清单去猜。取到一次就留着（一份回执不会变）；没取到照 5 秒一轮再试，失败在那一行里常显。
+  const rulingTasks = split?.open.filter(hasRuling) ?? [];
+  const receiptQueries = useOutcomes(
+    rulingTasks.map((task) => ({
+      key: receiptKey(projectId, task.waitingReceiptSeq),
+      fetch: () => fetchReceiptPage(projectId, task.waitingReceiptSeq - 1),
+      refetch: receiptRefetch,
+    })),
   );
+  const rulings: Record<string, RulingState> = {};
+  rulingTasks.forEach((task, index) => {
+    rulings[task.id] = rulingStateOf(receiptQueries[index]?.data, task.waitingReceiptSeq);
+  });
 
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [rowFailures, setRowFailures] = useState<Record<string, Explanation>>({});
@@ -145,14 +163,13 @@ function QueuePage({ projectId, project }: { projectId: string; project: Project
   const [notes, setNotes] = useState<Record<string, string>>({});
 
   // 停取过一阵再开取：缓存里可能是不再新鲜的一页（全局的新鲜期比一轮轮询长），先作废重取。
-  // 进页面那一次不算：那时两份清单本来就要取，再作废只是白多发两个请求。
+  // 进页面那一次不算：那时清单本来就要取，再作废只是白多发请求。
   const wasNeeded = useRef(needExtras);
   useEffect(() => {
     const reopened = needExtras && !wasNeeded.current;
     wasNeeded.current = needExtras;
     if (!reopened) return;
     void queryClient.invalidateQueries({ queryKey: sandboxesKey(projectId) });
-    void queryClient.invalidateQueries({ queryKey: receiptsKey(projectId) });
   }, [needExtras, projectId, queryClient]);
 
   /** 动作带回的那条任务写回清单：已有的原位换掉，页面不排次序（真实次序靠紧跟着的重取）。 */
@@ -247,14 +264,14 @@ function QueuePage({ projectId, project }: { projectId: string; project: Project
 
   const tasksFailure = failureOf(tasks.data);
   // 取失败如实说（规格 Q-57）：不显示成「还没有」。没在取（没有要对着看的沙盒）时旧缓存里的失败不提。
+  // 回执的失败不在这里：每条等人任务各取各的，失败常显在它自己那一行下面。
   const sandboxesFailure = needExtras ? failureOf(sandboxes.data) : null;
-  const receiptsFailure = needExtras ? failureOf(receipts.data) : null;
-  // 没在取、取失败时两份清单都给 undefined：清单上的失败已经常显，行里只少它管的那一块。
+  // 没在取、取失败时沙盒清单给 undefined：清单上的失败已经常显，行里只少它管的那一块。
   const listProps = {
     projectId,
     sandboxes:
       needExtras && sandboxes.data?.ok === true ? sandboxes.data.data.sandboxes : undefined,
-    receipts: needExtras && receipts.data?.ok === true ? receipts.data.data : undefined,
+    rulings,
     pendingId,
     failures: rowFailures,
     redactions,
@@ -288,11 +305,6 @@ function QueuePage({ projectId, project }: { projectId: string; project: Project
           {sandboxesFailure !== null ? (
             <Notice tone="error" title="沙盒清单拉取失败" requestId={sandboxesFailure.requestId}>
               {sandboxesFailure.detail}
-            </Notice>
-          ) : null}
-          {receiptsFailure !== null ? (
-            <Notice tone="error" title="回执清单拉取失败" requestId={receiptsFailure.requestId}>
-              {receiptsFailure.detail}
             </Notice>
           ) : null}
           {loading ? <p className="text-ink-2">正在取任务……</p> : null}

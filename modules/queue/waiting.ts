@@ -59,17 +59,31 @@ export function cursorBeforeReply(
   return cursor;
 }
 
-export interface WaitingSpec {
-  cause: "blocked" | "stalled" | "exited" | "stopped" | "restart" | "conflict";
-  reason: string;
-  /** 有回执才带（规格 Q-53 的事件表）。 */
-  receiptSeq?: number;
-  conflictRounds?: number;
-  mergeFailures?: number;
-}
+/**
+ * 转等人时带的东西。受阻那一回必带触发它的回执序号（2026-11-30 T-0043，审查 D-03：任务行上也记下它，
+ * 页面按它只取那一份回执来列要裁决的事）。别的原因带不带回执都行——冲突满轮、合入连续失败那两样的事件里
+ * 带着那份 done 回执的序号，可它不是「要人裁决的事」，不进任务行。
+ */
+export type WaitingSpec =
+  | {
+      cause: "blocked";
+      reason: string;
+      receiptSeq: number;
+      conflictRounds?: number;
+      mergeFailures?: number;
+    }
+  | {
+      cause: "stalled" | "exited" | "stopped" | "restart" | "conflict";
+      reason: string;
+      /** 有回执才带（规格 Q-53 的事件表）。 */
+      receiptSeq?: number;
+      conflictRounds?: number;
+      mergeFailures?: number;
+    };
 
 /**
  * 转等人（设计 05：转等人时记两样）：waiting_seq 是会话此刻的 lastSeq，事件里的 receiptSeq 是触发它的那份回执。
+ * 2026-11-30 起记第三样 waiting_receipt_seq（T-0043）：每次进等人都写——受阻是那份回执的序号，别的原因是空。
  * 回到在跑的几条路清掉空闲计时。回 undefined 是对不上现状（这一拍里被人改了），调用方跳过。
  */
 export async function toWaiting(
@@ -84,6 +98,7 @@ export async function toWaiting(
       reason: spec.reason,
       waitingSeq: snap.session?.lastSeq ?? 0,
       idleSince: null,
+      waitingReceiptSeq: spec.cause === "blocked" ? spec.receiptSeq : null,
       ...(spec.receiptSeq === undefined ? {} : { receiptSeq: spec.receiptSeq }),
       ...(spec.conflictRounds === undefined ? {} : { conflictRounds: spec.conflictRounds }),
       ...(spec.mergeFailures === undefined ? {} : { mergeFailures: spec.mergeFailures }),
@@ -109,6 +124,7 @@ export async function toWaiting(
 /**
  * 等人的任务回到在跑（规格 Q-32）：会话里有一条真人条目晚于 waiting_seq、其后有代理的条目才算。
  * 游标定在那句回话之后，接着按上面的行处理新回执；回到在跑就重新数（轮数、合入失败数清零，2026-11-29 设计定下）。
+ * 触发等人的回执序号一并清空（2026-11-30 T-0043）：这一行不再是「等人」，页面不再列那份裁决。
  * 不满足回 undefined：这一拍什么都不动。
  */
 export async function resumeOnReply(
@@ -143,6 +159,7 @@ export async function resumeOnReply(
       conflictRounds: 0,
       mergeFailures: 0,
       waitingSeq: null,
+      waitingReceiptSeq: null,
     });
     if (row === undefined) return undefined;
     await ctx.emit(

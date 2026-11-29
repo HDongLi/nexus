@@ -32,8 +32,10 @@ export const taskStatusSchema = z.enum([
 export type TaskStatus = z.output<typeof taskStatusSchema>;
 
 /**
- * Task 恰好十六个键（规格「路由与总则」），严格对象。
+ * Task 恰好十七个键（规格「路由与总则」），严格对象。
  * 接口上的记法同会话模块（设计 05「契约」）：账号编号没有是 null、时间没有是 null；字符串没有是空串。
+ * 2026-11-30（T-0043，审查 D-03）加 waitingReceiptSeq：触发等人的那份回执的序号，因别的原因等人的、
+ * 回到在跑的是 null——页面按它只取那一份回执，不再猜「这个沙盒最新的一份受阻回执」。
  */
 export const taskSchema = z.strictObject({
   id: uuid,
@@ -53,6 +55,8 @@ export const taskSchema = z.strictObject({
   createdAt: datetime,
   dispatchedAt: datetime.nullable(),
   finishedAt: datetime.nullable(),
+  /** 触发等人的那份回执的序号；没有（不是等人、或因别的原因等人）是 null。同事件 payload 里的 receiptSeq：从 1 起。 */
+  waitingReceiptSeq: z.number().int().min(1).nullable(),
 });
 
 /** 脱敏的命中（规格 Q-09）：形状同会话模块发消息那条的 hits，只在脱敏时带。 */

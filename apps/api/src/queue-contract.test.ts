@@ -41,6 +41,7 @@ const O = {
 } as const;
 
 const UUID = { type: "string", format: "uuid" };
+/** 十七个键（2026-11-30 T-0043 加了 waitingReceiptSeq，审查 D-03）：触发等人的那份回执的序号。 */
 const TASK_KEYS = [
   "id",
   "projectId",
@@ -58,6 +59,7 @@ const TASK_KEYS = [
   "createdAt",
   "dispatchedAt",
   "finishedAt",
+  "waitingReceiptSeq",
 ].sort();
 
 const field = (schema: Schema, name: string): Schema => {
@@ -127,8 +129,8 @@ describe("请求体（Q-02、Q-43）", () => {
   });
 });
 
-describe("Task 恰好十六键（规格「路由与总则」）", () => {
-  it("清单、读单条、入队、四个动作回的都是同一个 Task：十六个键，严格对象", () => {
+describe("Task 恰好十七键（规格「路由与总则」；2026-11-30 T-0043 起十七）", () => {
+  it("清单、读单条、入队、四个动作回的都是同一个 Task：十七个键，严格对象", () => {
     const listTask = field(json200(O.list(), "200"), "tasks").items as Schema;
     expect(keysOf(listTask)).toEqual(TASK_KEYS);
     expect(listTask.additionalProperties).toBe(false);
@@ -159,6 +161,23 @@ describe("Task 恰好十六键（规格「路由与总则」）", () => {
     }
     for (const name of ["reason", "dedupeKey", "sandboxId", "mergeCommit", "source"]) {
       expect(field(task, name).type, name).toBe("string");
+    }
+    // 触发等人的回执序号（2026-11-30 T-0043，审查 D-03）：整数、从 1 起、可空（因别的原因等人的、回到在跑的是空）。
+    // 空是 null 而不是缺这个键：七条操作的回应里它都在 required 里。
+    const tasks = [
+      field(json200(O.list(), "200"), "tasks").items as Schema,
+      field(json200(O.enqueue(), "201"), "task"),
+      field(json200(O.enqueue(), "200"), "task"),
+      ...[O.get, O.cancel, O.pin, O.resume, O.retry].map((get) =>
+        field(json200(get(), "200"), "task"),
+      ),
+    ];
+    for (const schema of tasks) {
+      expect(field(schema, "waitingReceiptSeq")).toMatchObject({
+        type: ["integer", "null"],
+        minimum: 1,
+      });
+      expect(schema.required).toContain("waitingReceiptSeq");
     }
   });
 

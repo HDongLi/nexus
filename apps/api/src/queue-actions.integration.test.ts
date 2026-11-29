@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   activeSandboxes,
   dispatchTask,
+  receiptSeqs,
   sandboxDir,
   sandboxList,
   untilThat,
@@ -45,6 +46,7 @@ import { capturingLauncher, entryRows, FAKE_ASSISTANT, SESSIONS } from "./testin
 /**
  * 人工操作（规格 Q-14、Q-39 到 Q-42；Q-04 的六个错误码在这里打齐另外五个）：取消、置顶、继续、重试，
  * 收场之后什么都不再改。取消在跑的要点两下是页面的事（Q-58），这里打的是路由。
+ * 2026-11-30（T-0043，审查 D-03）：「触发等人的回执序号」在人点继续、人工重试这两条路上清空，各一条用例。
  */
 
 let database: DatabaseHandle;
@@ -278,6 +280,36 @@ describe("继续（Q-41）", () => {
       await exiters.stop();
     }
   }, 180_000);
+
+  it("等人（受阻）的任务点继续：回到在跑，触发等人的回执序号清空；再受阻一次带的是新回执的序号（T-0043）", async () => {
+    const p = await newProject(stage.h, "q41seq");
+    const run = await dispatchTask(stage, p, "点继续之前要人裁决的活 FAKE_BLOCKED FAKE_ASK");
+    await waitReceipts(stage, run.sessionId, 1);
+    await stage.tick();
+    const firstSeq = (await receiptSeqs(db(), run.sessionId))[0];
+    expect((await taskRow(db(), run.taskId))?.waiting_receipt_seq).toBe(firstSeq);
+    // 点继续：回的那一条和在库里的那一行都是「在跑、序号是空」。
+    const resumed = await act(stage.app.app, p.cookie, p.projectId, run.taskId, "resume");
+    expect(resumed.status).toBe(200);
+    expect(resumed.body).toMatchObject({ task: { status: "running", waitingReceiptSeq: null } });
+    expect((await taskRow(db(), run.taskId))?.waiting_receipt_seq).toBeNull();
+    // 说明里带着暗号，继续把说明又发了一遍：假助手照办、再交一份受阻回执，任务再等人——带的是新回执的序号，不是上一份的。
+    await untilThat("再次等人", async () => {
+      await stage.tick();
+      return (await statusOf(db(), run.taskId)) === "waiting";
+    });
+    const seqs = await receiptSeqs(db(), run.sessionId);
+    const again = await taskRow(db(), run.taskId);
+    expect(seqs).toHaveLength(2);
+    expect(again?.waiting_receipt_seq).toBe(seqs[1]);
+    expect(again?.waiting_receipt_seq).not.toBe(firstSeq);
+    // 收尾：取消等人的，下一拍记处置完毕。
+    expect((await act(stage.app.app, p.cookie, p.projectId, run.taskId, "cancel")).status).toBe(
+      200,
+    );
+    await stage.tick();
+    expect((await taskRow(db(), run.taskId))?.disposed_at).not.toBeNull();
+  }, 120_000);
 });
 
 describe("重试（Q-42）", () => {
@@ -330,4 +362,34 @@ describe("重试（Q-42）", () => {
     expect(again.body).toMatchObject({ task: { status: "queued", attempt: 3 } });
     await act(stage.app.app, p.cookie, p.projectId, run.taskId, "cancel");
   }, 180_000);
+
+  it("人工重试清掉触发等人的回执序号（T-0043）：重试回的那一条、库里的那一行都是空", async () => {
+    const p = await newProject(stage.h, "q42seq");
+    const run = await dispatchTask(stage, p, "等过人、被取消、再重试的活 FAKE_BLOCKED FAKE_ASK");
+    await waitReceipts(stage, run.sessionId, 1);
+    await stage.tick();
+    const firstSeq = (await receiptSeqs(db(), run.sessionId))[0];
+    expect((await taskRow(db(), run.taskId))?.waiting_receipt_seq).toBe(firstSeq);
+    expect((await act(stage.app.app, p.cookie, p.projectId, run.taskId, "cancel")).status).toBe(
+      200,
+    );
+    // 取消之后这一列是什么 T-0043 没定、这里不断言：重试前把它写成非空，重试这一下清没清才看得出。
+    await db().execute(
+      sql`update queue_tasks set waiting_receipt_seq = 4242 where id = ${run.taskId}`,
+    );
+    expect((await taskRow(db(), run.taskId))?.waiting_receipt_seq).toBe(4242);
+    const retried = await act(stage.app.app, p.cookie, p.projectId, run.taskId, "retry");
+    expect(retried.status).toBe(200);
+    expect(retried.body).toMatchObject({
+      task: { status: "queued", attempt: 2, waitingReceiptSeq: null },
+    });
+    expect((await taskRow(db(), run.taskId))?.waiting_receipt_seq).toBeNull();
+    // 收尾：重试叫醒的那一拍可能已经把它派出去（在跑的也取消得掉）；再跑一拍处置零提交的沙盒。
+    await stage.fire();
+    expect((await act(stage.app.app, p.cookie, p.projectId, run.taskId, "cancel")).status).toBe(
+      200,
+    );
+    await stage.tick();
+    expect(await statusOf(db(), run.taskId)).toBe("canceled");
+  }, 120_000);
 });

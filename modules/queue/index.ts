@@ -57,8 +57,10 @@ export interface QueueModule {
 }
 
 /**
- * 记录怎么回给调用方（设计 05「契约」）：Task 恰好十六个键，时间转成带时区的 ISO 8601，没有的时间是 null；
+ * 记录怎么回给调用方（设计 05「契约」）：Task 恰好十七个键，时间转成带时区的 ISO 8601，没有的时间是 null；
  * 字符串没有是空串。里面没有服务器上的路径，也没有派发器的账（规格 Q-06）。
+ * 2026-11-30（T-0043，审查 D-03）加 waitingReceiptSeq：触发等人的那份回执的序号，没有是 null——
+ * 页面照它取那一份回执，不再从整个工程的回执里猜。
  */
 export function toTask(row: TaskRow) {
   return {
@@ -78,6 +80,7 @@ export function toTask(row: TaskRow) {
     createdAt: row.createdAt.toISOString(),
     dispatchedAt: isoOrNull(row.dispatchedAt),
     finishedAt: isoOrNull(row.finishedAt),
+    waitingReceiptSeq: row.waitingReceiptSeq,
   };
 }
 

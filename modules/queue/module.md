@@ -102,11 +102,11 @@
 
 | 表 | 存什么 |
 |---|---|
-| `queue_tasks` | 任务行：接口十六键的列，加派发器的账九列——`dispatch_started_at`（先记账的时刻，也是在途标记：非空而状态还是排队就是「说明发出去了、还在等就绪」；记一次没派成时清掉）、`dispatch_failures`（连续没派成的次数，数的是真尝试）、`idle_since`（空闲从何时起算）、`receipt_seq`（只认这个序号之后的回执）、`waiting_seq`（转等人时会话的 `last_seq`，之后有没有人回话靠它）、`conflict_rounds`、`merge_failures`、`dispose_sandbox_id`（收场后待处置的沙盒；和 `sandbox_id` 分开——重试会清掉后者）、`disposed_at`（处置完的时刻；空的就是待处置）。`attempt` 是尝试次数，人工重试加一 |
+| `queue_tasks` | 任务行：接口十七键的列（第十七个是 `waiting_receipt_seq`，2026-11-30 T-0043 加），加派发器的账九列——`dispatch_started_at`（先记账的时刻，也是在途标记：非空而状态还是排队就是「说明发出去了、还在等就绪」；记一次没派成时清掉）、`dispatch_failures`（连续没派成的次数，数的是真尝试）、`idle_since`（空闲从何时起算）、`receipt_seq`（只认这个序号之后的回执）、`waiting_seq`（转等人时会话的 `last_seq`，之后有没有人回话靠它）、`conflict_rounds`、`merge_failures`、`dispose_sandbox_id`（收场后待处置的沙盒；和 `sandbox_id` 分开——重试会清掉后者）、`disposed_at`（处置完的时刻；空的就是待处置）。`attempt` 是尝试次数，人工重试加一 |
 
 约束与索引：`sandbox_id`、`dispose_sandbox_id` 对 `sandboxes.id` 是 `ON DELETE RESTRICT`（绕过接口直接删一个任务指着的沙盒行，库拒绝）；判重是部分唯一索引 `(project_id, dedupe_key) WHERE dedupe_key IS NOT NULL AND status IN ('queued','running','waiting')`——已收场的不挡新的，判重和写入靠它在同一个事务里完成；`(project_id, status)` 给一拍的读用。
 
-迁移：`apps/api/drizzle/0007_queue.sql`（drizzle-kit 生成，`--name queue`，`migrate:check` 过）。
+迁移：`apps/api/drizzle/0007_queue.sql`（drizzle-kit 生成，`--name queue`，`migrate:check` 过）；`0008_queue_waiting_receipt_seq.sql`（2026-11-30 T-0043，加一列 `waiting_receipt_seq bigint`，同样 drizzle-kit 生成）。
 
 ## 规格没写到、实现时定下的
 
@@ -130,6 +130,10 @@
 - **「代理停下后没有交回执，分支上有改动」的那一眼**看的是会话模块的沙盒清单（`ahead > 0` 或 `dirty`），所以队列多认一个用例（规格 Q-51 写五样、设计 05 六样，这里是第八个方法）。
 - **取消带沙盒的任务一律先停会话**，排队但派发在途的也是：它的沙盒里可能已经有代理在跑。停会话以操作者的名义（原因 `person`）。
 - **重试撞上判重键**（同键的另一条还没收场）：回 409 `queue_not_retryable`，`message` 说「同一判重键的另一条任务还没有收场，不能重试」——库的唯一索引会拦，不如在用例里说清楚。
+- **任务行记着「触发等人的那份回执」的序号**（`waiting_receipt_seq`，接口上的 `waitingReceiptSeq`，2026-11-30 T-0043，审查 D-03、D-04）：契约的 `Task` 从十六键变十七键。原先页面取「这个沙盒最新的一份受阻回执」来列要裁决的事，任务因受阻进过一次等人、回到在跑、又因为别的原因（沙盒被废弃、会话被停、空闲超时……）再进等人时，行上还列着旧回执的报告和裁决事项（审查的截图 `q10-stale-ruling.png`）；页面为此每 5 秒把整个工程的回执翻完（1300 份时每轮 6–7 个串行请求）。现在：
+  - **写**：每次进等人都写这一列（`toWaiting`）：因受阻回执进等人是那份回执的序号（和 `queue.task.waiting` 事件里的 `receiptSeq`、和游标 `receipt_seq` 此刻的值是同一个数，但三样各管各的）；因别的原因进等人是空——冲突满轮、合入连续失败的事件里虽然带着那份 done 回执的序号，它不是要人裁决的事，不进这一列。「回执到了、人早已回过话」的那一份不进等人，任务一直在跑，这一列不动。
+  - **清**：回到在跑的两条路（人点继续、人在会话里回话）和人工重试都清空。收场（取消、完成、失败）不动它：已收场的任务页面上不列裁决，留着的是它最后一次等人的账。
+  - **页面照它取那一份**：等人且序号不是空的行，`GET /api/v1/receipts?projectId=…&after=<序号−1>` 取一页、在里面找序号相等的那一条，取到一次就留着；序号是空的行不列裁决那一块，也不冒充。页面不再全量翻页。用例：`queue-settle`（受阻写入、回话清空、废弃再等人是空）、`queue-actions`（继续清空且再受阻带新序号、重试清空）、`queue-contract`（十七键）。
 - **继续时检查件拦了**：回 422 `queue_text_blocked`（和入队同一个码）：再把说明发一遍也要过检查件，拦截了就不改状态。
 - **配额满的原因怎么数**：在役数不含已合入的（A-45）；「队列自己的」按队列的任务记录认——哪个沙盒被同工程的某条任务的 `sandbox_id` 或 `dispose_sandbox_id` 指着就算。
 - **死工位每拍的 ⓪ 都收**，不只在配额满时：配额满时派发那一步先把待处置的再收一遍是第二道保险（⓪ 刚收过，通常收不到什么）。

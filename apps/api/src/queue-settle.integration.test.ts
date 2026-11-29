@@ -15,7 +15,9 @@ import {
 } from "./testing/queue-dispatch.ts";
 import { failingGitWhen, isMergeCall } from "./testing/queue-git.ts";
 import {
+  act,
   queueEvents,
+  QUEUE,
   say,
   stageQueue,
   statusOf,
@@ -33,6 +35,7 @@ import { projectRoots } from "./testing/projects.ts";
 import {
   bareMain,
   commitIn,
+  discardSandbox,
   mergeSandbox,
   mutableGit,
   newProject,
@@ -43,6 +46,7 @@ import { capturingLauncher, FAKE_ASSISTANT, SESSIONS } from "./testing/sessions.
 /**
  * 收尾（规格 Q-23 到 Q-26、Q-32）：完成检测只认 done 回执；合入的四种结果；代理要人裁决、人回话后回到在跑；
  * 代理报失败。任务模式的假助手在沙盒里提交、交回执；要「交回执的时候还在长回合里」的时序用真凭据替它交。
+ * 2026-11-30（T-0043，审查 D-03）：等人任务行上「触发等人的那份回执」的序号，写与清都在这里验。
  */
 
 let database: DatabaseHandle;
@@ -84,6 +88,16 @@ async function commitInSandbox(
 ): Promise<void> {
   const view = await viewOf(stage, p, run.sandboxId);
   await commitIn(sandboxDir(stage, p.projectId, view.task), "沙盒里的一笔");
+}
+
+/** 读单条那条路由回的 task（页面上看到的那一条）。不是 200 就摊开说清楚。 */
+async function apiTask(
+  p: { cookie: string; projectId: string },
+  taskId: string,
+): Promise<Record<string, unknown>> {
+  const reply = await call(stage.app.app, QUEUE.task(p.projectId, taskId), { cookie: p.cookie });
+  if (reply.status !== 200) throw new Error(`读单条没有回 200：${String(reply.status)}`);
+  return (reply.body as { task: Record<string, unknown> }).task;
 }
 
 describe("只认回执（Q-23）", () => {
@@ -270,6 +284,9 @@ describe("代理要人裁决（Q-25、Q-32）", () => {
     // 回执的序号是全库的一个序列（不是每个会话从 1 数）：对着回执表里那一份的序号。
     const blockedSeq = (await receiptSeqs(db(), run.sessionId))[0];
     expect(waiting?.receipt_seq).toBe(blockedSeq);
+    // 触发等人的那份回执的序号也记在任务行上，接口上带着它（T-0043，审查 D-03）：页面按它只取这一份。
+    expect(waiting?.waiting_receipt_seq).toBe(blockedSeq);
+    expect(await apiTask(p, run.taskId)).toMatchObject({ waitingReceiptSeq: blockedSeq });
     expect(mergeCalls()).toBe(0);
     expect(await activeSandboxes(db(), p.projectId)).toBe(1);
     expect((await sandboxRowOf(db(), run.sandboxId))?.discarded_at).toBeNull();
@@ -297,6 +314,9 @@ describe("代理要人裁决（Q-25、Q-32）", () => {
     const resumed = await taskRow(db(), run.taskId);
     expect(resumed?.status).toBe("running");
     expect(resumed?.reason).toBe("");
+    // 回到在跑就清空：这一行不再是「等人」，页面不再列裁决（接口上读到的一样）。
+    expect(resumed?.waiting_receipt_seq).toBeNull();
+    expect(await apiTask(p, run.taskId)).toMatchObject({ waitingReceiptSeq: null });
     expect((await queueEvents(db(), "queue.task.resumed", run.taskId))[0]?.payload).toEqual({
       taskId: run.taskId,
       projectId: p.projectId,
@@ -310,6 +330,42 @@ describe("代理要人裁决（Q-25、Q-32）", () => {
     const done = await taskRow(db(), run.taskId);
     expect(done?.status, dumpWarnings(stage.app)).toBe("done");
     expect(done?.merge_commit).toBe(await bareMain(stage.h, p.projectId));
+  }, 120_000);
+
+  it("受阻进等人、人回了话之后沙盒被人废弃：再等人是因为沙盒没了，任务行和接口上都不再带着那份回执（审查 D-03）", async () => {
+    const p = await newProject(stage.h, "q25stale");
+    const run = await dispatchTask(stage, p, "裁决过一次又会丢了沙盒的活 FAKE_BLOCKED FAKE_ASK");
+    await waitReceipts(stage, run.sessionId, 1);
+    await stage.tick();
+    const blockedSeq = (await receiptSeqs(db(), run.sessionId))[0];
+    expect((await taskRow(db(), run.taskId))?.waiting_receipt_seq).toBe(blockedSeq);
+    // 人回一句话、代理开工：回到在跑，序号清空。
+    const reply = await say(stage, p, run.sessionId, "按原计划继续");
+    expect(reply.status).toBe(201);
+    const replySeq = (reply.body as { entry: { seq: number } }).entry.seq;
+    await waitAgentEntryAfter(stage, run.sandboxId, replySeq);
+    await waitTurnEnds(stage, run.sandboxId);
+    await stage.tick();
+    expect((await taskRow(db(), run.taskId))?.waiting_receipt_seq).toBeNull();
+    // 人在会话页废弃这个沙盒（没有提交也没有改动，不用强制）：下一拍任务再等人，原因写的是沙盒被废弃。
+    expect((await discardSandbox(stage.h, p, run.sandboxId)).status).toBe(200);
+    await stage.tick();
+    const again = await taskRow(db(), run.taskId);
+    expect(again?.status, dumpWarnings(stage.app)).toBe("waiting");
+    expect(again?.reason).toContain("已经被废弃");
+    expect(again?.waiting_receipt_seq).toBeNull();
+    expect(await apiTask(p, run.taskId)).toMatchObject({ waitingReceiptSeq: null });
+    // 两次转等人：第一次带那份回执的序号，第二次不带。
+    const waits = await queueEvents(db(), "queue.task.waiting", run.taskId);
+    expect(waits.map((event) => event.payload.cause)).toEqual(["blocked", "stopped"]);
+    expect(waits[0]?.payload).toMatchObject({ receiptSeq: blockedSeq });
+    expect(waits[1]?.payload).not.toHaveProperty("receiptSeq");
+    // 收尾：取消等人的，下一拍记处置完毕（沙盒已经废弃，不用队列动手）。
+    expect((await act(stage.app.app, p.cookie, p.projectId, run.taskId, "cancel")).status).toBe(
+      200,
+    );
+    await stage.tick();
+    expect((await taskRow(db(), run.taskId))?.disposed_at).not.toBeNull();
   }, 120_000);
 });
 

@@ -288,6 +288,7 @@ describe("上下文的改状态入口（规格 Q-13）", () => {
     conflictRounds: 0,
     mergeFailures: 0,
     waitingSeq: null,
+    waitingReceiptSeq: null,
     disposeSandboxId: null,
     disposedAt: null,
   };

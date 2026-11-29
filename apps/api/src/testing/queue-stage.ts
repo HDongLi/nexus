@@ -222,11 +222,13 @@ export interface QueueTaskRow {
   conflict_rounds: number;
   merge_failures: number;
   waiting_seq: number | null;
+  /** 触发等人的那份回执的序号（2026-11-30 T-0043）；因别的原因等人、回到在跑之后是空。 */
+  waiting_receipt_seq: number | null;
   dispose_sandbox_id: string | null;
   disposed_at: string | null;
 }
 
-const TASK_COLUMNS = sql`id, project_id, text, priority, pinned_at, status, reason, created_by_id, source, dedupe_key, attempt, sandbox_id, merge_commit, created_at, dispatched_at, finished_at, dispatch_started_at, dispatch_failures, idle_since, receipt_seq::int as receipt_seq, conflict_rounds, merge_failures, waiting_seq, dispose_sandbox_id, disposed_at`;
+const TASK_COLUMNS = sql`id, project_id, text, priority, pinned_at, status, reason, created_by_id, source, dedupe_key, attempt, sandbox_id, merge_commit, created_at, dispatched_at, finished_at, dispatch_started_at, dispatch_failures, idle_since, receipt_seq::int as receipt_seq, conflict_rounds, merge_failures, waiting_seq, waiting_receipt_seq::int as waiting_receipt_seq, dispose_sandbox_id, disposed_at`;
 
 export async function taskRow(db: Db, taskId: string): Promise<QueueTaskRow | undefined> {
   const rows = await db.execute(sql`select ${TASK_COLUMNS} from queue_tasks where id = ${taskId}`);

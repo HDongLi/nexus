@@ -57,6 +57,13 @@
       "when": 1795954366349,
       "tag": "0007_queue",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795981380397,
+      "tag": "0008_queue_waiting_receipt_seq",
+      "breakpoints": true
     }
   ]
 }

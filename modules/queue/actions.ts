@@ -187,6 +187,7 @@ export async function resume(
   if (sent.kind !== "ok") throw new Error("继续的话没有投进去：沙盒的会话不在了");
   // 发话之后会话没起来也不拦：下一拍按「会话停了」转回等人，原因写明代理没有起来。
   // 游标是发话之前记下的最大回执序号：只认这之后交来的回执（规格 Q-33）。回到在跑就重新数（轮数清零）。
+  // 触发等人的回执序号一并清空（2026-11-30 T-0043）：这一行不再是「等人」，页面不再列那份裁决。
   const now = ctx.now();
   const updated = await ctx.deps.db.transaction(async (tx) => {
     const row = await ctx.transition(tx, task, {
@@ -197,6 +198,7 @@ export async function resume(
       conflictRounds: 0,
       mergeFailures: 0,
       waitingSeq: null,
+      waitingReceiptSeq: null,
     });
     if (row === undefined) return undefined;
     await ctx.emit(
@@ -226,7 +228,7 @@ export async function retry(
   try {
     const updated = await ctx.deps.db.transaction(async (tx) => {
       // 回到排队：清掉沙盒编号、原因和派发器的账；dispose_sandbox_id 不动（上一次的沙盒留给处置，规格 Q-42）。
-      // 说明、优先级、判重键、置顶时刻不变。
+      // 说明、优先级、判重键、置顶时刻不变。触发等人的回执序号也清（2026-11-30 T-0043）：新的一回从头数。
       const row = await ctx.transition(tx, task, {
         status: "queued",
         attempt,
@@ -241,6 +243,7 @@ export async function retry(
         conflictRounds: 0,
         mergeFailures: 0,
         waitingSeq: null,
+        waitingReceiptSeq: null,
       });
       if (row === undefined) return undefined;
       await ctx.emit(

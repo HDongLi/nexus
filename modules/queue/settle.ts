@@ -54,7 +54,10 @@ export async function settle(ctx: QueueContext, task: TaskRow): Promise<void> {
   await processReceipts(ctx, current, snap, now);
 }
 
-/** 按序号升序逐份处理新回执：一份把任务收走（完成、失败）就停，转等人也停（设计 05「读回执」）。 */
+/**
+ * 按序号升序逐份处理新回执：一份把任务收走（完成、失败）就停，转等人也停（设计 05「读回执」）。
+ * 「回执到了、人早已回过话、代理早已开工」的那一份不进等人（下面那段）：任务一直在跑，也就没有「触发等人的回执」。
+ */
 async function processReceipts(
   ctx: QueueContext,
   task: TaskRow,
@@ -121,6 +124,7 @@ async function processReceipts(
       index = next;
       continue;
     }
+    // 这一笔同时把这份回执的序号记到任务行上（waiting_receipt_seq，2026-11-30 T-0043）：页面按它只取这一份来列要裁决的事。
     await toWaiting(ctx, current, snap, {
       cause: "blocked",
       reason: REASONS.blocked,
