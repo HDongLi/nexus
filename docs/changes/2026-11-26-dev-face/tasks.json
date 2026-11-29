@@ -1096,5 +1096,26 @@
       "docs/changes/2026-11-26-dev-face/design-06b-deploy.md",
       "docs/adr/0004-视觉语言.md"
     ]
+  },
+  {
+    "id": "T-0054",
+    "title": "审查：第 6 片第一波（服务器登记）——后端 T-0049 与前端 T-0050，对着规格独立复验",
+    "domain": "docs",
+    "depends_on": ["T-0049", "T-0050"],
+    "scope": [
+      "docs/changes/2026-11-26-dev-face/review-06a-servers.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "规格 RL-01 到 RL-21、RL-60 到 RL-63 里归服务器模块的每一条、RL-64 到 RL-69 里归第一波的部分，逐条有结论和证据",
+      "每道论断有验证：读码之外，能在真实环境复现的都复现（截图、断言原文、实测数字）",
+      "缺陷按中、低分级，各带修法建议；拿不准的列入「没验的」而不是猜"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/spec/release.md",
+      "docs/changes/2026-11-26-dev-face/design-06a-servers.md",
+      "docs/changes/2026-11-26-dev-face/review-05-queue.md"
+    ]
   }
 ]
