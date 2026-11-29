@@ -7,8 +7,14 @@ import { useExpireSession } from "./session.ts";
 /**
  * 调一个接口：成功的给数据，失败的给翻好的原因。页面只管显示。
  * 失败只看有没有数据：响应体读不出来的时候，error 也是空的。
+ * 要活着刷新的查询给轮询间隔（毫秒）：总览 5 秒、会话页的清单各 5 秒（设计 04「页面」）。
  */
-export function useEndpoint<T>(key: string[], call: () => Promise<CallResult & { data?: T }>) {
+export function useEndpoint<T>(
+  key: string[],
+  call: () => Promise<CallResult & { data?: T }>,
+  /** 0 或 false 都表示不轮询；只开放这一个选项，别的行为照全局缺省。 */
+  refetchInterval?: number | false,
+) {
   const expire = useExpireSession();
   const href = useLocation({ select: (location) => location.href });
   return useQuery({
@@ -20,5 +26,7 @@ export function useEndpoint<T>(key: string[], call: () => Promise<CallResult & {
       if (!outcome.ok && outcome.failure.code === "auth_required") expire(href);
       return outcome;
     },
+    // exactOptionalPropertyTypes 在册：不给轮询时这个键干脆不出场，不带 undefined 上阵。
+    ...(refetchInterval === undefined ? {} : { refetchInterval }),
   });
 }

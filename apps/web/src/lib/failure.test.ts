@@ -30,6 +30,20 @@ const PEOPLE_CODES = [
   ["identity_user_has_projects", "建过工程的账号只能停用"],
 ] as const;
 
+/** 会话这一片的护栏码（docs/spec/ai-sessions.md 错误码表），都是预期内的失败。 */
+const SESSION_CODES = [
+  ["sessions_name_taken", "名字已被占用"],
+  ["sessions_quota_exceeded", "配额用完了"],
+  ["sessions_assistant_unavailable", "助手现在不可用"],
+  ["sessions_sandbox_busy", "沙盒正忙"],
+  ["sessions_sandbox_nothing_to_merge", "没有可合入的提交"],
+  ["sessions_sandbox_closed", "沙盒已收场"],
+  ["sessions_sandbox_conflict", "合入撞上冲突"],
+  ["sessions_sandbox_unmerged", "沙盒里还有没收尾的活"],
+  ["sessions_message_blocked", "发送被拦下了"],
+  ["sessions_attachment_too_large", "附件太大"],
+] as const;
+
 describe("把失败翻成给人看的话", () => {
   it.each(CODES)("认识的错误码 %s 给出专门的标题和下一步", (code, status, title) => {
     const text = explainFailure(failure({ code, status }));
@@ -110,6 +124,43 @@ describe("把失败翻成给人看的话", () => {
     expect(text.requestId).toBeUndefined();
   });
 
+  it.each(SESSION_CODES)("会话域的 409/422/413 %s 说得出是哪一种", (code, title) => {
+    const text = explainFailure(failure({ status: 409, code }));
+    expect(text.title).toBe(title);
+    expect(text.detail.length).toBeGreaterThan(6);
+    expect(text.requestId).toBeUndefined();
+  });
+
+  it("强制废弃被拦：拦下的原因照 details 说，提交数与改动各有说法", () => {
+    const text = explainFailure(failure({ status: 409, code: "sessions_sandbox_unmerged" }), {
+      commits: 3,
+      dirty: true,
+    });
+    expect(text.detail).toContain("3 个没进默认分支的提交");
+    expect(text.detail).toContain("没提交的改动");
+    expect(text.detail).toContain("强制废弃");
+    expect(
+      explainFailure(failure({ status: 409, code: "sessions_sandbox_unmerged" }), { commits: 1 })
+        .detail,
+    ).toContain("1 个没进默认分支的提交");
+    // 服务器没给数的时候不编数字。
+    expect(
+      explainFailure(failure({ status: 409, code: "sessions_sandbox_unmerged" })).detail,
+    ).not.toMatch(/\d/);
+  });
+
+  it("会话域两个 5xx：说服务器的事，带请求号", () => {
+    for (const code of ["sessions_start_failed", "sessions_merge_failed"] as const) {
+      const text = explainFailure(failure({ status: 500, code }));
+      expect(text.requestId).toBe("r-1");
+      expect(text.detail).toContain("请求号");
+    }
+    // 合入失败要说到「默认分支没有动」：这是这个码最重要的一句保证。
+    expect(
+      explainFailure(failure({ status: 500, code: "sessions_merge_failed" })).detail,
+    ).toContain("没有动");
+  });
+
   it("工程域的三个码各有自己的说法（docs/spec/projects.md 错误码表）", () => {
     expect(explainFailure(failure({ status: 409, code: "projects_slug_taken" }))).toEqual({
       title: "短名已被占用",
@@ -158,6 +209,24 @@ describe("detailsOf", () => {
         resultWith({ error: { code: "auth_locked_out", details: { retryAfterSeconds: 838 } } }),
       ),
     ).toEqual({ retryAfterSeconds: 838 });
+  });
+
+  it("从客户端的结果里取出强制废弃的两个数", () => {
+    expect(
+      detailsOf(
+        resultWith({
+          error: { code: "sessions_sandbox_unmerged", details: { commits: 2, dirty: false } },
+        }),
+      ),
+    ).toEqual({ commits: 2, dirty: false });
+    // 类型不对的不收：不是数字的提交数、不是布尔的改动标记都当没说。
+    expect(
+      detailsOf(
+        resultWith({
+          error: { code: "sessions_sandbox_unmerged", details: { commits: "3", dirty: 1 } },
+        }),
+      ),
+    ).toEqual({});
   });
 
   it("没有 details、不是约定的形状、秒数不是数字：都给空的", () => {

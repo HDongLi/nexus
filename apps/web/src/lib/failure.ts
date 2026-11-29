@@ -1,17 +1,26 @@
 import type { ApiFailure, CallResult } from "@nexus/api-client";
 
-/** 失败响应里 `error.details` 带的东西。现在只有一种：锁定还要等多少秒。 */
+/** 失败响应里 `error.details` 带的东西：锁定还要等多少秒；废弃沙盒被强制闸拦下时的两个数。 */
 export interface FailureDetails {
   retryAfterSeconds?: number;
+  /** 废弃被拦时的未合入提交数（A-58）。 */
+  commits?: number;
+  /** 废弃被拦时工作树里有没有未提交的改动。 */
+  dirty?: boolean;
 }
 
 /** 从客户端返回的整个结果里取 details。响应不是约定的形状时给空的，不崩。 */
 export function detailsOf(result: CallResult): FailureDetails {
-  const details = (result.error as { error?: { details?: { retryAfterSeconds?: unknown } } } | null)
-    ?.error?.details?.retryAfterSeconds;
-  return typeof details === "number" && Number.isFinite(details)
-    ? { retryAfterSeconds: details }
-    : {};
+  const error = (result.error as { error?: { details?: Record<string, unknown> } } | null)?.error
+    ?.details;
+  const seconds = error?.retryAfterSeconds;
+  const commits = error?.commits;
+  const dirty = error?.dirty;
+  const out: FailureDetails = {};
+  if (typeof seconds === "number" && Number.isFinite(seconds)) out.retryAfterSeconds = seconds;
+  if (typeof commits === "number" && Number.isFinite(commits)) out.commits = commits;
+  if (typeof dirty === "boolean") out.dirty = dirty;
+  return out;
 }
 
 /** 还要等多久，给人看的写法：不满一分钟说秒，满了说分钟（向上取整，别说早了）。 */
@@ -25,6 +34,19 @@ export function waitingTime(seconds: number | undefined): string {
 function lockoutDetail(seconds: number | undefined): string {
   const wait = waitingTime(seconds);
   return `请${wait === "稍后" ? "" : " "}${wait}再试。`;
+}
+
+/**
+ * 废弃被强制闸拦下的那句话（A-58）：说清拦下的是什么——提交、改动、还是两者都有。
+ * 服务器没给出数的时候不编数字，只说有没收尾的活。
+ */
+function unmergedDetail(details: FailureDetails): string {
+  const reasons: string[] = [];
+  if (details.commits !== undefined && details.commits > 0)
+    reasons.push(`还有 ${details.commits} 个没进默认分支的提交`);
+  if (details.dirty === true) reasons.push("工作树里还有没提交的改动");
+  const cause = reasons.length > 0 ? reasons.join("，") : "里面可能有没收尾的活";
+  return `${cause}。确认不要了，就点「强制废弃」再确认一次。`;
 }
 
 /** 一句标题、一句现在能怎么办；要找管理员的失败再带一个请求号。 */
@@ -96,6 +118,57 @@ export function explainFailure(failure: ApiFailure, details: FailureDetails = {}
       return {
         title: "建过工程的账号只能停用",
         detail: "这个账号创建过工程，删掉会让这些工程没有创建者。要收走权限就停用它。",
+      };
+    // 会话域的码（docs/spec/ai-sessions.md 错误码表，第 4 片接进来）。
+    case "sessions_name_taken":
+      return { title: "名字已被占用", detail: "换一个名字再试。" };
+    case "sessions_quota_exceeded":
+      return {
+        title: "配额用完了",
+        detail: "在跑的聊天位或在役的沙盒到了上限。先停掉一个，再来建新的。",
+      };
+    case "sessions_assistant_unavailable":
+      return {
+        title: "助手现在不可用",
+        detail: "配置里的助手没有就绪。稍后再试，还不行找管理员检查助手的配置。",
+      };
+    case "sessions_sandbox_busy":
+      return { title: "沙盒正忙", detail: "它的助手还在处理一轮。等这一轮结束再合入。" };
+    case "sessions_sandbox_nothing_to_merge":
+      return {
+        title: "没有可合入的提交",
+        detail: "这个沙盒的分支上没有默认分支缺少的提交（或者已经合入、废弃了）。",
+      };
+    case "sessions_sandbox_closed":
+      return { title: "沙盒已收场", detail: "它已经合入或废弃，不能再启动它的会话。" };
+    case "sessions_sandbox_conflict":
+      return {
+        title: "合入撞上冲突",
+        detail: "默认分支没有动。平台已给沙盒的会话派了解冲突的指令，等它处理完再合入一次。",
+      };
+    case "sessions_sandbox_unmerged":
+      return {
+        title: "沙盒里还有没收尾的活",
+        detail: unmergedDetail(details),
+      };
+    case "sessions_message_blocked":
+      return {
+        title: "发送被拦下了",
+        detail: "内容里有像凭据的东西。检查后再发；这条消息没有留下任何记录。",
+      };
+    case "sessions_attachment_too_large":
+      return { title: "附件太大", detail: "图片最大 10 MB，其他文件最大 20 MB。" };
+    case "sessions_start_failed":
+      return {
+        title: "会话没能启动",
+        detail: "稍后再试；还不行带下面的请求号找管理员。",
+        requestId: failure.requestId,
+      };
+    case "sessions_merge_failed":
+      return {
+        title: "合入没有完成",
+        detail: "默认分支没有动，什么都没变。稍后再试；还不行带下面的请求号找管理员。",
+        requestId: failure.requestId,
       };
     case "network_error":
       return { title: "连不上服务器", detail: "检查网络，稍后重试。" };

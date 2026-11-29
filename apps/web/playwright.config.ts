@@ -25,6 +25,22 @@ const vite = join(
   dirname(viteManifest),
   (JSON.parse(readFileSync(viteManifest, "utf8")) as { bin: { vite: string } }).bin.vite,
 );
+// The sessions spec needs an assistant it can actually launch: the in-repo fake assistant
+// (spec A-27), wired through the same ASSISTANTS configuration the deployment uses. The path
+// is decided here once; every worker reads it from this environment (see the note below on
+// why decisions do not live in this file's siblings).
+const fakeAssistant = join(
+  import.meta.dirname,
+  "..",
+  "..",
+  "modules",
+  "sessions",
+  "testing",
+  "fake-assistant.ts",
+);
+const ASSISTANTS = JSON.stringify([
+  { id: "fake", name: "假助手", command: [process.execPath, fakeAssistant] },
+]);
 
 export default defineConfig({
   testDir: "./e2e",
@@ -50,6 +66,7 @@ export default defineConfig({
         PORT_ATTEMPTS: "1",
         LOG_LEVEL: "warn",
         DATA_DIR: dataDir,
+        ASSISTANTS,
       },
     },
     {

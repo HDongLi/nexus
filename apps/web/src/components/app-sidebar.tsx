@@ -8,7 +8,14 @@ import {
   type ToastItem,
 } from "@nexus/ui-kit";
 import { Link, useRouterState } from "@tanstack/react-router";
-import { Activity, FolderGit2, Users, UsersRound, type LucideIcon } from "lucide-react";
+import {
+  Activity,
+  FolderGit2,
+  MessagesSquare,
+  Users,
+  UsersRound,
+  type LucideIcon,
+} from "lucide-react";
 import { AccountMenu } from "./account-menu.tsx";
 import { BrandMark } from "./brand-mark.tsx";
 import { useCurrentUser } from "../lib/session.ts";
@@ -39,6 +46,8 @@ const NAV_GROUPS: { label: string; items: readonly NavItem[] }[] = [
     label: "开发",
     items: [
       { to: "/projects", label: "工程", icon: FolderGit2, exact: false },
+      // 第 4 片（2026-11-29）：会话总览与会话页挂在「开发」组下，详情页 /sessions/{projectId} 同亮。
+      { to: "/sessions", label: "会话", icon: MessagesSquare, exact: false },
       { to: "/people", label: "人员", icon: Users, exact: false, adminOnly: true },
       { to: "/groups", label: "用户组", icon: UsersRound, exact: false, adminOnly: true },
     ],
