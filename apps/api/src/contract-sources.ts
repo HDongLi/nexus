@@ -1,4 +1,5 @@
 import { identityContract } from "@nexus/identity";
+import { queueContract } from "@nexus/queue";
 import { projectsContract } from "@nexus/projects";
 import { sessionsContract } from "@nexus/sessions";
 import { systemContract } from "@nexus/system";
@@ -8,7 +9,14 @@ import { VERSION } from "./version.ts";
 
 /** 全平台的契约由哪些模块的声明组成。加一个模块，就在这里加一行。 */
 export function contractSources(): ContractSource[] {
-  return [systemContract, identityContract, projectsContract, sessionsContract, docContract];
+  return [
+    systemContract,
+    identityContract,
+    projectsContract,
+    sessionsContract,
+    queueContract,
+    docContract,
+  ];
 }
 
 export const API_INFO: ApiInfo = { title: "nexus API", version: VERSION };

@@ -21,9 +21,18 @@ import {
   type Visibility,
 } from "@nexus/projects";
 import {
+  createQueueModule,
+  queueContract,
+  type QueueModule,
+  type QueueRepo,
+  type QueueSessions,
+  type QueueTuning,
+} from "@nexus/queue";
+import {
   createSessionsModule,
   sessionsContract,
   ruleInspection,
+  createRealTimers,
   createSpawnLauncher,
   createArchiveExtractor,
   type Inspection,
@@ -73,6 +82,21 @@ export interface SessionsOptions {
   timers?: Timers;
 }
 
+/** 队列模块的可替换件（规格 Q-45、Q-55 的验收缝）。不给就是真的；集成测试换桩。 */
+export interface QueueOptions {
+  /** 仓储：换成写入之后故意抛错的，验事件跟着回滚（规格 Q-55）。 */
+  repo?: QueueRepo;
+  /** 定时器：测试换成拨表就着的假队列，一拍不真等（规格 Q-45）。 */
+  timers?: Timers;
+  /** 时长与上限的替换：就绪窗、空闲时限、拍内等就绪这些时限类的要求才拨（设计 05「验证」）。 */
+  tuning?: Partial<QueueTuning>;
+  /**
+   * 给队列用的那几样会话用例再包一层：收到真的那份，回要用的那份。集成测试让某一条任务的读取抛错，
+   * 验一拍里一条任务的异常不拖死别的（规格 Q-49 的「仓储读取抛错」）。不给就是不包。
+   */
+  wrapSessions?: (real: QueueSessions) => QueueSessions;
+}
+
 export interface ComposeInput {
   db: Db;
   log: Logger;
@@ -101,6 +125,8 @@ export interface ComposeInput {
   projects?: ProjectsOptions;
   /** 会话模块的可替换件。不给就是真的。 */
   sessions?: SessionsOptions;
+  /** 队列模块的可替换件。不给就是真的。 */
+  queue?: QueueOptions;
 }
 
 export interface Composed {
@@ -110,6 +136,7 @@ export interface Composed {
   identity: IdentityModule;
   projects: ProjectsModule;
   sessions: SessionsModule;
+  queue: QueueModule;
   /** 这一轮启动的编号，把这一轮的日志和事件串起来。 */
   bootId: string;
 }
@@ -188,12 +215,38 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
     ...clock,
   });
 
+  // 队列模块与会话模块是 ADR 0006 的第一种关系（queue → sessions 单向，设计 05「模块边界」）：
+  // 运行时只调会话出口上的用例和两条只读查询，全以「平台自己」这个没有账号的调用方走（规格 Q-51）。
+  // 对工程模块只问 canSee（规格 Q-05、Q-52）；检查件和会话模块是同一件（规格 Q-09）。
+  // 2026-11-29 T-0035 接线。
+  const queue = createQueueModule({
+    db: input.db,
+    eventLog,
+    canSeeProject: (caller, projectId) => projects.service.canSee(caller, projectId),
+    sessions:
+      input.queue?.wrapSessions === undefined
+        ? sessions.service
+        : input.queue.wrapSessions(sessions.service),
+    inspect: input.sessions?.inspect ?? ruleInspection,
+    timers: input.queue?.timers ?? createRealTimers(),
+    ...(input.queue?.repo === undefined ? {} : { repo: input.queue.repo }),
+    ...(input.queue?.tuning === undefined ? {} : { tuning: input.queue.tuning }),
+    log: input.log,
+    ...clock,
+  });
+
   // 启动对账在迁移之后、听端口之前（设计 04「文件怎么分」）：把 starting/running 的会话收场、
   // 沙盒残枝对一遍账（worktree prune、空目录、.merge 残留），附件自净一遍，然后起后台定时器。
   await sessions.service.reconcileAtBoot();
   await sessions.service.runAttachmentCleanup();
   // 真正常驻的定时器只有这一个（A-43）：unref、关停时清、不碰请求路径（设计 04「进程」）。
   sessions.service.startAttachmentCleanupTimer();
+
+  // 队列对账排在会话对账之后（设计 05「派发器」的平台启动）：会话那半边先把手里的进程状态收干净，
+  // 队列再把库里在跑的任务逐条置等人（规格 Q-48），然后立刻叫醒一拍——不等它跑完：
+  // 一拍在后台走，听端口不被一个工程的派发拖住（派发里有一段拍内等就绪）。
+  await queue.service.reconcileAtBoot();
+  queue.service.wake();
 
   const { app } = createApp({
     log: input.log,
@@ -202,10 +255,11 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
       { name: identityContract.name, bindings: identity.bindings },
       { name: projectsContract.name, bindings: projects.bindings },
       { name: sessionsContract.name, bindings: sessions.bindings },
+      { name: queueContract.name, bindings: queue.bindings },
     ],
     verify: createIdentityVerifier(identity),
     publicOrigin: input.publicOrigin,
   });
 
-  return { app, eventLog, system, identity, projects, sessions, bootId };
+  return { app, eventLog, system, identity, projects, sessions, queue, bootId };
 }

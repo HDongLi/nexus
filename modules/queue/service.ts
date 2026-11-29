@@ -1,0 +1,147 @@
+import { cancel, pin, resume, retry, type ActionResult } from "./actions.ts";
+import type { Dispatcher } from "./dispatcher.ts";
+import {
+  enqueueCore,
+  validateEnqueue,
+  type EnqueueOutcome,
+  type EnqueueResult,
+} from "./enqueue.ts";
+import { orderForList } from "./order.ts";
+import { reconcileAtBoot } from "./reconcile.ts";
+import type { TaskRow } from "./repo.ts";
+import type { Caller, QueueContext } from "./shared.ts";
+
+/**
+ * 队列模块的门面（设计 05「文件怎么分」）：两扇门的入队、清单、读单条、四个动作、对账、跑一拍、关停。
+ * 只做分派；业务规则在 enqueue / actions / reconcile 和派发器那几个文件里。
+ * 这一行到 300 行是上限，超了就拆，不调限额（铁律 8）。
+ */
+
+/** 路由那扇门的入参（请求体的形状校验过之后）。 */
+export interface EnqueueInput {
+  text: string;
+  priority?: string | undefined;
+  dedupeKey?: string | undefined;
+}
+
+/** 平台内那扇门的入参（规格 Q-10）：优先级必须给，来源是模块名，触发人有人就给。 */
+export interface EnqueueInternalInput {
+  projectId: string;
+  text: string;
+  priority: string;
+  source: string;
+  dedupeKey?: string | undefined;
+  createdById?: string | undefined;
+}
+
+export interface QueueService {
+  /** 路由那扇门：来源 api，触发人是调用者，优先级不给是 normal（规格 Q-10）。看不见的工程回 not_found。 */
+  enqueue(
+    caller: Caller,
+    projectId: string,
+    input: EnqueueInput,
+    traceId?: string | undefined,
+  ): Promise<EnqueueOutcome | { kind: "not_found" }>;
+  /** 平台内那扇门：队列出口上的入队用例（规格 Q-10、Q-11）。入参不合回 invalid，任务数不变。 */
+  enqueueInternal(input: EnqueueInternalInput): Promise<EnqueueResult>;
+  /** 清单不翻页：没收场的全部在前，其后最近收场的若干条（规格「路由与总则」）。看不见回 undefined。 */
+  list(caller: Caller, projectId: string): Promise<TaskRow[] | undefined>;
+  get(caller: Caller, projectId: string, taskId: string): Promise<TaskRow | undefined>;
+  cancel(
+    caller: Caller,
+    projectId: string,
+    taskId: string,
+    traceId?: string | undefined,
+  ): Promise<ActionResult>;
+  pin(
+    caller: Caller,
+    projectId: string,
+    taskId: string,
+    traceId?: string | undefined,
+  ): Promise<ActionResult>;
+  resume(
+    caller: Caller,
+    projectId: string,
+    taskId: string,
+    traceId?: string | undefined,
+  ): Promise<ActionResult>;
+  retry(
+    caller: Caller,
+    projectId: string,
+    taskId: string,
+    traceId?: string | undefined,
+  ): Promise<ActionResult>;
+  /** 启动对账（规格 Q-48）：库里在跑的逐条置等人。回对了几条。 */
+  reconcileAtBoot(): Promise<number>;
+  /** 跑一拍（测试与组合根用，不等定时器醒）。 */
+  tick(): Promise<void>;
+  /** 叫醒一拍（规格 Q-45 的四个入口都从这里走）。 */
+  wake(): void;
+  /** 平台关停：清定时器，等在跑的那一拍（规格 Q-47）。不改任何任务的状态。 */
+  shutdown(): Promise<void>;
+}
+
+export function createQueueService(ctx: QueueContext, dispatcher: Dispatcher): QueueService {
+  const { db, repo } = ctx.deps;
+  /** 动作成了、又要叫醒一拍的（规格 Q-45）：继续、重试总是；取消只在它留下待处置的沙盒时。 */
+  const afterAction = (result: ActionResult, wakes: boolean): ActionResult => {
+    if (result.kind === "ok" && wakes) dispatcher.wake();
+    return result;
+  };
+  return {
+    async enqueue(caller, projectId, input, traceId) {
+      if (!(await ctx.deps.canSeeProject(caller, projectId))) return { kind: "not_found" };
+      const result = await enqueueCore(ctx, {
+        projectId,
+        text: input.text,
+        priority: input.priority ?? "normal",
+        source: "api",
+        ...(input.dedupeKey === undefined ? {} : { dedupeKey: input.dedupeKey }),
+        createdById: caller.id,
+        traceId,
+      });
+      // 入队叫醒一拍：空着的队列不用等到下一个 10 秒（规格 Q-34、Q-45）。
+      if (result.kind === "created") dispatcher.wake();
+      return result;
+    },
+    async enqueueInternal(input) {
+      const invalid = validateEnqueue(input);
+      if (invalid !== undefined) return { kind: "invalid", reason: invalid };
+      const result = await enqueueCore(ctx, input);
+      if (result.kind === "created") dispatcher.wake();
+      return result;
+    },
+    async list(caller, projectId) {
+      if (!(await ctx.deps.canSeeProject(caller, projectId))) return undefined;
+      const open = await repo.listOpenOfProject(db, projectId);
+      const closed = await repo.listClosedOfProject(db, projectId, ctx.deps.tuning.closedLimit);
+      return orderForList(open, closed);
+    },
+    async get(caller, projectId, taskId) {
+      if (!(await ctx.deps.canSeeProject(caller, projectId))) return undefined;
+      const task = await repo.findById(db, taskId);
+      return task !== undefined && task.projectId === projectId ? task : undefined;
+    },
+    async cancel(caller, projectId, taskId, traceId) {
+      const result = await cancel(ctx, caller, projectId, taskId, traceId);
+      // 取消了一条带沙盒的任务：它的沙盒要下一拍处置，没有未收场的任务时不会有定时器，不叫醒就没人收。
+      return afterAction(
+        result,
+        result.kind === "ok" &&
+          result.task.disposeSandboxId !== null &&
+          result.task.disposedAt === null,
+      );
+    },
+    pin: (caller, projectId, taskId, traceId) => pin(ctx, caller, projectId, taskId, traceId),
+    async resume(caller, projectId, taskId, traceId) {
+      return afterAction(await resume(ctx, caller, projectId, taskId, traceId), true);
+    },
+    async retry(caller, projectId, taskId, traceId) {
+      return afterAction(await retry(ctx, caller, projectId, taskId, traceId), true);
+    },
+    reconcileAtBoot: () => reconcileAtBoot(ctx),
+    tick: () => dispatcher.runTick(),
+    wake: () => dispatcher.wake(),
+    shutdown: () => dispatcher.shutdown(),
+  };
+}

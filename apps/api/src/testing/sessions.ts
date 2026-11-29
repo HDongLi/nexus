@@ -243,6 +243,9 @@ export async function stageSessions(
   });
 }
 
+/** projectFor 种的账号的口令：同一个库换个应用再登录时用它（队列的派发测试要换好几回应用）。 */
+export const SESSION_TEST_PASSWORD = "session-tests-pw";
+
 /** 同一个库里每个工程都要一个没用过的短名：按调用次序编。 */
 let projectSeq = 0;
 
@@ -254,7 +257,7 @@ export async function projectFor(
 ): Promise<{ cookie: string; projectId: string }> {
   projectSeq += 1;
   const unique = `${username}-${String(projectSeq)}`;
-  const password = "session-tests-pw";
+  const password = SESSION_TEST_PASSWORD;
   await seedUser(db, { username: unique, password });
   const login = await loginAs(app.app, unique, password);
   const created = await create(app.app, login.cookie, { slug: `alpha-${unique}` });

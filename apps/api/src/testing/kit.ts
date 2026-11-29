@@ -104,6 +104,8 @@ export async function boot(options: {
   projects?: ProjectsOptions;
   /** 会话模块的可替换件：检查件、拉起器、检出抽取、仓储、定时器（规格 A-27、A-30 的验收缝）。 */
   sessions?: ComposeInput["sessions"];
+  /** 队列模块的可替换件：仓储、定时器、时长与上限（规格 Q-45、Q-55 的验收缝）。 */
+  queue?: ComposeInput["queue"];
 }): Promise<TestApp> {
   const time = options.clock ?? clock();
   const memory = options.log ?? memoryLog();
@@ -124,6 +126,7 @@ export async function boot(options: {
     ...(options.repo === undefined ? {} : { repo: options.repo }),
     ...(options.projects === undefined ? {} : { projects: options.projects }),
     ...(options.sessions === undefined ? {} : { sessions: options.sessions }),
+    ...(options.queue === undefined ? {} : { queue: options.queue }),
   });
   return { ...composed, clock: time, log: memory };
 }

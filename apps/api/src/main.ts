@@ -6,8 +6,12 @@ import { listenWithFallback, type Listening } from "./listen.ts";
 import { ensureProjectsRoot } from "./projects-root.ts";
 import { VERSION } from "./version.ts";
 
-/** 停止时最多等这么久，超时强制退出，不留僵尸进程（实弹条款 15）。 */
-const SHUTDOWN_GRACE_MS = 8000;
+/**
+ * 停止时最多等这么久，超时强制退出，不留僵尸进程（实弹条款 15）。
+ * 2026-11-29 第 5 片从 8 秒调到 30 秒（设计 05「编排者裁决」5）：要盖住队列关停等一拍的 10 秒
+ * 和会话模块关停自己的封顶 21 秒——原先 8 秒就强退，后两段的封顶在真进程里到不了。
+ */
+const SHUTDOWN_GRACE_MS = 30_000;
 
 /**
  * 进程的一生：读配置 → 连库并迁移 → 装配模块 → 监听 → 等信号 → 干净地停。
@@ -54,7 +58,9 @@ async function main(): Promise<void> {
   );
 
   installShutdown(log, server, async () => {
-    // 先收代理进程（请退、宽限、强杀），再关库；会话状态和轨迹在库里，不怕（规格 A-64）。
+    // 队列排在会话模块前（设计 05「派发器」）：在跑的那一拍可能正在调会话模块合入，先等它收手
+    // （最多 10 秒，规格 Q-47），再收代理进程（请退、宽限、强杀），最后关库；状态和轨迹在库里，不怕（规格 A-64）。
+    await composed.queue.service.shutdown();
     await composed.sessions.service.shutdown();
     await database.close();
   });

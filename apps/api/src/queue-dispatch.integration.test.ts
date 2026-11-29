@@ -1,0 +1,295 @@
+import type { DatabaseHandle, Db } from "@nexus/db";
+import { PLATFORM_PROMPT } from "@nexus/queue";
+import { createGitRunner } from "@nexus/projects";
+import { join } from "node:path";
+import { sql } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  activeSandboxes,
+  dispatchTask,
+  receiptCount,
+  sandboxList,
+  viewOf,
+  waitReceipts,
+  waitTurnEnds,
+} from "./testing/queue-dispatch.ts";
+import { failingForSandboxGit } from "./testing/sandboxes.ts";
+import {
+  act,
+  enqueue,
+  enqueuedId,
+  QUEUE,
+  queueEvents,
+  stageQueue,
+  statusOf,
+  taskRow,
+  type QueueStage,
+} from "./testing/queue-stage.ts";
+import { call, createTestDatabase, dumpWarnings } from "./testing/kit.ts";
+import { credentialOf, startReceiptBridge, type ReceiptBridge } from "./testing/queue.ts";
+import { projectRoots } from "./testing/projects.ts";
+import { leaksPath } from "./testing/projects.ts";
+import { bareMain, mutableGit, newProject, type Project } from "./testing/sandboxes.ts";
+import { capturingLauncher, countingGit, entryRows } from "./testing/sessions.ts";
+
+/**
+ * 派发（规格 Q-15 到 Q-19、Q-31、Q-46；Q-06 的「建沙盒的 git 失败」那一景）：一个工程同时只跑一条、
+ * 派哪一条、派发做了什么、沙盒归谁、等人让位、一拍只读库。配额满与派不成在 queue-dispatch-failures.integration.test.ts。
+ * 假助手开着任务模式，回执照平台的说明经回环桥交；派发拍内的「等就绪」走真时间（调小了）。
+ * 「一拍只读库」排第一个：它要一个除了自己没有在途任务的库。
+ */
+
+let database: DatabaseHandle;
+let roots: ReturnType<typeof projectRoots>;
+let bridge: ReceiptBridge;
+let stage: QueueStage;
+let captured: Array<NodeJS.ProcessEnv>;
+const db = (): Db => database.db;
+
+beforeAll(async () => {
+  database = await createTestDatabase();
+  roots = projectRoots();
+  bridge = await startReceiptBridge(() => stage.app.app);
+  captured = [];
+  stage = await stageQueue(database.db, await roots.fresh(), {
+    apiBase: bridge.base,
+    sessions: { launcher: capturingLauncher(captured) },
+  });
+}, 30_000);
+
+afterAll(async () => {
+  await stage.stop();
+  await bridge.close();
+  await roots.removeAll();
+  await database.close();
+});
+
+describe("一拍只读库（Q-46）", () => {
+  it("空队列跑一拍、有在跑没回执的任务跑一拍：git 执行器和进程启动器的调用数都是 0", async () => {
+    const swaps = mutableGit();
+    // 这台应用的 git 换成转发件：之后换成会数的桩、量完换回真 git。
+    const probe = await stageQueue(database.db, await roots.fresh(), {
+      apiBase: bridge.base,
+      git: swaps.runner,
+      sessions: { launcher: capturingLauncher(captured) },
+    });
+    const gitCalls: string[][] = [];
+    const real = createGitRunner();
+    try {
+      const empty = await newProject(probe.h, "q46empty");
+      swaps.set(countingGit(gitCalls));
+      const launchesBefore = captured.length;
+      await probe.tick();
+      expect(gitCalls, dumpWarnings(probe.app)).toEqual([]);
+      expect(captured.length).toBe(launchesBefore);
+      swaps.set(real);
+      const running = await dispatchTask(probe, empty, "随便回一句就行");
+      await waitTurnEnds(probe, running.sandboxId);
+      swaps.set(countingGit(gitCalls));
+      const launches = captured.length;
+      await probe.tick();
+      expect(gitCalls, dumpWarnings(probe.app)).toEqual([]);
+      expect(captured.length).toBe(launches);
+      expect(await statusOf(database.db, running.taskId)).toBe("running");
+    } finally {
+      swaps.set(real);
+      await probe.stop();
+    }
+  }, 90_000);
+});
+
+describe("建沙盒的 git 失败（Q-06）", () => {
+  it("任务回排队，reason 是一句人话：不带桩话、不带路径；日志里的报错行带着任务编号", async () => {
+    const root = await roots.fresh();
+    const broken = await stageQueue(database.db, root, {
+      git: failingForSandboxGit("nexus-task/", join(root, ".never"), createGitRunner()),
+    });
+    try {
+      const p = await newProject(broken.h, "q06git");
+      const taskId = enqueuedId(
+        await enqueue(broken.app.app, p.cookie, p.projectId, { text: "建不出沙盒的活" }),
+      );
+      await broken.fire();
+      const reply = await call(broken.app.app, QUEUE.task(p.projectId, taskId), {
+        cookie: p.cookie,
+      });
+      expect(reply.status).toBe(200);
+      const task = (reply.body as { task: { status: string; reason: string } }).task;
+      expect(task.status).toBe("queued");
+      expect(task.reason).toBe("没有派成（第 1 次）：沙盒没有建起来");
+      expect(task.reason).not.toMatch(/桩|git /);
+      expect(leaksPath(JSON.stringify(reply.body), root)).toBe(false);
+      // 底层原因在日志里，连同任务编号；任务没有被置失败，也没有建出沙盒。
+      const line = broken.app.log
+        .entries()
+        .find((entry) => entry.taskId === taskId && entry.err !== undefined);
+      expect(line, dumpWarnings(broken.app)).toBeDefined();
+      const err = line?.err as { message?: string } | undefined;
+      expect(err?.message).toContain("桩");
+      expect(await activeSandboxes(database.db, p.projectId)).toBe(0);
+      expect(await queueEvents(database.db, "queue.task.failed", taskId)).toEqual([]);
+    } finally {
+      await broken.stop();
+    }
+  }, 60_000);
+});
+
+describe("派发做了什么（Q-17、Q-18、Q-19）", () => {
+  it("发给代理的话开头是平台的说明、后面与库里的任务说明逐字相等；发送人是入队的账号；主会话零接触；默认分支一个字节没动；沙盒归平台", async () => {
+    const p = await newProject(stage.h, "q17");
+    const head = await bareMain(stage.h, p.projectId);
+    const hitsBefore = bridge.hits;
+    const text = "修一下登录页的错位 FAKE_ASK";
+    const { taskId, row, sandboxId, sessionId } = await dispatchTask(stage, p, text);
+    // 轨迹里这一条：用户条目，正文是两段拼成的，发送人是入队的账号。
+    const user = (await entryRows(db(), sessionId)).find((entry) => entry.kind === "user");
+    expect(user?.text).toBe(`${PLATFORM_PROMPT}\n\n${text}`);
+    expect(user?.sender_id).toBe(row.created_by_id);
+    // 说明里没有凭据的值、没有服务器路径，含「不推送」（Q-18）。
+    const credential = credentialOf(captured, sessionId);
+    expect(credential).toBeDefined();
+    expect(user?.text).not.toContain(credential ?? "no-credential");
+    expect(leaksPath(user?.text ?? "", stage.h.root)).toBe(false);
+    expect(user?.text).toContain("不推送");
+    // 主会话零接触：这个工程只有沙盒会话。
+    const kinds = await db().execute(
+      sql`select kind from sessions where project_id = ${p.projectId}`,
+    );
+    expect((kinds.rows as Array<{ kind: string }>).map((item) => item.kind)).toEqual(["sandbox"]);
+    // 任务在跑、记下了沙盒编号和派发时刻；沙盒清单里对得上：创建人是空，任务名带 task- 前缀。
+    expect(row).toMatchObject({ status: "running", attempt: 1, reason: "" });
+    expect(row.dispatched_at).not.toBeNull();
+    const mine = await viewOf(stage, p, sandboxId);
+    expect(mine.createdById).toBeNull();
+    expect(mine.task.startsWith("task-")).toBe(true);
+    expect(await bareMain(stage.h, p.projectId)).toBe(head);
+    const [dispatched] = await queueEvents(db(), "queue.task.dispatched", taskId);
+    expect(dispatched?.payload).toEqual({ taskId, projectId: p.projectId, sandboxId, attempt: 1 });
+    expect(dispatched?.trace_id).toBeNull();
+    // 假助手照说明用它环境里的地址和凭据交回执：回环桥接过它，回执落了库（201 才会落）。
+    await waitReceipts(stage, sessionId, 1);
+    expect(await receiptCount(db(), sessionId)).toBe(1);
+    expect(bridge.hits).toBeGreaterThan(hitsBefore);
+  }, 90_000);
+
+  it("平台自己入的队（没有账号）：发送人是空，沙盒的创建人是空，任务名带 task- 前缀（Q-19）", async () => {
+    const p = await newProject(stage.h, "q19");
+    const created = await stage.app.queue.service.enqueueInternal({
+      projectId: p.projectId,
+      text: "平台自己的活",
+      priority: "low",
+      source: "events",
+    });
+    if (created.kind !== "created") throw new Error(`平台内入队没有成：${created.kind}`);
+    await stage.fire();
+    const row = await taskRow(db(), created.task.id);
+    expect(row?.status, dumpWarnings(stage.app)).toBe("running");
+    expect(row?.created_by_id).toBeNull();
+    const mine = (await sandboxList(stage, p)).find((sandbox) => sandbox.id === row?.sandbox_id);
+    expect(mine?.createdById).toBeNull();
+    expect(mine?.task.startsWith("task-")).toBe(true);
+    const user = (await entryRows(db(), mine?.sessionId ?? "")).find(
+      (entry) => entry.kind === "user",
+    );
+    expect(user?.sender_id).toBeNull();
+  }, 60_000);
+});
+
+describe("一个工程同时只跑一条（Q-15）", () => {
+  it("在跑一条、排队一条高优先：连跑三拍拉起进程的次数不变；在跑那条收场后，那一拍的 ③ 才派下一条", async () => {
+    const p = await newProject(stage.h, "q15");
+    const first = await dispatchTask(stage, p, "第一件 FAKE_FAILED");
+    const secondId = enqueuedId(
+      await enqueue(stage.app.app, p.cookie, p.projectId, {
+        text: "第二件 FAKE_ASK",
+        priority: "high",
+      }),
+    );
+    const launchesBefore = captured.length;
+    for (let i = 0; i < 3; i += 1) await stage.tick();
+    expect(await activeSandboxes(db(), p.projectId)).toBe(1);
+    expect(captured.length, "三拍里没有再拉起进程").toBe(launchesBefore);
+    expect(await statusOf(db(), secondId)).toBe("queued");
+    // 在跑那条收场：假助手交 failed，下一拍置失败、② 把零提交的沙盒废弃、③ 派下一条。
+    await waitReceipts(stage, first.sessionId, 1);
+    await stage.tick();
+    expect(await statusOf(db(), first.taskId)).toBe("failed");
+    expect(await statusOf(db(), secondId), dumpWarnings(stage.app)).toBe("running");
+    expect(await activeSandboxes(db(), p.projectId)).toBe(1);
+  }, 120_000);
+});
+
+describe("派哪一条（Q-16）", () => {
+  /** 跑一拍，回这个工程此刻在跑的那条。 */
+  async function tickDispatches(p: Project): Promise<string | undefined> {
+    await stage.tick();
+    const rows = await db().execute(
+      sql`select id from queue_tasks where project_id = ${p.projectId} and status = 'running'`,
+    );
+    return (rows.rows as Array<{ id: string }>)[0]?.id;
+  }
+
+  it("入三条 low、normal、high，连跑到三条都派出：次序是 high、normal、low；再入两条并给后入的 low 置顶：下一拍派的是它", async () => {
+    const p = await newProject(stage.h, "q16");
+    const low = enqueuedId(
+      await enqueue(stage.app.app, p.cookie, p.projectId, {
+        text: "低 FAKE_FAILED",
+        priority: "low",
+      }),
+    );
+    const normal = enqueuedId(
+      await enqueue(stage.app.app, p.cookie, p.projectId, { text: "中 FAKE_FAILED" }),
+    );
+    const high = enqueuedId(
+      await enqueue(stage.app.app, p.cookie, p.projectId, {
+        text: "高 FAKE_FAILED",
+        priority: "high",
+      }),
+    );
+    const order: string[] = [];
+    for (let i = 0; i < 3; i += 1) {
+      const runningId = await tickDispatches(p);
+      expect(runningId, dumpWarnings(stage.app)).toBeDefined();
+      order.push(runningId ?? "");
+      const running = await taskRow(db(), runningId ?? "");
+      const view = (await sandboxList(stage, p)).find((box) => box.id === running?.sandbox_id);
+      await waitReceipts(stage, view?.sessionId ?? "", 1);
+      await stage.tick();
+    }
+    expect(order).toEqual([high, normal, low]);
+    // 再入两条，给后入的 low 置顶：下一拍派的是它。
+    const earlier = enqueuedId(
+      await enqueue(stage.app.app, p.cookie, p.projectId, { text: "后一场的中 FAKE_FAILED" }),
+    );
+    const later = enqueuedId(
+      await enqueue(stage.app.app, p.cookie, p.projectId, {
+        text: "后一场的低 FAKE_FAILED",
+        priority: "low",
+      }),
+    );
+    expect((await act(stage.app.app, p.cookie, p.projectId, later, "pin")).status).toBe(200);
+    expect(await tickDispatches(p)).toBe(later);
+    expect(await statusOf(db(), earlier)).toBe("queued");
+    // 收尾：在跑的那条收场，排队的取消，不给后面的用例留在途的活。
+    await waitReceipts(
+      stage,
+      (await viewOf(stage, p, (await taskRow(db(), later))?.sandbox_id ?? "")).sessionId,
+      1,
+    );
+    await stage.tick();
+    await act(stage.app.app, p.cookie, p.projectId, earlier, "cancel");
+  }, 180_000);
+});
+
+describe("等人的任务让位（Q-31）", () => {
+  it("一条等人、一条排队：下一拍排队那条在跑；沙盒清单里两条任务的沙盒都在", async () => {
+    const p = await newProject(stage.h, "q31");
+    const first = await dispatchTask(stage, p, "先受阻 FAKE_BLOCKED FAKE_ASK");
+    await waitReceipts(stage, first.sessionId, 1);
+    await stage.tick();
+    expect(await statusOf(db(), first.taskId)).toBe("waiting");
+    const second = await dispatchTask(stage, p, "第二件 FAKE_ASK");
+    const ids = (await sandboxList(stage, p)).map((sandbox) => sandbox.id).sort();
+    expect(ids).toEqual([first.sandboxId, second.sandboxId].sort());
+  }, 120_000);
+});
