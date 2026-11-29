@@ -1,12 +1,41 @@
 import type { ApiFailure, CallResult } from "@nexus/api-client";
 
-/** 失败响应里 `error.details` 带的东西：锁定还要等多少秒；废弃沙盒被强制闸拦下时的两个数。 */
+/** 一处安检命中：类型和次数（规格 Q-09 的形状，同会话规格发消息那条）。 */
+export interface InspectionHit {
+  type: string;
+  count: number;
+}
+
+/**
+ * 失败响应里 `error.details` 带的东西：锁定还要等多少秒；废弃沙盒被强制闸拦下时的两个数；
+ * 入队的说明被安检拦下时命中的类型和次数（2026-11-29 第 5 片接进来）。
+ */
 export interface FailureDetails {
   retryAfterSeconds?: number;
   /** 废弃被拦时的未合入提交数（A-58）。 */
   commits?: number;
   /** 废弃被拦时工作树里有没有未提交的改动。 */
   dirty?: boolean;
+  /** 入队被拦（queue_text_blocked）时命中的类型和次数；服务器没给就不带。 */
+  hits?: InspectionHit[];
+}
+
+/** 命中列表里只收形状对得上的（类型是字符串、次数是有限的数）。 */
+function hitsOf(value: unknown): InspectionHit[] {
+  if (!Array.isArray(value)) return [];
+  const out: InspectionHit[] = [];
+  for (const hit of value) {
+    if (typeof hit !== "object" || hit === null) continue;
+    const { type, count } = hit as { type?: unknown; count?: unknown };
+    if (
+      typeof type === "string" &&
+      type !== "" &&
+      typeof count === "number" &&
+      Number.isFinite(count)
+    )
+      out.push({ type, count });
+  }
+  return out;
 }
 
 /** 从客户端返回的整个结果里取 details。响应不是约定的形状时给空的，不崩。 */
@@ -20,6 +49,7 @@ export function detailsOf(result: CallResult): FailureDetails {
   if (typeof seconds === "number" && Number.isFinite(seconds)) out.retryAfterSeconds = seconds;
   if (typeof commits === "number" && Number.isFinite(commits)) out.commits = commits;
   if (typeof dirty === "boolean") out.dirty = dirty;
+  if (Array.isArray(error?.hits)) out.hits = hitsOf(error.hits);
   return out;
 }
 
@@ -169,6 +199,39 @@ export function explainFailure(failure: ApiFailure, details: FailureDetails = {}
         title: "合入没有完成",
         detail: "默认分支没有动，什么都没变。稍后再试；还不行带下面的请求号找管理员。",
         requestId: failure.requestId,
+      };
+    // 队列域的六个码（docs/spec/queue.md 错误码表，第 5 片接进来，2026-11-29）。都是预期内的失败：
+    // 说清楚怎么办就好，不带请求号。状态对不上的四个多半是别人（或派发器）刚改了这条任务——
+    // 紧跟着的一次重取会把页面带到现状，所以话里都说「刷新后再看」。
+    case "queue_text_blocked":
+      return {
+        title: "任务说明被拦下了",
+        detail: "内容里有像凭据的东西，这段说明没有入队，哪里都没有留下。检查后再试。",
+      };
+    case "queue_task_closed":
+      return {
+        title: "任务已经收场",
+        detail: "它已经完成、失败或被取消，不能再这样操作。刷新后就是最新的状态。",
+      };
+    case "queue_not_queued":
+      return {
+        title: "任务不在排队中",
+        detail: "只有排队中的任务能置顶。它可能已经开始跑了，刷新后再看。",
+      };
+    case "queue_not_waiting":
+      return {
+        title: "任务不在等人",
+        detail: "只有等人的任务能继续。它可能已经回到在跑，刷新后再看。",
+      };
+    case "queue_not_retryable":
+      return {
+        title: "这个任务不能重试",
+        detail: "只有失败或已取消的任务能重试。",
+      };
+    case "queue_sandbox_gone":
+      return {
+        title: "沙盒已经被废弃",
+        detail: "它的沙盒没有了，继续不了。先取消这个任务，再点「重试」换一个新沙盒来做。",
       };
     case "network_error":
       return { title: "连不上服务器", detail: "检查网络，稍后重试。" };

@@ -34,7 +34,11 @@ export { StatusBadge } from "./status-badge.tsx";
 export type { StatusTone } from "./status-badge.tsx";
 export { Switch } from "./switch.tsx";
 export type { SwitchProps } from "./switch.tsx";
-export { TextInput } from "./text-input.tsx";
+export { SelectInput } from "./select-input.tsx";
+export type { SelectInputProps } from "./select-input.tsx";
+export { TextArea } from "./text-area.tsx";
+export type { TextAreaProps } from "./text-area.tsx";
+export { TextInput, fieldClass } from "./text-input.tsx";
 export type { TextInputProps } from "./text-input.tsx";
 export {
   THEME_OPTIONS,

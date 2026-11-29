@@ -8,9 +8,11 @@ import {
   messageTooLong,
   overviewCounts,
   overviewDot,
+  preselectFrom,
   quotaLine,
   redactedCount,
   sandboxStateInfo,
+  sessionSearch,
   sessionStatusInfo,
   sessionTitle,
   sortSessions,
@@ -189,6 +191,24 @@ describe("沙盒的九态与配额（A-48 的词面）", () => {
     expect(aheadBehindLine({ ahead: 3, behind: 1 })).toBe("领先 3 · 落后 1");
     // 算不出来是空（规格 A-01 的表）：页面不说谎，给问号。
     expect(aheadBehindLine({ ahead: null, behind: null })).toBe("领先 ? · 落后 ?");
+  });
+});
+
+describe("会话页地址栏的 session 参数（设计 05「入口」：队列页的「去会话里回话」带着它来）", () => {
+  const id = "5f0a1c2e-3b4d-4e5f-8a9b-0c1d2e3f4a5b";
+
+  it("只认字符串；没给、别的形状都当没给", () => {
+    expect(sessionSearch({ session: id })).toEqual({ session: id });
+    expect(sessionSearch({})).toEqual({});
+    expect(sessionSearch({ session: 42 })).toEqual({});
+    expect(sessionSearch({ session: null, next: "/x" })).toEqual({});
+  });
+
+  it("点名的那段要是编号的形状才预选；不是的就当没点名（交给默认的主会话）", () => {
+    expect(preselectFrom({ session: id })).toBe(id);
+    expect(preselectFrom({ session: "main" })).toBeNull();
+    expect(preselectFrom({ session: "" })).toBeNull();
+    expect(preselectFrom({})).toBeNull();
   });
 });
 

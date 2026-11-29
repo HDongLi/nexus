@@ -44,6 +44,16 @@ const SESSION_CODES = [
   ["sessions_attachment_too_large", "附件太大"],
 ] as const;
 
+/** 队列这一片的六个码（docs/spec/queue.md 错误码表，第 5 片接进来）：一个 422，其余都是 409。 */
+const QUEUE_CODES = [
+  ["queue_text_blocked", 422, "任务说明被拦下了"],
+  ["queue_task_closed", 409, "任务已经收场"],
+  ["queue_not_queued", 409, "任务不在排队中"],
+  ["queue_not_waiting", 409, "任务不在等人"],
+  ["queue_not_retryable", 409, "这个任务不能重试"],
+  ["queue_sandbox_gone", 409, "沙盒已经被废弃"],
+] as const;
+
 describe("把失败翻成给人看的话", () => {
   it.each(CODES)("认识的错误码 %s 给出专门的标题和下一步", (code, status, title) => {
     const text = explainFailure(failure({ code, status }));
@@ -161,6 +171,31 @@ describe("把失败翻成给人看的话", () => {
     ).toContain("没有动");
   });
 
+  it.each(QUEUE_CODES)(
+    "队列域的六个码 %s 说得出是哪一种（docs/spec/queue.md 错误码表）",
+    (code, status, title) => {
+      const text = explainFailure(failure({ status, code }));
+      expect(text.title).toBe(title);
+      expect(text.detail.length).toBeGreaterThan(6);
+      // 都是预期内的失败：说清楚怎么办就好，不带请求号。
+      expect(text.requestId).toBeUndefined();
+      // 是自己的话，不是服务器那句原样搬过来的。
+      expect(text.detail).not.toBe("服务器内部错误");
+    },
+  );
+
+  it("入队被拦和沙盒没了：话里要说清「没有留下」和「先取消再重试」", () => {
+    expect(explainFailure(failure({ status: 422, code: "queue_text_blocked" })).detail).toContain(
+      "没有入队",
+    );
+    expect(explainFailure(failure({ status: 409, code: "queue_sandbox_gone" })).detail).toContain(
+      "重试",
+    );
+    // 状态对不上的那几个：都指一句「刷新」，页面紧接着的重取会把人带到现状。
+    for (const code of ["queue_task_closed", "queue_not_queued", "queue_not_waiting"] as const)
+      expect(explainFailure(failure({ status: 409, code })).detail).toContain("刷新");
+  });
+
   it("工程域的三个码各有自己的说法（docs/spec/projects.md 错误码表）", () => {
     expect(explainFailure(failure({ status: 409, code: "projects_slug_taken" }))).toEqual({
       title: "短名已被占用",
@@ -226,6 +261,33 @@ describe("detailsOf", () => {
           error: { code: "sessions_sandbox_unmerged", details: { commits: "3", dirty: 1 } },
         }),
       ),
+    ).toEqual({});
+  });
+
+  it("从客户端的结果里取出安检命中的类型和次数（入队被拦时的 details.hits）", () => {
+    const hits = [
+      { type: "github-token", count: 1 },
+      { type: "jwt", count: 2 },
+    ];
+    expect(
+      detailsOf(
+        resultWith({ error: { code: "queue_text_blocked", details: { hits: [...hits] } } }),
+      ),
+    ).toEqual({ hits });
+    // 形状不对的条目不收；一条都不剩时给空列表（页面会说服务器没说明命中了什么）。
+    expect(
+      detailsOf(
+        resultWith({
+          error: {
+            code: "queue_text_blocked",
+            details: { hits: [{ type: 3 }, "x", null, { type: "a", count: Number.NaN }] },
+          },
+        }),
+      ),
+    ).toEqual({ hits: [] });
+    // 不是数组：当没给。
+    expect(
+      detailsOf(resultWith({ error: { code: "queue_text_blocked", details: { hits: "x" } } })),
     ).toEqual({});
   });
 

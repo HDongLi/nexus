@@ -1,4 +1,13 @@
-import { Button, ConfirmButton, InlineCode, Notice, Panel, StatusBadge } from "@nexus/ui-kit";
+import {
+  Button,
+  ConfirmButton,
+  InlineCode,
+  Notice,
+  Panel,
+  StatusBadge,
+  buttonClass,
+} from "@nexus/ui-kit";
+import { Link } from "@tanstack/react-router";
 import { FlaskConical, RefreshCw } from "lucide-react";
 import { useRef, useState } from "react";
 import { api, callApi } from "../../lib/api.ts";
@@ -17,6 +26,7 @@ import { useDelayedFlag } from "../../lib/use-delayed-flag.ts";
  * 沙盒面板（设计 04「页面」）：在役沙盒、各自状态徽章、合入/废弃按钮、配额余量。
  * 合入与废弃都是两步确认（A-72）；被强制闸拦下的废弃给「强制废弃」，也要两步。
  * 失败按沙盒记账、常显在那一行下面（规格 G-41 的行级口径）。全程自绘，不用原生对话框。
+ * 标题行右侧有去队列页的入口（设计 05「入口」，2026-11-29 第 5 片）：队列的任务和沙盒要对着看。
  */
 
 const TASK_PATTERN = /^[A-Za-z0-9_-]{1,40}$/;
@@ -159,8 +169,17 @@ export function SandboxPanel({
       icon={<FlaskConical />}
       aria-label="沙盒面板"
       actions={
-        <span className="text-caption text-ink-3">
-          {quota !== undefined && active !== undefined ? quotaLine(quota, active.length) : null}
+        <span className="flex items-center gap-2">
+          <span className="text-caption text-ink-3">
+            {quota !== undefined && active !== undefined ? quotaLine(quota, active.length) : null}
+          </span>
+          <Link
+            to="/projects/$projectId/queue"
+            params={{ projectId }}
+            className={buttonClass({ variant: "ghost", size: "sm" })}
+          >
+            任务队列
+          </Link>
         </span>
       }
       bodyClassName="space-y-4"

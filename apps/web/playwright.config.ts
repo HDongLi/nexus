@@ -39,7 +39,15 @@ const fakeAssistant = join(
   "fake-assistant.ts",
 );
 const ASSISTANTS = JSON.stringify([
-  { id: "fake", name: "假助手", command: [process.execPath, fakeAssistant] },
+  {
+    id: "fake",
+    name: "假助手",
+    command: [process.execPath, fakeAssistant],
+    // Task mode (2026-11-29, fifth slice): with it on, a message carrying one of the fake
+    // assistant's signals is acted on (commit, blocked + ask, failed, done); a message without
+    // one is echoed exactly as before. No existing spec sends a signal, so they are unaffected.
+    env: { FAKE_TASK_MODE: "1" },
+  },
 ]);
 
 export default defineConfig({

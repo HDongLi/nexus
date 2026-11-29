@@ -11,6 +11,8 @@ import { api, callApi, type Outcome } from "../../lib/api.ts";
 import { explainFailure, type Explanation } from "../../lib/failure.ts";
 import { isProjectId } from "../../lib/projects.ts";
 import {
+  preselectFrom,
+  sessionSearch,
   sessionTitle,
   sortSessions,
   type Session,
@@ -21,6 +23,8 @@ import { useEndpoint } from "../../lib/use-endpoint.ts";
 import { useSessionTranscript } from "../../lib/use-session-transcript.ts";
 
 export const Route = createFileRoute("/sessions/$projectId")({
+  // 地址栏可省的 session 参数（设计 05「入口」，2026-11-29 第 5 片只增）：队列页的「去会话里回话」带着它来。
+  validateSearch: (search: Record<string, unknown>) => sessionSearch(search),
   head: () => ({ meta: [{ title: "会话 · nexus" }] }),
   component: SessionPageRoute,
 });
@@ -47,6 +51,7 @@ function MissingProject() {
 
 function SessionPageRoute() {
   const { projectId } = Route.useParams();
+  const preselect = preselectFrom(Route.useSearch());
   const detail = useEndpoint(["projects", "detail", projectId], () =>
     api.GET("/api/v1/projects/{projectId}", { params: { path: { projectId } } }),
   );
@@ -74,11 +79,21 @@ function SessionPageRoute() {
     <SessionPage
       projectId={projectId}
       title={project.displayName === "" ? project.slug : project.displayName}
+      preselect={preselect}
     />
   );
 }
 
-function SessionPage({ projectId, title }: { projectId: string; title: string }) {
+/** preselect：地址栏点名的那一段（给过且是编号的形状），进页面先选它；下面的效果发现它不在清单里会回到主会话。 */
+function SessionPage({
+  projectId,
+  title,
+  preselect,
+}: {
+  projectId: string;
+  title: string;
+  preselect: string | null;
+}) {
   const me = useCurrentUser();
   const expire = useExpireSession();
   const queryClient = useQueryClient();
@@ -93,7 +108,8 @@ function SessionPage({ projectId, title }: { projectId: string; title: string })
     POLL_MS,
   );
 
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // 选中哪段会话仍是这一页的内部状态；地址栏的 session 只在进来这一刻点名一次，之后点别的不改地址。
+  const [selectedId, setSelectedId] = useState<string | null>(preselect);
   const [chatOpen, setChatOpen] = useState(false);
   const [actionPending, setActionPending] = useState(false);
   const [mainFailure, setMainFailure] = useState<Explanation | null>(null);
@@ -158,6 +174,12 @@ function SessionPage({ projectId, title }: { projectId: string; title: string })
     const main = sorted.find((session) => session.kind === "main") ?? sorted[0];
     if (main !== undefined) setSelectedId(main.id);
   }, [sorted, selectedId]);
+
+  // 页面开着的时候地址栏的 session 变了（后退、前进到同一工程的另一段）：照新的点名重选。
+  // 进页面那一次由上面 selectedId 的初值管；参数被拿掉（变成 null）不动现在的选择。
+  useEffect(() => {
+    if (preselect !== null) setSelectedId(preselect);
+  }, [preselect]);
 
   // 未选中时给空串：取数钩子里对空编号不发起任何请求，只保持挂载序不变（hooks 的规矩）。
   const transcript = useSessionTranscript(projectId, selected?.id ?? "", writeSession);

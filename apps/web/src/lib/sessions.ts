@@ -1,4 +1,5 @@
 import type { paths } from "@nexus/api-client";
+import { isProjectId } from "./projects.ts";
 
 type SessionsOk = NonNullable<
   paths["/api/v1/projects/{projectId}/sessions"]["get"]["responses"][200]
@@ -180,4 +181,22 @@ export const MESSAGE_MAX_CODEPOINTS = 20_000;
 
 export function messageTooLong(text: string): boolean {
   return [...text].length > MESSAGE_MAX_CODEPOINTS;
+}
+
+/** 会话页地址栏里可省的参数（设计 05「入口」，2026-11-29 第 5 片只增）：session 点名进页面先选哪一段。 */
+export interface SessionSearch {
+  session?: string;
+}
+
+/** 只认字符串；别的形状当没给（地址栏谁都能改）。 */
+export function sessionSearch(search: Record<string, unknown>): SessionSearch {
+  return typeof search.session === "string" ? { session: search.session } : {};
+}
+
+/**
+ * 地址栏点名的那一段。不是编号的形状就当没点名：选中的那段不在清单里时页面本来就回到主会话，
+ * 这里先挡一道，不必去清单里找一个不可能在的编号。
+ */
+export function preselectFrom(search: SessionSearch): string | null {
+  return search.session !== undefined && isProjectId(search.session) ? search.session : null;
 }
