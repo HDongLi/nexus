@@ -9,6 +9,7 @@ import {
   untilThat,
   viewOf,
   waitReceipts,
+  waitTaskRunning,
 } from "./testing/queue-dispatch.ts";
 import { dirtyFile, failingGitWhen, isRemoveCall } from "./testing/queue-git.ts";
 import {
@@ -159,6 +160,7 @@ describe("配额满时回收死工位（Q-37）", () => {
       for (const run of [first, second]) {
         expect((await sandboxRowOf(own.db, run.sandboxId))?.discarded_at).not.toBeNull();
       }
+      await waitTaskRunning(stage, third);
       expect(await statusOf(own.db, third), dumpWarnings(stage.app)).toBe("running");
       expect(await activeSandboxes(own.db, p.projectId)).toBe(1);
     } finally {

@@ -1,7 +1,7 @@
 import type { DatabaseHandle, Db } from "@nexus/db";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { activeSandboxes } from "./testing/queue-dispatch.ts";
+import { activeSandboxes, waitTaskRunning } from "./testing/queue-dispatch.ts";
 import {
   act,
   enqueue,
@@ -75,6 +75,7 @@ describe("配额满（Q-20）", () => {
       expect(await queueEvents(db(), "queue.task.failed", taskId)).toEqual([]);
       expect((await discardSandbox(tight.h, p, personBox.id, { force: true })).status).toBe(200);
       await tight.tick();
+      await waitTaskRunning(tight, taskId);
       expect(await statusOf(db(), taskId), dumpWarnings(tight.app)).toBe("running");
     } finally {
       await tight.stop();
@@ -163,13 +164,13 @@ describe("派不成怎么办（Q-21）", () => {
       expect(await activeSandboxes(own.db, p.projectId)).toBe(1);
       await stuck.stop();
 
-      // 点重试：回到排队、尝试次数 2；换成正常的，下一拍在跑，用的是新的沙盒；旧的那个零提交又干净，按 Q-35 被队列废弃。
+      // 点重试：回到排队、尝试次数 2；换成正常的，下一拍派出（拍内没等到代理就绪的，之后各拍才置在跑），用的是新的沙盒；旧的那个零提交又干净，按 Q-35 被队列废弃。
       const sane = await stageQueue(own.db, root, { apiBase: bridge.base });
       const retried = await act(sane.app.app, p.cookie, p.projectId, taskId, "retry");
       expect(retried.status).toBe(200);
       expect(retried.body).toMatchObject({ task: { status: "queued", attempt: 2, sandboxId: "" } });
       await sane.fire();
-      row = await taskRow(own.db, taskId);
+      row = await waitTaskRunning(sane, taskId);
       expect(row?.status, dumpWarnings(sane.app)).toBe("running");
       expect(row?.attempt).toBe(2);
       expect(row?.sandbox_id).not.toBeNull();

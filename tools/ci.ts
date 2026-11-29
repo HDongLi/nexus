@@ -91,6 +91,11 @@ async function get<T>(path: string): Promise<T> {
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const short = (name: string): string => name.replace("Run node tools/gates/", "");
+// 每条失败注解打前几行、每行截到多少字符。原来只打第一行（2026-11-30，T-0040 实弹：#34 的红是
+// `expect(runningId, <整段 warn/error 日志>).toBeDefined()`，第一行只有「AssertionError: warn/error 日志：」，
+// 后面跟着的是别的用例留在日志里的几行报错——只打第一行看不出断言是什么，读的人差一点被带偏）。
+const ANNOTATION_LINES = 12;
+const ANNOTATION_LINE_CHARS = 220;
 
 async function describe(run: Run): Promise<void> {
   const jobs = await get<{ jobs: Job[] }>(`/actions/runs/${run.id}/jobs`);
@@ -106,9 +111,18 @@ async function describe(run: Run): Promise<void> {
     const notes = await get<Annotation[]>(`/check-runs/${j.id}/annotations`).catch(() => []);
     for (const a of notes) {
       if (a.annotation_level !== "failure" || a.path.startsWith(".github")) continue;
-      console.log(
-        `      · ${a.path.split("/").pop()}:${a.start_line} ${(a.message.split("\n").at(0) ?? "").slice(0, 220)}`,
-      );
+      const where = `${String(a.path.split("/").pop())}:${a.start_line}`;
+      const lines = a.message.split("\n");
+      // 第一行照旧跟在文件路径后面（认这一行格式的脚本不受影响）；后面几行缩进对齐，接在下面。
+      for (const [index, line] of lines.slice(0, ANNOTATION_LINES).entries()) {
+        const text = line.slice(0, ANNOTATION_LINE_CHARS);
+        console.log(index === 0 ? `      · ${where} ${text}` : `        ${text}`);
+      }
+      if (lines.length > ANNOTATION_LINES) {
+        console.log(
+          `        ……（这条注解共 ${String(lines.length)} 行，只打前 ${String(ANNOTATION_LINES)} 行）`,
+        );
+      }
     }
   }
 }

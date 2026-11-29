@@ -11,6 +11,7 @@ import {
   viewOf,
   waitAgentEntryAfter,
   waitReceipts,
+  waitTaskRunning,
   waitTurnEnds,
 } from "./testing/queue-dispatch.ts";
 import {
@@ -189,9 +190,10 @@ describe("置顶（Q-40）", () => {
     );
     const [event] = await queueEvents(db(), "queue.task.pinned", second);
     expect(event?.payload).toMatchObject({ taskId: second, projectId: p.projectId });
-    // 占位的收场，下一拍派的是后置顶的那条。
+    // 占位的收场，下一拍派的是后置顶的那条（拍内没等到代理就绪的，之后各拍才置在跑：等到在跑再断言）。
     await act(stage.app.app, p.cookie, p.projectId, occupant.taskId, "cancel");
     await stage.fire();
+    await waitTaskRunning(stage, second);
     expect(await statusOf(db(), second), dumpWarnings(stage.app)).toBe("running");
     expect(await statusOf(db(), first)).toBe("queued");
     // 对在跑的、对已完成的。
@@ -309,10 +311,10 @@ describe("重试（Q-42）", () => {
     const enqueued = await queueEvents(db(), "queue.task.enqueued", run.taskId);
     expect(enqueued.at(-1)?.payload).toMatchObject({ attempt: 2, actorId: run.row.created_by_id });
     await stage.fire();
-    const row = await taskRow(db(), run.taskId);
-    expect(row?.status, dumpWarnings(stage.app)).toBe("running");
+    const row = await waitTaskRunning(stage, run.taskId);
+    expect(row.status, dumpWarnings(stage.app)).toBe("running");
     const ids = (await sandboxList(stage, p)).map((box) => box.id).sort();
-    expect(ids).toEqual([run.sandboxId, row?.sandbox_id ?? ""].sort());
+    expect(ids).toEqual([run.sandboxId, row.sandbox_id].sort());
     expect(
       (await queueEvents(db(), "queue.task.dispatched", run.taskId)).at(-1)?.payload,
     ).toMatchObject({ attempt: 2 });

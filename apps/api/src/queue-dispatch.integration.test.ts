@@ -7,12 +7,17 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   activeSandboxes,
   dispatchTask,
+  outputHeldLauncher,
   receiptCount,
   receiptFrom,
   sandboxList,
+  snapshot,
   viewOf,
+  waitAgentEntryAfter,
   waitReceipts,
+  waitTaskRunning,
   waitTurnEnds,
+  WAITING_FOR_READY,
 } from "./testing/queue-dispatch.ts";
 import { failingForSandboxGit } from "./testing/sandboxes.ts";
 import {
@@ -24,6 +29,7 @@ import {
   stageQueue,
   statusOf,
   taskRow,
+  taskRowsOf,
   type QueueStage,
 } from "./testing/queue-stage.ts";
 import { call, createTestDatabase, dumpWarnings } from "./testing/kit.ts";
@@ -37,6 +43,8 @@ import { capturingLauncher, countingGit, entryRows } from "./testing/sessions.ts
  * 派发（规格 Q-15 到 Q-19、Q-31、Q-46；Q-06 的「建沙盒的 git 失败」那一景）：一个工程同时只跑一条、
  * 派哪一条、派发做了什么、沙盒归谁、等人让位、一拍只读库。配额满与派不成在 queue-dispatch-failures.integration.test.ts。
  * 假助手开着任务模式，回执照平台的说明经回环桥交；派发拍内的「等就绪」走真时间（调小了）。
+ * 派发跨拍（规格 Q-20）：拍内没等到代理就绪的任务留在排队，之后各拍才置在跑——「跑了一拍」之后要断言在跑的，
+ * 一律先走 waitTaskRunning（2026-11-30，T-0040；持续集成 #34 红在把「跑了一拍」当成「在跑」）。
  * 「一拍只读库」排第一个：它要一个除了自己没有在途任务的库。
  */
 
@@ -183,16 +191,76 @@ describe("派发做了什么（Q-17、Q-18、Q-19）", () => {
     });
     if (created.kind !== "created") throw new Error(`平台内入队没有成：${created.kind}`);
     await stage.fire();
-    const row = await taskRow(db(), created.task.id);
-    expect(row?.status, dumpWarnings(stage.app)).toBe("running");
-    expect(row?.created_by_id).toBeNull();
-    const mine = (await sandboxList(stage, p)).find((sandbox) => sandbox.id === row?.sandbox_id);
+    // 拍内没等到代理就绪的任务还在排队（派发跨拍，规格 Q-20）：等到在跑再断言。
+    const row = await waitTaskRunning(stage, created.task.id);
+    expect(row.status, dumpWarnings(stage.app)).toBe("running");
+    expect(row.created_by_id).toBeNull();
+    const mine = (await sandboxList(stage, p)).find((sandbox) => sandbox.id === row.sandbox_id);
     expect(mine?.createdById).toBeNull();
     expect(mine?.task.startsWith("task-")).toBe(true);
     const user = (await entryRows(db(), mine?.sessionId ?? "")).find(
       (entry) => entry.kind === "user",
     );
     expect(user?.sender_id).toBeNull();
+  }, 60_000);
+});
+
+describe("派发跨拍（Q-20）", () => {
+  it("拍内没等到代理就绪：第一拍之后任务还在排队、原因「等代理就绪」、不算派发失败、没有发 dispatched；之后的拍置在跑，这时才发", async () => {
+    // 代理已经拉起、输出被扣住（outputHeldLauncher）：平台看不到「就绪」，拍内预算再长也等不到。
+    const held = outputHeldLauncher();
+    const slow = await stageQueue(database.db, await roots.fresh(), {
+      apiBase: bridge.base,
+      sessions: { launcher: held.launcher },
+      tuning: { readyWaitMs: 0 },
+    });
+    try {
+      const p = await newProject(slow.h, "q20ready");
+      const taskId = enqueuedId(
+        await enqueue(slow.app.app, p.cookie, p.projectId, { text: "慢慢起来的活" }),
+      );
+      // 第一拍：备名、建沙盒、拉起进程、记账、发话都做了，只有「等就绪」没等到——任务留在排队，不算失败，不发事件。
+      await slow.fire();
+      const waiting = await taskRow(db(), taskId);
+      expect(waiting).toMatchObject({
+        status: "queued",
+        reason: WAITING_FOR_READY,
+        dispatch_failures: 0,
+        dispatched_at: null,
+      });
+      expect(waiting?.sandbox_id).not.toBeNull();
+      expect(waiting?.dispatch_started_at).not.toBeNull();
+      expect(await queueEvents(db(), "queue.task.dispatched", taskId)).toEqual([]);
+      expect(await queueEvents(db(), "queue.task.failed", taskId)).toEqual([]);
+      // 代理报了就绪：之后的拍只读快照，置在跑，这时才发 queue.task.dispatched；沙盒还是那一个，话只发过一遍。
+      held.release();
+      const running = await waitTaskRunning(slow, taskId);
+      expect(running).toMatchObject({
+        status: "running",
+        reason: "",
+        dispatch_failures: 0,
+        sandbox_id: waiting?.sandbox_id,
+      });
+      expect(running.dispatched_at).not.toBeNull();
+      expect(
+        (await queueEvents(db(), "queue.task.dispatched", taskId)).map((event) => event.payload),
+      ).toEqual([{ taskId, projectId: p.projectId, sandboxId: waiting?.sandbox_id, attempt: 1 }]);
+      expect(await activeSandboxes(db(), p.projectId)).toBe(1);
+      const sandboxId = running.sandbox_id;
+      if (sandboxId === null) throw new Error("在跑的任务没有沙盒编号");
+      const sessionId = (await snapshot(slow, sandboxId))?.sandbox.sessionId ?? "";
+      const sent = (await entryRows(db(), sessionId)).filter((entry) => entry.kind === "user");
+      expect(sent).toHaveLength(1);
+      expect(sent[0]?.text).toBe(`${PLATFORM_PROMPT}\n\n慢慢起来的活`);
+      // 收尾：等这一句的回声结束，取消在跑的，下一拍废弃它零提交的沙盒——不给后面的用例留在途的活。
+      await waitAgentEntryAfter(slow, sandboxId, 1);
+      await waitTurnEnds(slow, sandboxId);
+      expect((await act(slow.app.app, p.cookie, p.projectId, taskId, "cancel")).status).toBe(200);
+      await slow.tick();
+      expect(await activeSandboxes(db(), p.projectId)).toBe(0);
+    } finally {
+      await slow.stop();
+    }
   }, 60_000);
 });
 
@@ -218,19 +286,27 @@ describe("一个工程同时只跑一条（Q-15）", () => {
     await receiptFrom(stage, captured, first.sessionId, { status: "failed", report: "不做了" });
     await stage.tick();
     expect(await statusOf(db(), first.taskId)).toBe("failed");
+    // 那一拍的 ③ 记账派出了下一条；到在跑可能还要几拍（派发跨拍，规格 Q-20），等到在跑再断言。
+    await waitTaskRunning(stage, secondId);
     expect(await statusOf(db(), secondId), dumpWarnings(stage.app)).toBe("running");
     expect(await activeSandboxes(db(), p.projectId)).toBe(1);
   }, 120_000);
 });
 
 describe("派哪一条（Q-16）", () => {
-  /** 跑一拍，回这个工程此刻在跑的那条。 */
-  async function tickDispatches(p: Project): Promise<string | undefined> {
-    await stage.tick();
-    const rows = await db().execute(
-      sql`select id from queue_tasks where project_id = ${p.projectId} and status = 'running'`,
+  /**
+   * 上一拍记账派出的是哪一条：先记了账（发话时刻 dispatch_started_at、沙盒编号 sandbox_id 非空）、还没记进 seen 的头一条
+   * （一拍至多派一条）。规格 Q-16 问的是「派哪一条」，派发的第一笔就是记账，所以按记账认，不按「此刻谁在跑」认。
+   * 按「谁在跑」认有两个坑（2026-11-30，持续集成 #34 实弹，T-0040）：
+   * ① 派发跨拍（规格 Q-20）：助手起得慢时一拍之后任务还在排队、原因「等代理就绪」，工程里没有在跑的——#34 就红在这里；
+   * ② 失败得快的任务：等到再看的那一拍已经把它收场并派出了下一条，记下的次序会错位或漏一条。
+   */
+  async function recordedSince(p: Project, seen: ReadonlySet<string>): Promise<string> {
+    const recorded = (await taskRowsOf(db(), p.projectId)).filter(
+      (row) => row.dispatch_started_at !== null && !seen.has(row.id),
     );
-    return (rows.rows as Array<{ id: string }>)[0]?.id;
+    expect(recorded, dumpWarnings(stage.app)).toHaveLength(1);
+    return recorded[0]?.id ?? "";
   }
 
   it("入三条 low、normal、high，连跑到三条都派出：次序是 high、normal、low；再入两条并给后入的 low 置顶：下一拍派的是它", async () => {
@@ -251,17 +327,21 @@ describe("派哪一条（Q-16）", () => {
       }),
     );
     const order: string[] = [];
+    const seen = new Set<string>();
+    // 第一拍派出 high。之后每一轮：认下这一拍记账派出的是哪一条，等它到在跑、等它的回执，再跑收场的那一拍
+    // （① 置失败、② 废弃零提交的沙盒、③ 派下一条）。
+    await stage.tick();
     for (let i = 0; i < 3; i += 1) {
-      const runningId = await tickDispatches(p);
-      expect(runningId, dumpWarnings(stage.app)).toBeDefined();
-      order.push(runningId ?? "");
-      const running = await taskRow(db(), runningId ?? "");
-      const view = (await sandboxList(stage, p)).find((box) => box.id === running?.sandbox_id);
+      const dispatchedId = await recordedSince(p, seen);
+      seen.add(dispatchedId);
+      order.push(dispatchedId);
+      const running = await waitTaskRunning(stage, dispatchedId);
+      const view = (await sandboxList(stage, p)).find((box) => box.id === running.sandbox_id);
       await waitReceipts(stage, view?.sessionId ?? "", 1);
       await stage.tick();
     }
     expect(order).toEqual([high, normal, low]);
-    // 再入两条，给后入的 low 置顶：下一拍派的是它。
+    // 再入两条，给后入的 low 置顶：下一拍记账派出的是它。
     const earlier = enqueuedId(
       await enqueue(stage.app.app, p.cookie, p.projectId, { text: "后一场的中 FAKE_FAILED" }),
     );
@@ -272,14 +352,14 @@ describe("派哪一条（Q-16）", () => {
       }),
     );
     expect((await act(stage.app.app, p.cookie, p.projectId, later, "pin")).status).toBe(200);
-    expect(await tickDispatches(p)).toBe(later);
+    await stage.tick();
+    expect(await recordedSince(p, seen)).toBe(later);
     expect(await statusOf(db(), earlier)).toBe("queued");
+    // 等它到在跑才去等回执。
+    const pinned = await waitTaskRunning(stage, later);
+    const pinnedBox = (await sandboxList(stage, p)).find((box) => box.id === pinned.sandbox_id);
+    await waitReceipts(stage, pinnedBox?.sessionId ?? "", 1);
     // 收尾：在跑的那条收场，排队的取消，不给后面的用例留在途的活。
-    await waitReceipts(
-      stage,
-      (await viewOf(stage, p, (await taskRow(db(), later))?.sandbox_id ?? "")).sessionId,
-      1,
-    );
     await stage.tick();
     await act(stage.app.app, p.cookie, p.projectId, earlier, "cancel");
   }, 180_000);

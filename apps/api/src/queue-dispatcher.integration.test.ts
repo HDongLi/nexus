@@ -1,6 +1,12 @@
 import type { DatabaseHandle, Db } from "@nexus/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { countingRepo, dispatchTask, untilThat, waitReceipts } from "./testing/queue-dispatch.ts";
+import {
+  countingRepo,
+  dispatchTask,
+  untilThat,
+  waitReceipts,
+  waitTaskRunning,
+} from "./testing/queue-dispatch.ts";
 import { hangingGit } from "./testing/queue-git.ts";
 import {
   enqueue,
@@ -9,7 +15,6 @@ import {
   FAST_READY,
   stageQueue,
   statusOf,
-  taskRow,
   type QueueStage,
 } from "./testing/queue-stage.ts";
 import { boot, createTestDatabase, dumpWarnings } from "./testing/kit.ts";
@@ -82,7 +87,8 @@ describe("不叠拍（Q-22）", () => {
       await stuck.app.queue.dispatcher.whenIdle();
       expect(counter.ticks(), "卡住的那一拍加补的一拍，只多跑一拍").toBe(before + 2);
       expect(stuck.app.queue.dispatcher.state().wakePending).toBe(false);
-      expect((await taskRow(database.db, taskId))?.status).toBe("running");
+      // 派发跨拍：那两拍里助手没就绪的话任务还在排队，等到在跑再断言（数拍的两个断言在上面，先断言再等）。
+      expect((await waitTaskRunning(stuck, taskId)).status).toBe("running");
     } finally {
       hang.release();
       await stuck.stop();

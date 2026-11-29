@@ -7,6 +7,7 @@ import {
   viewOf,
   waitAgentEntryAfter,
   waitReceipts,
+  waitTaskRunning,
   waitTurnEnds,
 } from "./testing/queue-dispatch.ts";
 import { hangingGit, isMergeCall } from "./testing/queue-git.ts";
@@ -111,6 +112,8 @@ describe("按需醒来（Q-45）", () => {
       );
       expect(stage.timers.fire()).toBe(1);
       await stage.app.queue.dispatcher.whenIdle();
+      // 派发跨拍：那一拍里助手没就绪的话它还在排队，等到在跑再关停（关停不改在途任务的状态，断言的是「在跑的没变」）。
+      await waitTaskRunning(stage, again);
       expect(stage.timers.pendingCount()).toBe(1);
       await stage.app.queue.service.shutdown();
       expect(stage.timers.pendingCount()).toBe(0);
@@ -227,6 +230,7 @@ describe("平台启动时对账（Q-48、Q-30、Q-33）", () => {
       ).toMatchObject({
         cause: "restart",
       });
+      await waitTaskRunning(after, queuedId);
       expect(await statusOf(own.db, queuedId), "对完立刻跑一拍：排队的那条派出").toBe("running");
     } finally {
       await after.stop();

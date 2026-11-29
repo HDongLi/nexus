@@ -1,9 +1,18 @@
 import type { Db } from "@nexus/db";
 import { createQueueRepo, type QueueRepo } from "@nexus/queue";
+import { createSpawnLauncher, type ProcessLauncher } from "@nexus/sessions";
+import { PassThrough } from "node:stream";
 import { sql } from "drizzle-orm";
 import { dumpWarnings } from "./kit.ts";
 import { credentialOf, postReceipt } from "./queue.ts";
-import { enqueue, enqueuedId, taskRow, type QueueStage, type QueueTaskRow } from "./queue-stage.ts";
+import {
+  enqueue,
+  enqueuedId,
+  taskRow,
+  taskRowsOf,
+  type QueueStage,
+  type QueueTaskRow,
+} from "./queue-stage.ts";
 import { sandboxDirOf, type SandboxView } from "./sandboxes.ts";
 import { SESSIONS } from "./sessions.ts";
 
@@ -52,7 +61,109 @@ export function snapshot(stage: QueueStage, sandboxId: string) {
   return stage.app.sessions.service.sandboxSnapshot(sandboxId);
 }
 
-/** 入队并放掉叫醒的那一拍：任务派出去、置在跑。不成就把应用的 warn/error 摊开。 */
+/**
+ * 任务还在排队、等代理就绪时原因里的那句话：modules/queue/dispatch.ts 的 WAITING_FOR_READY。
+ * 模块出口（index.ts）没有导出这个常量，测试不伸进模块的内部文件去拿（依赖方向检查会拦），照 queue-dispatch-failures
+ * 的现有办法写字面量（2026-11-30 T-0040 申报）。模块自己的 shared.test.ts 钉着常量等于这串字：那边改了字，
+ * 这里认不出来，用到它的用例会当场摊开抛出，不会悄悄等错。
+ */
+export const WAITING_FOR_READY = "等代理就绪";
+
+/** 等一条任务到在跑的上限（真时间），和两拍之间让出去的真时间（见 waitTaskRunning）。 */
+const RUNNING_WAIT_MS = 30_000;
+const RUNNING_PAUSE_MS = 100;
+
+/** 等不到的时候把现场摊开：这个工程的全部任务行（状态、原因、派发失败计数、沙盒编号、发话时刻、会话状态）。 */
+async function runningScene(stage: QueueStage, projectId: string): Promise<string> {
+  const lines: string[] = [];
+  for (const row of await taskRowsOf(stage.harnessDb(), projectId)) {
+    const session =
+      row.sandbox_id === null
+        ? undefined
+        : await snapshot(stage, row.sandbox_id)
+            .then((snap) => snap?.session)
+            .catch(() => undefined);
+    lines.push(
+      `任务 ${row.id} status=${row.status} reason=${JSON.stringify(row.reason)} 派发失败计数=${String(row.dispatch_failures)} 沙盒=${String(row.sandbox_id)} 发话时刻=${String(row.dispatch_started_at)} 置在跑时刻=${String(row.dispatched_at)}` +
+        (session === undefined
+          ? ""
+          : `；会话 ${session.status}${session.lastExitReason === null ? "" : `（${session.lastExitReason}）`}`),
+    );
+  }
+  return `工程 ${projectId} 的任务行：\n${lines.join("\n")}\n${dumpWarnings(stage.app)}`;
+}
+
+/**
+ * 等这一条任务到在跑，回在跑的那一行（2026-11-30，T-0040）。
+ * 派发是跨拍的（规格 Q-20）：拍内没等到代理就绪，任务留在排队、原因「等代理就绪」，不算派发失败，之后每一拍只读快照再看。
+ * 所以「跑了一拍」不等于「在跑」——慢机器上助手起得慢，拍内预算（FAST_READY 的 6 秒）不够，持续集成 #34 就红在
+ * 「一拍之后工程里没有在跑的任务」（queue-dispatch 的 Q-16）。
+ * 还在排队、原因对得上就再跑一拍，拍与拍之间让出一点真时间给代理进程的输出（不空转）。
+ * 排队而原因是别的（没有派成、等工位、这一拍根本没记账派出），或者已经收场：那是用例没料到的结局，当场摊开抛出，
+ * 不替它重试——重试会把真正的失败原因刷成「连续 3 次没有派成」，也会把「这一拍该派出却没派」盖成晚一拍才派出。
+ * 过了上限同样摊开抛出。
+ */
+export async function waitTaskRunning(stage: QueueStage, taskId: string): Promise<QueueTaskRow> {
+  const deadline = performance.now() + RUNNING_WAIT_MS;
+  for (;;) {
+    const row = await taskRow(stage.harnessDb(), taskId);
+    if (row === undefined) throw new Error(`任务 ${taskId} 不在库里`);
+    if (row.status === "running") return row;
+    const waitingForReady = row.status === "queued" && row.reason === WAITING_FOR_READY;
+    if (!waitingForReady || performance.now() > deadline) {
+      const notRecorded =
+        row.dispatch_started_at === null && row.status === "queued" ? "（这一拍没有记账派出）" : "";
+      throw new Error(
+        `等不到「任务在跑」：此刻 status=${row.status} reason=${JSON.stringify(row.reason)} 派发失败计数=${String(row.dispatch_failures)}${notRecorded}；现场：${await runningScene(stage, row.project_id)}`,
+      );
+    }
+    await new Promise((resolve) => setTimeout(resolve, RUNNING_PAUSE_MS));
+    await stage.tick();
+  }
+}
+
+/**
+ * 派发器有没有把一拍的异常记成 error（level 50、step 是 dispatch）：「置在跑那一步写入之后抛错」的场景靠它认出那一拍——
+ * 拍内没等到代理就绪的拍走不到那一步、不炸（派发跨拍，规格 Q-20），武装着桩一拍到它炸了为止。
+ */
+export function dispatchErrorLogged(stage: QueueStage): boolean {
+  return stage.app.log.entries().some((entry) => entry.level === 50 && entry.step === "dispatch");
+}
+
+/**
+ * 真拉起，但扣住代理的标准输出：release() 之后才转给监管器（2026-11-30，T-0040）。平台的「就绪」只认代理 stdout 里
+ * 的那一行，扣住它就是「代理还没起来」，拍内等多久都等不到——要「一拍之后还在排队」的场景（派发跨拍，规格 Q-20）用它。
+ * 只把 readyWaitMs 调成 0 不可靠：本机实测假助手在拍内第一次读快照之前就已经就绪，那一拍之后在不在排队看机器快慢。
+ */
+export function outputHeldLauncher(): { launcher: ProcessLauncher; release(): void } {
+  const spawn = createSpawnLauncher();
+  const held: Array<{ real: NodeJS.ReadableStream | null; gate: PassThrough }> = [];
+  const launcher: ProcessLauncher = (options) => {
+    const proc = spawn(options);
+    const gate = new PassThrough();
+    held.push({ real: proc.stdout, gate });
+    return {
+      pid: proc.pid,
+      stdout: gate,
+      stderr: proc.stderr,
+      writeLine: (line) => proc.writeLine(line),
+      onExit: (callback) => proc.onExit(callback),
+      requestExit: () => proc.requestExit(),
+      forceKill: () => proc.forceKill(),
+    };
+  };
+  return {
+    launcher,
+    release: () => {
+      for (const { real, gate } of held.splice(0)) real?.pipe(gate);
+    },
+  };
+}
+
+/**
+ * 入队并放掉叫醒的那一拍，等到任务在跑（拍内没等到代理就绪的，之后一拍一拍看到在跑，见 waitTaskRunning）。
+ * 不成就把现场摊开。回这一条、在跑的那一行、沙盒和会话。
+ */
 export async function dispatchTask(
   stage: QueueStage,
   p: { cookie: string; projectId: string },
@@ -63,12 +174,8 @@ export async function dispatchTask(
     await enqueue(stage.app.app, p.cookie, p.projectId, { text, ...extra }),
   );
   await stage.fire();
-  const row = await taskRow(stage.harnessDb(), taskId);
-  if (row === undefined || row.sandbox_id === null || row.status !== "running") {
-    throw new Error(
-      `任务没有置在跑：${String(row?.status)} ${String(row?.reason)}；${dumpWarnings(stage.app)}`,
-    );
-  }
+  const row = await waitTaskRunning(stage, taskId);
+  if (row.sandbox_id === null) throw new Error("在跑的任务没有沙盒编号");
   const snap = await snapshot(stage, row.sandbox_id);
   if (snap === undefined) throw new Error("任务的沙盒读不出来");
   return { taskId, row, sandboxId: row.sandbox_id, sessionId: snap.sandbox.sessionId };

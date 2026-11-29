@@ -3,12 +3,14 @@ import { createQueueRepo, type TaskPatch } from "@nexus/queue";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+  dispatchErrorLogged,
   dispatchTask,
   receiptFrom,
   untilThat,
   viewOf,
   waitAgentEntryAfter,
   waitReceipts,
+  waitTaskRunning,
   waitTurnEnds,
 } from "./testing/queue-dispatch.ts";
 import {
@@ -100,6 +102,7 @@ describe("事件信封（Q-53）", () => {
     expect(keysOf(pinEvent)).toEqual(keys("actorId projectId taskId"));
     // 派发器发的：没有请求号。
     await stage.fire();
+    await waitTaskRunning(stage, taskId);
     expect(await statusOf(db(), taskId), dumpWarnings(stage.app)).toBe("running");
     const sandboxId = (await taskRow(db(), taskId))?.sandbox_id ?? "";
     const sessionId = (await viewOf(stage, p, sandboxId)).sessionId;
@@ -348,18 +351,20 @@ describe("同事务（Q-55）", () => {
       const taskId = enqueuedId(
         await enqueue(roll.app.app, p.cookie, p.projectId, { text: "派发会被回滚一回" }),
       );
+      // 武装着桩一拍到「置在跑」那一步真的炸了为止：拍内没等到代理就绪的拍走不到那一步、不炸，任务留着等下一拍（规格 Q-20）。
       stub.state.armed = true;
-      await roll.fire();
+      await untilThat("置在跑那一步写入之后抛错", async () => {
+        await roll.tick();
+        return dispatchErrorLogged(roll);
+      });
       stub.state.armed = false;
       const row = await taskRow(database.db, taskId);
       expect(row?.status, dumpWarnings(roll.app)).toBe("queued");
       // 先记账那一笔已经落了：下一拍不重复建沙盒。
       expect(row?.sandbox_id).not.toBeNull();
       expect(await queueEvents(database.db, "queue.task.dispatched", taskId)).toEqual([]);
-      expect(
-        roll.app.log.entries().some((entry) => entry.level === 50 && entry.step === "dispatch"),
-      ).toBe(true);
       await roll.tick();
+      await waitTaskRunning(roll, taskId);
       expect(await statusOf(database.db, taskId), dumpWarnings(roll.app)).toBe("running");
       expect(await queueEvents(database.db, "queue.task.dispatched", taskId)).toHaveLength(1);
     } finally {

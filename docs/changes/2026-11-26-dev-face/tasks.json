@@ -709,5 +709,33 @@
       "docs/adr/0003-工具链约定与质量闸.md",
       "docs/changes/2026-11-26-dev-face/review-04-ai-sessions.md"
     ]
+  },
+  {
+    "id": "T-0040",
+    "title": "修：派发用例假设一拍之后任务必在跑（持续集成 #34 Node 26 红）",
+    "domain": "tools",
+    "depends_on": ["T-0035", "T-0039"],
+    "scope": [
+      "apps/api/src/queue-actions.integration.test.ts",
+      "apps/api/src/queue-dispatch.integration.test.ts",
+      "apps/api/src/queue-dispatch-failures.integration.test.ts",
+      "apps/api/src/queue-dispatcher.integration.test.ts",
+      "apps/api/src/queue-dispose.integration.test.ts",
+      "apps/api/src/queue-events.integration.test.ts",
+      "apps/api/src/queue-lifecycle.integration.test.ts",
+      "apps/api/src/testing/queue-dispatch.ts",
+      "tools/ci.ts",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "改过的每个集成测试文件单跑全绿（pnpm --filter @nexus/api exec vitest run --config vitest.integration.config.ts <文件>）",
+      "队列家族 apps/api/src/queue-*.integration.test.ts 一次跑完全绿",
+      "pnpm gate:l0"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/spec/queue.md",
+      "docs/changes/2026-11-26-dev-face/design-05-queue.md"
+    ]
   }
 ]
