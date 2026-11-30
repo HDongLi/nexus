@@ -1241,5 +1241,35 @@
       "发布模块的单元与集成测试全绿；真机上的发布走通七步（编排者亲验）"
     ],
     "context": ["AGENTS.md", "docs/changes/2026-11-26-dev-face/design-06b-deploy.md"]
+  },
+  {
+    "id": "T-0061",
+    "title": "修复：运行的版本拿「发成那一刻记下的自报版本」做基准，不和提交号比（2026-11-30 真机实弹：规格 RL-31 的字面规则是「自报的版本和发成的提交逐字对不上就不一致」，同一句又允许工程自报自己的版本号——自报版本号的工程永远显示「运行的版本和发出去的不一致」，试用自带的演示工程就是）。绑定加第十六个键 deployedVersion；规格 RL-31 和 Binding 的键表出带日期的勘误",
+    "domain": "deploy",
+    "depends_on": ["T-0053", "T-0060"],
+    "scope": [
+      "modules/deploy/**",
+      "apps/api/drizzle/**",
+      "apps/api/src/deploy-*.integration.test.ts",
+      "apps/web/src/**",
+      "apps/web/e2e/deploy-states.ts",
+      "packages/contracts/**",
+      "packages/api-client/**",
+      "docs/spec/release.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json",
+      "apps/api/src/deploy-contract-shapes.test.ts",
+      "apps/api/src/testing/deploy-tables.ts"
+    ],
+    "acceptance": [
+      "绑定上记下发成那一刻健康检查读到的自报版本（deployedVersion）；绑定的接口形状多这一个键，契约重生成",
+      "「运行的版本和发出去的不一致」的判定改成：现在自报的有、发成时记下的也有、两者不等——自报提交号和自报版本号的工程都成立；发成那一刻没自报的永远不比",
+      "单元、集成、端到端各有用例：发成后基准等于那一刻读到的；探测到不同的自报版本才亮那一句；一样的和没自报的不亮；回退后基准是回退那一版的",
+      "规格 RL-31 与 Binding 键表有带日期的勘误，写明为什么；模块卡补一句；L0 绿、迁移可重放、契约一致"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/spec/release.md",
+      "docs/changes/2026-11-26-dev-face/design-06b-deploy.md"
+    ]
   }
 ]
