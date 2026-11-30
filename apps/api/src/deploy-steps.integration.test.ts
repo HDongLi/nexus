@@ -250,6 +250,10 @@ describe("收尾（规格 RL-46）", () => {
     const { projectId, bindingId, host: own } = await ready(stage, "prune");
     const ids: string[] = [];
     for (let round = 0; round < 3; round += 1) {
+      // 每次发起前把钟拨一秒（2026-12-01 持续集成 #60 实弹）：现场的钟是冻结的，三条发布的发起时刻全一样，
+      // 平台查「上一次发成的那条」（按发起时刻倒序）只能退到按编号比大小——收尾留下哪一条全看随机数
+      // （本机碰巧对，Linux 上错）。真实环境里同一条绑定的发布被在途互斥串行化，发起时刻不会相同；这里照实情来。
+      await stage.advance(1_000);
       await stage.pushFiles(projectId, { "README.md": `# round ${String(round)}\n` });
       ids.push(releaseIdOf(await alice.release(bindingId)));
       await stage.settled();
