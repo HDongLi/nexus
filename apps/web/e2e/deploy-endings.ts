@@ -5,6 +5,9 @@
 // page. Nothing here decides anything.
 //   - D-09: a release that fails before the switch says「线上没动」— result bar, binding row, detail dialog.
 //   - D-04: an interrupted record whose step still reads running shows「没跑完」and nothing pulses.
+//   - T-0064: the sentence comes from the kind the platform recorded (failureKind); the fourth kind, unconfirmed,
+//     says「线上是哪一版没有确认」in all three places (the in-repo fake server cannot produce it, so the record
+//     is rewritten at the network edge).
 //   - 观察 (b): the confirm card already says why not — a 409 adds no second red notice; a 500 still does.
 // A record is altered only at the network edge (page.route), never in the backend: the case the in-repo fake
 // server cannot produce (the platform dying mid-release) is shaped there, the rest is real.
@@ -35,6 +38,7 @@ import { signIn } from "./sign-in.ts";
 import { shot, shotOf } from "./shots.ts";
 
 const stamp = Date.now().toString(36);
+const RELEASE_DETAIL = /\/api\/v1\/releases\/[^/?]+$/;
 const RUNNING_LIST = /\/api\/v1\/releases\?status=running$/;
 const START_RELEASE = /\/api\/v1\/bindings\/[^/]+\/releases$/;
 
@@ -86,12 +90,17 @@ async function openDetail(page: Page, project: DeployProject): Promise<Locator> 
   return dialog;
 }
 
+/** 一份带构建命令的声明，和「让假服务器在构建那一步回非零」：切换之前就失败的发布靠这两样造。 */
+const BUILD = "node build-marker.js";
+const WITH_BUILD = { "nexus.deploy.json": declaration({ build: BUILD }) };
+const failTheBuild = (host: string): Promise<void> =>
+  setFakeScript([{ host, step: "step", commandIncludes: BUILD, outcome: "fail" }]);
+
 /**
  * 切换之前就失败的发布（审查 D-09；规格 RL-45）：构建这一步让假服务器回非零——线上没动。结果条和行里都说
  * 「线上没动」，详情里「切回」那一行也不说「没有切回」。只要「能发一次」。
  */
 export async function failedBeforeSwitch(page: Page, testInfo: TestInfo): Promise<void> {
-  const BUILD = "node build-marker.js";
   const attempt = String(testInfo.retry);
   const scene = await sceneOf(
     page,
@@ -100,11 +109,9 @@ export async function failedBeforeSwitch(page: Page, testInfo: TestInfo): Promis
     "切换之前就失败的工程",
     `切换之前就失败 ${stamp}-${attempt}`,
     `10.3.${attempt}.41`,
-    { "nexus.deploy.json": declaration({ build: BUILD }) },
+    WITH_BUILD,
   );
-  await setFakeScript([
-    { host: scene.host, step: "step", commandIncludes: BUILD, outcome: "fail" },
-  ]);
+  await failTheBuild(scene.host);
   await openServers(page);
   const row = rowOf(page, scene.name, scene.project.displayName);
   await arm(row, "发布");
@@ -136,10 +143,65 @@ async function expectNotRunning(step: Locator): Promise<void> {
 }
 
 /**
+ * 切换结果没有确认的发布（T-0064；规格 RL-45 勘误的 failureKind）：平台记了 unconfirmed——切换命令没有带回退出码 0，
+ * 接着问「当前」指向哪又问不出来，线上换没换不知道。仓里的假服务器演不出这一种（它对切换命令要么成、要么带退出码
+ * 回来），所以先真发一条失败的记录（构建那一步回非零，同 failedBeforeSwitch），再在网络的边上把它的 failureKind 改成
+ * unconfirmed、原因换成平台写这一种时用的那句。三处都照记录说「没有确认」，不说「线上没动」。只要「能发一次」。
+ */
+export async function switchUnconfirmed(page: Page, testInfo: TestInfo): Promise<void> {
+  const attempt = String(testInfo.retry);
+  const scene = await sceneOf(
+    page,
+    testInfo,
+    "e2e-unconfirmed",
+    "切换结果没有确认的工程",
+    `切换结果没有确认 ${stamp}-${attempt}`,
+    `10.3.${attempt}.47`,
+    WITH_BUILD,
+  );
+  const REASON = "切换的结果没有确认（连不上这台服务器）：线上可能不可用，需要人上机";
+  await page.route(RELEASE_DETAIL, async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as {
+      release: { projectId: string; status: string; failureKind: string };
+    };
+    if (body.release.projectId !== scene.project.id || body.release.status !== "failed") {
+      await route.fulfill({ response });
+      return;
+    }
+    await route.fulfill({
+      response,
+      json: { release: { ...body.release, failureKind: "unconfirmed", reason: REASON } },
+    });
+  });
+  await failTheBuild(scene.host);
+  await openServers(page);
+  const row = rowOf(page, scene.name, scene.project.displayName);
+  await arm(row, "发布");
+  await preflightShown(row, "发布");
+  await confirm(page, row, "发布");
+  const result = progress(page).getByRole("alert");
+  await expect(result).toContainText("发布失败，线上是哪一版没有确认", { timeout: 60_000 });
+  await expect(result).toContainText(REASON);
+  await expect(result).not.toContainText("线上没动");
+  await shotOf(progress(page), "d23-switch-unconfirmed");
+  await expect(row).toContainText("失败，线上没有确认", { timeout: 15_000 });
+  await setFakeScript(null);
+  const dialog = await openDetail(page, scene.project);
+  // 「切回」那一行照记录说，不是「没有切换，线上没动」。只看这一行：详情里的日志是平台真写的，这一条记录是构建失败造出来的，
+  // 日志里还带着「构建没有成，线上没动」那一句（2026-12-01 实弹：对整份详情断言「没有线上没动」就红在这里）。
+  await expect(dialog.getByText("没能确认线上是哪一版，也没有切回", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("没有切换，线上没动", { exact: true })).toHaveCount(0);
+  await shot(page, "d23-detail-switch-unconfirmed");
+  await dialog.getByRole("button", { name: "关闭" }).last().click();
+  await page.unroute(RELEASE_DETAIL);
+}
+
+/**
  * 被打断的发布，当时在走的那一步（审查 D-04；规格 RL-47、RL-52）。对账只改记录的状态和原因、不碰七步的行，
  * 平台死在哪一步，哪一步就一直写着 running。这里先真发一条拿到一条真记录，再在网络的边上把它改写成
  * 「被打断、构建那一步还在走」：进度区里和详情里那一步都是「没跑完」、不脉动，行里说上一次发布被打断。
- * 只要「能发一次」。
+ * 顺手带上平台记的 failureKind（T-0064）：被打断的记录带着它时，详情里「切回」那一行照它说。只要「能发一次」。
  */
 export async function interruptedStep(page: Page, testInfo: TestInfo): Promise<void> {
   const attempt = String(testInfo.retry);
@@ -173,6 +235,7 @@ export async function interruptedStep(page: Page, testInfo: TestInfo): Promise<v
           ...body.release,
           status: "interrupted",
           reason: REASON,
+          failureKind: "not_switched_back",
           finishedAt: "",
           steps: body.release.steps.map((step, index) =>
             index === 1
@@ -212,6 +275,9 @@ export async function interruptedStep(page: Page, testInfo: TestInfo): Promise<v
   const seven = dialog.getByRole("list", { name: "七步详情" });
   await expectNotRunning(seven.getByRole("listitem").nth(1));
   await expect(seven).not.toContainText("在走");
+  // 被打断的记录带着平台记的 failureKind（这里给的是 not_switched_back）：「切回」那一行照它说（T-0064）。
+  await expect(dialog.getByText("没有切回", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("切回", { exact: true })).toBeVisible();
   await shot(page, "d19-interrupted-step-detail");
   await dialog.getByRole("button", { name: "关闭" }).last().click();
   await page.unroute(detail);
@@ -294,7 +360,7 @@ async function confirmRefused(page: Page, row: Locator): Promise<void> {
 
 type WalkBody = (page: Page, testInfo: TestInfo) => Promise<void>;
 
-/** 这三条走查登记进 deploy.spec.ts 的串行组（排在「有发布在跑」那一条之前，见那边的注释）。 */
+/** 这四条走查登记进 deploy.spec.ts 的串行组（排在「有发布在跑」那一条之前，见那边的注释）。 */
 export function endingWalks(walks: typeof walk): void {
   const WALKS: readonly [string, Needs, number, WalkBody][] = [
     [
@@ -302,6 +368,12 @@ export function endingWalks(walks: typeof walk): void {
       "once",
       120_000,
       failedBeforeSwitch,
+    ],
+    [
+      "切换结果没有确认的发布（平台记了 unconfirmed）：结果条、绑定行、详情三处都说「没有确认」，不说「线上没动」（T-0064；规格 RL-45）",
+      "once",
+      120_000,
+      switchUnconfirmed,
     ],
     [
       "被打断的发布：记录不在跑而某一步还写着在走——画成「没跑完」、不脉动，行里说上一次发布被打断（审查 D-04；规格 RL-47、RL-52）",

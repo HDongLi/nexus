@@ -21,7 +21,7 @@ import {
   type ReleaseDetail,
   type ReleaseLogPage,
 } from "../../lib/deploy.ts";
-import { SWITCH_BACK_LABELS, failureKind } from "../../lib/deploy-outcome.ts";
+import { SWITCH_BACK_LABELS, switchBackKind } from "../../lib/deploy-outcome.ts";
 import { explainFailure, type Explanation } from "../../lib/failure.ts";
 import { useExpireSession } from "../../lib/session.ts";
 import { formatLocalTime } from "../../lib/time.ts";
@@ -36,6 +36,15 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
       <DescriptionDetail>{children}</DescriptionDetail>
     </>
   );
+}
+
+/**
+ * 「切回」那一行（2026-12-01 T-0064）：说不说、按哪一种说由 lib/deploy-outcome.ts 的 switchBackKind 定——失败的记录都说
+ * （四种收场各一句，审查 D-09）；被打断的记录带着平台记的 failureKind 时也照它说；没有这个字段的老记录不画这一行。
+ */
+function SwitchBackRow({ release }: { release: ReleaseDetail }) {
+  const kind = switchBackKind(release);
+  return kind === null ? null : <Row label="切回">{SWITCH_BACK_LABELS[kind]}</Row>;
 }
 
 /** 一个时刻（label 空着就只有时间）；还没有的是一道短横，不冒充成别的时间。 */
@@ -158,10 +167,7 @@ export function ReleaseDetailDialog({ releaseId, projectNameOf, onClose }: Relea
                 <Moment at={record.finishedAt} />
               </Row>
             ) : null}
-            {/* 三种收场各一句（2026-12-01 审查 D-09）：切换之前就失败的那次说「没有切换，线上没动」，不说「没有切回」。 */}
-            {record.status === "failed" ? (
-              <Row label="切回">{SWITCH_BACK_LABELS[failureKind(record)]}</Row>
-            ) : null}
+            <SwitchBackRow release={record} />
             {record.reason !== "" ? <Row label="原因">{record.reason}</Row> : null}
           </DescriptionList>
 
