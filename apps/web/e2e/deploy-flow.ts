@@ -17,6 +17,7 @@ import {
   readBindings,
   readReleases,
   registerDeployable,
+  rollbackFacts,
   rowOf,
   rowsOf,
   type DeployProject,
@@ -83,6 +84,38 @@ export const row = (page: Page) => rowOf(page, scene.serverName, scene.project.d
 export const deployedCode = (page: Page) => row(page).locator("code").first();
 export const steps = (page: Page) =>
   progress(page).getByRole("list", { name: "七步" }).getByRole("listitem");
+
+/**
+ * 回退的目标提交（规格 RL-55「不是当前这个」）：这条绑定此刻在线上的提交，加最近一条成功、而提交不等于它的发布。
+ * 都按接口读，和后端预检是同一个算法（modules/deploy/preflight.ts 的 rollbackTarget）。没有上一版回空串。
+ * 不拿 scene.head 当「线上的」：setup 每一步都把它换成默认分支此刻的最新提交，上一步推过「第三版」之后，
+ * 那是健康检查没过的那一个。2026-11-30 持续集成 #54 实弹：走查把线上的提交认成了它，算出的目标就是线上这个；
+ * 回退其实退对了（行上是上一次发成的那个），红的是断言。
+ */
+export async function rollbackTarget(page: Page): Promise<string> {
+  const serverId =
+    (await readServers(page)).find((server) => server.name === scene.serverName)?.id ?? "";
+  const binding = (await readBindings(page, serverId)).find(
+    (item) => item.projectId === scene.project.id,
+  );
+  const online = binding?.deployedCommit ?? "";
+  const releases = await readReleases(page, `?projectId=${scene.project.id}&status=succeeded`);
+  return releases.find((item) => item.commit !== online)?.commit ?? "";
+}
+
+/**
+ * 回退成功之后：先对接口——这条绑定的发成提交必须是目标，不对就把所有绑定和发布记录摊开在断言的话里；
+ * 再看行里那一个，给到 10 秒（清单 5 秒一轮，收场那一刻还会作废重取一次）。这一步在 Windows 开发机上跑不了
+ * （改名盖不住已有的符号链接），读错了只能靠持续集成把现场摊开（2026-11-30 持续集成 #54）。
+ */
+export async function rolledBackTo(page: Page, target: string): Promise<void> {
+  const wanted = `["${scene.project.id}","${target.slice(0, 7)}"`;
+  const facts = await rollbackFacts(page);
+  expect(facts.includes(wanted), facts).toBe(true);
+  await expect
+    .poll(async () => (await deployedCode(page).textContent()) ?? "", { timeout: 10_000 })
+    .toBe(target.slice(0, 7));
+}
 
 /** 用队列推进默认分支：入队一条带 FAKE_COMMIT 的任务（假助手提交、队列合入），等到任务收场。 */
 export async function advanceThroughQueue(page: Page, needle: string): Promise<void> {

@@ -6,12 +6,10 @@
 // back; auto-release is switched on and the next merge publishes by itself; a disabled binding cannot be
 // published and removing the server is refused with the reason shown; a non-administrator sees the page and the
 // publish button but no administrator control, and an account that cannot see the project sees no row.
-// Plus: every "cannot deploy" reason the preflight can reach from the page is shown in the confirm card, and
-// the confirm button is held while the preflight is in flight.
-// After the eight steps, in the same chain, the checks that need only one release (deploy-states.ts,
-// deploy-timing.ts): the seven health dots, the other looks of the confirm card, the first release failing,
-// the history filter and the detail dialog, the cleanup outcome arriving after "succeeded", and the
-// preflight while a release is in flight.
+// Plus the "cannot deploy" reasons in the confirm card and the confirm button held while the preflight is in
+// flight; and after the eight steps, in the same chain, the checks that need one release (deploy-states.ts,
+// deploy-timing.ts): seven health dots, other confirm-card looks, first release failing, history filter and
+// detail dialog, cleanup outcome after "succeeded", preflight while a release is in flight.
 //
 // The remote side is the in-repo fake executor wrapped in the in-repo fake server (playwright.config.ts:
 // SERVERS_EXECUTOR=fake). It lays real directories down, so the symlink checks judge what this machine can
@@ -46,6 +44,8 @@ import {
   deployedCode,
   narrowShot,
   openWithSession,
+  rollbackTarget,
+  rolledBackTo,
   row,
   scene,
   steps,
@@ -228,10 +228,6 @@ test.describe.serial("服务器页的发布", () => {
       await expect(steps(page).nth(5)).toContainText("在走", { timeout: 40_000 });
       await setFakeScript(null);
       await expect(progress(page)).toContainText("发布失败，已切回上一版", { timeout: 90_000 });
-      // 进度区显示的是发布记录那一句；步骤那一句（after-switch.ts 给健康检查这一步的）在发布详情里。
-      // 2026-11-30 持续集成 #53 实弹：这条在 Windows 上按能力跳过，原先凭设计稿写成在进度区找步骤那一句，
-      // Linux 上一跑就红——本机跑不到的走查，断言的文字要从后端的句子里对出来。
-      await expect(progress(page)).toContainText("健康检查没有成，已切回上一版");
       await shot(page, "d04-progress-failed-switched-back");
       await expect(deployedCode(page)).toHaveText(scene.head.slice(0, 7));
       await historySays(page, "失败");
@@ -239,6 +235,11 @@ test.describe.serial("服务器页的发布", () => {
       await failedRow.filter({ hasText: "失败" }).first().click();
       const detail = page.getByRole("dialog", { name: "发布详情" });
       await expect(detail).toBeVisible();
+      // 进度区收场后说的是结果那一句；发布记录的原因在详情里（带着切回去的那个提交），七步里各有自己那一句。
+      // 2026-11-30 持续集成 #53 实弹：本机跑不到的走查，断言的文字要从后端的句子里对出来，别凭设计稿写。
+      await expect(detail).toContainText(
+        `健康检查没有成，已切回上一版（${scene.head.slice(0, 7)}），线上是上一版`,
+      );
       await expect(detail.getByRole("list", { name: "七步详情" })).toContainText(
         "健康检查 60 秒内没有回 200",
       );
@@ -258,17 +259,16 @@ test.describe.serial("服务器页的发布", () => {
       await expect(card).toContainText("会关掉这条绑定的自动发布");
       await expect(card).toContainText("已经执行的迁移不倒退");
       await expect(card).toContainText("可以回退");
-      // 目标是上一次发成的那个提交（不是现在线上的这个）。
-      const releases = await readReleases(page, `?projectId=${scene.project.id}&status=succeeded`);
-      const previous = releases.find((item) => item.commit !== scene.head)?.commit;
-      expect(previous).toBeDefined();
-      await expect(card).toContainText((previous ?? "").slice(0, 7));
+      // 目标是上一次发成的那个提交（不是现在线上的这个）：按接口读，见 rollbackTarget（持续集成 #54 实弹）。
+      const previous = await rollbackTarget(page);
+      expect(previous).not.toBe("");
+      await expect(card).toContainText(previous.slice(0, 7));
       await shot(page, "d05-rollback-preflight");
       await confirm(page, row(page), "回退");
       await expect(progress(page)).toContainText("回退", { timeout: 15_000 });
       await succeeded(page);
-      await expect(deployedCode(page)).toHaveText((previous ?? "").slice(0, 7));
-      scene.head = previous ?? scene.head;
+      await rolledBackTo(page, previous);
+      scene.head = previous;
     },
   );
 

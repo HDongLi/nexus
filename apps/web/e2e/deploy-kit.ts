@@ -220,6 +220,28 @@ export async function readReleases(page: Page, query = ""): Promise<ReleaseRow[]
   return ((await response.json()) as { releases: ReleaseRow[] }).releases;
 }
 
+/**
+ * What the API says after a rollback, as one line for an assertion message (2026-11-30, CI #54: the
+ * rollback walk read a different commit on the row twice in a row and this step cannot run on the
+ * Windows dev machine): every binding's project and deployed commit, and every release's commit,
+ * status, trigger and switchedBack — commit prefixes only.
+ */
+export async function rollbackFacts(page: Page): Promise<string> {
+  const response = await page.request.get("/api/v1/bindings");
+  expect(response.status()).toBe(200);
+  const bindings = ((await response.json()) as { bindings: BindingRow[] }).bindings;
+  const releases = await readReleases(page);
+  return JSON.stringify({
+    deployed: bindings.map((binding) => [binding.projectId, binding.deployedCommit.slice(0, 7)]),
+    releases: releases.map((release) => [
+      release.commit.slice(0, 7),
+      release.status,
+      release.trigger,
+      release.switchedBack,
+    ]),
+  });
+}
+
 /** 登记一台并配上连接档案和应用根目录（接口，同登记对话框存的那两步）；同名的那台直接复用。 */
 export async function ensureServer(page: Page, name: string, host: string): Promise<string> {
   const found = (await readServers(page)).find((server) => server.name === name);
