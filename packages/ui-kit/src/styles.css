@@ -65,6 +65,20 @@
       opacity: 1;
     }
   }
+
+  /* 正在进行的那一点的轻微脉动（2026-11-30 第 6 片第二波，发布进度里「在走」的那一步）：
+     只动透明度、不动大小和位置，量位置的读数不跳；页面只用 animate-pulse-soft 这个有名字的类。 */
+  --animate-pulse-soft: pulse-soft 1.6s ease-in-out infinite;
+
+  @keyframes pulse-soft {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.35;
+    }
+  }
 }
 
 :root {

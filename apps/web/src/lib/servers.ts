@@ -105,6 +105,19 @@ export function verifyInfo(result: VerifyResult): VerifyNote {
   return { tone: "error", title: "连接不通", detail: result.reason };
 }
 
+/** 移除的第一下之后卡内常显的那句（规格 RL-67；2026-11-30 审查 D-07、T-0053）：后果不能只在悬停标题里。 */
+export const REMOVE_HINT = "这台服务器上还有工程绑着时移除会被拒绝：先把工程移出这台";
+/** 页面知道这台上确实有绑定（绑定清单到了、里面有它的）：说成肯定的那一句。 */
+export const REMOVE_HINT_BOUND = "这台服务器上还有工程绑着，移除会被拒绝：先把工程移出这台";
+
+/**
+ * 移除服务器第一下之后卡内常显哪一句：页面知道这台上有绑定时说肯定的那句，不知道（清单还没到、取失败）时说条件句。
+ * hasBindings 是 undefined 就不下结论。
+ */
+export function removeHint(hasBindings: boolean | undefined): string {
+  return hasBindings === true ? REMOVE_HINT_BOUND : REMOVE_HINT;
+}
+
 /**
  * 清单缓存里放进一条：已有的原位换掉，新的按不分大小写的名字插进去。
  * 只是提交成功到下一次重取之间的过渡：真实的次序靠紧跟着的重取（服务器按 lower(name) 排，规格 RL-01；

@@ -151,15 +151,33 @@ export async function openServersAs(browser: Browser, base: string, account: Cre
   };
 }
 
+/** 卡上只有管理员才有的按钮和开关（规格 RL-65）：一个都不许出现在非管理员的卡里。 */
+const ADMIN_CONTROLS: readonly string[] = [
+  "编辑",
+  "验证连接",
+  "移除",
+  "加工程进这台",
+  "停用",
+  "恢复",
+  "再点一次确认移除",
+  "自动发布",
+];
+
 /**
  * A non-administrator's servers page (spec RL-65, RL-06): it opens, the sidebar has the entry, and
- * there is no administrator button — no「登记服务器」in the header, not one button inside a card —
- * and not one administrator request was sent.
+ * there is no administrator control — no「登记服务器」in the header, not one administrator button or
+ * switch inside a card — and not one administrator request was sent.
+ * 2026-11-30 (T-0053): the second wave gives every binding row a「发布」(and「回退」) button that anyone
+ * who can see the project may use (spec RL-34), so "no button inside a card" no longer holds; what the
+ * spec asks is no administrator control. The administrator requests check is unchanged.
  */
 export async function expectNoAdmin(page: Page, sent: readonly Sent[]): Promise<void> {
   await expect(page.getByRole("link", { name: "服务器", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "登记服务器" })).toHaveCount(0);
-  await expect(page.getByRole("list", { name: "服务器清单" }).getByRole("button")).toHaveCount(0);
+  const cards = page.getByRole("list", { name: "服务器清单" });
+  for (const name of ADMIN_CONTROLS)
+    await expect(cards.getByRole("button", { name, exact: true })).toHaveCount(0);
+  await expect(cards.getByRole("switch")).toHaveCount(0);
   expect(adminRequests(sent)).toEqual([]);
 }
 

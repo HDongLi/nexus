@@ -267,6 +267,33 @@ export function explainFailure(failure: ApiFailure, details: FailureDetails = {}
         detail:
           "平台没有配置部署钥匙，或者这台服务器没有填连接档案。没填的话点「编辑」填上；部署钥匙是平台所在机器的配置项，要找装平台的人。",
       };
+    // 发布域的五个码（docs/spec/release.md 错误码表，第 6 片第二波接进来，2026-11-30）。四个 409、一个 422，都是预期内的失败：
+    // 说清楚怎么办就好，不带请求号。点发布之前确认卡里已经把预检的原因逐条显示过，这里是「第二下还是被拒」时接住的那一句——
+    // 发起那一下服务器会再预检一遍（规格 RL-36），两次之间状态可能变了。
+    case "deploy_binding_disabled":
+      return { title: "这条绑定已停用", detail: "恢复之后才能发布。停用和恢复只有管理员能做。" };
+    case "deploy_release_in_flight":
+      // 发起（规格 RL-37）和移除绑定（规格 RL-23）共用这一个码：两处都说到。
+      return {
+        title: "有发布还在跑",
+        detail:
+          "这个工程或这台服务器上有一次发布还没有收场：等它收场再发；要移除这条绑定，也等这次发布收场。",
+      };
+    case "deploy_server_unreachable":
+      // 规格 RL-35：连不上、平台没配部署钥匙、这台没填应用根目录，服务器并成同一个码（设计 06b「预检」），三样都说到。
+      return {
+        title: "连不上这台服务器",
+        detail:
+          "也可能是平台没有配齐：没有部署钥匙，或者这台服务器没有填应用根目录。管理员可以先点「验证连接」看是哪一种。",
+      };
+    case "deploy_declaration_invalid":
+      return {
+        title: "部署声明没有过",
+        detail:
+          "要发的提交里要有 nexus.deploy.json，写明启动命令和监听端口。改好、推进默认分支之后再发。",
+      };
+    case "deploy_nothing_to_rollback":
+      return { title: "没有可回退的版本", detail: "这台服务器上没有上一次发成的提交。" };
     case "network_error":
       return { title: "连不上服务器", detail: "检查网络，稍后重试。" };
   }

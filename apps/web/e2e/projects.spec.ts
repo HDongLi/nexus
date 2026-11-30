@@ -12,6 +12,14 @@ const navProjects = (page: Page) => page.getByRole("link", { name: "工程", exa
 /** The list rows are links to the detail; this is the row of the project created in this file. */
 const createdRow = (page: Page) => rows(page).first();
 
+/**
+ * The same row found by its slug, for the tests that come back to the list later. 2026-11-30: they
+ * used to take the first row, but spec files run in parallel and people.spec.ts creates a project of
+ * its own; created after this one, it sorted first and "改显示名" opened that one instead (twice in
+ * whole-suite runs on one machine). The slug is unique, so this is the row whatever else was created.
+ */
+const ownRow = (page: Page) => rows(page).filter({ hasText: slug });
+
 // The whole suite starts from an empty database, but spec files run in parallel: the stamp keeps
 // the slug unique even if a leftover database from an earlier run is still around (run.ts warns
 // and carries on when it cannot clear it).
@@ -50,7 +58,7 @@ test.describe.serial("工程页", () => {
     const clean = watchForMistakes(page);
     await signIn(page);
     await page.goto("/projects");
-    await createdRow(page).click();
+    await ownRow(page).click();
 
     await expect(page.getByRole("heading", { level: 1, name: displayName })).toBeVisible({
       timeout: 15_000,
@@ -70,7 +78,7 @@ test.describe.serial("工程页", () => {
     const clean = watchForMistakes(page);
     await signIn(page);
     await page.goto("/projects");
-    await createdRow(page).click();
+    await ownRow(page).click();
     await expect(page.getByRole("heading", { level: 1, name: displayName })).toBeVisible({
       timeout: 15_000,
     });
@@ -89,14 +97,14 @@ test.describe.serial("工程页", () => {
     await expect(page.getByRole("heading", { level: 1, name: "改名工程" })).toBeVisible();
     await navProjects(page).click();
     await expect(page.getByRole("heading", { level: 1, name: "工程" })).toBeVisible();
-    await expect(createdRow(page)).toContainText("改名工程");
+    await expect(ownRow(page)).toContainText("改名工程");
 
     // 清空就是清除：回落成短名。
-    await createdRow(page).click();
+    await ownRow(page).click();
     await rename("");
     await expect(page.getByRole("heading", { level: 1, name: slug })).toBeVisible();
     await navProjects(page).click();
-    await expect(createdRow(page)).toContainText(slug);
+    await expect(ownRow(page)).toContainText(slug);
     clean();
   });
 

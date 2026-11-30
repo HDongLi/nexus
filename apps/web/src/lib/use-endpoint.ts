@@ -23,12 +23,15 @@ export function useEndpoint<T>(
  * 401 送回登录页、轮询、启不启用三样与 useEndpoint 同一套。
  * 不启用时不发请求：要等别的数据到了才知道该不该问的查询用它（缺省启用）。
  * 一次要好几条、条数要到运行时才知道的，走下面的 useOutcomes。
+ * 2026-11-30（T-0053）：轮询间隔可以按这条查询此刻的数据定（同 useOutcomes 的 refetch：有在途的 2 秒、
+ * 收场后停）；可以给新鲜期——同一条查询被两处读、其中一处要「放了 30 秒才算旧」时用。老调用不变。
  */
 export function useOutcome<T>(
   key: string[],
   fetch: () => Promise<Outcome<T>>,
-  refetchInterval?: number | false,
+  refetchInterval?: number | false | ((query: Query<Outcome<T>>) => number | false),
   enabled?: boolean,
+  staleTime?: number,
 ) {
   const expire = useExpireSession();
   const href = useLocation({ select: (location) => location.href });
@@ -44,6 +47,7 @@ export function useOutcome<T>(
     // exactOptionalPropertyTypes 在册：不给轮询时这个键干脆不出场，不带 undefined 上阵。
     ...(refetchInterval === undefined ? {} : { refetchInterval }),
     ...(enabled === false ? { enabled: false } : {}),
+    ...(staleTime === undefined ? {} : { staleTime }),
   });
 }
 

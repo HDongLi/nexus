@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import { formatLocalTime } from "./time.ts";
 import {
   reachabilityInfo,
+  removeHint,
+  REMOVE_HINT,
+  REMOVE_HINT_BOUND,
   serverLetter,
   settingsKey,
   upsertServer,
@@ -126,5 +129,19 @@ describe("缓存的键", () => {
   it("连接设置按服务器编号各一份，和清单同在「servers」这一个前缀下（刷新时一并作废）", () => {
     expect(settingsKey("s-1")).toEqual(["servers", "settings", "s-1"]);
     expect(settingsKey("s-1")[0]).toBe("servers");
+  });
+});
+
+describe("移除服务器第一下之后常显的那句（规格 RL-67，审查 D-07）", () => {
+  it("页面知道这台上确实有绑定时说肯定的那句；不知道时说条件句——两句都说到要先移走工程", () => {
+    expect(removeHint(true)).toBe(REMOVE_HINT_BOUND);
+    expect(removeHint(undefined)).toBe(REMOVE_HINT);
+    expect(removeHint(false)).toBe(REMOVE_HINT);
+    for (const sentence of [REMOVE_HINT, REMOVE_HINT_BOUND]) {
+      expect(sentence).toContain("先把工程移出这台");
+      expect(sentence).toContain("移除会被拒绝");
+    }
+    // 两句不同：说肯定的那句不带「时」这个条件词。
+    expect(REMOVE_HINT_BOUND).not.toContain("时移除");
   });
 });

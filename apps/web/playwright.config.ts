@@ -80,6 +80,10 @@ export default defineConfig({
         // 在 run.ts 定一次、经环境带进来，这里只从同一个环境变量派生。平台只校验这个文件、不读它的内容。
         SERVERS_EXECUTOR: "fake",
         DEPLOY_KEY_FILE: join(dataDir, "deploy-key"),
+        // 发布的走查要用系统的 git 往工程的裸仓推一个带部署声明的提交（设计 06b「端到端」，2026-11-30 T-0053）：
+        // 裸仓的根从同一个数据目录派生，和配置的缺省值（<DATA_DIR>/projects）相同——写明是为了 e2e/deploy-kit.ts
+        // 推算裸仓位置时有据可依，不靠「缺省恰好是这样」。
+        PROJECTS_ROOT: join(dataDir, "projects"),
       },
     },
     {

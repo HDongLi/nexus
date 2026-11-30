@@ -6,7 +6,9 @@
 // workers aimed the browser one port higher. Decisions made here reach every process through
 // the environment, which is the one thing they all share.
 //
-//   pnpm --filter @nexus/web e2e
+//   pnpm --filter @nexus/web e2e                     the whole suite
+//   pnpm --filter @nexus/web e2e deploy.spec.ts      one spec, with the whole run's setup
+//   node e2e/run.ts -g "退出"                         from apps/web, by title
 //
 // Exit code: whatever Playwright returns.
 import { spawnSync } from "node:child_process";
@@ -90,9 +92,13 @@ const webPort = await freePort(apiPort + 1);
 // Anything given on this command line goes straight to Playwright, so part of the suite can be
 // run with exactly the setup of the whole run:
 //   node e2e/run.ts login.spec.ts        node e2e/run.ts -g "退出"
+// A written `--` in front is dropped (2026-11-30 实弹): pnpm hands it through to the script, so
+// `pnpm … e2e -- e2e/deploy.spec.ts` reached Playwright as `test -- e2e/deploy.spec.ts`; after that `--`
+// Playwright applied neither the file filter nor the options behind it and ran the whole suite.
 const SAFE_WORD = /^[\w@%+=:,./-]+$/u;
 const QUOTABLE = /^[^"\s`$\\]*$/u;
-const forwarded = process.argv.slice(2).map((arg) => {
+const given = process.argv.slice(2);
+const forwarded = (given[0] === "--" ? given.slice(1) : given).map((arg) => {
   if (SAFE_WORD.test(arg)) return arg;
   if (QUOTABLE.test(arg)) return `"${arg}"`;
   throw new Error(`这个参数转给 Playwright 不安全，换个写法：${arg}`);
