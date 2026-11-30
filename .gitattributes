@@ -1,1 +1,3 @@
 * text=auto eol=lf
+# 批处理要保住 CRLF：cmd 按 LF 读批处理有已知毛病（2026-11-30 T-0057 起仓里有两个薄包装，正文都在 tools/trial.ts）。
+*.bat text eol=crlf

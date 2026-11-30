@@ -1187,7 +1187,10 @@
       "stop.bat",
       "docs/试用指引.md",
       "README.md",
-      "docs/changes/2026-11-26-dev-face/tasks.json"
+      "docs/changes/2026-11-26-dev-face/tasks.json",
+      ".gitattributes",
+      "tools/gates/l1.ts",
+      "AGENTS.md"
     ],
     "acceptance": [
       "双击 start.bat：依赖没装先装；首次启动自动建管理员——口令随机生成，只在窗口里显示一次，不进命令行参数、日志和任何文件；起服务（端口自动找空闲的）、窗口里显示页面地址、自动打开浏览器；关窗或 Ctrl+C 之后后端和页面两个进程都没了（端口探针证明）",

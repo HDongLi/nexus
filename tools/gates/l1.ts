@@ -9,9 +9,11 @@ process.exitCode = await runGate("L1", "十秒级：类型检查、单元测试"
   // 30 秒的线每次都超、成了不响的警报（2026-11-30 收口校准，任务书 §6.5 同步改 ≤ 45 秒）。
   { name: "unit", command: "pnpm exec turbo run test", budgetMs: 45000 },
   // 工具层自己也有测试：闸的重闸互斥用 Node 自带的测试器（2026-11-27），不为工具层再引一个测试框架。
+  // 试用启动器的纯函数也是它（2026-11-30 T-0057）：不接进闸的测试等于没有。
   {
     name: "tools",
-    command: 'node --test "tools/gates/*.test.ts" && pnpm run typecheck:root',
+    command:
+      'node --test "tools/gates/*.test.ts" "tools/trial*.test.ts" && pnpm run typecheck:root',
     budgetMs: 10000,
   },
 ]);
