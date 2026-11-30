@@ -1348,5 +1348,35 @@
       "docs/changes/2026-11-26-dev-face/design-06b-deploy.md",
       "docs/spec/release.md"
     ]
+  },
+  {
+    "id": "T-0059",
+    "title": "第 6 片量测：服务器与发布两个模块的数字——补两份量测文件（servers-perf、deploy-perf），在静机上量出读接口、写接口和三处预算例外（验证连接、预检、发起与回退）的 p50、p95、最大，抄进两张模块卡的「实测」节，并给编排者一段可直接写进任务书 §10.3 的文字。只量不拦：断言只设「不离谱」的宽线，不进合并闸",
+    "domain": "deploy",
+    "depends_on": ["T-0053", "T-0064"],
+    "scope": [
+      "apps/api/src/servers-perf.perf.test.ts",
+      "apps/api/src/servers-perf-*.perf.test.ts",
+      "apps/api/src/deploy-perf.perf.test.ts",
+      "apps/api/src/deploy-perf-*.perf.test.ts",
+      "apps/api/src/testing/*perf*.ts",
+      "modules/servers/module.md",
+      "modules/deploy/module.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "量测文件不进单元与集成套件；pnpm gate:perf 在静机上跑绿，数字成块印出来（报告器是 default）",
+      "服务器模块：读接口（清单、按编号读、设置的读、认领的读）、写接口（登记、改设置、认领的写、移除）、验证连接（连得上；连不上的用时如实记）各有样本数、p50、p95、最大",
+      "发布模块：读接口（绑定清单、发布记录清单、读一条发布、读日志）、写接口（建绑定、改自动发布开关、停用、恢复、移除绑定）、预检（发起与回退两种模式）、发起与回退的整条请求各有数字；这台机器量不了的（第二次切换起的路径、回退模式）逐条写明原因和「待哪里量」",
+      "两张模块卡的「实测」节抄进数字与量测条件（机器、系统、Node 版本、负载、日期）；后台的数字（一轮探测、一条发布在假服务器上的总用时）量了只记",
+      "pnpm gate:l0 绿；单文件不超过 400 行；pnpm --filter @nexus/api test 与 test:integration 的文件列表里没有量测文件"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/charter.md",
+      "docs/changes/2026-11-26-dev-face/design-06a-servers.md",
+      "docs/changes/2026-11-26-dev-face/design-06b-deploy.md",
+      "docs/adr/0007-新建工程的耗时与预算例外.md"
+    ]
   }
 ]
