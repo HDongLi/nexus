@@ -232,8 +232,9 @@ describe("停用与恢复（规格 RL-24）", () => {
       id,
       enabled: true,
     });
-    // 恢复只翻标志：健康要等下一轮探测才有值，这里还是停用时写下的 disabled。
-    expect((await bindingRow(db(), id))?.health).toBe("disabled");
+    // 恢复把健康置回待探测（审查 D-05，2026-12-01：原先只翻标志，到下一轮探测之前那一行还写着「已停用」）。
+    // 这条没发成过、探不到：回到 not_deployed，不停在待探测（发成过的那条是 unknown，见下面一条用例）。
+    expect((await bindingRow(db(), id))?.health).toBe("not_deployed");
     expect(await deployEvents(db(), "deploy.binding.updated", id)).toHaveLength(eventsBefore + 1);
 
     const again = await chief.disable(id);

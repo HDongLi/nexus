@@ -164,11 +164,11 @@ CREATE INDEX deploy_releases_binding_idx ON deploy_releases (binding_id, created
   | `MKDIR_SCRIPT` | `mkdir -p` 一个目录 | 目录 |
   | `FETCH_SCRIPT` | 核对中转包的散列、解到发布目录、确认声明文件在、删中转包 | 发布目录、中转包、期望的散列 |
   | `STEP_SCRIPT` | 进一个目录执行一条命令（构建、列出迁移、执行迁移共用）：`cd -- "$1" && exec sh -c "$2"` | 目录、命令 |
-  | `SWITCH_SCRIPT` | 切换：`ln -s <目标> current.next && mv -T current.next current`——碰「当前」的只有最后那一次改名 | 工程目录、目标 |
+  | `SWITCH_SCRIPT` | 切换：`rm -f current.next`（删残留，2026-12-01 审查 06b 之后加）→ `ln -s <目标> current.next` → `mv -T current.next current`——碰「当前」的只有最后那一次改名 | 工程目录、目标 |
   | `DISCARD_SCRIPT` | 切换之前失败时删掉这次的发布目录 | 发布目录 |
   | `UNIT_SCRIPT` | 把一段文本写进用户级的单元目录（已有一模一样的就不动，回 `unchanged`；不同才换、`daemon-reload`、`enable`，回 `written`） | 单元名、单元全文 |
   | `STATUS_SCRIPT` | 探测一轮：对每个绑定问 `systemctl --user is-active`、`is-enabled`，探健康路径，每行回 `序号、活性、自启、状态码、版本` | 每个绑定一组：单元名、端口、健康路径 |
-  | `PRUNE_SCRIPT` | 收尾：只留「当前」和最新的另一个，其余删掉 | 工程目录 |
+  | `PRUNE_SCRIPT` | 收尾：留「当前」和平台点名的那一个发布目录，`releases/` 下其余的目录（半成品）和剩下的 `.incoming` 都删（2026-12-01 审查 D-03 之后改：原先是「最新的另一个」）。真 shell 跑的用例在集成 `deploy-real-dirs` | 工程目录、要点名的那个的相对目标（没有上一版是空串） |
 
   `systemctl --user` 的三条命令前面都带 `export XDG_RUNTIME_DIR="/run/user/$(id -u)"`：ssh 的非交互会话里没有这个变量，用户级的 `systemctl` 连不上它自己的总线。重启和等健康是 `RESTART_SCRIPT`、`HEALTH_SCRIPT`，形状同上（「七步」里逐个说）。
 
@@ -222,7 +222,7 @@ runRelease(release, signal):
 | 切换 `switch` | 30 秒 | `SWITCH_SCRIPT(工程目录, releases/<releaseId>)`：新建一个临时链接，再把它**一次改名**成 `current`。碰 `current` 的只有那一次改名，任何时刻它指向的都是一个完整的发布目录 | 不跳 | 「切换没有成，线上没动」——按切换之前处置（改名要么成要么不成） |
 | 重启 `restart` | 120 秒 | 按**这个提交的声明**生成单元全文、算散列；和绑定上的 `unit_digest` 不同才 `UNIT_SCRIPT`（换文件、`daemon-reload`、`enable`），一样不发这条命令（RL-44）；然后 `RESTART_SCRIPT` | 不跳 | 「服务单元写不上」「服务重启没有成」；没有 linger、连不上用户级总线时是「这台服务器上运行平台用的那个账号没有常驻会话（linger），用户级的服务起不来」 |
 | 健康检查 `health` | 60 秒 | `HEALTH_SCRIPT(端口, 健康路径)`：**服务器上一条命令**，每 2 秒探一次 `http://127.0.0.1:<端口><健康路径>`，回 200 就退出并打印第几秒和版本，到 58 秒还不回退出非零（裁决第 3 题） | 不跳 | 「健康检查 60 秒内没有回 200」 |
-| 收尾 `cleanup` | — | `PRUNE_SCRIPT(工程目录)`：只留「当前」和最新的另一个发布目录，其余删掉 | 不跳 | 失败不算发布失败：这一步记失败和原因，状态仍是成功，多余的目录下次发布再清（RL-46） |
+| 收尾 `cleanup` | — | `PRUNE_SCRIPT(工程目录, releases/<上一版的编号>)`：留「当前」和平台点名的那一个——这条绑定最近一条发成的发布，编号在发成的事务**之前**查（不然查到的是这次自己）；其余的发布目录（含被打断那次的半成品）和剩下的中转包都删（2026-12-01 审查 D-03 之后改，原先留「最新的另一个」） | 不跳 | 失败不算发布失败：这一步记失败和原因，状态仍是成功，多余的目录下次发布再清（RL-46） |
 
 - **取码的时限是一条链**：120 秒是这一步的总时限，导出、传、解开各拿「剩余的时间」当 `timeoutMs`。
 - **服务单元长什么样**（`unit.ts`，纯函数 `renderUnit({ appRoot, projectId, declaration })`，单元测试钉住全文）：
@@ -255,6 +255,9 @@ runRelease(release, signal):
 
 两种都落失败的事务（发布记录 `failed`、`finishedAt`、`step`、`reason`、`switched_back`；绑定的 `last_release_id`、`occupied_binding_id` 置空；**`deployed_commit` 不动**）并发 `deploy.release.failed`。已经执行了的迁移不倒退。上一次的发布目录从哪来：这条绑定最近一条 `succeeded` 的发布记录的编号；回退之前先在服务器上确认那个目录还在，不在就不切（切过去等于把线上指到一个空目录），按「没能切回」记。
 
+- **切换命令没有带回退出码 0**（审查 06b 的 D-02，2026-12-01；规格 RL-45 勘误）：切换这一步的命令超时、被拒、回非零时，`failure.ts` 先用只读的 `READLINK_SCRIPT` 问一次「当前」指向哪（连接超时那一档、`recoverySignal`），再定处置。指着这次的发布目录 → 当成已切换（`job.switched = true`），走切换之后那一路（自动回退、切回去之后核对健康）；指着别的、或者还没有链接 → 没切，照切换之前处置；问不出来（连不上、超时）→ **不删这次的发布目录**（「当前」可能正指着它），原因「切换的结果没有确认（<为什么没确认>）：线上可能不可用，需要人上机」。服务器做完改名之后连接才断的那一种，原先被当成没切、删掉了「当前」正指着的目录。
+- **failureKind**（编排者 2026-12-01 补充裁定）：发布记录多一列 `failure_kind`（迁移 0012）、接口上 `Release` 多一个键 `failureKind`，记「这次发布相对线上是怎么收场的」：`untouched`（切换之前失败、线上没动）、`switched_back`、`not_switched_back`、`unconfirmed`（上面「问不出来」的那一种）；成功的、在跑的、老记录是空串。页面按它说那一句，不再从 `step` 和 `switchedBack` 推——「问不出来」那一种 `step` 停在 switch、`switchedBack` 假，推出来是「线上没动」，正好相反。启动对账落到记录上的几种结局也记（下面）。
+
 - **总时限**（RL-50）：发起时约一只 20 分钟的定时器（经 `timers`，登记在登记表里），到点 `abort()` 那条在跑的命令 → 这一步以 `aborted` 结束 → 状态机看到 `aborted` 而 `stopping` 是假，就是「超过了 20 分钟的总时限」的失败，按 RL-45 处置。收场时清掉这只定时器。
 - **一步的留痕和日志行**（RL-47、RL-49）：每步开始一行「<步名>开始」，结束一行「<步名>结束：<结局>，用了 N 秒」；迁移那一步多一行「执行了哪几个迁移」（列出为空时是「没有待执行的迁移」）；健康检查多一行「第几秒通过」。全是平台的句子，命令的原始输出、服务器上的路径一个字不进。原始输出连同发布编号写平台的日志文件（RL-59）：`DATA_DIR/deploy/raw/<工程编号>/<发布编号>.log`，每次发布一个文件；一条发布收场时把同一条绑定的旧文件删到只剩最近 10 次的，模块启动时也清一遍。
 
@@ -271,7 +274,7 @@ runRelease(release, signal):
    | 这次的目录（已切换） | 重做单元那一段（散列不同才写）→ `RESTART_SCRIPT` → `HEALTH_SCRIPT`。健康：发布记录置 `succeeded`、绑定照 RL-46 记账（事件只发 `interrupted`）；不健康：按「失败两种」自动回退 | `succeeded` 或 `failed`，`outcome: recovered`、`rolled_back`（回退后健康）或 `rollback_failed`（回退后仍不健康，`switchedBack` 是假——编排者同日给 `outcome` 加的第五个值） |
    | 连不上 | 什么都不动，原因写明连不上、线上是哪一版没有确认 | `interrupted`，`outcome: unreachable` |
 
-不自动重发。听端口可能被「已切换」那一种拖住（一条至多重启 120 秒加健康 60 秒），在途的发布死在切换之后的本来就只有这几十秒的窗口，值得为「启动时线上是哪一版已经对过账」付这个代价（规格 RL-52 的验收「对账之后才听端口」）。
+不自动重发。**落到记录上的每种处置**（2026-12-01 审查 D-04 与编排者补充裁定）都把死那一刻在走的那一步记成失败、原因「平台重启时这一步没有跑完」、带上结束时刻（记成成功的那条也一样，不然一条已收场的记录里它一直画着「在走」），都给绑定写 `last_release_id`（原先只有失败那两种写，行里那句「上一次发布的结果」到不了「被打断」），都记 `failureKind`：`not_switched` 是 `untouched`、`rolled_back` 是 `switched_back`、`rollback_failed` 是 `not_switched_back`、`unreachable`（含 `prepare` 读不出绑定或档案）是 `unconfirmed`；`recovered` 由发成的事务落账，`failureKind` 是空串。听端口可能被「已切换」那一种拖住（一条至多重启 120 秒加健康 60 秒），在途的发布死在切换之后的本来就只有这几十秒的窗口，值得为「启动时线上是哪一版已经对过账」付这个代价（规格 RL-52 的验收「对账之后才听端口」）。
 
 ## 探测与待发布（规格 RL-28 到 RL-33）
 
@@ -536,3 +539,22 @@ test.skip(!canSymlink, "这台机器建不了符号链接（Windows 开发机没
 
 - **探测的输出次序**（「远端命令的形状」的 `HEALTH_SCRIPT`、`STATUS_SCRIPT`）：探测函数三级回退（curl、wget、bash 的 `/dev/tcp`）一律**正文在前、状态码在最后一行**，读的人取最后一行当状态码、其余当正文。原先注释写「第一行是状态码」，可 curl 的 `-w` 是接在正文后面写的——健康接口一有正文，取到的第一行就是正文。假服务器的健康那一步是演的（不走这段脚本），所以测试里露不出来；现在有集成测试拿真脚本对着本地 HTTP 服务跑（`apps/api/src/deploy-probe.integration.test.ts`）。
 - **远端非零退出是结果**（「发起与七步」各步的原因）：`runRemote` 把执行器的 `remote_failed` 翻译成带退出码和原始报错的结果交回调用方，各步照自己的意思说话（「传过去的包不完整」「待执行的迁移列不出来」「没有 linger」「健康检查 N 秒内没有回 200」「旧版本的目录没有清掉」……）。真实执行器对非零退出一律拒绝（执行器契约），而七步里十几处写的是「看返回的退出码」——在真机上一步都没走到过，原因全是兜底的「没有跑成」；启动对账里「`readlink` 非零＝线上不是这一版」那一条也一样。假服务器是带着退出码返回的，集成测试和端到端验的就是现在这条路，行为不变。
+
+## 第二波审查之后的改动（2026-12-01，T-0062；[审查报告](review-06b-deploy.md)的缺陷一节与移交项）
+
+后端的十条，页面的那一半在 T-0063。上文各节已经就地改过的以正文为准，这里是清单：
+
+| 审查 | 改了什么 | 落点 |
+|---|---|---|
+| D-02 | 切换命令没有带回退出码 0 时先问一次「当前」（`readCurrentTarget`），再分三种处置；问不出来不删这次的目录 | `failure.ts`、`commands.ts`、`sentences.ts`；集成 `deploy-switch-receipt` |
+| 编排者补充裁定 | `failureKind`：迁移 `0012_deploy_releases_failure_kind`、接口上 `Release` 的第十五个键、`settleFailure` 与对账各记各的 | `schema.ts`、`schemas.ts`、`repo-releases.ts`、`failure.ts`、`reconcile.ts`、`service.ts` |
+| D-03 | 收尾留下哪个目录由平台点名（这条绑定最近一条发成的发布），半成品和中转包一并清 | `remote.ts` 的 `PRUNE_SCRIPT`、`steps.ts`；集成 `deploy-real-dirs`（真 shell）、`deploy-steps` |
+| D-04 | 对账把在走的那一步记成没跑完；四种落到记录上的处置都写最近一条发布 | `reconcile.ts`；集成 `deploy-lifecycle` |
+| D-05 | 恢复一条绑定：健康回 `unknown`、清 `health_checked_at`；没发成过的回 `not_deployed` | `repo.ts` 的 `setEnabled`；集成 `deploy-bindings` |
+| D-06 | 自动发布被拦的事件用预检实际读到的提交（`StartResult.rejected.commit`） | `release.ts`、`auto.ts`；集成 `deploy-auto` |
+| D-07 | 记一步失败的平台日志只带脚本名和参数个数，不带远端命令的参数（`loggableError`） | `shared.ts`；单元 `shared.test.ts` |
+| D-10 | 补用例：B01 库里那一道（预检的在途那一问换成恒回没有）、B03 原因的次序、B09 一轮里被停用的不记健康、B11 每台服务器只留 10 次原始输出、B13 并入 D-02 的 (b) | 集成 `deploy-release`、`deploy-preflight`、`deploy-health`、`deploy-pages`、`deploy-switch-receipt` |
+| 观察 | `SWITCH_SCRIPT` 在 `ln` 之前先删残留的 `current.next`；部署声明的命令去掉空白后必须非空（四样命令共用一条） | `remote.ts`、`declaration.ts` |
+| D-11（可选，做了） | 编排文件里的条目 `times` 按内容认「用过几次」；假服务器拆成 `fake-types.ts`（形状）、`fake-effects.ts`（每支脚本做什么）、`fake-server.ts`（执行器、编排），加了结局 `failAfter`（真执行了之后回失败） | `testing/`；集成 `deploy-switch-receipt` |
+
+两处和裁决的字面不完全一样、这里记明：① 原因括号里说的是**为什么没确认**（回读失败的那一句），切换那一步自己为什么失败记在那一步的留痕上；② 「去掉空白后非空」加在四样命令共用的式子上，不只 `start`——构建、迁移的命令只写空白会「什么都没做却算通过」，比 `start` 的更隐蔽。

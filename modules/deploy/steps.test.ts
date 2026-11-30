@@ -16,6 +16,8 @@ import {
   parseHealthOutput,
   parseMigrationList,
   switchedBackReason,
+  switchUnconfirmedReason,
+  unreadableCurrentSentence,
 } from "./sentences.ts";
 import { DEFAULT_TUNING, type DeployTuning } from "./shared.ts";
 import { LIMITS } from "./schemas.ts";
@@ -129,6 +131,27 @@ describe("原因那几句人话（规格 RL-45、RL-49）", () => {
     expect(heavy).toContain(HEAVY_REASON);
     expect(heavy).toContain("需要人上机");
     expect(notSwitchedBackReason("health")).toContain("健康检查没有成");
+  });
+
+  it("切换命令没有带回结果、也问不出「当前」：原因照实说「没有确认」，收尾是最重的话（审查 D-02，2026-12-01）", () => {
+    expect(switchUnconfirmedReason("切换超过了时限")).toBe(
+      "切换的结果没有确认（切换超过了时限）：线上可能不可用，需要人上机",
+    );
+    expect(switchUnconfirmedReason("连不上这台服务器")).toBe(
+      "切换的结果没有确认（连不上这台服务器）：线上可能不可用，需要人上机",
+    );
+    // 回非零那一句是空的（改名要么成要么不成）：不带括号，但「没有确认」和最重的话都在。
+    expect(switchUnconfirmedReason("")).toBe("切换的结果没有确认：线上可能不可用，需要人上机");
+    // 括号里说的是为什么没确认：连不上那一族（含 10 秒没回应）照旧一句，别的错说「回读没有成」——
+    // 不借用 failureSentence 的「切换超过了时限」，那是切换这一步的时限，不是这一条只读命令的。
+    const refused = (kind: "unreachable" | "timed_out"): ExecutorError =>
+      new ExecutorError({ kind, exitCode: null, stderr: "", command: [] });
+    expect(unreadableCurrentSentence(refused("unreachable"))).toBe("连不上这台服务器");
+    expect(unreadableCurrentSentence(refused("timed_out"))).toBe("连不上这台服务器");
+    expect(unreadableCurrentSentence(new Error("别的"))).toBe("回读「当前」没有成");
+    expect(switchUnconfirmedReason(unreadableCurrentSentence(refused("unreachable")))).toBe(
+      "切换的结果没有确认（连不上这台服务器）：线上可能不可用，需要人上机",
+    );
   });
 });
 

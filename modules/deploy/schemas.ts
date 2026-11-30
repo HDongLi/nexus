@@ -19,6 +19,21 @@ const uuidOrEmpty = z.union([uuid, z.literal("")]);
 const commitOrEmpty = z.union([z.literal(""), z.string().regex(COMMIT_PATTERN)]);
 const commit = z.string().regex(COMMIT_PATTERN);
 
+/**
+ * 失败收场的话四种（编排者 2026-12-01 补充裁定，审查 D-02 之后；规格 RL-45 勘误）：这次发布相对线上是怎么收场的。
+ * untouched 线上没动；switched_back 切回了上一版；not_switched_back 切了、没能切回；unconfirmed 切换命令没有带回结果、
+ * 也问不出来。失败的和被打断的记录才有值；成功的、在跑的和这一列之前的老记录是空串——页面按它说那一句，不再从
+ * step 和 switchedBack 推（「问不出来」那一种 step 停在 switch、switchedBack 假，推出来会是「线上没动」，正好相反）。
+ */
+export const failureKindSchema = z.enum([
+  "",
+  "untouched",
+  "switched_back",
+  "not_switched_back",
+  "unconfirmed",
+]);
+export type FailureKind = z.output<typeof failureKindSchema>;
+
 /** 健康七值（规格 RL-29）。 */
 export const healthSchema = z.enum([
   "not_deployed",
@@ -77,7 +92,10 @@ export const bindingSchema = z.strictObject({
   updatedAt: datetime,
 });
 
-/** Release 恰好十四个键；bindingId 在绑定被移除之后是空串。 */
+/**
+ * Release 恰好十五个键；bindingId 在绑定被移除之后是空串。failureKind 是 2026-12-01 加的第十五个（规格 RL-45 勘误）：
+ * 失败收场是哪一种，不是失败的记录和老记录是空串。
+ */
 export const releaseSchema = z.strictObject({
   id: uuid,
   projectId: uuid,
@@ -90,6 +108,7 @@ export const releaseSchema = z.strictObject({
   step: stepNameSchema,
   reason: z.string(),
   switchedBack: z.boolean(),
+  failureKind: failureKindSchema,
   createdById: uuid.nullable(),
   startedAt: datetime,
   finishedAt: datetimeOrEmpty,

@@ -46,7 +46,7 @@ export interface LogPage {
 
 const isoOrEmpty = (value: Date | null): string => (value === null ? "" : value.toISOString());
 
-/** 接口上的一条发布记录（规格的 Release，十四键）。 */
+/** 接口上的一条发布记录（规格的 Release，十五键；failureKind 是 2026-12-01 加的）。 */
 export function toRelease(row: ReleaseRow): ReleaseShape {
   return {
     id: row.id,
@@ -61,6 +61,8 @@ export function toRelease(row: ReleaseRow): ReleaseShape {
     step: row.step as ReleaseShape["step"],
     reason: row.reason,
     switchedBack: row.switchedBack,
+    // 库上的检查约束只许那五个值（空串和四种）。
+    failureKind: row.failureKind as ReleaseShape["failureKind"],
     createdById: row.createdById,
     startedAt: row.startedAt.toISOString(),
     finishedAt: isoOrEmpty(row.finishedAt),

@@ -42,7 +42,8 @@ export async function succeedRelease(
     const settled = await ctx.deps.repo.settle(
       tx,
       release.id,
-      { status: "succeeded", reason: "", switchedBack: false },
+      // 成功的没有「相对线上是怎么收场的」：failureKind 是空串。
+      { status: "succeeded", reason: "", switchedBack: false, failureKind: "" },
       at,
     );
     if (settled === undefined) return;

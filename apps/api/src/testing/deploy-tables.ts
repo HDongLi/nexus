@@ -63,6 +63,8 @@ export interface ReleaseRow {
   step: string;
   reason: string;
   switched_back: boolean;
+  /** 失败收场是哪一种（''、untouched、switched_back、not_switched_back、unconfirmed）。 */
+  failure_kind: string;
   created_by_id: string | null;
   started_at: string;
   finished_at: string | null;
@@ -76,7 +78,7 @@ export interface ReleaseRow {
   pending_migrations: string[] | null;
 }
 
-const RELEASE_COLUMNS = sql`id, project_id, server_id, server_name, binding_id, occupied_binding_id, commit, trigger, status, step, reason, switched_back, created_by_id, started_at, finished_at, steps, pending_migrations`;
+const RELEASE_COLUMNS = sql`id, project_id, server_id, server_name, binding_id, occupied_binding_id, commit, trigger, status, step, reason, switched_back, failure_kind, created_by_id, started_at, finished_at, steps, pending_migrations`;
 
 export async function releaseRow(db: Db, id: string): Promise<ReleaseRow | undefined> {
   const rows = await db.execute(

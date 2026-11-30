@@ -1,3 +1,4 @@
+import { createDeployRepo, type DeployRepo } from "@nexus/deploy";
 import type { DatabaseHandle, Db } from "@nexus/db";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -239,7 +240,69 @@ describe("同时只跑一个（规格 RL-37）", () => {
     expect((await alice.release(secondBinding)).status).toBe(202);
     await stage.settled();
   }, 30_000);
+
+  it("库里那一道（审查 D-10 的 B01）：预检的「在途」那一问换成恒回没有，第二次发起走到落库——同工程另一台、同台另一工程都撞上部分唯一索引，照样 409 deploy_release_in_flight、什么都不落", async () => {
+    const local = await stageDeploy(db(), {
+      repo: noPreflightMutexRepo(),
+      dataDir: join(stage.dataDir, "db-mutex"),
+      projectsRoot: stage.projectsRoot,
+    });
+    try {
+      const { alice, chief } = local;
+      const first = await ready(local, "dbmutex", declaration({ build: BUILD }));
+      const secondServer = await chief.server(fresh("dbmutex-srv-2"), {
+        connection: ownHost("dbmutex-2"),
+      });
+      const secondBinding = bindingIdOf(await chief.bind(first.projectId, secondServer));
+      const otherProject = await alice.newProject(fresh("dbmutex-proj-2"));
+      await local.pushFiles(otherProject, { "nexus.deploy.json": declaration() });
+      const sameServerBinding = bindingIdOf(await chief.bind(otherProject, first.serverId));
+
+      const at = mark(local);
+      local.fake.script.push({
+        host: first.host.host,
+        step: "step",
+        commandIncludes: BUILD,
+        outcome: "hang",
+      });
+      try {
+        expect((await alice.release(first.bindingId)).status).toBe(202);
+        await waitFor("构建那一条命令", () => sawCommand(local, BUILD, at));
+        const before = await releaseCount(db());
+        // 预检放行了（它那一问被换成恒回没有）：拦住的是 INSERT 撞上的两条部分唯一索引。
+        for (const id of [secondBinding, sameServerBinding]) {
+          const reply = await alice.release(id);
+          expect(reply.status).toBe(409);
+          expect(reply.error?.code).toBe("deploy_release_in_flight");
+        }
+        expect(await releaseCount(db())).toBe(before);
+      } finally {
+        local.fake.script.pop();
+      }
+      local.fake.releaseHanging();
+      await local.settled();
+      // 在途收场之后库里没有在跑的行：又能发。
+      expect((await alice.release(secondBinding)).status).toBe(202);
+      await local.settled();
+    } finally {
+      await local.stop();
+    }
+  }, 60_000);
 });
+
+/** 预检那一问「有没有在途的」换成恒回没有的仓储（其余照真）：逼发起走到落库那一段，验库里那一道。 */
+function noPreflightMutexRepo(): DeployRepo {
+  const real = createDeployRepo();
+  return new Proxy(real, {
+    get(target, property: keyof DeployRepo) {
+      if (property === "hasRunning") return async () => false;
+      const value = target[property];
+      return typeof value === "function"
+        ? (...args: unknown[]) => (value as (...inner: unknown[]) => unknown).apply(target, args)
+        : value;
+    },
+  }) as DeployRepo;
+}
 
 describe("在途的发布进行时的改动（规格 RL-24、RL-57）", () => {
   it("停在构建时停用这条绑定：发布照常跑到成功、发成的提交更新，健康停在 disabled；改开关照常；移除 409；恢复后下一轮探测健康有值", async () => {
@@ -278,7 +341,8 @@ describe("在途的发布进行时的改动（规格 RL-24、RL-57）", () => {
     });
 
     expect((await chief.enable(bindingId)).status).toBe(200);
-    expect((await bindingRow(db(), bindingId))?.health).toBe("disabled");
+    // 恢复之后健康先回到待探测（审查 D-05，2026-12-01），不再写着「已停用」；下一轮探测才有值。
+    expect((await bindingRow(db(), bindingId))?.health).toBe("unknown");
     await stage.advance(60_000);
     expect(await bindingRow(db(), bindingId)).toMatchObject({
       enabled: true,

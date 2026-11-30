@@ -50,7 +50,8 @@ function unquotedParams(script: string): string[] {
 /** 一条命令（或一个写动作）只许出现在哪几支里。 */
 const WRITE_OPERATIONS: ReadonlyArray<readonly [string, readonly ScriptName[]]> = [
   ["rm -rf", ["discard", "prune"]],
-  ["rm ", ["fetch", "discard", "prune"]],
+  // 切换那支 2026-12-01 多一句 rm -f（删残留的 current.next，审查 06b 的观察）。
+  ["rm ", ["fetch", "discard", "prune", "switch"]],
   ["mkdir", ["mkdir", "fetch", "unit"]],
   ["ln ", ["switch"]],
   ["mv ", ["switch", "unit"]],
@@ -111,9 +112,14 @@ describe("十一支脚本常量", () => {
     }
   });
 
-  it("碰「当前」的只有切换那一步的最后一次改名：ln 建的是 current.next，mv -T 一次改名", () => {
+  it("碰「当前」的只有切换那一步的最后一次改名：先删残留的 current.next（审查 06b 的观察，2026-12-01），ln 建的是 current.next，mv -T 一次改名", () => {
     expect(SWITCH_SCRIPT).toBe(
-      'set -e\nln -s -- "$2" "$1/current.next"\nmv -T -- "$1/current.next" "$1/current"',
+      'set -e\nrm -f -- "$1/current.next"\nln -s -- "$2" "$1/current.next"\nmv -T -- "$1/current.next" "$1/current"',
+    );
+    // 删残留排在建链接之前；删的和建的都是 current.next，碰不到 current 这个名字本身。
+    const lines = SWITCH_SCRIPT.split("\n");
+    expect(lines.findIndex((line) => line.startsWith("rm -f --"))).toBeLessThan(
+      lines.findIndex((line) => line.startsWith("ln -s --")),
     );
     // 落在 current 这个名字本身上的操作数，切换那支里只有 mv 的目标这一处（ln 建的是 current.next）。
     const onCurrent = SWITCH_SCRIPT.split("\n").filter((line) => line.includes('"$1/current"'));
@@ -132,6 +138,18 @@ describe("十一支脚本常量", () => {
     expect(PRUNE_SCRIPT).toContain('rm -rf -- "$d"');
     expect(FETCH_SCRIPT).toContain('rm -f -- "$2"');
     expect(FETCH_SCRIPT).not.toContain("rm -r");
+  });
+
+  it("收尾留的是「当前」和平台点名的那一个（审查 D-03，2026-12-01）：两个参数，不再按修改时间挑最新的另一个；只删目录和 .incoming", () => {
+    // 点名的那一个按相对目标给（releases/<编号>），和「当前」读到的是同一种写法，比之前都取 basename。
+    expect(PRUNE_SCRIPT).toContain('current=$(readlink -- "$1/current") || current=');
+    expect(PRUNE_SCRIPT).toContain('previous=$(basename -- "$2")');
+    expect(PRUNE_SCRIPT).toContain('keep=" $current $previous "');
+    // 原先那句「按修改时间取最新的另一个」不在了——半成品可能比上一次发成的那一版新。
+    expect(PRUNE_SCRIPT).not.toContain("ls -1t");
+    // 不是目录的只删 .incoming（剩下的中转包）；别的文件不是平台放的，不动。
+    expect(PRUNE_SCRIPT).toContain('case "$d" in *.incoming) ;; *) continue ;; esac');
+    // 真跑的样子在 apps/api 的 deploy-real-dirs 集成测试里。
   });
 
   it("取码：先核对散列再解开、确认声明在、才删中转包", () => {

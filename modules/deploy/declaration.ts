@@ -26,11 +26,15 @@ const CONTROL = /\p{Cc}|\u{2028}|\u{2029}/u;
 const WHITESPACE = /\s/u;
 
 const COMMAND_RULE = "1 到 2000 个字符的单行命令，不含控制字符";
+const COMMAND_BLANK_RULE = "去掉首尾空白后不能是空的";
 const command = z
   .string()
   .min(1)
   .max(COMMAND_MAX)
-  .refine((value: string) => !CONTROL.test(value), COMMAND_RULE);
+  .refine((value: string) => !CONTROL.test(value), COMMAND_RULE)
+  // 只写空白的命令原先收得下（审查 06b 的观察，2026-12-01）：服务单元的 ExecStart 就是空的，发布败在重启那一步，
+  // 原因句里看不出是声明写错；构建、迁移的命令只写空白也一样——跑了什么都没做却算通过。四样命令共用这一条。
+  .refine((value: string) => value.trim() !== "", COMMAND_BLANK_RULE);
 const port = z.number().int().min(1).max(65535);
 const HEALTH_PATH_RULE = "以 / 开头，只许可见的 ASCII，不含空白和 #，至多 512 个字符";
 const healthPath = z

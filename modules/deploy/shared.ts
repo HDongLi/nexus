@@ -2,12 +2,13 @@ import type { CurrentUser } from "@nexus/contracts";
 import type { Db, Tx } from "@nexus/db";
 import type { EventLog, EventRecord } from "@nexus/event-log";
 import type { GitRunner } from "@nexus/projects";
-import type { Executor, ServersService } from "@nexus/servers";
+import { ExecutorError, type Executor, type ServersService } from "@nexus/servers";
 import { createRealTimers, type Timers } from "@nexus/timers";
 import { appendFile, mkdir, readdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import type { ZodType } from "zod";
 import { STEPS, type StepName, payloadSchemas } from "./events.ts";
+import { scriptOf } from "./remote.ts";
 import { createDeployRepo, type DeployRepo } from "./repo.ts";
 import { LIMITS } from "./schemas.ts";
 
@@ -132,7 +133,10 @@ export interface DeployContext {
     payload: unknown,
     traceId: string | undefined,
   ): Promise<EventRecord>;
-  /** 一步失败了：底层原因连同请求号或发布编号写进日志（规格 RL-06）。 */
+  /**
+   * 一步失败了：底层原因连同请求号或发布编号写进日志（规格 RL-06）。执行器的错不带远端命令的参数，
+   * 只带脚本名和参数个数（审查 D-07 之后，见 loggableError）。
+   */
   report(
     step: string,
     ids: { requestId?: string | undefined; releaseId?: string | undefined },
@@ -195,7 +199,7 @@ export function createDeployContext(deps: ResolvedDeployDeps): DeployContext {
       );
     },
     report(step, ids, err) {
-      deps.log.error({ ...ids, step, err }, "发布的这一步没有成");
+      deps.log.error({ ...ids, step, err: loggableError(err) }, "发布的这一步没有成");
     },
     async record({ releaseId, projectId }, output, failed) {
       const info = {
@@ -210,6 +214,26 @@ export function createDeployContext(deps: ResolvedDeployDeps): DeployContext {
       const entry = `[${deps.now().toISOString()}] exit=${String(output.exitCode)} failed=${String(failed)}\n--- stdout ---\n${output.stdout}\n--- stderr ---\n${output.stderr}\n`;
       await appendRaw(deps.dataDir, projectId, releaseId, entry);
     },
+  };
+}
+
+/**
+ * 写进平台日志的报错（审查 D-07，2026-12-01）：执行器的错不带 command——那是远端命令的全部参数（服务器上的发布目录、
+ * 声明里的构建命令），模块卡「不做什么」的末条不许它进任何日志行；这一栏换成是哪一支脚本（scriptOf）和几个参数。
+ * kind、退出码、原始报错、那一句 message 照记（规格 RL-06：原始输出只进平台日志）。别的错原样交出去——
+ * git 的报错只有这一处记（deploy-steps 有用例钉着它带着发布编号进日志）。
+ */
+export function loggableError(err: unknown): unknown {
+  if (!(err instanceof ExecutorError)) return err;
+  const script = scriptOf(err.command);
+  // 本模块的命令是 [sh 或 bash, -c, 脚本, nexus-deploy, 参数…]：前四个不算参数。
+  return {
+    kind: err.kind,
+    exitCode: err.exitCode,
+    stderr: err.stderr,
+    message: err.message,
+    ...(script === undefined ? {} : { script }),
+    args: script === undefined ? err.command.length : err.command.length - 4,
   };
 }
 

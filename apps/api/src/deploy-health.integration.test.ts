@@ -3,10 +3,16 @@ import type { DatabaseHandle, Db } from "@nexus/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { DeployStage } from "./testing/deploy-stage.ts";
 import { APP_ROOT, SERVERS, stageDeploy } from "./testing/deploy-stage.ts";
-import { bindingRow, releaseIdOf, releaseRow, type BindingRow } from "./testing/deploy-tables.ts";
+import {
+  bindingRow,
+  callsOf,
+  releaseIdOf,
+  releaseRow,
+  type BindingRow,
+} from "./testing/deploy-tables.ts";
 import { ready } from "./testing/deploy-flow.ts";
 import { createTestDatabase } from "./testing/kit.ts";
-import { serverRow } from "./testing/servers-stage.ts";
+import { serverRow, waitFor } from "./testing/servers-stage.ts";
 
 /**
  * 健康的七种取值和运行的版本（规格 RL-29、RL-31）：七种各造一个；探测顺带验活（规格 RL-28）。
@@ -141,6 +147,63 @@ describe("健康的七种取值，按规格的次序判（规格 RL-29）", () =
     ]);
     expect(blank.row?.health).toBe("unknown");
   }, 30_000);
+
+  it("一轮里被停用的绑定不记健康（审查 D-10 的 B09）：状态命令挂着的那一阵停用它，放行之后健康停在 disabled、探测时刻不动", async () => {
+    const { chief } = stage;
+    const { bindingId } = await probeOnce("health-disarmed");
+    expect((await bindingRow(db(), bindingId))?.health).toBe("healthy");
+    const checkedAt = (await bindingRow(db(), bindingId))?.health_checked_at;
+    const entry = { step: "status" as const, outcome: "hang" as const };
+    stage.fake.script.push(entry);
+    let round: Promise<void> | undefined;
+    try {
+      const seen = callsOf(stage.fake, "status").length;
+      round = stage.app.deploy.prober.runRound();
+      await waitFor("状态命令", () => callsOf(stage.fake, "status").length > seen);
+      // 停进闸里是在记下这条命令之后的几个微任务：让出一点真时间再动。
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      // 命令已经发出、结论还没落库：这一阵里它被停用，手里的结论就不再是它的。
+      expect((await chief.disable(bindingId)).status).toBe(200);
+    } finally {
+      // 先撤编排再放行：一轮里服务器是逐台问的，不然后面几台的状态命令又挂住、这一轮收不了场。
+      const index = stage.fake.script.indexOf(entry);
+      if (index >= 0) stage.fake.script.splice(index, 1);
+      stage.fake.releaseHanging();
+      await round;
+    }
+    expect(await bindingRow(db(), bindingId)).toMatchObject({
+      enabled: false,
+      health: "disabled",
+      health_checked_at: checkedAt,
+    });
+  }, 30_000);
+
+  it("恢复之后健康回待探测（审查 D-05）：unknown、上次探测的时刻清掉，回应里也是；下一轮探测才有值", async () => {
+    const { chief } = stage;
+    // 发一次：发成之后拨一轮，健康是 healthy、有探测时刻。
+    const { bindingId } = await probeOnce("health-reprobe");
+    expect((await bindingRow(db(), bindingId))?.health).toBe("healthy");
+    expect((await chief.disable(bindingId)).status).toBe(200);
+    const enabled = await chief.enable(bindingId);
+    expect(enabled.status).toBe(200);
+    expect((enabled.body as { binding: Record<string, unknown> }).binding).toMatchObject({
+      id: bindingId,
+      enabled: true,
+      health: "unknown",
+      healthCheckedAt: "",
+    });
+    expect(await bindingRow(db(), bindingId)).toMatchObject({
+      enabled: true,
+      health: "unknown",
+      health_checked_at: null,
+    });
+    // 下一轮探测给值。
+    await stage.advance(60_000);
+    expect(await bindingRow(db(), bindingId)).toMatchObject({
+      health: "healthy",
+      health_checked_at: expect.any(String),
+    });
+  }, 60_000);
 });
 
 describe("运行的版本（规格 RL-31）", () => {

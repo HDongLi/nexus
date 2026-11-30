@@ -18,7 +18,7 @@ import { buildOpenApiDocument } from "./contract.ts";
 
 /**
  * 发布模块的契约测试，形状那一半（规格「路由与总则」的几样形状、RL-02；设计 06b「契约」）：
- * Binding 十六个键、Release 十四个键、ReleaseDetail 加七步、Preflight 七个键、请求体都是严格对象。
+ * Binding 十六个键、Release 十五个键、ReleaseDetail 加七步、Preflight 七个键、请求体都是严格对象。
  * 路由那一半在 deploy-contract.test.ts。
  */
 
@@ -122,11 +122,13 @@ describe("Binding 恰好十六个键", () => {
   });
 });
 
-describe("Release 十四个键、ReleaseDetail 加七步", () => {
+describe("Release 十五个键、ReleaseDetail 加七步", () => {
   const KEYS = [
     "bindingId",
     "commit",
     "createdById",
+    // 2026-12-01 加的第十五个（规格 RL-45 勘误）：失败收场是哪一种，不是失败的记录和老记录是空串。
+    "failureKind",
     "finishedAt",
     "id",
     "projectId",
@@ -140,7 +142,7 @@ describe("Release 十四个键、ReleaseDetail 加七步", () => {
     "trigger",
   ];
 
-  it("发起、回退、清单的每一项回的是同一个 Release：严格对象、十四个键全必填；createdById 是编号或 null", () => {
+  it("发起、回退、清单的每一项回的是同一个 Release：严格对象、十五个键全必填；createdById 是编号或 null", () => {
     const shapes: Array<[string, Schema]> = [
       ["发起", strict(`${MEMBER}/releases`, "post", "202", "release")],
       ["回退", strict(`${MEMBER}/rollback`, "post", "202", "release")],
@@ -176,6 +178,14 @@ describe("Release 十四个键、ReleaseDetail 加七步", () => {
       emptyOr(`${label} bindingId`, field(release, "bindingId"), (member) =>
         expect(member).toMatchObject(UUID),
       );
+      // 失败收场的四种加空串（次序照规格 RL-45 的勘误），是一个枚举，不用 null。
+      expect(field(release, "failureKind").enum, label).toEqual([
+        "",
+        "untouched",
+        "switched_back",
+        "not_switched_back",
+        "unconfirmed",
+      ]);
     }
   });
 

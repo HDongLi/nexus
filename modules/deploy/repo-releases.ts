@@ -2,7 +2,7 @@ import type { Executor, Tx } from "@nexus/db";
 import { and, desc, eq, sql, type SQL } from "drizzle-orm";
 import { STEPS, type StepName } from "./events.ts";
 import { deployBindings, deployReleases, type StoredStep } from "./schema.ts";
-import type { ReleaseStatus, Trigger } from "./schemas.ts";
+import type { FailureKind, ReleaseStatus, Trigger } from "./schemas.ts";
 
 /**
  * 仓储里发布记录的那一半（和 repo.ts 合起来才是本模块唯一写 SQL 的地方，铁律 4；拆开是为了每个文件不超 400 行）。
@@ -78,11 +78,19 @@ export interface ReleaseRepo {
     reason: string,
     at: Date,
   ): Promise<void>;
-  /** 收场：状态、完成时刻、原因，占用绑定的位一并放开。只在还在跑时写。 */
+  /**
+   * 收场：状态、完成时刻、原因、相对线上是怎么收场的（failureKind，成功的给空串），占用绑定的位一并放开。
+   * 只在还在跑时写。
+   */
   settle(
     tx: Tx,
     releaseId: string,
-    patch: { status: SettleStatus; reason: string; switchedBack: boolean },
+    patch: {
+      status: SettleStatus;
+      reason: string;
+      switchedBack: boolean;
+      failureKind: FailureKind;
+    },
     at: Date,
   ): Promise<ReleaseRow | undefined>;
   /** 原始输出的日志文件留哪几次发布（规格 RL-59）：一个工程里每台服务器各自最近的 limit 次发布。 */
@@ -129,10 +137,10 @@ export function releaseQueries(): ReleaseRepo {
       // 只让它回编号：裸 SQL 回来的列名是下划线形，不过 drizzle 的改名；行再按编号读一遍，调用方拿到的才是正常的记录
       // （2026-11-30 实弹：returning * 回来的 startedAt 是 undefined）。
       const result = await tx.execute(sql`
-        insert into ${deployReleases} ("id", "project_id", "server_id", "server_name", "binding_id", "occupied_binding_id", "commit", "trigger", "status", "step", "reason", "switched_back", "created_by_id", "started_at", "finished_at", "steps", "pending_migrations")
+        insert into ${deployReleases} ("id", "project_id", "server_id", "server_name", "binding_id", "occupied_binding_id", "commit", "trigger", "status", "step", "reason", "switched_back", "failure_kind", "created_by_id", "started_at", "finished_at", "steps", "pending_migrations")
         select ${row.id}::uuid, ${row.projectId}::uuid, ${row.serverId}::uuid, ${row.serverName}::text,
                ${row.bindingId}::uuid, ${row.bindingId}::uuid, ${row.commit}::text, ${row.trigger}::text,
-               'running', 'fetch', '', false, ${row.createdById}::uuid, ${row.startedAt}::timestamptz, null,
+               'running', 'fetch', '', false, '', ${row.createdById}::uuid, ${row.startedAt}::timestamptz, null,
                ${JSON.stringify(row.steps)}::jsonb,
                ${row.pendingMigrations === null ? null : JSON.stringify(row.pendingMigrations)}::jsonb
         where exists (select 1 from ${deployBindings} where ${deployBindings.id} = ${row.bindingId}::uuid and ${deployBindings.enabled})
@@ -249,6 +257,7 @@ export function releaseQueries(): ReleaseRepo {
           status: patch.status,
           reason: patch.reason,
           switchedBack: patch.switchedBack,
+          failureKind: patch.failureKind,
           finishedAt: at,
           occupiedBindingId: null,
         })

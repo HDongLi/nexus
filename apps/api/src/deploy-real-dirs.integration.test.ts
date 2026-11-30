@@ -1,6 +1,7 @@
-import { createFakeFiles, listDir, localOf } from "@nexus/deploy";
+import { createFakeFiles, listDir, localOf, SCRIPTS } from "@nexus/deploy";
 import type { DatabaseHandle, Db } from "@nexus/db";
-import { readlink, readdir, readFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { mkdir, readlink, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { APP_ROOT, declaration, type DeployStage, stageDeploy } from "./testing/deploy-stage.ts";
@@ -13,6 +14,7 @@ import { waitFor } from "./testing/servers-stage.ts";
 /**
  * 落真目录（规格 RL-40、RL-41、RL-43；设计 06b「执行器往下加的三样」第 3 样）：这台机器有 tar 和 sh、建得了符号链接才跑。
  * 判的是能力，不是平台（设计 06b「端到端」末尾）：Windows 开发机建得了链接但改名盖不住已有的链接，那条跳过；Linux 的持续集成上跑。
+ * 收尾脚本另有一组拿真 sh 跑的（审查 D-03，2026-12-01）：假服务器的收尾是照脚本的意思演的，脚本本身要真跑过才算数。
  */
 
 let database: DatabaseHandle;
@@ -133,5 +135,88 @@ describe.skipIf(!realDirs)(
       },
       60_000,
     );
+  },
+);
+
+describe.skipIf(!(capability.hasShell && capability.canSymlink))(
+  "收尾脚本拿真 sh 跑（规格 RL-46；审查 D-03：留「当前」和平台点名的那一个；这台机器有 sh、建得了符号链接才跑）",
+  () => {
+    /** 一律给正斜杠：Windows 的临时目录路径交给 sh 也要它认得。现场在 beforeAll 之后才有，所以用到时再算。 */
+    const paths = (): { projectDir: string; releasesDir: string } => {
+      const projectDir = posix(join(stage.dataDir, "prune-script", "app"));
+      return { projectDir, releasesDir: `${projectDir}/releases` };
+    };
+    const posix = (path: string): string => path.split("\\").join("/");
+
+    /** 服务器上的样子：r1、r2、r3（当前）、r4（被打断那次的半成品），一个剩下的中转包，一个不是平台放的文件。 */
+    async function arrange(): Promise<{ projectDir: string; releasesDir: string }> {
+      const { projectDir, releasesDir } = paths();
+      await rm(projectDir, { recursive: true, force: true });
+      for (const name of ["r1", "r2", "r3", "r4"]) {
+        await mkdir(`${releasesDir}/${name}`, { recursive: true });
+        await writeFile(`${releasesDir}/${name}/f`, name, "utf8");
+      }
+      await writeFile(`${releasesDir}/r5.incoming`, "tar", "utf8");
+      await writeFile(`${releasesDir}/notes.txt`, "not from the platform", "utf8");
+      await symlink("releases/r3", `${projectDir}/current`, "dir");
+      return { projectDir, releasesDir };
+    }
+
+    function prune(projectDir: string, previous: string): Promise<{ code: number; out: string }> {
+      return new Promise((resolve, reject) => {
+        execFile(
+          "sh",
+          ["-c", SCRIPTS.prune, "nexus-deploy", projectDir, previous],
+          { timeout: 20_000, windowsHide: true, encoding: "utf8" },
+          (error, stdout) => {
+            // 起不来、超时都算没跑成；远端的退出码原样带回。
+            if (error && typeof error.code !== "number") {
+              reject(error);
+              return;
+            }
+            resolve({ code: error ? (error.code as number) : 0, out: stdout });
+          },
+        );
+      });
+    }
+
+    it("点名 r2 → 剩 r3（当前）、r2；半成品 r4、最早的 r1、剩下的中转包都删；不是平台放的文件不动", async () => {
+      const { projectDir, releasesDir } = await arrange();
+      const ran = await prune(projectDir, "releases/r2");
+      expect(ran.code).toBe(0);
+      expect((await readdir(releasesDir)).sort()).toEqual(["notes.txt", "r2", "r3"]);
+      expect(ran.out.trim().split("\n").sort()).toEqual([
+        "removed r1",
+        "removed r4",
+        "removed r5.incoming",
+      ]);
+      expect(await readFile(`${releasesDir}/r2/f`, "utf8")).toBe("r2");
+      expect(await readFile(`${releasesDir}/r3/f`, "utf8")).toBe("r3");
+      // 「当前」没被碰。
+      expect(posix(await readlink(`${projectDir}/current`))).toBe("releases/r3");
+    }, 30_000);
+
+    it("点名空串（没有上一版）→ 只剩 r3（当前）", async () => {
+      const { projectDir, releasesDir } = await arrange();
+      const ran = await prune(projectDir, "");
+      expect(ran.code).toBe(0);
+      expect((await readdir(releasesDir)).sort()).toEqual(["notes.txt", "r3"]);
+      expect(ran.out.trim().split("\n").sort()).toEqual([
+        "removed r1",
+        "removed r2",
+        "removed r4",
+        "removed r5.incoming",
+      ]);
+    }, 30_000);
+
+    it("点名的就是「当前」那一版：只留它一个；releases/ 空着也不报错", async () => {
+      const { projectDir, releasesDir } = await arrange();
+      expect((await prune(projectDir, "releases/r3")).code).toBe(0);
+      expect((await readdir(releasesDir)).sort()).toEqual(["notes.txt", "r3"]);
+      await rm(releasesDir, { recursive: true, force: true });
+      await mkdir(releasesDir, { recursive: true });
+      expect((await prune(projectDir, "releases/r2")).code).toBe(0);
+      expect(await readdir(releasesDir)).toEqual([]);
+    }, 30_000);
   },
 );

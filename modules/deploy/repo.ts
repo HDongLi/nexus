@@ -51,7 +51,11 @@ export interface BindingRepo {
   ): Promise<BindingRow[]>;
   /** 自动发布开关真变了才写（规格 RL-25）。 */
   setAutoRelease(tx: Tx, id: string, value: boolean, at: Date): Promise<boolean>;
-  /** 停用顺手把健康置 disabled、连续不健康的轮数清零；恢复只翻标志，健康等下一轮探测（规格 RL-24）。 */
+  /**
+   * 停用顺手把健康置 disabled、连续不健康的轮数清零、自报的版本清空；恢复把健康置回待探测（unknown）、清掉上次探测的时刻，
+   * 下一轮探测再给值（规格 RL-24；审查 D-05 之后，2026-12-01——原先恢复只翻标志，到下一轮之前那一行还写着「已停用」，
+   * 发布按钮却已经能点）。没发成过的绑定探不到，恢复时回到 not_deployed（规格 RL-29 的次序：没发成过排在连不上之前）。
+   */
   setEnabled(tx: Tx, id: string, enabled: boolean, at: Date): Promise<boolean>;
   /** 直接删。有在途发布的绑定被 occupied_binding_id 的引用约束拒绝（抛错）。回 false 是本来就不在。 */
   deleteBinding(tx: Tx, id: string): Promise<boolean>;
@@ -153,7 +157,7 @@ const bindingQueries = (): BindingRepo => ({
   },
   async setEnabled(tx, id, enabled, at) {
     const rows = await tx.execute(
-      sql`update ${deployBindings} set enabled = ${enabled}, updated_at = ${at}, health = case when ${enabled} then health else 'disabled' end, unhealthy_rounds = case when ${enabled} then unhealthy_rounds else 0 end, running_version = case when ${enabled} then running_version else '' end where ${deployBindings.id} = ${id} and ${deployBindings.enabled} is distinct from ${enabled} returning id`,
+      sql`update ${deployBindings} set enabled = ${enabled}, updated_at = ${at}, health = case when not ${enabled} then 'disabled' when ${deployBindings.deployedCommit} = '' then 'not_deployed' else 'unknown' end, health_checked_at = case when ${enabled} then null else ${deployBindings.healthCheckedAt} end, unhealthy_rounds = case when ${enabled} then unhealthy_rounds else 0 end, running_version = case when ${enabled} then running_version else '' end where ${deployBindings.id} = ${id} and ${deployBindings.enabled} is distinct from ${enabled} returning id`,
     );
     return (rows.rows as unknown[]).length > 0;
   },

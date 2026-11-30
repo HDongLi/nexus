@@ -82,8 +82,13 @@ rm -f -- "$2"`;
 /** 进一个目录执行一条命令（构建、列出迁移、执行迁移共用）。参数：目录、命令。命令是数据，经 "$2" 交给 sh -c。 */
 export const STEP_SCRIPT = String.raw`cd -- "$1" && exec sh -c "$2"`;
 
-/** 切换：新建一个临时链接，再把它一次改名成 current。碰「当前」的只有最后那一次改名。参数：工程目录、相对目标。 */
+/**
+ * 切换：新建一个临时链接，再把它一次改名成 current。碰「当前」的只有最后那一次改名。参数：工程目录、相对目标。
+ * ln 之前先删掉残留的 current.next（审查 06b 的观察，2026-12-01）：平台死在 ln 和 mv 两步之间会留下它，
+ * 而 POSIX 上 ln -s 目标已存在就拒绝——不删的话这一台以后每一次切换都失败，回退也失败，直到有人上机删掉它。
+ */
 export const SWITCH_SCRIPT = String.raw`set -e
+rm -f -- "$1/current.next"
 ln -s -- "$2" "$1/current.next"
 mv -T -- "$1/current.next" "$1/current"`;
 
@@ -185,20 +190,23 @@ while :; do
   sleep 2
 done`;
 
-/** 收尾：只留「当前」和最新的另一个发布目录，其余删掉；每删一个回一行 removed。参数：工程目录。 */
+/**
+ * 收尾：留「当前」和平台点名的那一个发布目录，releases/ 下其余的都删掉（半成品、剩下的中转包）；每删一个回一行 removed。
+ * 参数：工程目录、要点名的那一个的相对目标（`releases/<编号>`；没有上一版就给空串）。
+ * 原先留的是「按修改时间最新的另一个」——被打断那次留下的半成品可能比上一次发成的那一版新，于是真正的上一版被删掉，
+ * 之后回退说「上一版的目录不在了」（审查 D-03，2026-12-01 改成由平台点名：这条绑定最近一条发成的发布）。
+ * 只删目录和 .incoming：别的文件不是平台放的，不动。
+ */
 export const PRUNE_SCRIPT = String.raw`set -e
 cd -- "$1/releases"
 current=$(readlink -- "$1/current") || current=
 current=$(basename -- "$current")
-keep=" $current "
-for d in $(ls -1t -- . 2>/dev/null); do
-  [ "$d" = "$current" ] && continue
-  [ -d "$d" ] || continue
-  keep="$keep$d "
-  break
-done
+previous=$(basename -- "$2")
+keep=" $current $previous "
 for d in *; do
-  [ -d "$d" ] || continue
+  if [ ! -d "$d" ]; then
+    case "$d" in *.incoming) ;; *) continue ;; esac
+  fi
   case "$keep" in *" $d "*) continue ;; esac
   rm -rf -- "$d"
   echo "removed $d"

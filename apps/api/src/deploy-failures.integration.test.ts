@@ -12,11 +12,12 @@ import {
 import {
   BUILD,
   mark,
-  type Ready,
   ready,
+  releaseAgain,
   sawCommand,
   scriptsSince,
   since,
+  withPrevious,
 } from "./testing/deploy-flow.ts";
 import { createTestDatabase } from "./testing/kit.ts";
 import { waitFor } from "./testing/servers-stage.ts";
@@ -24,6 +25,7 @@ import { waitFor } from "./testing/servers-stage.ts";
 /**
  * 失败之后怎么回退、每一步的时限（规格 RL-45、RL-50）：切换之后失败、线上有上一版的自动切回；第一次发布、
  * 切回后仍不健康、上一版的目录不在了都是「没能切回」的最重的话。远端是仓里的假服务器，时限靠注入的时钟拨表。
+ * 切换命令自己没有带回退出码 0 的三种处置（审查 D-02）在 deploy-switch-receipt。
  */
 
 const HEAVY = "线上可能不可用，需要人上机";
@@ -43,31 +45,8 @@ afterAll(async () => {
   await database.close();
 });
 
-/** 发成过一版的绑定：再发时线上有上一版可切。 */
-async function withPrevious(
-  app: DeployStage,
-  prefix: string,
-): Promise<Ready & { firstRelease: string }> {
-  const first = await ready(app, prefix);
-  const firstRelease = releaseIdOf(await app.alice.release(first.bindingId));
-  await app.settled();
-  return { ...first, firstRelease };
-}
-
-/** 再给默认分支加一个提交并发一次（编排由调用方先推好），回这次发布的编号。 */
-async function releaseAgain(
-  app: DeployStage,
-  projectId: string,
-  bindingId: string,
-): Promise<string> {
-  await app.pushFiles(projectId, { "README.md": "# 再发一次\n" });
-  const id = releaseIdOf(await app.alice.release(bindingId));
-  await app.settled();
-  return id;
-}
-
 describe("切换之后失败（规格 RL-45）", () => {
-  it("第一次发布健康检查就不回：failed、switchedBack 假、原因是最重的那句；只切换了一次、没有切回；线上没有发成的提交", async () => {
+  it("第一次发布健康检查就不回：failed、switchedBack 假、failureKind 是 not_switched_back、原因是最重的那句；只切换了一次、没有切回；线上没有发成的提交", async () => {
     const { alice } = stage;
     const { projectId, serverId, bindingId, head, host } = await ready(stage, "first-bad");
     const at = mark(stage);
@@ -76,7 +55,12 @@ describe("切换之后失败（规格 RL-45）", () => {
       const id = releaseIdOf(await alice.release(bindingId));
       await stage.settled();
       const row = await releaseRow(db(), id);
-      expect(row).toMatchObject({ status: "failed", step: "health", switched_back: false });
+      expect(row).toMatchObject({
+        status: "failed",
+        step: "health",
+        switched_back: false,
+        failure_kind: "not_switched_back",
+      });
       expect(row?.reason).toBe(NOT_BACK("健康检查"));
       // 走到健康检查就停：之后没有切回、没有重启、没有收尾。
       expect(scriptsSince(stage, at)).toEqual([
@@ -118,7 +102,12 @@ describe("切换之后失败（规格 RL-45）", () => {
     try {
       const id = await releaseAgain(stage, projectId, bindingId);
       const row = await releaseRow(db(), id);
-      expect(row).toMatchObject({ status: "failed", step: "health", switched_back: true });
+      expect(row).toMatchObject({
+        status: "failed",
+        step: "health",
+        switched_back: true,
+        failure_kind: "switched_back",
+      });
       expect(row?.reason).toBe(`健康检查没有成，已切回上一版（${head.slice(0, 7)}），线上是上一版`);
       // 声明没变：两次都不重写服务单元。
       expect(scriptsSince(stage, at)).toEqual([
@@ -162,7 +151,12 @@ describe("切换之后失败（规格 RL-45）", () => {
     try {
       const id = await releaseAgain(stage, projectId, bindingId);
       const row = await releaseRow(db(), id);
-      expect(row).toMatchObject({ status: "failed", step: "health", switched_back: false });
+      expect(row).toMatchObject({
+        status: "failed",
+        step: "health",
+        switched_back: false,
+        failure_kind: "not_switched_back",
+      });
       expect(row?.reason).toBe(NOT_BACK("健康检查"));
       const scripts = scriptsSince(stage, at);
       expect(scripts.filter((script) => script === "switch")).toHaveLength(2);
@@ -188,7 +182,12 @@ describe("切换之后失败（规格 RL-45）", () => {
     try {
       const id = await releaseAgain(stage, projectId, bindingId);
       const row = await releaseRow(db(), id);
-      expect(row).toMatchObject({ status: "failed", step: "health", switched_back: false });
+      expect(row).toMatchObject({
+        status: "failed",
+        step: "health",
+        switched_back: false,
+        failure_kind: "not_switched_back",
+      });
       expect(row?.reason).toBe(NOT_BACK("健康检查"));
       expect(scriptsSince(stage, at).filter((script) => script === "switch")).toHaveLength(1);
       expect((await bindingRow(db(), bindingId))?.deployed_commit).toBe(head);
@@ -223,7 +222,12 @@ describe("每一步的时限和总时限（规格 RL-50）", () => {
         await stage.advance(ms);
         await stage.settled();
         const row = await releaseRow(db(), id);
-        expect(row, step).toMatchObject({ status: "failed", step, switched_back: false });
+        expect(row, step).toMatchObject({
+          status: "failed",
+          step,
+          switched_back: false,
+          failure_kind: step === "health" ? "not_switched_back" : "untouched",
+        });
         expect(row?.reason, step).toBe(reason);
         const record = row?.steps.find((item) => item.name === step);
         expect(

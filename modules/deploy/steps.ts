@@ -68,10 +68,12 @@ export async function runRelease(
     await failUnprepared(ctx, release, err);
     return;
   }
+  /** 收尾要点名留下的「上一版」：这条绑定最近一条发成的发布（审查 D-03）。发成那一步里填，收尾用。 */
+  let previousReleaseId = "";
   for (const step of STEPS) {
     if (control.stopping()) return;
     if (step === "cleanup") {
-      await runCleanup(ctx, job, control);
+      await runCleanup(ctx, job, control, previousReleaseId);
       return;
     }
     const startedAt = ctx.now();
@@ -98,7 +100,17 @@ export async function runRelease(
       startedAt,
       ctx.now(),
     );
-    if (step === "health") await succeedRelease(ctx, job, undefined);
+    if (step === "health") {
+      // 赶在这次记成发成之前查，不然「最近一条发成的」查到的是这次自己。键和自动回退找上一版用的是同一对（工程、服务器）。
+      previousReleaseId =
+        (
+          await ctx.deps.repo.latestSucceeded(ctx.deps.db, {
+            projectId: job.projectId,
+            serverId: job.release.serverId,
+          })
+        )?.id ?? "";
+      await succeedRelease(ctx, job, undefined);
+    }
   }
 }
 
@@ -128,6 +140,7 @@ async function failUnprepared(
     step: "fetch",
     reason: beforeSwitchReason("fetch", sentence),
     switchedBack: false,
+    failureKind: "untouched",
   });
 }
 
@@ -178,7 +191,10 @@ async function endStep(
 
 // ---- 七步里住在这一文件的四步（取码在 fetch.ts，构建和迁移在 migrate.ts） ----
 
-/** 切换：新建临时链接再一次改名。失败时原因只有「切换没有成，线上没动」（改名要么成要么不成）。 */
+/**
+ * 切换：新建临时链接再一次改名。带回退出码 0 才算切了（之后的失败要回退）；没带回的就是这一步失败，线上到底是哪一版
+ * 由 failure.ts 先问一次「当前」再定（审查 D-02）——服务器做完改名之后连接才断的那一种，原先被当成没切。
+ */
 async function switchStep(
   ctx: DeployContext,
   job: ReleaseJob,
@@ -230,13 +246,15 @@ async function healthStep(
 }
 
 /**
- * 收尾（规格 RL-46）：只留「当前」和最新的另一个发布目录。发成之后才走，发布记录已经不是在跑，
+ * 收尾（规格 RL-46）：留「当前」和平台点名的上一版（这条绑定最近一条发成的发布目录；没有就只留「当前」），
+ * 其余的发布目录连同半成品、剩下的中转包都清（审查 D-03，2026-12-01）。发成之后才走，发布记录已经不是在跑，
  * 所以不走 beginStep/endStep；删不掉不算发布失败——这一步记失败和原因，状态仍是成功。
  */
 async function runCleanup(
   ctx: DeployContext,
   job: ReleaseJob,
   control: FlightControl,
+  previousReleaseId: string,
 ): Promise<void> {
   const startedAt = ctx.now();
   await ctx.deps.db.transaction((tx) =>
@@ -255,7 +273,11 @@ async function runCleanup(
       ctx,
       job,
       SCRIPTS.prune,
-      [job.paths.projectDir],
+      [
+        job.paths.projectDir,
+        // 点名的给相对目标，和「当前」读到的是同一种写法；没有上一版是空串。
+        previousReleaseId === "" ? "" : `releases/${previousReleaseId}`,
+      ],
       ctx.deps.tuning.stepTimeoutMs.cleanup,
       control.signal,
     );

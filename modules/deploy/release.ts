@@ -28,8 +28,12 @@ export interface StartInput {
 
 export type StartResult =
   | { kind: "ok"; release: ReleaseRow }
-  /** 预检没过（含预检和落库之间绑定被停用或移除）：reason 是 reasons 的第一个，message 是回给人的一句。 */
-  | { kind: "rejected"; reason: PreflightReason; message: string };
+  /**
+   * 预检没过（含预检和落库之间绑定被停用或移除）：reason 是 reasons 的第一个，message 是回给人的一句；
+   * commit 是预检实际读到的要发的提交，读不出是空串（审查 D-06，2026-12-01：自动发布被拦的事件要说的就是它，
+   * 不是调用方那一轮早先读到的头——两个提交不同时，同一个提交会被拦两次、发两条事件、头一条还点错了提交）。
+   */
+  | { kind: "rejected"; reason: PreflightReason; message: string; commit: string };
 
 export interface ReleaseHooks {
   /** 事务提交之后起这条发布的状态机（runner.start）。 */
@@ -69,11 +73,16 @@ export async function startRelease(
   // 没过：reasons 的第一个就是要回的码（几个同时在时按预检的次序回第一个）。
   if (!check.deployable) {
     const reason = check.reasons[0] ?? "unconfigured";
-    return { kind: "rejected", reason, message: messageOfReason[reason] };
+    return { kind: "rejected", reason, message: messageOfReason[reason], commit: check.commit };
   }
   const facts = await ctx.deps.servers.factsOf(binding.serverId);
   if (facts === undefined) {
-    return { kind: "rejected", reason: "unconfigured", message: messageOfReason.unconfigured };
+    return {
+      kind: "rejected",
+      reason: "unconfigured",
+      message: messageOfReason.unconfigured,
+      commit: check.commit,
+    };
   }
   const { db, repo } = ctx.deps;
   const id = randomUUID();
@@ -125,6 +134,7 @@ export async function startRelease(
         kind: "rejected",
         reason: "release_in_flight",
         message: messageOfReason.release_in_flight,
+        commit: check.commit,
       };
     }
     throw err;
@@ -134,6 +144,7 @@ export async function startRelease(
       kind: "rejected",
       reason: "binding_disabled",
       message: messageOfReason.binding_disabled,
+      commit: check.commit,
     };
   }
   hooks.start(release);

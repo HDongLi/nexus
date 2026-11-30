@@ -304,8 +304,9 @@ describe("接口的形状（规格「几样形状」）", () => {
         "updatedAt",
       ].sort(),
     );
-    expect(Object.keys(releaseSchema.shape)).toHaveLength(14);
-    expect(Object.keys(releaseDetailSchema.shape)).toHaveLength(15);
+    // Release 十五个键（2026-12-01 加 failureKind，规格 RL-45 勘误）；ReleaseDetail 多一个 steps。
+    expect(Object.keys(releaseSchema.shape)).toHaveLength(15);
+    expect(Object.keys(releaseDetailSchema.shape)).toHaveLength(16);
     expect(Object.keys(preflightSchema.shape).sort()).toEqual(
       [
         "deployable",
@@ -354,6 +355,7 @@ describe("接口的形状（规格「几样形状」）", () => {
       step: "fetch",
       reason: "",
       switchedBack: false,
+      failureKind: "",
       createdById: null,
       startedAt: "2026-11-30T00:00:00.000Z",
       finishedAt: "",
@@ -362,6 +364,11 @@ describe("接口的形状（规格「几样形状」）", () => {
     expect(releaseSchema.safeParse({ ...release, createdById: "" }).success).toBe(false);
     expect(releaseSchema.safeParse({ ...release, status: "done" }).success).toBe(false);
     expect(releaseSchema.safeParse({ ...release, steps: [] }).success).toBe(false);
+    // 失败收场的四种加上空串都收（不是失败的、老记录是空串）；表外的值不收。
+    for (const failureKind of ["untouched", "switched_back", "not_switched_back", "unconfirmed"]) {
+      expect(releaseSchema.safeParse({ ...release, failureKind }).success, failureKind).toBe(true);
+    }
+    expect(releaseSchema.safeParse({ ...release, failureKind: "rolled_back" }).success).toBe(false);
   });
 
   it("预检：pendingMigrations 是数组或 null，不是空串", () => {

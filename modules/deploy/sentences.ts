@@ -127,6 +127,27 @@ export function switchedBackReason(step: StepName, previousCommit: string): stri
   return `${STEP_LABEL[step]}没有成，已切回上一版（${previousCommit.slice(0, 7)}），线上是上一版`;
 }
 
+/**
+ * 切换命令没有带回退出码 0、回读「当前」也问不出来（审查 D-02 之后加，2026-12-01）：线上是哪一版没有确认，
+ * 按最重的话说。sentence 是为什么没确认的那一句（unreadableCurrentSentence），放进括号里；没有就不带括号。
+ * 切换那一步自己为什么失败（超时、回非零）记在那一步的留痕上，这里不重复。
+ */
+export function switchUnconfirmedReason(sentence: string): string {
+  return sentence === ""
+    ? `切换的结果没有确认：${HEAVY_REASON}`
+    : `切换的结果没有确认（${sentence}）：${HEAVY_REASON}`;
+}
+
+/**
+ * 回读「当前」没读成时，原因里用的那一句：连不上那一族（含 10 秒没回应）照旧一句；其余（被平台收掉、别的错）
+ * 说「回读没有成」——不借用 failureSentence 的「切换超过了时限」，那是切换这一步的时限，不是这一条只读命令的。
+ */
+export function unreadableCurrentSentence(err: unknown): string {
+  return err instanceof ExecutorError && isUnreachableFamily(err.kind)
+    ? UNREACHABLE_SENTENCE
+    : "回读「当前」没有成";
+}
+
 /** 启动对账的几句（规格 RL-52）。 */
 export const INTERRUPT_NOT_SWITCHED = "平台重启时这次发布被打断了：线上还是上一版，请重新发起";
 export const INTERRUPT_UNREACHABLE =

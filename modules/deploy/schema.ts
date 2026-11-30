@@ -132,6 +132,12 @@ export const deployReleases = pgTable(
     /** 一句人话，没有就是空串。 */
     reason: text("reason").notNull().default(""),
     switchedBack: boolean("switched_back").notNull().default(false),
+    /**
+     * 失败收场是哪一种（编排者 2026-12-01 补充裁定，审查 D-02 之后；规格 RL-45 勘误）：这次发布相对线上是怎么收场的。
+     * untouched 线上没动；switched_back 切回了上一版；not_switched_back 切了、没能切回；unconfirmed 切换命令没有带回结果、
+     * 也问不出来。失败的和被打断的记录才有值；成功的、在跑的和这一列之前的老记录是空串（迁移 0012 给的缺省）。
+     */
+    failureKind: text("failure_kind").notNull().default(""),
     /** 人发起时的账号编号，自动发布是空。不建外键：建过发布的账号照样能删。 */
     createdById: uuid("created_by_id"),
     startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
@@ -147,6 +153,10 @@ export const deployReleases = pgTable(
     check(
       "deploy_releases_status_check",
       sql`${table.status} in ('running', 'succeeded', 'failed', 'interrupted')`,
+    ),
+    check(
+      "deploy_releases_failure_kind_check",
+      sql`${table.failureKind} in ('', 'untouched', 'switched_back', 'not_switched_back', 'unconfirmed')`,
     ),
     // 在途互斥（规格 RL-37、RL-23）：「在跑」的行，同一个工程至多一条、同一台服务器至多一条。靠库，不靠先查后写。
     uniqueIndex("deploy_releases_one_per_project")

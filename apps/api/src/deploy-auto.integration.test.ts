@@ -1,6 +1,9 @@
+import type { GitRunner } from "@nexus/projects";
+import { createGitRunner } from "@nexus/projects";
 import type { DatabaseHandle, Db } from "@nexus/db";
-import { readdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   bareMain,
@@ -8,10 +11,12 @@ import {
   createHarness,
   createSandbox,
   discardSandbox,
+  git,
   mergeSandbox,
   newProject,
   sandboxDirOf,
   sandboxOf,
+  TEST_IDENTITY,
 } from "./testing/sandboxes.ts";
 import { TEST_ASSISTANTS } from "./testing/sessions.ts";
 import { declaration, type DeployStage, stageDeploy } from "./testing/deploy-stage.ts";
@@ -66,6 +71,42 @@ async function withScript<T>(entry: Entry, run: () => Promise<T>): Promise<T> {
     return await run();
   } finally {
     withdraw(entry);
+  }
+}
+
+/** 在默认分支上叠一个提交，推到另一个分支（main 不动）；回新提交的编号。 */
+async function commitOnBranch(
+  app: DeployStage,
+  projectId: string,
+  branch: string,
+  files: Record<string, string>,
+): Promise<string> {
+  const tmp = await mkdtemp(join(tmpdir(), "nexus-deploy-branch-"));
+  try {
+    await git(["clone", "-q", join(app.projectsRoot, `${projectId}.git`), "."], tmp);
+    for (const [name, content] of Object.entries(files)) {
+      const target = join(tmp, name);
+      await mkdir(dirname(target), { recursive: true });
+      await writeFile(target, content, "utf8");
+    }
+    await git([...TEST_IDENTITY, "add", "-A"], tmp);
+    await git([...TEST_IDENTITY, "commit", "-q", "-m", "测试推进默认分支"], tmp);
+    await git(["push", "-q", "origin", `HEAD:refs/heads/${branch}`], tmp);
+    return (await git(["rev-parse", "HEAD"], tmp)).trim();
+  } finally {
+    await rm(tmp, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
+/** 把默认分支快进到给定的提交（它得在 main 之上）。 */
+async function fastForwardMain(app: DeployStage, projectId: string, commit: string): Promise<void> {
+  const tmp = await mkdtemp(join(tmpdir(), "nexus-deploy-branch-"));
+  try {
+    await git(["clone", "-q", join(app.projectsRoot, `${projectId}.git`), "."], tmp);
+    await git(["fetch", "-q", "origin"], tmp);
+    await git(["push", "-q", "origin", `${commit}:refs/heads/main`], tmp);
+  } finally {
+    await rm(tmp, { recursive: true, force: true }).catch(() => undefined);
   }
 }
 
@@ -255,6 +296,65 @@ describe("探测顺带看 ahead（规格 RL-53）", () => {
     const blocked = await deployEvents(db(), "deploy.auto.blocked", bindingId);
     expect(blocked).toHaveLength(1);
     expect(blocked[0]?.payload).toMatchObject({ commit: broken, reasons: ["declaration_invalid"] });
+  }, 60_000);
+
+  it("这一轮读头和预检再读之间默认分支前移（审查 D-06）：只发一条 deploy.auto.blocked，说的是预检实际读到的那个提交，不是早先读的头；记录不多", async () => {
+    // 会换话的 git 执行器：只对这个工程的「读最新提交」（log -1）生效，第 n 次换成 plan 里指的提交，没指的照真跑。
+    const real = createGitRunner();
+    const plan = new Map<number, string>();
+    let reads = 0;
+    let repoPath = "";
+    const swapping: GitRunner = {
+      async run(args, cwd) {
+        if (args[1] === repoPath && args.includes("log") && args.includes("-1")) {
+          const substitute = plan.get(reads);
+          reads += 1;
+          if (substitute !== undefined) return real.run([...args.slice(0, -1), substitute], cwd);
+        }
+        return real.run(args, cwd);
+      },
+    };
+    const local = await stageDeploy(db(), {
+      git: swapping,
+      dataDir: join(stage.dataDir, "auto-d06"),
+      projectsRoot: stage.projectsRoot,
+    });
+    try {
+      const { projectId, serverId, bindingId, head } = await ready(local, "auto-d06");
+      repoPath = join(local.projectsRoot, `${projectId}.git`);
+      // 默认分支上叠一个声明不合形的提交，先放在别的分支上（第一轮之后才推上 main）。
+      const bad = await commitOnBranch(local, projectId, "bad-declaration", {
+        "nexus.deploy.json": "# 这不是 JSON\n",
+      });
+      expect((await local.chief.autoRelease(bindingId, true)).status).toBe(200);
+
+      // 第一轮：探测读头读到 head，预检再读读到 bad——被拦的是 bad。用头的话事件会点错提交。
+      plan.set(1, bad);
+      await local.advance(60_000);
+      let blocked = await deployEvents(db(), "deploy.auto.blocked", bindingId);
+      expect(blocked).toHaveLength(1);
+      expect(blocked[0]?.payload).toMatchObject({
+        projectId,
+        serverId,
+        commit: bad,
+        reasons: ["declaration_invalid"],
+      });
+      expect(await bindingRow(db(), bindingId)).toMatchObject({
+        auto_blocked_commit: bad,
+        deployed_commit: "",
+      });
+
+      // bad 推上默认分支再拨一轮：头也是 bad 了。同一个提交不再发第二条（用头记判重键的话这里是第二条）。
+      await fastForwardMain(local, projectId, bad);
+      await local.advance(60_000);
+      blocked = await deployEvents(db(), "deploy.auto.blocked", bindingId);
+      expect(blocked).toHaveLength(1);
+      expect(blocked[0]?.payload).toMatchObject({ commit: bad });
+      expect(await releaseRowsOf(db(), projectId)).toHaveLength(0);
+      expect(head).not.toBe(bad);
+    } finally {
+      await local.stop();
+    }
   }, 60_000);
 });
 

@@ -226,8 +226,14 @@ export {
   scriptOf,
   unitNameOf,
 } from "./remote.ts";
-export { healthSchema, preflightReasons, releaseStatusSchema, triggerSchema } from "./schemas.ts";
-export type { Health, PreflightReason, ReleaseStatus, Trigger } from "./schemas.ts";
+export {
+  failureKindSchema,
+  healthSchema,
+  preflightReasons,
+  releaseStatusSchema,
+  triggerSchema,
+} from "./schemas.ts";
+export type { FailureKind, Health, PreflightReason, ReleaseStatus, Trigger } from "./schemas.ts";
 export type { Runner } from "./runner.ts";
 export type { Prober } from "./prober.ts";
 export type { ReleaseHooks, StartResult } from "./release.ts";

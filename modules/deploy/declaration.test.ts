@@ -59,6 +59,22 @@ describe("validateDeclaration（表驱动）", () => {
     ["port 是小数", JSON.stringify({ start: "x", port: 80.5 })],
     ["port 是文字", JSON.stringify({ start: "x", port: "80" })],
     ["start 是空串", JSON.stringify({ start: "", port: 80 })],
+    // 只写空白原先收得下（审查 06b 的观察，2026-12-01）：ExecStart 就是空的，发布败在重启那一步、看不出是声明写错。
+    ["start 只写空格", JSON.stringify({ start: "   ", port: 80 })],
+    ["start 只写制表符和换行符以外的空白（全角空格）", JSON.stringify({ start: "　", port: 80 })],
+    ["build 只写空白", JSON.stringify({ start: "x", port: 80, build: "   " })],
+    [
+      "list 只写空白",
+      JSON.stringify({
+        start: "x",
+        port: 80,
+        migrations: { dir: "m", list: "  ", apply: "up" },
+      }),
+    ],
+    [
+      "apply 只写空白",
+      JSON.stringify({ start: "x", port: 80, migrations: { dir: "m", list: "ls", apply: " " } }),
+    ],
     ["start 带换行（不是单行）", JSON.stringify({ start: "a\nb", port: 80 })],
     ["start 带制表符（控制字符）", JSON.stringify({ start: "a\tb", port: 80 })],
     ["start 带 NUL", JSON.stringify({ start: `a${NUL}b`, port: 80 })],

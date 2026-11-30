@@ -1,7 +1,7 @@
 import { ExecutorError, type CommandResult, type Connection } from "@nexus/servers";
 import type { Declaration } from "./declaration.ts";
 import type { StepName } from "./events.ts";
-import { remoteCommand, type RemotePaths } from "./remote.ts";
+import { remoteCommand, SCRIPTS, type RemotePaths } from "./remote.ts";
 import type { BindingRow, ReleaseRow } from "./repo.ts";
 import type { FlightControl } from "./runner.ts";
 import type { DeployContext } from "./shared.ts";
@@ -94,6 +94,40 @@ export async function runRemote(
 /** 还剩多少时间可用（至多 1 毫秒：给 0 等于不限时）。 */
 export function remainingMs(deadline: Date, now: Date): number {
   return Math.max(deadline.getTime() - now.getTime(), 1);
+}
+
+/** readCurrentTarget 的结果：读到了（target 是相对目标，链接不在是空串），或者问不出来（带着执行器的错）。 */
+export type CurrentTarget =
+  | { readonly ok: true; readonly target: string }
+  | { readonly ok: false; readonly err: unknown };
+
+/**
+ * 问一次「当前」指向哪：只读的 READLINK_SCRIPT，连接超时那一档（规格 RL-52 的启动对账；审查 D-02 之后，2026-12-01，
+ * 切换那一步的失败处置也先问它）。链接不在（第一次发布没切换过）是空串——readlink 回非零不是连不上
+ * （2026-11-30 集成测试实弹：原先把它记成了 unreachable）；问不出来（连不上、超时、被中止）带着原始报错回来，
+ * 报错连同发布编号记进平台日志（reportAs 是日志里那一步的名字）。调用方先看是不是在关停，再决定怎么处置。
+ */
+export async function readCurrentTarget(
+  ctx: DeployContext,
+  scope: RemoteScope,
+  projectDir: string,
+  signal: AbortSignal | undefined,
+  reportAs: string,
+): Promise<CurrentTarget> {
+  try {
+    const result = await runRemote(
+      ctx,
+      scope,
+      SCRIPTS.readlink,
+      [projectDir],
+      ctx.deps.tuning.connectTimeoutMs,
+      signal,
+    );
+    return { ok: true, target: result.exitCode === 0 ? result.stdout.trim() : "" };
+  } catch (err) {
+    ctx.report(reportAs, { releaseId: scope.releaseId }, err);
+    return { ok: false, err };
+  }
 }
 
 /** 一步的时间预算：这一步自己的时限，减去已经用掉的（取码那一步里导出、传、解开各拿剩余的时间）。 */

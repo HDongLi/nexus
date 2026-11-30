@@ -7,18 +7,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DeployStage } from "./deploy-stage.ts";
 import { declaration } from "./deploy-stage.ts";
-import { bindingIdOf } from "./deploy-tables.ts";
+import { bindingIdOf, releaseIdOf } from "./deploy-tables.ts";
 
 /**
  * 发起一条发布、看它走到哪的顺手件（2026-11-30，T-0052）：几条用例共用的常量、独占的主机名、备好一个工程的 ready、
  * 假服务器收到命令的书签。现场本身在 deploy-stage.ts，直读表在 deploy-tables.ts。
  */
 
-/** 发布记录那十四个键（规格 RL-38）。 */
+/** 发布记录那十五个键（规格 RL-38；failureKind 是 2026-12-01 加的，规格 RL-45 勘误）。 */
 export const RELEASE_KEYS = [
   "bindingId",
   "commit",
   "createdById",
+  "failureKind",
   "finishedAt",
   "id",
   "projectId",
@@ -92,6 +93,29 @@ export async function ready(
   const serverId = await app.chief.server(fresh(`${prefix}-srv`), { connection });
   const bindingId = bindingIdOf(await app.chief.bind(projectId, serverId));
   return { projectId, serverId, bindingId, head, host: connection };
+}
+
+/** 发成过一版的绑定：再发时线上有上一版可切。head、firstRelease 都是第一次那一版的（deploy-failures、deploy-switch-receipt 共用）。 */
+export async function withPrevious(
+  app: DeployStage,
+  prefix: string,
+): Promise<Ready & { firstRelease: string }> {
+  const first = await ready(app, prefix);
+  const firstRelease = releaseIdOf(await app.alice.release(first.bindingId));
+  await app.settled();
+  return { ...first, firstRelease };
+}
+
+/** 再给默认分支加一个提交并发一次（编排由调用方先推好），回这次发布的编号。 */
+export async function releaseAgain(
+  app: DeployStage,
+  projectId: string,
+  bindingId: string,
+): Promise<string> {
+  await app.pushFiles(projectId, { "README.md": "# 再发一次\n" });
+  const id = releaseIdOf(await app.alice.release(bindingId));
+  await app.settled();
+  return id;
 }
 
 /** 假服务器收到的命令的书签：书签之后的命令归这条用例（探测一轮的状态命令不算）。 */

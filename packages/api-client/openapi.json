@@ -20772,6 +20772,16 @@
                         "switchedBack": {
                           "type": "boolean"
                         },
+                        "failureKind": {
+                          "type": "string",
+                          "enum": [
+                            "",
+                            "untouched",
+                            "switched_back",
+                            "not_switched_back",
+                            "unconfirmed"
+                          ]
+                        },
                         "createdById": {
                           "type": [
                             "string",
@@ -20810,6 +20820,7 @@
                         "step",
                         "reason",
                         "switchedBack",
+                        "failureKind",
                         "createdById",
                         "startedAt",
                         "finishedAt"
@@ -21137,6 +21148,16 @@
                         "switchedBack": {
                           "type": "boolean"
                         },
+                        "failureKind": {
+                          "type": "string",
+                          "enum": [
+                            "",
+                            "untouched",
+                            "switched_back",
+                            "not_switched_back",
+                            "unconfirmed"
+                          ]
+                        },
                         "createdById": {
                           "type": [
                             "string",
@@ -21175,6 +21196,7 @@
                         "step",
                         "reason",
                         "switchedBack",
+                        "failureKind",
                         "createdById",
                         "startedAt",
                         "finishedAt"
@@ -21536,6 +21558,16 @@
                           "switchedBack": {
                             "type": "boolean"
                           },
+                          "failureKind": {
+                            "type": "string",
+                            "enum": [
+                              "",
+                              "untouched",
+                              "switched_back",
+                              "not_switched_back",
+                              "unconfirmed"
+                            ]
+                          },
                           "createdById": {
                             "type": [
                               "string",
@@ -21574,6 +21606,7 @@
                           "step",
                           "reason",
                           "switchedBack",
+                          "failureKind",
                           "createdById",
                           "startedAt",
                           "finishedAt"
@@ -21839,6 +21872,16 @@
                         "switchedBack": {
                           "type": "boolean"
                         },
+                        "failureKind": {
+                          "type": "string",
+                          "enum": [
+                            "",
+                            "untouched",
+                            "switched_back",
+                            "not_switched_back",
+                            "unconfirmed"
+                          ]
+                        },
                         "createdById": {
                           "type": [
                             "string",
@@ -21946,6 +21989,7 @@
                         "step",
                         "reason",
                         "switchedBack",
+                        "failureKind",
                         "createdById",
                         "startedAt",
                         "finishedAt",

@@ -1,6 +1,8 @@
 import { createDeployRepo } from "@nexus/deploy";
 import type { DatabaseHandle, Db } from "@nexus/db";
 import { randomUUID } from "node:crypto";
+import { mkdir, readdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { DeployStage } from "./testing/deploy-stage.ts";
@@ -56,14 +58,15 @@ const listPage = (
   return { items: body.releases, next: body.nextCursor, more: body.hasMore };
 };
 
-/** 直写一条发成的发布记录（没有绑定），回它的编号。 */
+/** 直写一条发成的发布记录（没有绑定），回它的编号。secondsAgo 让几条的发起时间错开（大的早）。 */
 async function seedRelease(
   projectId: string,
   serverId: string,
   createdById: string,
+  secondsAgo = 0,
 ): Promise<string> {
   const id = randomUUID();
-  const at = stage.clock.now().toISOString();
+  const at = new Date(stage.clock.now().getTime() - secondsAgo * 1_000).toISOString();
   await db().execute(sql`
     insert into deploy_releases (id, project_id, server_id, server_name, binding_id, occupied_binding_id, commit, trigger, status, step, reason, switched_back, created_by_id, started_at, finished_at, steps, pending_migrations)
     values (${id}, ${projectId}::uuid, ${serverId}::uuid, 'seed', null, null, ${"a".repeat(40)}, 'person', 'succeeded', 'cleanup', '', false, ${createdById}::uuid, ${at}::timestamptz, ${at}::timestamptz, '[]', null)`);
@@ -190,5 +193,38 @@ describe("记录清单按游标翻页、可过滤（规格 RL-58）", () => {
     expect(seen.items.some((row) => row.id !== own)).toBe(false);
     const filtered = listPage(await bob.releases(`?serverId=${theirs.serverId}`));
     expect(filtered.items).toEqual([]);
+  }, 60_000);
+});
+
+describe("原始输出的日志每台服务器只留最近 10 次（规格 RL-59；审查 D-10 的 B11）", () => {
+  it("直写表造一台服务器 12 条发成的发布、另一台 3 条，各放一个原始输出文件；平台启动时轮换：前一台只剩最新 10 条的文件，另一台 3 个不动", async () => {
+    const { alice, chief } = stage;
+    const { projectId, serverId } = await ready(stage, "rawkeep");
+    const other = await chief.server(fresh("rawkeep-srv-2"), {
+      connection: { user: "deploy", host: `${fresh("rawkeep")}.example`, port: 22 },
+    });
+    // 发起时间各错开一秒：第 0 条最新。
+    const mine: string[] = [];
+    for (let index = 0; index < 12; index += 1)
+      mine.push(await seedRelease(projectId, serverId, alice.id, index));
+    const theirs: string[] = [];
+    for (let index = 0; index < 3; index += 1)
+      theirs.push(await seedRelease(projectId, other, alice.id, index));
+    // 一次发布一个原始输出文件（平时是 record 写的）：12 加 3 个都先放好。
+    const dataDir = join(stage.dataDir, "rawkeep");
+    const rawDir = join(dataDir, "deploy", "raw", projectId);
+    await mkdir(rawDir, { recursive: true });
+    for (const id of [...mine, ...theirs])
+      await writeFile(join(rawDir, `${id}.log`), "exit=0\n", "utf8");
+
+    // 装一个读这个数据目录的应用：听端口之前对账，对账之前先轮换一遍。
+    const local = await stageDeploy(db(), { dataDir, projectsRoot: stage.projectsRoot });
+    try {
+      const names = (await readdir(rawDir)).map((name) => name.replace(/\.log$/u, "")).sort();
+      // 最新的 10 条（第 0 到第 9）留下，最早的两条删掉；另一台的 3 条不在「每台服务器 10 个」的账里，一个不动。
+      expect(names).toEqual([...mine.slice(0, 10), ...theirs].sort());
+    } finally {
+      await local.stop();
+    }
   }, 60_000);
 });

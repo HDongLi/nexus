@@ -151,6 +151,34 @@ describe("七种原因各造一个，发起回对应的码、什么都不落（�
     expect(preflightOf(await alice.preflight(bindingId)).deployable).toBe(true);
   }, 30_000);
 
+  it("几个原因同时在时先说停用（审查 D-10 的 B03）：停用、同工程又有在途——reasons 的第一个是 binding_disabled，发起回的也是 deploy_binding_disabled", async () => {
+    const { alice, chief } = stage;
+    const { projectId, bindingId } = await ready(stage, "r-order", declaration({ build: BUILD }));
+    const otherServer = await chief.server(fresh("r-order-srv-2"), {
+      connection: ownHost("order-2"),
+    });
+    const otherBinding = bindingIdOf(await chief.bind(projectId, otherServer));
+    expect((await chief.disable(otherBinding)).status).toBe(200);
+    stage.fake.script.push({ step: "step", commandIncludes: BUILD, outcome: "timeout" });
+    try {
+      expect((await alice.release(bindingId)).status).toBe(202);
+      await waitFor("构建那一条命令", () =>
+        stage.fake.state.calls.some((call) => call.args.includes(BUILD)),
+      );
+      // 两个都成立：停用排在在途之前（拒绝的码取第一个）。
+      const view = preflightOf(await alice.preflight(otherBinding));
+      expect(view.reasons).toEqual(["binding_disabled", "release_in_flight"]);
+      const before = await releaseCount(db());
+      const reply = await alice.release(otherBinding);
+      expect(reply.status).toBe(409);
+      expect(reply.error?.code).toBe("deploy_binding_disabled");
+      expect(await releaseCount(db())).toBe(before);
+    } finally {
+      stage.fake.script.pop();
+    }
+    await stage.advance(600_000);
+  }, 30_000);
+
   it("unconfigured：应用根目录没配、连接档案没配、平台没配部署钥匙（真执行器）——发起都是 409 deploy_server_unreachable，话里说清是哪一样", async () => {
     const { alice } = stage;
     const bare = await ready(stage, "r-bare", declaration(), { appRoot: "" });

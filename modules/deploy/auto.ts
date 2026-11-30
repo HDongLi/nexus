@@ -94,7 +94,10 @@ export async function autoCheck(
     result.kind === "rejected" &&
     (result.reason === "declaration_missing" || result.reason === "declaration_invalid")
   ) {
-    await blockAuto(ctx, binding, head, result.reason);
+    // 事件说的是预检实际读到的那个提交（审查 D-06，2026-12-01）：这一轮早先读的头和预检再读的可能不同，用头的话
+    // 判重的键先记旧提交、下一轮再记新提交，同一个提交发两条事件，头一条还点错了提交。预检连提交都没读出时
+    // （按不合形拦下的）才退回这一轮的头。
+    await blockAuto(ctx, binding, result.commit === "" ? head : result.commit, result.reason);
     return "blocked";
   }
   return result.kind === "ok" ? "started" : "skipped";

@@ -1,7 +1,7 @@
 import { ExecutorError, type Executor } from "@nexus/servers";
 import { describe, expect, it, vi } from "vitest";
-import { runRemote, type RemoteScope } from "./commands.ts";
-import { SCRIPTS } from "./remote.ts";
+import { readCurrentTarget, runRemote, type RemoteScope } from "./commands.ts";
+import { remoteCommand, SCRIPTS } from "./remote.ts";
 import type { DeployContext } from "./shared.ts";
 
 /**
@@ -97,4 +97,58 @@ describe("runRemote：远端命令的结局怎么交回去", () => {
     expect(await runRemote(ctx, scope, SCRIPTS.unit, ["n"], 1000, undefined)).toEqual(ok);
     expect(record).toHaveBeenCalledWith(IDS, ok, false);
   });
+});
+
+/** 带 report 和连接超时的上下文（readCurrentTarget 要这几样）。 */
+function asking(run: Executor["run"]): { ctx: DeployContext; reported: unknown[][] } {
+  const base = stage(run);
+  const reported: unknown[][] = [];
+  const ctx = {
+    ...base.ctx,
+    report: (...args: unknown[]) => {
+      reported.push(args);
+    },
+    deps: { ...base.ctx.deps, tuning: { connectTimeoutMs: 7_000 } },
+  } as unknown as DeployContext;
+  return { ctx, reported };
+}
+
+describe("readCurrentTarget：问一次「当前」指向哪（审查 D-02 之后切换那一步的失败处置也用它）", () => {
+  it("读到了回相对目标（去掉首尾空白）；命令是只读的 readlink、10 秒那一档的超时由 tuning 给", async () => {
+    const seen: Array<[readonly string[], number | undefined]> = [];
+    const { ctx } = asking(async (_target, command, options) => {
+      seen.push([command, options.timeoutMs]);
+      return { stdout: "releases/abc\n", stderr: "", exitCode: 0 };
+    });
+    expect(await readCurrentTarget(ctx, scope, "/srv/apps/p", undefined, "switch")).toEqual({
+      ok: true,
+      target: "releases/abc",
+    });
+    expect(seen).toEqual([[remoteCommand(SCRIPTS.readlink, "/srv/apps/p"), 7_000]]);
+  });
+
+  it("链接不在（readlink 回非零，第一次发布没切换过）：读到的是空串，不算问不出来", async () => {
+    const { ctx, reported } = asking(async () => ({ stdout: "", stderr: "", exitCode: 1 }));
+    expect(await readCurrentTarget(ctx, scope, "/srv/apps/p", undefined, "switch")).toEqual({
+      ok: true,
+      target: "",
+    });
+    expect(reported).toHaveLength(0);
+  });
+
+  it.each(["unreachable", "timed_out", "aborted"] as const)(
+    "%s：问不出来，带着执行器的错回来；报错连同发布编号记进日志（记在调用方点名的那一步下）",
+    async (kind) => {
+      const { ctx, reported } = asking(async () => {
+        throw new ExecutorError({ kind, exitCode: null, stderr: "", command: [] });
+      });
+      const read = await readCurrentTarget(ctx, scope, "/srv/apps/p", undefined, "switch");
+      expect(read.ok).toBe(false);
+      expect(read.ok ? undefined : (read.err as ExecutorError).kind).toBe(kind);
+      expect(reported).toHaveLength(1);
+      expect(reported[0]?.[0]).toBe("switch");
+      expect(reported[0]?.[1]).toEqual({ releaseId: R });
+      expect(reported[0]?.[2]).toMatchObject({ kind });
+    },
+  );
 });

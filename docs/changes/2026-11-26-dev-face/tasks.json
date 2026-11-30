@@ -1274,7 +1274,7 @@
   },
   {
     "id": "T-0062",
-    "title": "修复：第二波审查的后端各条（review-06b-deploy.md）——D-02 切换命令的回执丢了先读一次「当前」再定处置，绝不删掉「当前」正指着的目录；D-03 收尾留下的那个目录由平台点名（这条绑定最近一条发成的），半成品一并清掉；D-04 对账把当时在走的那一步记成没跑完、也写最近一条发布；D-05 恢复之后健康回待探测；D-06 自动发布被拦的事件用预检实际读到的提交；D-07 记一步的失败时不带远端命令的参数；D-10 补两条够得着的用例（在途互斥的库那一道、切换命令回非零）；切换脚本先清残留的 current.next；声明的 start 去掉空白后必须非空。编排者 2026-12-01 裁决：对账顺手删半成品要改规格，记待办不做",
+    "title": "修复：第二波审查的后端各条（review-06b-deploy.md）——D-02 切换命令的回执丢了先读一次「当前」再定处置，绝不删掉「当前」正指着的目录；D-03 收尾留下的那个目录由平台点名（这条绑定最近一条发成的），半成品一并清掉；D-04 对账把当时在走的那一步记成没跑完、也写最近一条发布；D-05 恢复之后健康回待探测；D-06 自动发布被拦的事件用预检实际读到的提交；D-07 记一步的失败时不带远端命令的参数；D-10 补两条够得着的用例（在途互斥的库那一道、切换命令回非零）；切换脚本先清残留的 current.next；声明的 start 去掉空白后必须非空。编排者 2026-12-01 裁决：对账顺手删半成品要改规格，记待办不做。编排者 2026-12-01 补充裁定：失败的收场由平台明确记在记录里（failureKind 四种：untouched、switched_back、not_switched_back、unconfirmed），切换命令没有带回结果又问不出来那一种记 unconfirmed",
     "domain": "deploy",
     "depends_on": ["T-0056", "T-0061"],
     "scope": [
@@ -1282,7 +1282,12 @@
       "apps/api/src/deploy-*.integration.test.ts",
       "apps/api/src/testing/*.ts",
       "docs/changes/2026-11-26-dev-face/design-06b-deploy.md",
-      "docs/changes/2026-11-26-dev-face/tasks.json"
+      "docs/changes/2026-11-26-dev-face/tasks.json",
+      "apps/api/drizzle/**",
+      "packages/contracts/**",
+      "packages/api-client/**",
+      "docs/spec/release.md",
+      "apps/api/src/deploy-contract-shapes.test.ts"
     ],
     "acceptance": [
       "切换这一步的命令超时、被拒、回非零时，先用只读的 readlink 问一次「当前」：指着这次的发布目录就按已切换处理（走切换之后的那一路）；读不出来时不删这次的发布目录",
@@ -1293,7 +1298,8 @@
       "记一步失败的平台日志只带脚本名和参数个数，不带远端命令的参数（和模块卡说的一致）",
       "新增用例：在途互斥的库那一道（绕过预检直接落库撞部分唯一索引）；切换命令回非零而线上有上一版",
       "切换脚本 ln 之前先删残留的 current.next；声明的 start 去掉空白后非空",
-      "发布模块单元与集成测试全绿；迁移不变；pnpm gate:l0 绿"
+      "发布模块单元与集成测试全绿；迁移多一列（failure_kind）、migrate:check 过；pnpm gate:l0 绿",
+      "记录里带 failureKind：切换之前失败是 untouched，切回了是 switched_back，没能切回是 not_switched_back，切换结果没有确认是 unconfirmed；不是失败的记录和老记录是空串；迁移加一列、契约重生成"
     ],
     "context": [
       "AGENTS.md",

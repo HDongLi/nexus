@@ -1,0 +1,2 @@
+ALTER TABLE "deploy_releases" ADD COLUMN "failure_kind" text DEFAULT '' NOT NULL;--> statement-breakpoint
+ALTER TABLE "deploy_releases" ADD CONSTRAINT "deploy_releases_failure_kind_check" CHECK ("deploy_releases"."failure_kind" in ('', 'untouched', 'switched_back', 'not_switched_back', 'unconfirmed'));

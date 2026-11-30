@@ -9341,6 +9341,8 @@ export interface operations {
                             step: "fetch" | "build" | "migrate" | "switch" | "restart" | "health" | "cleanup";
                             reason: string;
                             switchedBack: boolean;
+                            /** @enum {string} */
+                            failureKind: "" | "untouched" | "switched_back" | "not_switched_back" | "unconfirmed";
                             /** Format: uuid */
                             createdById: string | null;
                             /** Format: date-time */
@@ -9478,6 +9480,8 @@ export interface operations {
                             step: "fetch" | "build" | "migrate" | "switch" | "restart" | "health" | "cleanup";
                             reason: string;
                             switchedBack: boolean;
+                            /** @enum {string} */
+                            failureKind: "" | "untouched" | "switched_back" | "not_switched_back" | "unconfirmed";
                             /** Format: uuid */
                             createdById: string | null;
                             /** Format: date-time */
@@ -9618,6 +9622,8 @@ export interface operations {
                             step: "fetch" | "build" | "migrate" | "switch" | "restart" | "health" | "cleanup";
                             reason: string;
                             switchedBack: boolean;
+                            /** @enum {string} */
+                            failureKind: "" | "untouched" | "switched_back" | "not_switched_back" | "unconfirmed";
                             /** Format: uuid */
                             createdById: string | null;
                             /** Format: date-time */
@@ -9721,6 +9727,8 @@ export interface operations {
                             step: "fetch" | "build" | "migrate" | "switch" | "restart" | "health" | "cleanup";
                             reason: string;
                             switchedBack: boolean;
+                            /** @enum {string} */
+                            failureKind: "" | "untouched" | "switched_back" | "not_switched_back" | "unconfirmed";
                             /** Format: uuid */
                             createdById: string | null;
                             /** Format: date-time */

@@ -17,6 +17,7 @@ import { waitFor } from "./testing/servers-stage.ts";
 /**
  * 平台关停与启动对账（规格 RL-51、RL-52）：关停不改在途那条的状态、清掉自己的定时器；启动时对每条在途的问一次
  * 「当前」指向哪，按结果分几种处置。「重启」= 收掉应用、沿用同一个假服务器（线上状态还在）再装一个。
+ * 对账落到记录上的每种处置都把死那一刻在走的那一步记成没跑完、都写最近一条发布、都记 failureKind（审查 D-04，2026-12-01）。
  */
 
 let database: DatabaseHandle;
@@ -209,6 +210,41 @@ describe("平台启动时对账（规格 RL-52）", () => {
       expect((await bindingRow(db(), rolled.bindingId))?.deployed_commit).toBe(rolled.head);
       expect(first.fake.host(rolled.host).current).toBe(`releases/${firstRelease}`);
       expect((await bindingRow(db(), untouched.bindingId))?.deployed_commit).toBe("");
+
+      // 死那一刻在走的那一步记成没跑完（审查 D-04，2026-12-01）：挂在构建的那条，构建是失败、原因对、带结束时刻；
+      // 对账记成成功的那条也一样（它死在健康检查上）——不然一条已收场的记录里那一步一直画着「在走」。
+      expect((await rowOf("untouched"))?.steps[1]).toMatchObject({
+        name: "build",
+        status: "failed",
+        reason: "平台重启时这一步没有跑完",
+      });
+      expect((await rowOf("untouched"))?.steps[1]?.finishedAt).not.toBeNull();
+      expect((await rowOf("recovered"))?.steps[5]).toMatchObject({
+        name: "health",
+        status: "failed",
+        reason: "平台重启时这一步没有跑完",
+      });
+
+      // 相对线上是怎么收场的（failureKind，编排者 2026-12-01 补充裁定）：平台恰好死在切换那一步时 step 停在 switch、
+      // 之后不改，光看 step 和 switchedBack 分不出「没切过」和「切了又回退没成」；记成成功的是空串。
+      // 五种处置都给绑定写了最近一条发布（审查 D-04）：行里那句「上一次发布的结果」说得出「被打断」。
+      const readyOf = { untouched, recovered, rolled, noPrevious, gone };
+      const kinds: Record<string, string> = {
+        untouched: "untouched",
+        recovered: "",
+        rolled: "switched_back",
+        noPrevious: "not_switched_back",
+        gone: "unconfirmed",
+      };
+      for (const [key, current] of Object.entries(readyOf)) {
+        const row = await rowOf(key);
+        expect(row?.failure_kind, key).toBe(kinds[key]);
+        expect(
+          row?.steps.some((step) => step.status === "running"),
+          `${key} 没有一步还在走`,
+        ).toBe(false);
+        expect((await bindingRow(db(), current.bindingId))?.last_release_id, key).toBe(ids[key]);
+      }
 
       const outcomes: Record<string, string> = {
         untouched: "not_switched",
