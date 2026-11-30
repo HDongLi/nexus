@@ -228,10 +228,21 @@ test.describe.serial("服务器页的发布", () => {
       await expect(steps(page).nth(5)).toContainText("在走", { timeout: 40_000 });
       await setFakeScript(null);
       await expect(progress(page)).toContainText("发布失败，已切回上一版", { timeout: 90_000 });
-      await expect(progress(page)).toContainText("健康检查 60 秒内没有回 200");
+      // 进度区显示的是发布记录那一句；步骤那一句（after-switch.ts 给健康检查这一步的）在发布详情里。
+      // 2026-11-30 持续集成 #53 实弹：这条在 Windows 上按能力跳过，原先凭设计稿写成在进度区找步骤那一句，
+      // Linux 上一跑就红——本机跑不到的走查，断言的文字要从后端的句子里对出来。
+      await expect(progress(page)).toContainText("健康检查没有成，已切回上一版");
       await shot(page, "d04-progress-failed-switched-back");
       await expect(deployedCode(page)).toHaveText(scene.head.slice(0, 7));
       await historySays(page, "失败");
+      const failedRow = historyRows(page).filter({ hasText: scene.project.displayName });
+      await failedRow.filter({ hasText: "失败" }).first().click();
+      const detail = page.getByRole("dialog", { name: "发布详情" });
+      await expect(detail).toBeVisible();
+      await expect(detail.getByRole("list", { name: "七步详情" })).toContainText(
+        "健康检查 60 秒内没有回 200",
+      );
+      await detail.getByRole("button", { name: "关闭" }).last().click();
     },
   );
 
