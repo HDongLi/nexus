@@ -1,8 +1,9 @@
 import type { CurrentUser } from "@nexus/contracts";
 import type { Db, Executor, Tx } from "@nexus/db";
 import type { EventLog, EventRecord } from "@nexus/event-log";
-import type { Inspection, SessionsService, Timers } from "@nexus/sessions";
-import { createRealTimers, ruleInspection } from "@nexus/sessions";
+import type { Inspection, SessionsService } from "@nexus/sessions";
+import { ruleInspection } from "@nexus/sessions";
+import { createRealTimers, type Timers } from "@nexus/timers";
 import type { ZodType } from "zod";
 import { payloadSchemas } from "./events.ts";
 import { createQueueRepo, type QueueRepo, type TaskPatch, type TaskRow } from "./repo.ts";

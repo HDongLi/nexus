@@ -19,9 +19,8 @@ import {
   type SessionsContext,
   type StreamMessage,
   type Supervisor,
-  type TimerHandle,
-  type Timers,
 } from "./shared.ts";
+import type { TimerHandle, Timers } from "@nexus/timers";
 
 /**
  * 进程监管器（设计 04「进程」）。代理进程是平台的孩子：随会话起、随请求或关停结束。它不是后台

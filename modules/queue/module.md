@@ -6,6 +6,7 @@
 | 一句话 | 任务队列：入队、派发、完成检测、收尾与工位回收 |
 | 2026-11-29 | 由模块模板生成。下面每一节都要填实，填不出来的那一节就是还没想清楚的地方 |
 | 2026-11-29 | 随开发面重置第 5 片（T-0035）填实：两扇门的入队与判重、一个按需醒来的派发器、跨拍两段的派发、只认回执的收尾状态机、收场与死工位的处置、四个动作、启动对账与关停、八个事件。以 [规格](../../docs/spec/queue.md) 60 条为准，落在哪见 [设计 05](../../docs/changes/2026-11-26-dev-face/design-05-queue.md) |
+| 2026-11-30 | 第二波（T-0052）：定时器的形状、真实现、假实现挪进基础包 `@nexus/timers`，行为不变；`timers` 这个构造参数的类型跟着换包，自带的 `testing/timers.ts` 删了 |
 
 ## 职责
 
@@ -70,7 +71,7 @@
 | `prompts.ts` | 平台的说明、继续的说明（常量文本） |
 | `repo.ts`、`schema.ts` | 这个模块唯一写 SQL 的地方；表定义与外键 |
 | `shared.ts` | 依赖与结果的形状、上下文（`emit` 与 `transition`）、时长类常量、任务名的生成 |
-| `testing/timers.ts` | 假定时器（同会话模块 `createFakeClockTimers` 的形状），单元测试用 |
+| 单元测试的假定时器 | 来自基础包 `@nexus/timers` 的 `createFakeClockTimers`（2026-11-30 第二波起；原先自带的 `testing/timers.ts` 删了） |
 | `*.test.ts` | 迁移表、排序、任务名、平台说明、事件形状、限流、常量缺省、派发器的定时器与互斥（不碰数据库） |
 
 集成测试住在 `apps/api/src/queue-*.integration.test.ts`（十三个文件，照规格 Q 编号逐条；派发不成的重试在 `queue-dispatch-retry`，入队的两处护栏在 `queue-enqueue-guards`），公用件在 `apps/api/src/testing/queue-stage.ts`（现场、假定时器、路由小抄、直读表）、`queue-dispatch.ts`（派出去一条、等回执、几种拉起器桩）、`queue-git.ts`（可以开关的失败桩、挂起桩、在沙盒里造提交与冲突）。

@@ -1055,6 +1055,7 @@
       "modules/servers/**",
       "modules/sessions/**",
       "modules/queue/**",
+      "modules/projects/index.ts",
       "packages/timers/**",
       "apps/api/**",
       "packages/api-client/**",

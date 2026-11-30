@@ -32,7 +32,6 @@ import {
   createSessionsModule,
   sessionsContract,
   ruleInspection,
-  createRealTimers,
   createSpawnLauncher,
   createArchiveExtractor,
   type Inspection,
@@ -40,9 +39,10 @@ import {
   type SessionsRepo,
   type AssistantConfig,
   type ProcessLauncher,
-  type Timers,
+  type SessionsDeps,
   type WorkspaceExtractor,
 } from "@nexus/sessions";
+import { createRealTimers, type Timers } from "@nexus/timers";
 import {
   createFakeExecutor,
   createServersModule,
@@ -63,8 +63,10 @@ import {
   type SystemModule,
 } from "@nexus/system";
 import { randomUUID } from "node:crypto";
+import { deployContract, type DeployModule } from "@nexus/deploy";
 import type { Logger } from "pino";
 import { createApp } from "./app.ts";
+import { wireDeploy, type DeployOptions as DeployWiringOptions } from "./deploy-module.ts";
 import { clientIp } from "./http/client-ip.ts";
 import { sshKnownHostsFile } from "./deploy-key.ts";
 import { createIdentityVerifier } from "./http/identity-verifier.ts";
@@ -93,6 +95,11 @@ export interface SessionsOptions {
   repo?: SessionsRepo;
   /** 定时器：测试换成拨表就着的假队列，启动超时和没响应提醒不真等（规格 A-14、A-22）。 */
   timers?: Timers;
+  /**
+   * 合入成功那一刻的回调（2026-11-30 第 6 片第二波，设计 06b「自动发布」）：组合根把发布模块的 onMerged 接进来；
+   * 集成测试换成记数的桩。不给就是不接：探测的每一轮顺带看待发布，慢路照走。
+   */
+  onMerged?: SessionsDeps["onMerged"];
 }
 
 /** 队列模块的可替换件（规格 Q-45、Q-55 的验收缝）。不给就是真的；集成测试换桩。 */
@@ -125,6 +132,9 @@ export interface ServersOptions {
   /** 时长与上限的替换（就绪窗那一类的要求才拨，设计 06a「配置」）。 */
   tuning?: TuningOverride;
 }
+
+/** 发布模块的可替换件（规格 RL-27、RL-62 的验收缝）：形状和接线都在 deploy-module.ts。 */
+export type DeployOptions = DeployWiringOptions;
 
 export interface ComposeInput {
   db: Db;
@@ -162,6 +172,8 @@ export interface ComposeInput {
   serversExecutor?: "ssh" | "fake";
   /** 服务器模块的可替换件。不给就是真的。 */
   servers?: ServersOptions;
+  /** 发布模块的可替换件。不给就是真的。 */
+  deploy?: DeployOptions;
 }
 
 export interface Composed {
@@ -173,6 +185,7 @@ export interface Composed {
   sessions: SessionsModule;
   queue: QueueModule;
   servers: ServersModule;
+  deploy: DeployModule;
   /** 这一轮启动的编号，把这一轮的日志和事件串起来。 */
   bootId: string;
 }
@@ -222,6 +235,9 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
 
   // 会话模块与工程模块是 ADR 0006 的第一种关系（sessions → projects 单向）：
   // 运行时只调三个只读出口——canSee / slugOf / projectRepoPath（设计 04「模块边界」，T-0028 接线）。
+  // 合入成功那一刻的回调接到发布模块（设计 06b「自动发布」的快路）：两个模块互不 import，接线只在这里。
+  // 发布模块在会话模块之后才建，所以这里先留一个位；合入发生在启动之后，那时位子上已经有它。
+  let deploy: DeployModule | undefined;
   const sessions = createSessionsModule({
     db: input.db,
     eventLog,
@@ -239,6 +255,10 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
     ...(input.apiBase === undefined ? {} : { apiBase: input.apiBase }),
     ...(input.sessions?.repo === undefined ? {} : { repo: input.sessions.repo }),
     ...(input.sessions?.timers === undefined ? {} : { timers: input.sessions.timers }),
+    // 回调是「叫醒」：发布模块重算待发布、查自动发布，不等待。测试换成记数的桩；给了 deploy 就一定要接到它。
+    onMerged:
+      input.sessions?.onMerged ??
+      ((merged) => void deploy?.service.onMerged(merged.projectId, merged.commit)),
     inspect: input.sessions?.inspect ?? ruleInspection,
     launcher: input.sessions?.launcher ?? createSpawnLauncher(),
     extractWorkspace:
@@ -311,6 +331,26 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
   // 排在会话、队列的对账之后，听端口之前；约的是 180 秒之后的事，不拖启动。
   await servers.service.startKeepalive();
 
+  // 发布模块（2026-11-30 T-0052 接线，设计 06b「文件怎么分」）：接线和可替换件在 deploy-module.ts。
+  // 启动对账在服务器模块启动之后、听端口之前（设计 06b「启动对账」）：对每条在途的发布问一次服务器「当前」指向哪；
+  // 然后看一眼有没有启用的绑定，有就约第一轮探测——约的是 60 秒之后的事，不拖启动。
+  const built = wireDeploy(
+    {
+      db: input.db,
+      log: input.log,
+      projectsRoot: input.projectsRoot,
+      dataDir: input.dataDir,
+      serversExecutor: input.serversExecutor,
+      git: input.projects?.git ?? createGitRunner(),
+      ...clock,
+      ...(input.deploy === undefined ? {} : { deploy: input.deploy }),
+    },
+    { servers, projects, eventLog },
+  );
+  deploy = built;
+  await built.service.reconcileAtBoot();
+  await built.service.start();
+
   const { app } = createApp({
     log: input.log,
     modules: [
@@ -320,10 +360,22 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
       { name: sessionsContract.name, bindings: sessions.bindings },
       { name: queueContract.name, bindings: queue.bindings },
       { name: serversContract.name, bindings: servers.bindings },
+      { name: deployContract.name, bindings: built.bindings },
     ],
     verify: createIdentityVerifier(identity),
     publicOrigin: input.publicOrigin,
   });
 
-  return { app, eventLog, system, identity, projects, sessions, queue, servers, bootId };
+  return {
+    app,
+    eventLog,
+    system,
+    identity,
+    projects,
+    sessions,
+    queue,
+    servers,
+    deploy: built,
+    bootId,
+  };
 }

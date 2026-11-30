@@ -35,6 +35,17 @@ export interface Executor {
    * 失败一律拒绝成 ExecutorError（kind 见 ExecutorKind），不带别的错误类型。
    */
   run(target: Connection, command: readonly string[], options: RunOptions): Promise<CommandResult>;
+  /**
+   * 把平台上的一个文件放到服务器上（设计 06b「执行器往下加的三样」第 1 样，2026-11-30 只增）。
+   * 远端父目录由调用方先用 run 建好；传过去全不全由调用方核对（取码一步做散列）。
+   * 失败一律拒绝成 ExecutorError，结局的分类和 run 同一张表。
+   */
+  upload(
+    target: Connection,
+    localPath: string,
+    remotePath: string,
+    options: RunOptions,
+  ): Promise<void>;
 }
 
 /** 平台自己认出来的几种结局（不是 ssh 的原话）。 */

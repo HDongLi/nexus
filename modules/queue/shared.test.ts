@@ -11,7 +11,7 @@ import {
   taskName,
   type QueueDeps,
 } from "./shared.ts";
-import { createFakeClockTimers } from "./testing/timers.ts";
+import { createFakeClockTimers } from "@nexus/timers";
 import { cursorBeforeReply, stoppedCause } from "./waiting.ts";
 
 /**

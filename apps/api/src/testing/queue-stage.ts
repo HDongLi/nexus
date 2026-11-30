@@ -1,7 +1,7 @@
 import type { Db } from "@nexus/db";
 import type { QueueRepo, QueueSessions, QueueTuning } from "@nexus/queue";
 import type { GitRunner } from "@nexus/projects";
-import type { Timers, TimerHandle } from "@nexus/sessions";
+import type { Timers, TimerHandle } from "@nexus/timers";
 import { sql, type SQL } from "drizzle-orm";
 import type { ComposeInput } from "../compose.ts";
 import { boot, call, clock, type Clock, type Reply, type TestApp } from "./kit.ts";

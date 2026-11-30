@@ -9,6 +9,7 @@ import {
 } from "./rules.ts";
 import {
   type Invalid,
+  type ServerFacts,
   type ServerSettings,
   type ServersContext,
   type SetSettingsResult,
@@ -69,6 +70,19 @@ export async function connectionOf(
   id: string,
 ): Promise<Connection | undefined> {
   return connectionOfRow(await ctx.deps.repo.settingsOf(ctx.deps.db, id)) ?? undefined;
+}
+
+/**
+ * 登记的两样事实（设计 06b 裁决第 9 题，2026-11-30 第二波只增）：服务器的名字和应用根目录。
+ * 发布发起那一刻要把名字记进发布记录（Release.serverName，服务器以后删了历史还认得），远端路径要拼应用根目录。
+ * 异步，只读库；服务器不存在回 undefined——这不是错。
+ */
+export async function factsOf(ctx: ServersContext, id: string): Promise<ServerFacts | undefined> {
+  const { db, repo } = ctx.deps;
+  const server = await repo.findById(db, id);
+  if (server === undefined) return undefined;
+  const settings = await repo.settingsOf(db, id);
+  return { name: server.name, appRoot: settings?.appRoot ?? "" };
 }
 
 /**

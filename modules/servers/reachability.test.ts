@@ -42,7 +42,11 @@ describe("验证连接（规格 RL-20）", () => {
     const bare = await registered(h);
     expect(await h.module.service.verify(ACTOR, bare.id)).toEqual({ kind: "unconfigured" });
     const unconfigured = createHarness({
-      executor: () => ({ configured: false, run: () => Promise.reject(new Error("不该调")) }),
+      executor: () => ({
+        configured: false,
+        run: () => Promise.reject(new Error("不该调")),
+        upload: () => Promise.reject(new Error("验活和验证连接不传文件")),
+      }),
     });
     const copied = await registered(unconfigured);
     await unconfigured.module.service.setSettings(ACTOR, copied.id, {
@@ -172,6 +176,7 @@ describe("验证连接（规格 RL-20）", () => {
             command,
           }),
         ),
+      upload: () => Promise.reject(new Error("验活和验证连接不传文件")),
     };
     const h = createHarness({ executor: () => unavailable });
     const server = await withProfile(h, OK);
@@ -183,7 +188,11 @@ describe("验证连接（规格 RL-20）", () => {
 
   it("执行器抛了别的错：不是「不通」，原样往上抛", async () => {
     const h = createHarness({
-      executor: () => ({ configured: true, run: () => Promise.reject(new Error("接线错了")) }),
+      executor: () => ({
+        configured: true,
+        run: () => Promise.reject(new Error("接线错了")),
+        upload: () => Promise.reject(new Error("验活和验证连接不传文件")),
+      }),
     });
     const server = await withProfile(h, OK);
     await expect(h.module.service.verify(ACTOR, server.id)).rejects.toThrow("接线错了");
@@ -240,6 +249,7 @@ describe("验活一轮（规格 RL-21）", () => {
           target.host === "boom.example"
             ? Promise.reject(new Error("桩：这一台炸了"))
             : inner.executor.run(target, command, options),
+        upload: () => Promise.reject(new Error("验活和验证连接不传文件")),
       }),
     });
     const bad = await withProfile(h, { user: "deploy", host: "boom.example", port: 22 }, "bad");
@@ -297,6 +307,7 @@ describe("验活一轮（规格 RL-21）", () => {
               command,
             }),
           ),
+        upload: () => Promise.reject(new Error("验活和验证连接不传文件")),
       }),
     });
     await withProfile(h, OK);

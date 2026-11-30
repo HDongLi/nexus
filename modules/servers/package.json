@@ -19,7 +19,7 @@
     "@nexus/event-log": "workspace:*",
     "@nexus/http-kit": "workspace:*",
     "@nexus/identity": "workspace:*",
-    "@nexus/sessions": "workspace:*",
+    "@nexus/timers": "workspace:*",
     "drizzle-orm": "^0.45.4",
     "hono": "^4.13.22",
     "zod": "^4.6.7"

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createDispatcher } from "./dispatcher.ts";
 import type { QueueLog } from "./shared.ts";
-import { createFakeClockTimers } from "./testing/timers.ts";
+import { createFakeClockTimers } from "@nexus/timers";
 
 /**
  * 派发器的定时器、互斥、叫醒、关停（规格 Q-22、Q-45、Q-47、Q-49）：假定时器，断言挂着的定时器个数，

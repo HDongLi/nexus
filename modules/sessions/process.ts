@@ -1,36 +1,11 @@
 import { execFile, spawn } from "node:child_process";
-import type { AssistantConfig, LaunchedProcess, ProcessLauncher, Timers } from "./shared.ts";
+import type { AssistantConfig, LaunchedProcess, ProcessLauncher } from "./shared.ts";
 
 /**
- * 代理进程的缺省实现（设计 04「进程」）：定时器、拉起器、环境白名单。
+ * 代理进程的缺省实现（设计 04「进程」）：拉起器、环境白名单。
  * 拆出这个文件只因为铁律 8 的行数上限：监管逻辑在 supervisor.ts，缺省的"怎么起进程"在这里。
+ * 定时器的真实现 2026-11-30 原样搬去了 @nexus/timers（设计 06b「定时器小包」）。
  */
-
-/** 缺省的定时器：真 setTimeout，每一个都 unref——定时器不许自己吊住平台进程。 */
-export function createRealTimers(): Timers {
-  const live = new Map<number, NodeJS.Timeout>();
-  let counter = 0;
-  return {
-    set(callback, delayMs) {
-      counter += 1;
-      const id = counter;
-      const timer = setTimeout(() => {
-        live.delete(id);
-        callback();
-      }, delayMs);
-      timer.unref();
-      live.set(id, timer);
-      return { id };
-    },
-    clear(handle) {
-      const timer = live.get(handle.id);
-      if (timer !== undefined) {
-        clearTimeout(timer);
-        live.delete(handle.id);
-      }
-    },
-  };
-}
 
 /** 缺省的拉起器：spawn，detached: false（进程是平台的孩子，A-64 的对账才成立）。 */
 export function createSpawnLauncher(): ProcessLauncher {

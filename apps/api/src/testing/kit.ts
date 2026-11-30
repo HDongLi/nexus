@@ -112,6 +112,8 @@ export async function boot(options: {
   serversExecutor?: ComposeInput["serversExecutor"];
   /** 服务器模块的可替换件：执行器、仓储、定时器、可见性判定、组在不在、时长与上限（规格 RL-08、RL-09、RL-21、RL-62 的验收缝）。 */
   servers?: ComposeInput["servers"];
+  /** 发布模块的可替换件：执行器、仓储、定时器、时长（规格 RL-27、RL-62 的验收缝）。 */
+  deploy?: ComposeInput["deploy"];
 }): Promise<TestApp> {
   const time = options.clock ?? clock();
   const memory = options.log ?? memoryLog();
@@ -136,6 +138,7 @@ export async function boot(options: {
     ...(options.deployKeyFile === undefined ? {} : { deployKeyFile: options.deployKeyFile }),
     ...(options.serversExecutor === undefined ? {} : { serversExecutor: options.serversExecutor }),
     ...(options.servers === undefined ? {} : { servers: options.servers }),
+    ...(options.deploy === undefined ? {} : { deploy: options.deploy }),
   });
   return { ...composed, clock: time, log: memory };
 }

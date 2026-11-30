@@ -1,8 +1,10 @@
-import type { TimerHandle, Timers } from "@nexus/sessions";
+import type { TimerHandle, Timers } from "./real.ts";
 
 /**
- * 单元测试的拨表时钟加假定时器（设计 05「测试怎么不踩审查 D-02 的坑」：队列的 testing/ 里放一份
- * 同会话模块 createFakeClockTimers 的小件）。断言挂着的定时器个数，不睡固定时长。只有测试会 import。
+ * 测试用的拨表时钟加假定时器（设计 06b「定时器小包」）。会话、队列、服务器三个模块和队列的集成现场
+ * 各有过一份同形状的拷贝，这一份把它们合成一份；只有测试会 import。
+ *
+ * tick 先拨时钟再放定时器：到点的一件一件放，超时和没响应的提醒不用真等（规格 A-14、A-22）。
  */
 
 export interface FakeClock {
@@ -22,6 +24,10 @@ interface Scheduled {
   callback: () => void;
 }
 
+/**
+ * 缺省的起始时刻沿用会话、队列两份旧拷贝的缺省（2026-11-29）。用到时钟绝对值的测试自己把起点传进来；
+ * 旧的服务器模块那一份缺省是 2026-11-30，它的测试都只取相对时间，合过来不受影响。
+ */
 export function createFakeClockTimers(start: Date = new Date("2026-11-29T00:00:00.000Z")): {
   clock: FakeClock;
   timers: FakeTimers;

@@ -2,13 +2,14 @@ import type { Connection } from "./executor.ts";
 import { recordReachability, verify } from "./reachability.ts";
 import { create, get, list, remove, update } from "./registry.ts";
 import type { Reachability, ServerRecord } from "./repo.ts";
-import { connectionOf, getSettings, setSettings } from "./settings.ts";
+import { connectionOf, factsOf, getSettings, setSettings } from "./settings.ts";
 import {
   type Caller,
   type CreateServerInput,
   type CreateServerResult,
   type GroupServersResult,
   type RemoveServerResult,
+  type ServerFacts,
   type ServerSettings,
   type ServersContext,
   type SetSettingsResult,
@@ -24,6 +25,7 @@ import { listGroupServers, setGroupServers } from "./visibility.ts";
  *
  * 出口的三样（设计 06a「出口」，第二波只认它们）：`canSee`、`connectionOf`，和模块对象上的 `executor`。
  * 它们现在就这样，不加也不改签名；第二波若还要只读小口，照只增不改的先例另加。
+ * 2026-11-30 第二波照这条先例加了 `factsOf`（设计 06b 裁决第 9 题）：只增，上面三样一字没动。
  */
 export interface ServersService {
   /** 看得见的服务器，按名字升序。只读库，不探远端。 */
@@ -34,6 +36,11 @@ export interface ServersService {
   canSee(caller: Caller, serverId: string): Promise<boolean>;
   /** 连接档案（规格 RL-13）。异步，只读库；没配、或服务器不存在回 undefined——这不是错。 */
   connectionOf(serverId: string): Promise<Connection | undefined>;
+  /**
+   * 服务器的名字和应用根目录（设计 06b 裁决第 9 题，2026-11-30 第二波只增）：发布发起那一刻记名字、拼远端路径用。
+   * 异步，只读库；服务器不存在回 undefined——这不是错。
+   */
+  factsOf(serverId: string): Promise<ServerFacts | undefined>;
   create(
     caller: Caller,
     input: CreateServerInput,
@@ -92,6 +99,7 @@ export function createServersService(ctx: ServersContext, hooks: KeepaliveHooks)
     get: (caller, id) => get(ctx, caller, id),
     canSee: async (caller, id) => (await get(ctx, caller, id)) !== undefined,
     connectionOf: (id) => connectionOf(ctx, id),
+    factsOf: (id) => factsOf(ctx, id),
     create: (caller, input, traceId) => create(ctx, caller, input, traceId),
     update: (caller, id, input, traceId) => update(ctx, caller, id, input, traceId),
     remove: (caller, id, traceId) => remove(ctx, caller, id, traceId, hooks.resync),

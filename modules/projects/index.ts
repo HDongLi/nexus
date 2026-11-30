@@ -125,7 +125,10 @@ export type { GitOutput, GitRunner, GitRunnerOptions } from "./git.ts";
 export { DEFAULT_BRANCH, INITIAL_FILES } from "./initial-files.ts";
 export { projectRepoPath } from "./repository.ts";
 export type { ProjectHead } from "./repository.ts";
-export { projectGroups } from "./schema.ts";
+export { projectGroups, projects } from "./schema.ts";
+// 2026-11-30 第 6 片第二波（T-0052，设计 06b「表」）：加导出 projects 表定义——发布模块的绑定表和发布记录
+// 对它建引用约束（不许删，规格 RL-22）。引用的是出口导出的表定义，不伸进 schema.ts（ADR 0006 决定 1；
+// 同第 5 片给队列加导出 sandboxes 的先例）。只增，已有的导出一字没动。
 export type { NewProject, ProjectRecord, ProjectRepo } from "./repo.ts";
 export type { ProjectsService } from "./service.ts";
 export type { GroupProjectsResult } from "./group-visibility.ts";

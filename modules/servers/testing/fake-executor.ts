@@ -1,4 +1,4 @@
-import { createRealTimers, type TimerHandle, type Timers } from "@nexus/sessions";
+import { createRealTimers, type TimerHandle, type Timers } from "@nexus/timers";
 import {
   ExecutorError,
   type CommandResult,
@@ -6,6 +6,7 @@ import {
   type Executor,
   type ExecutorFailure,
 } from "../executor.ts";
+import { uploadCommand } from "../ssh-executor.ts";
 
 /**
  * 假执行器（设计 06a「假执行器」，2026-11-30）：集成测试和端到端用，从出口出门
@@ -22,6 +23,14 @@ import {
 export interface FakeCall {
   host: string;
   command: string[];
+  at: Date;
+}
+
+/** 传过去的一个文件（设计 06b「执行器往下加的三样」第 1 样，2026-11-30）：主机、平台这边的路径、远端的路径、时刻。 */
+export interface FakeUpload {
+  host: string;
+  localPath: string;
+  remotePath: string;
   at: Date;
 }
 
@@ -44,9 +53,11 @@ export interface FakeScriptEntry {
 
 export interface FakeExecutor {
   executor: Executor;
-  /** 收到的每一条：主机、命令、时刻（取注入的时钟）。 */
+  /** 收到的每一条：主机、命令、时刻（取注入的时钟）。只数 run；传的文件记在 uploads。 */
   calls: FakeCall[];
-  /** 一张表：自上往下，第一条对上的算数。测试往里推。 */
+  /** 传过去的每个文件（2026-11-30 第二波加）。 */
+  uploads: FakeUpload[];
+  /** 一张表：自上往下，第一条对上的算数。测试往里推。run 和 upload 都认。 */
   script: FakeScriptEntry[];
 }
 
@@ -141,12 +152,14 @@ export function createFakeExecutor(
   options: { now?: () => Date; timers?: Timers } = {},
 ): FakeExecutor {
   const calls: FakeCall[] = [];
+  const uploads: FakeUpload[] = [];
   const script: FakeScriptEntry[] = [];
   const now = options.now ?? ((): Date => new Date());
   const timers = options.timers ?? createRealTimers();
 
   return {
     calls,
+    uploads,
     script,
     executor: {
       // 假执行器恒真：它不需要部署钥匙。
@@ -160,6 +173,25 @@ export function createFakeExecutor(
         if (outcome === "ok") {
           return Promise.resolve({ stdout: FAKE_STDOUT, stderr: "", exitCode: 0 });
         }
+        if (outcome === "timeout") {
+          return Promise.reject(failure("timed_out", "", null, command));
+        }
+        if (outcome === "hang") {
+          return hangUntilTimeout(timers, runOptions.signal, runOptions.timeoutMs, command);
+        }
+        return Promise.reject(fakeFailure(outcome, target, command));
+      },
+      // 2026-11-30 第二波加（设计 06b，只增）：结局和 run 同一张表——连不上、认不过钥匙、远端写不进，
+      // 和一条命令跑不成是同一族结局（规格 RL-40 的「传不过去」）。run 的函数体一字没动。
+      upload(target, localPath, remotePath, runOptions): Promise<void> {
+        // 按真实实现在远端跑的那条命令认脚本：测试拿它的特征（nexus-upload）编排「传不过去」。
+        const command = uploadCommand(remotePath);
+        uploads.push({ host: target.host, localPath, remotePath, at: now() });
+        if (runOptions.signal?.aborted) {
+          return Promise.reject(failure("aborted", "", null, command));
+        }
+        const outcome = pick(script, target, command);
+        if (outcome === "ok") return Promise.resolve();
         if (outcome === "timeout") {
           return Promise.reject(failure("timed_out", "", null, command));
         }

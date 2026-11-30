@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createKeepalive } from "./keepalive.ts";
-import { createFakeClockTimers } from "./testing/timers.ts";
+import { createFakeClockTimers } from "@nexus/timers";
 
 /**
  * 验活的重估、互斥、关停（规格 RL-21；设计 06a「验活」）：假定时器，断言挂着的定时器个数，不睡固定时长。

@@ -6,7 +6,8 @@ import { toAttachment, toEntry, toReceipt, toSession } from "./views.ts";
 import { sessionStreamResponse } from "./stream.ts";
 import { createArchiveExtractor } from "./workspace.ts";
 import { createSupervisor } from "./supervisor.ts";
-import { createRealTimers, createSpawnLauncher } from "./process.ts";
+import { createRealTimers } from "@nexus/timers";
+import { createSpawnLauncher } from "./process.ts";
 import { ruleInspection } from "./inspection.ts";
 import {
   interruptSessionRoute,
@@ -338,7 +339,8 @@ export { sandboxSnapshot, sessionReceipts } from "./snapshot.ts";
 export type { SandboxSnapshot } from "./snapshot.ts";
 export { sandboxes } from "./schema.ts";
 export { createSupervisor } from "./supervisor.ts";
-export { buildAgentEnv, createRealTimers, createSpawnLauncher } from "./process.ts";
+export { buildAgentEnv, createSpawnLauncher } from "./process.ts";
+// 定时器的三样（TimerHandle、Timers、createRealTimers）2026-11-30 起从 @nexus/timers 拿，这里不再转出口（设计 06b）。
 export { interruptSession, startSession, stopSession, createSession } from "./lifecycle.ts";
 export { createArchiveExtractor } from "./workspace.ts";
 export { STOP_GRACE_MS, createSessionsContext, findAssistant, truncateForEntry } from "./shared.ts";
@@ -354,8 +356,6 @@ export type {
   SessionsLog,
   StreamMessage,
   Supervisor,
-  Timers,
-  TimerHandle,
   WorkspaceExtractor,
 } from "./shared.ts";
 export {

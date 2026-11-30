@@ -1,7 +1,8 @@
 import type { AgentHandle, AgentStore, PublishFn } from "./agent-store.ts";
 import type { parseAgentLine } from "./adapter.ts";
 import { SESSION_STARTED } from "./events.ts";
-import type { ResolvedDeps, SessionsContext, Timers } from "./shared.ts";
+import type { ResolvedDeps, SessionsContext } from "./shared.ts";
+import type { Timers } from "@nexus/timers";
 
 /**
  * 代理的事件翻成条目和状态（A-16、A-27）。逐件落库，链条保证次序。

@@ -182,3 +182,31 @@ describe("整体替换（规格 RL-17）", () => {
     expect(h.repo.writes.saveSettings).toBe(0);
   });
 });
+
+describe("登记的两样事实（设计 06b 裁决第 9 题，2026-11-30 只增）", () => {
+  it("factsOf 回服务器的名字和应用根目录；没配应用根目录是空串；服务器不在回 undefined", async () => {
+    const h = createHarness();
+    const server = await registered(h, { name: "prod-a" });
+    expect(await h.module.service.factsOf(server.id)).toEqual({ name: "prod-a", appRoot: "" });
+    await h.module.service.setSettings(chief.id, server.id, {
+      connection: PROFILE,
+      appRoot: "/srv/apps",
+    });
+    expect(await h.module.service.factsOf(server.id)).toEqual({
+      name: "prod-a",
+      appRoot: "/srv/apps",
+    });
+    expect(await h.module.service.factsOf(U(99))).toBeUndefined();
+  });
+
+  it("只读：不写库、不探远端", async () => {
+    const h = createHarness();
+    const server = await registered(h);
+    const before = { ...h.repo.writes };
+    await h.module.service.factsOf(server.id);
+    await h.module.service.factsOf(U(99));
+    expect(h.repo.writes).toEqual(before);
+    expect(h.fake.calls).toEqual([]);
+    expect(h.timers.pendingCount()).toBe(0);
+  });
+});

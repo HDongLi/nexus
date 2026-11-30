@@ -1,4 +1,4 @@
-import type { TimerHandle, Timers } from "@nexus/sessions";
+import type { TimerHandle, Timers } from "@nexus/timers";
 import { randomUUID } from "node:crypto";
 import { dispatch } from "./dispatch.ts";
 import { disposePending } from "./dispose.ts";

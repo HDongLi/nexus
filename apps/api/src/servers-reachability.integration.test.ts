@@ -281,7 +281,7 @@ describe("验活（规格 RL-21）", () => {
   it("两台里一台抛错：另一台照常更新；错误日志带 serverId 和这一轮的编号", async () => {
     const inner = createFakeExecutor();
     const boom: Executor = {
-      configured: true,
+      ...inner.executor,
       run: (target, command, options) =>
         target.host === "boom.example"
           ? Promise.reject(new Error("桩：这一台炸了"))
@@ -312,7 +312,7 @@ describe("验活（规格 RL-21）", () => {
     });
     let held = 0;
     const slow: Executor = {
-      configured: true,
+      ...inner.executor,
       async run(target, command, options) {
         // 第一条命令卡住，等测试把另一台的档案清掉。
         if (held === 0) {

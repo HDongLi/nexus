@@ -161,7 +161,12 @@ describe("十条路由（规格 RL-01）", () => {
     const all = Object.keys(paths);
     for (const path of all) {
       expect(path.startsWith("/api/platform/"), path).toBe(false);
-      expect(/\/release|\/migrations\/pending$/.test(path), path).toBe(false);
+      // 只认旧的那三条按工程名走的路径：发布模块的 /api/v1/releases、/api/v1/bindings/{bindingId}/releases 是规格路由表里的新路径
+      // （2026-11-30，T-0052 接线时实弹：原来的 /\/release/ 把它们也拦了）。
+      expect(
+        /^\/api\/projects\/[^/]+\/(release|release-auto|migrations\/pending)$/.test(path),
+        path,
+      ).toBe(false);
     }
   });
 });

@@ -9,9 +9,8 @@ import {
   type ResolvedDeps,
   type SessionsContext,
   type StreamMessage,
-  type TimerHandle,
-  type Timers,
 } from "./shared.ts";
+import type { TimerHandle, Timers } from "@nexus/timers";
 import type { EntryRow } from "./repo.ts";
 
 /**

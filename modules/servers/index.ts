@@ -203,7 +203,12 @@ export type {
   ExecutorKind,
   RunOptions,
 } from "./executor.ts";
-export { buildSshArgs, createSshExecutor } from "./ssh-executor.ts";
+export {
+  buildSshArgs,
+  createSshExecutor,
+  DEFAULT_MAX_BUFFER,
+  uploadCommand,
+} from "./ssh-executor.ts";
 export type { SshExecutorOptions } from "./ssh-executor.ts";
 export { DEFAULT_TUNING, callerScope } from "./shared.ts";
 export type {
@@ -214,6 +219,7 @@ export type {
   GroupServersResult,
   Invalid,
   RemoveServerResult,
+  ServerFacts,
   ServerSettings,
   ServersDeps,
   ServersLog,
@@ -260,4 +266,5 @@ export type {
   FakeExecutor,
   FakeOutcome,
   FakeScriptEntry,
+  FakeUpload,
 } from "./testing/fake-executor.ts";

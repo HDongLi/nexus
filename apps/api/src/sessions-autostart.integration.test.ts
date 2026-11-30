@@ -1,5 +1,5 @@
 import type { DatabaseHandle } from "@nexus/db";
-import type { Timers } from "@nexus/sessions";
+import type { Timers } from "@nexus/timers";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   FAKE_ASSISTANT,

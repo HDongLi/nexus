@@ -1,5 +1,5 @@
 import type { DatabaseHandle } from "@nexus/db";
-import type { Timers } from "@nexus/sessions";
+import type { Timers } from "@nexus/timers";
 import { createSpawnLauncher } from "@nexus/sessions";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {

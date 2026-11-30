@@ -9,6 +9,7 @@
 | 2026-11-29 | 随 T-0029 填实：任务沙盒的建（配额、幂等、续挂）、清单（状态现算九态）、合入协议七步（临时树备料 + update-ref CAS 落锤 + 记账失败反向拨回）、冲突派单、废弃（强杀 + 强制闸）、清残对账。沙盒四条路由、`0005` 迁移、`sessions.sandbox.*` 四事件 |
 | 2026-11-29 | 随第 5 片加盖（T-0033 设计定下，T-0034 落地）：出口加没有账号的调用方（`platformCaller`、`isPlatform`，住在 `actor.ts`）、两条只读查询（`sandboxSnapshot`、`sessionReceipts`，住在 `snapshot.ts`）、`sandboxes` 的表定义和一列 `merged_by_id`（迁移 `0006`）；六个用例的调用方放宽成 `Actor`，七个事件的 `actorId` 放宽成可省、`started` 的 `cause` 加 `queue`；假助手加任务模式；沙盒面的 SQL 拆到 `repo-sandboxes.ts`。全部只增不改，逐条见文末「第 5 片为队列加的几样」。见 [设计 05](../../docs/changes/2026-11-26-dev-face/design-05-queue.md) |
 | 2026-11-30 | 随 T-0042 改两处（第 5 片审查 [D-05、移交项 3](../../docs/changes/2026-11-26-dev-face/review-05-queue.md)）：废弃的次序改成「先判闸、再强杀、杀完再数一遍」，被强制闸拦下的废弃不留副作用（队列那头的后果一并记着）；假助手的 `FAKE_COMMIT` 没东西可提交时退一步交空提交。逐条见「规格没写到、实现时定下的」和文末第 9 条 |
+| 2026-11-30 | 第二波（T-0052）只增一处：`SessionsDeps` 多一个可省的 `onMerged`（合入的记账事务提交之后调用，带工程编号和合并提交；组合根把它接给发布模块的自动发布，回调抛错只记日志）；定时器的形状与真实现挪进基础包 `@nexus/timers`，自带的 `testing/timers.ts` 删了 |
 
 ## 职责
 
@@ -87,7 +88,7 @@
 | `merge.ts` | 合入协议七步、冲突派单指令、临时树（A-49…A-55） |
 | `inspection.ts` | 九类凭据的规则与单遍跨度消解 |
 | `adapter.ts` | NDJSON 线协议：进来的事件、出去的命令 |
-| `process.ts` | 缺省定时器（unref）、缺省拉起器（Windows 强杀走 `taskkill /T /F`）、子进程环境白名单 |
+| `process.ts` | 缺省拉起器（Windows 强杀走 `taskkill /T /F`）、子进程环境白名单。缺省定时器 2026-11-30 原样搬去了基础包 `@nexus/timers` |
 | `workspace.ts` | 说会话的检出：`git archive` 成 tar、`tar -x` 解包 |
 | `overview.ts` | 助手可用性、清单、总览、单条 |
 | `schemas.ts`、`views.ts`、`codes.ts`、`events.ts` | 请求/回应形状、视图、失败码、事件 payload 形状 |

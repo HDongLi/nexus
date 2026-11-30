@@ -1,12 +1,7 @@
 import type { Db } from "@nexus/db";
 import type { GitRunner } from "@nexus/projects";
-import type {
-  AssistantConfig,
-  Inspection,
-  ProcessLauncher,
-  SessionsRepo,
-  Timers,
-} from "@nexus/sessions";
+import type { AssistantConfig, Inspection, ProcessLauncher, SessionsRepo } from "@nexus/sessions";
+import type { Timers } from "@nexus/timers";
 import { createSessionsRepo, createSpawnLauncher } from "@nexus/sessions";
 import { PassThrough } from "node:stream";
 import { join } from "node:path";

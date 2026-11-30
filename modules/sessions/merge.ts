@@ -273,6 +273,7 @@ async function mergeLocked(
     return { kind: "merge_failed" };
   }
 
+  ctx.notifyMerged(projectId, newCommit, traceId); // 记账提交之后叫醒发布模块（设计 06b 的快路），在收回之前
   // ---- 收回（A-54）：短宽限停进程、删凭据、摘临时树；脏树不摘不删，等人废弃。收不干净不算失败。 ----
   const view = await reclaim(ctx, supervisor, actor, projectId, row, traceId);
   return { kind: "ok", view };

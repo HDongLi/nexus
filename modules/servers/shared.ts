@@ -1,7 +1,7 @@
 import type { CurrentUser } from "@nexus/contracts";
 import type { Db, Tx } from "@nexus/db";
 import type { EventLog, EventRecord } from "@nexus/event-log";
-import { createRealTimers, type Timers } from "@nexus/sessions";
+import { createRealTimers, type Timers } from "@nexus/timers";
 import type { ZodType } from "zod";
 import type { Connection, Executor } from "./executor.ts";
 import { payloadSchemas } from "./events.ts";
@@ -139,6 +139,16 @@ export interface ServerView {
 /** 接口上的设置（规格的 ServerSettings，两键）。 */
 export interface ServerSettings {
   connection: Connection | null;
+  appRoot: string;
+}
+
+/**
+ * 发布模块要的两样登记的事实（设计 06b 裁决第 9 题，2026-11-30 第二波只增）：服务器的名字和应用根目录。
+ * 不进接口；给发布模块发起那一刻记名字、拼远端路径用。
+ */
+export interface ServerFacts {
+  name: string;
+  /** 空串是没配。 */
   appRoot: string;
 }
 

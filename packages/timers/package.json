@@ -1,0 +1,18 @@
+{
+  "name": "@nexus/timers",
+  "version": "0.0.0",
+  "private": true,
+  "description": "定时器：形状、真实现（每一个都 unref）、测试用的拨表假实现。不含业务，零依赖",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "vitest": "5.1.1"
+  }
+}

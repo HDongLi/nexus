@@ -44,8 +44,8 @@ import {
   type SessionsContext,
   type StreamMessage,
   type Supervisor,
-  type TimerHandle,
 } from "./shared.ts";
+import type { TimerHandle } from "@nexus/timers";
 import type { EntryRow, SessionRow } from "./repo.ts";
 import type { SandboxView } from "./views.ts";
 

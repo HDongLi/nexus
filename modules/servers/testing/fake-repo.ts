@@ -12,7 +12,7 @@ import type {
 } from "../repo.ts";
 import type { Visibility } from "../shared.ts";
 import { createFakeExecutor, type FakeExecutor } from "./fake-executor.ts";
-import { createFakeClockTimers, type FakeClock, type FakeTimers } from "./timers.ts";
+import { createFakeClockTimers, type FakeClock, type FakeTimers } from "@nexus/timers";
 
 /**
  * 用例层单元测试的现场（只有测试会 import）：内存版的仓储（照 ServersRepo 的契约写，不碰数据库）、

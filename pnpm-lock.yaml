@@ -224,6 +224,9 @@ importers:
       '@nexus/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@nexus/deploy':
+        specifier: workspace:*
+        version: link:../../modules/deploy
       '@nexus/event-log':
         specifier: workspace:*
         version: link:../../modules/event-log
@@ -248,6 +251,9 @@ importers:
       '@nexus/system':
         specifier: workspace:*
         version: link:../../modules/system
+      '@nexus/timers':
+        specifier: workspace:*
+        version: link:../../packages/timers
       drizzle-orm:
         specifier: ^0.45.4
         version: 0.45.4(@electric-sql/pglite@0.6.0)(@types/pg@8.23.1)(pg@8.23.1)
@@ -316,6 +322,46 @@ importers:
       vite:
         specifier: ^8.3.8
         version: 8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
+      vitest:
+        specifier: 5.1.1
+        version: 5.1.1(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
+  modules/deploy:
+    dependencies:
+      '@hono/zod-openapi':
+        specifier: ^1.6.3
+        version: 1.6.3(hono@4.13.22)(zod@4.6.7)
+      '@nexus/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@nexus/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@nexus/event-log':
+        specifier: workspace:*
+        version: link:../event-log
+      '@nexus/http-kit':
+        specifier: workspace:*
+        version: link:../../packages/http-kit
+      '@nexus/projects':
+        specifier: workspace:*
+        version: link:../projects
+      '@nexus/servers':
+        specifier: workspace:*
+        version: link:../servers
+      '@nexus/timers':
+        specifier: workspace:*
+        version: link:../../packages/timers
+      drizzle-orm:
+        specifier: ^0.45.4
+        version: 0.45.4(@electric-sql/pglite@0.6.0)(@types/pg@8.23.1)(pg@8.23.1)
+      hono:
+        specifier: ^4.13.22
+        version: 4.13.22
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
       vitest:
         specifier: 5.1.1
         version: 5.1.1(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
@@ -427,6 +473,9 @@ importers:
       '@nexus/sessions':
         specifier: workspace:*
         version: link:../sessions
+      '@nexus/timers':
+        specifier: workspace:*
+        version: link:../../packages/timers
       drizzle-orm:
         specifier: ^0.45.4
         version: 0.45.4(@electric-sql/pglite@0.6.0)(@types/pg@8.23.1)(pg@8.23.1)
@@ -461,9 +510,9 @@ importers:
       '@nexus/identity':
         specifier: workspace:*
         version: link:../identity
-      '@nexus/sessions':
+      '@nexus/timers':
         specifier: workspace:*
-        version: link:../sessions
+        version: link:../../packages/timers
       drizzle-orm:
         specifier: ^0.45.4
         version: 0.45.4(@electric-sql/pglite@0.6.0)(@types/pg@8.23.1)(pg@8.23.1)
@@ -498,6 +547,9 @@ importers:
       '@nexus/projects':
         specifier: workspace:*
         version: link:../projects
+      '@nexus/timers':
+        specifier: workspace:*
+        version: link:../../packages/timers
       drizzle-orm:
         specifier: ^0.45.4
         version: 0.45.4(@electric-sql/pglite@0.6.0)(@types/pg@8.23.1)(pg@8.23.1)
@@ -597,6 +649,12 @@ importers:
       zod:
         specifier: ^4.6.7
         version: 4.6.7
+
+  packages/timers:
+    devDependencies:
+      vitest:
+        specifier: 5.1.1
+        version: 5.1.1(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
   packages/ui-kit:
     dependencies:

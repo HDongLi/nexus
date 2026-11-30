@@ -2,6 +2,7 @@ import type { CurrentUser } from "@nexus/http-kit";
 import type { Db, Tx } from "@nexus/db";
 import type { EventLog, EventRecord } from "@nexus/event-log";
 import type { GitRunner } from "@nexus/projects";
+import type { Timers } from "@nexus/timers";
 import type { ZodType } from "zod";
 import { join } from "node:path";
 import type { Inspection } from "./inspection.ts";
@@ -124,19 +125,7 @@ export interface SessionsLog {
   info?(info: Record<string, unknown>, message: string): void;
 }
 
-/**
- * 定时器是构造参数（设计 04「进程」：定时器全部登记在监管器里，关停时逐个清掉）。
- * 缺省实现是真 setTimeout（unref）；测试换成拨表就着的假队列，超时和没响应提醒不真等（A-14、A-22）。
- * 形状住在 shared.ts：监管器要用它，别的用例文件也要，放这里免得类型链成环（架构闸禁环）。
- */
-export interface TimerHandle {
-  readonly id: number;
-}
-
-export interface Timers {
-  set(callback: () => void, delayMs: number): TimerHandle;
-  clear(handle: TimerHandle): void;
-}
+// 定时器 2026-11-30 搬进基础包 @nexus/timers（设计 06b「定时器小包」）：这里不再定义，各文件从包里拿。
 
 /**
  * 一个被拉起的代理进程。监管器只认这个形状，不认 child_process：
@@ -290,6 +279,8 @@ export interface SessionsDeps {
   sandboxQuota?: number;
   /** 检查件（规格 A-30）。缺省规则层；测试换恒拦、恒放行的桩。 */
   inspect?: Inspection;
+  /** 合入成功那一刻的回调（2026-11-30 第二波，设计 06b「自动发布」；规格 RL-53 的快路）。可省：组合根把发布模块的 onMerged 接进来，在合入的记账事务提交之后调，不等待；回调抛错只记日志，合入照样成功（同 A-55 的口径）。不接时靠发布模块探测的每一轮顺带看。 */
+  onMerged?: (input: { projectId: string; commit: string }) => void;
   /** 代理进程怎么拉起（A-27 的验收缝）。缺省 child_process.spawn；测试换桩。 */
   launcher?: ProcessLauncher;
   /** 说会话的检出怎么抽（A-15）。缺省 git archive + tar。 */
@@ -332,6 +323,8 @@ export interface SessionsContext {
     payload: unknown,
     traceId: string | undefined,
   ): Promise<EventRecord>;
+  /** 合入成功那一刻叫一声发布模块（同 onMerged，2026-11-30 第二波）。挂在上下文上、不另起文件：合入那一段（merge.ts）贴着铁律 8 的上限，只放得下一行调用。 */
+  notifyMerged(projectId: string, commit: string, traceId: string | undefined): void;
 }
 
 /**
@@ -374,6 +367,14 @@ export function createSessionsContext(deps: ResolvedDeps): SessionsContext {
         },
         tx,
       );
+    },
+    notifyMerged(projectId, commit, traceId) {
+      if (deps.onMerged === undefined) return;
+      try {
+        deps.onMerged({ projectId, commit });
+      } catch (err: unknown) {
+        deps.log.error({ err, projectId, requestId: traceId }, "合入的回调没有跑完");
+      }
     },
   };
 }

@@ -305,7 +305,11 @@ describe("不出路径、不出秘密、不出原文（规格 RL-06）", () => {
     const broken = await stageServers(database.db, {
       deployKeyFile: keyFile,
       dataDir,
-      executor: { configured: true, run: () => Promise.reject(new Error("接线错了")) },
+      executor: {
+        configured: true,
+        run: () => Promise.reject(new Error("接线错了")),
+        upload: () => Promise.reject(new Error("验证连接不传文件")),
+      },
     });
     try {
       const id = registeredId(await broken.chief.register({ name: "broken-executor" }));

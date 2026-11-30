@@ -1,10 +1,11 @@
 import {
   buildSshArgs,
   createSshExecutor,
+  DEFAULT_MAX_BUFFER,
   ExecutorError,
   type SshExecutorOptions,
 } from "@nexus/servers";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -73,7 +74,7 @@ describe("起出来的命令行（设计 06a 的参数表）", () => {
       "-o",
       "StrictHostKeyChecking=accept-new",
       "-o",
-      `UserKnownHostsFile=${KEY_OPTIONS.knownHostsFile}`,
+      `UserKnownHostsFile="${KEY_OPTIONS.knownHostsFile}"`,
       "-p",
       "2222",
       "-l",
@@ -85,7 +86,8 @@ describe("起出来的命令行（设计 06a 的参数表）", () => {
     expect(args[args.indexOf("--") + 1]).toBe("argv.example");
   }, 30_000);
 
-  it("buildSshArgs 是纯函数：和上一条起出来的一致，主机名永远在 -- 之后", () => {
+  it("buildSshArgs 是纯函数：参数表同上一条；UserKnownHostsFile 的值用双引号括起来，带空格的数据目录算一个文件（审查 D-06）", () => {
+    // ssh 的这一项按空白分隔、可以给多个文件：不括引号，带空格的路径会被当成两个文件（2026-11-30）。
     expect(buildSshArgs(KEY_OPTIONS, TARGET, ["true"])).toEqual([
       "-F",
       "none",
@@ -98,7 +100,7 @@ describe("起出来的命令行（设计 06a 的参数表）", () => {
       "-o",
       "StrictHostKeyChecking=accept-new",
       "-o",
-      "UserKnownHostsFile=/data/ssh/known_hosts",
+      'UserKnownHostsFile="/data/ssh/known_hosts"',
       "-p",
       "2222",
       "-l",
@@ -106,6 +108,15 @@ describe("起出来的命令行（设计 06a 的参数表）", () => {
       "--",
       "ok.example",
       "true",
+    ]);
+    // 带空格的数据目录：整个路径在一对双引号里，是 -o 后面的一个参数。
+    const spaced = buildSshArgs(
+      { keyFile: "/keys/deploy", knownHostsFile: "/data dir/ssh/known_hosts" },
+      TARGET,
+      ["true"],
+    );
+    expect(spaced.filter((arg) => arg.includes("UserKnownHostsFile"))).toEqual([
+      'UserKnownHostsFile="/data dir/ssh/known_hosts"',
     ]);
   });
 });
@@ -117,6 +128,7 @@ describe("起出来的命令行（设计 06a 的参数表）", () => {
 const keyed = (
   script: string = SCRIPT,
   onTimeout?: SshExecutorOptions["onTimeout"],
+  maxBuffer?: number,
 ): ReturnType<typeof createSshExecutor> =>
   createSshExecutor({
     ...KEY_OPTIONS,
@@ -124,6 +136,7 @@ const keyed = (
     executable: process.execPath,
     preArgs: ["-e", script, "--"],
     ...(onTimeout === undefined ? {} : { onTimeout }),
+    ...(maxBuffer === undefined ? {} : { maxBuffer }),
   });
 
 describe("按表分类（设计 06a「怎么认出是哪一种不通」）", () => {
@@ -200,6 +213,86 @@ describe("超时、中止、起不来", () => {
   }, 30_000);
 });
 
+/**
+ * 刷输出的脚本（审查 D-02，2026-11-30）：往标准输出写满 size 字节再按主机名收尾——big. 以 0 退出；
+ * hang. 不退出，挂到被收（「进程还没退就超限」的那种）。一块一块顺着写回调写，不在内存里攒；
+ * 自己的进程号写进 pidTo，给「进程已收」用。
+ */
+const FLOOD = (size: number, pidTo: string): string => `
+const fs = require("node:fs");
+const host = process.argv[process.argv.indexOf("--") + 1];
+fs.writeFileSync(${JSON.stringify(pidTo)}, String(process.pid));
+const chunk = "x".repeat(65536);
+const total = ${size};
+let written = 0;
+function pump() {
+  if (written >= total) {
+    if (host.startsWith("hang.")) setTimeout(() => {}, 60000);
+    else process.exit(0);
+    return;
+  }
+  const n = Math.min(chunk.length, total - written);
+  written += n;
+  process.stdout.write(chunk.slice(0, n), pump);
+}
+pump();
+`;
+
+describe("输出上限（审查 D-02，2026-11-30）", () => {
+  it("缺省 64 MiB；退出码 0、标准输出 2 MiB（Node 缺省的 1 MiB 装不下）：落成 ok，标准输出一个字节不少", async () => {
+    expect(DEFAULT_MAX_BUFFER).toBe(64 * 1024 * 1024);
+    const size = 2 * 1024 * 1024;
+    const pidTo = join(dir, "flood-big.pid");
+    const output = await keyed(FLOOD(size, pidTo)).run(
+      { ...TARGET, host: "big.example" },
+      ["true"],
+      { timeoutMs: 15_000 },
+    );
+    expect(output.exitCode).toBe(0);
+    expect(output.stdout.length).toBe(size);
+    await eventuallyDead(Number(await readFile(pidTo, "utf8")));
+  }, 30_000);
+
+  it("输出超过上限：remote_failed，不是 unavailable、不是 timed_out，话里写明上限，找不到可执行文件那句不说", async () => {
+    let timedOut = 0;
+    const pidTo = join(dir, "flood-over.pid");
+    const err = await keyed(
+      FLOOD(256 * 1024, pidTo),
+      () => {
+        timedOut += 1;
+      },
+      4096,
+    )
+      .run({ ...TARGET, host: "big.example" }, ["true"], { timeoutMs: 15_000 })
+      .catch((error: unknown) => error);
+    expect(err).toBeInstanceOf(ExecutorError);
+    expect((err as ExecutorError).kind).toBe("remote_failed");
+    expect((err as ExecutorError).exitCode).toBeNull();
+    expect(reason(err)).toContain("输出超过上限（4096 字节）");
+    expect(reason(err)).not.toContain("找不到可执行文件");
+    expect(timedOut).toBe(0);
+    await eventuallyDead(Number(await readFile(pidTo, "utf8")));
+  }, 30_000);
+
+  it("进程还没退就超限的（刷完输出不退出）：也是 remote_failed，不冒充超时——超时回调不叫，进程已收", async () => {
+    let timedOut = 0;
+    const pidTo = join(dir, "flood-hang.pid");
+    const err = await keyed(
+      FLOOD(256 * 1024, pidTo),
+      () => {
+        timedOut += 1;
+      },
+      4096,
+    )
+      .run({ ...TARGET, host: "hang.example" }, ["true"], { timeoutMs: 60_000 })
+      .catch((error: unknown) => error);
+    expect(err).toBeInstanceOf(ExecutorError);
+    expect((err as ExecutorError).kind).toBe("remote_failed");
+    expect(timedOut).toBe(0);
+    await eventuallyDead(Number(await readFile(pidTo, "utf8")));
+  }, 30_000);
+});
+
 describe("平台没配部署钥匙", () => {
   it("configured 是假；run 一律拒绝成 unavailable，不起进程", async () => {
     const executor = createSshExecutor({ ...KEY_OPTIONS, keyFile: undefined });
@@ -210,4 +303,81 @@ describe("平台没配部署钥匙", () => {
     expect((err as ExecutorError).kind).toBe("unavailable");
     expect(reason(err)).toContain("DEPLOY_KEY_FILE");
   });
+});
+
+/**
+ * 传文件（设计 06b「执行器往下加的三样」第 1 样，2026-11-30）：同一条 ssh 连接上的 `cat > "$1"`，
+ * 文件内容经子进程的标准输入流进去。顶替 ssh 的脚本把收到的标准输入和参数各写进一个文件，回来对。
+ */
+const UPLOAD_SCRIPT = (bytesTo: string, argsTo: string): string => `
+const chunks = [];
+process.stdin.on("data", (chunk) => chunks.push(chunk));
+process.stdin.on("end", () => {
+  require("node:fs").writeFileSync(${JSON.stringify(bytesTo)}, Buffer.concat(chunks));
+  require("node:fs").writeFileSync(${JSON.stringify(argsTo)}, JSON.stringify(process.argv.slice(1)));
+});
+`;
+const REMOTE = "/srv/apps/p1/releases/r1.tar.incoming";
+const UPLOAD_COMMAND = ["sh", "-c", 'cat > "$1"', "nexus-upload", REMOTE];
+
+describe("传文件", () => {
+  it('命令行逐个参数对（选项和 run 一字不差，命令固定是 cat > "$1"）；标准输入里的字节等于文件的内容', async () => {
+    // 比管道缓冲大得多：整份读进内存再写不会卡，流着写才经得起这条。
+    const payload = Buffer.alloc(300_000);
+    for (let i = 0; i < payload.length; i += 1) payload[i] = (i * 31 + 7) % 256;
+    const localPath = join(dir, "payload.tar");
+    const bytesTo = join(dir, "received.bin");
+    const argsTo = join(dir, "received-args.json");
+    await writeFile(localPath, payload);
+    const executor = keyed(UPLOAD_SCRIPT(bytesTo, argsTo));
+    await executor.upload({ ...TARGET, host: "argv.example" }, localPath, REMOTE, {
+      timeoutMs: 15_000,
+    });
+    expect(JSON.parse(await readFile(argsTo, "utf8"))).toEqual([
+      ...buildSshArgs(
+        { keyFile: join(dir, "deploy-key"), knownHostsFile: KEY_OPTIONS.knownHostsFile },
+        { ...TARGET, host: "argv.example" },
+        UPLOAD_COMMAND,
+      ),
+    ]);
+    expect(await readFile(bytesTo)).toEqual(payload);
+  }, 30_000);
+
+  it("结局沿用 run 的分类表：连不上拒绝成 unreachable，错误里带着那条上传命令", async () => {
+    const localPath = join(dir, "payload.tar");
+    const err = await keyed()
+      .upload({ ...TARGET, host: "down.example" }, localPath, REMOTE, { timeoutMs: 15_000 })
+      .catch((error: unknown) => error);
+    expect(err).toBeInstanceOf(ExecutorError);
+    expect((err as ExecutorError).kind).toBe("unreachable");
+    expect((err as ExecutorError).command).toEqual(UPLOAD_COMMAND);
+  }, 30_000);
+
+  it("超时：按 timed_out 拒绝，超时回调带着进程号（进程已收）", async () => {
+    let pid: number | undefined;
+    const executor = keyed(HANG, (info) => {
+      pid = info.pid;
+    });
+    const localPath = join(dir, "payload.tar");
+    const err = await executor
+      .upload(TARGET, localPath, REMOTE, { timeoutMs: 300 })
+      .catch((error: unknown) => error);
+    expect((err as ExecutorError).kind).toBe("timed_out");
+    expect(pid, "超时回调带着进程号").toBeTypeOf("number");
+    await eventuallyDead(pid as number);
+  }, 30_000);
+
+  it("读不了要传的文件：拒绝成 unavailable（平台这边的问题），话里点名，不冒充超时", async () => {
+    let timedOut = 0;
+    const executor = keyed(HANG, () => {
+      timedOut += 1;
+    });
+    const err = await executor
+      .upload(TARGET, join(dir, "not-there.tar"), REMOTE, { timeoutMs: 60_000 })
+      .catch((error: unknown) => error);
+    expect(err).toBeInstanceOf(ExecutorError);
+    expect((err as ExecutorError).kind).toBe("unavailable");
+    expect(reason(err)).toContain("读不了");
+    expect(timedOut).toBe(0);
+  }, 30_000);
 });
