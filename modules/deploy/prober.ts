@@ -139,10 +139,15 @@ async function probeServer(
   if (round.signal.aborted) return;
 
   // 顺带验活：只接「记」，不改 06a 的验活定时器。
-  if (error === undefined) {
-    await servers.recordReachability(serverId, "ok", round.roundId);
-  } else if (isUnreachableFamily(error.kind)) {
-    await servers.recordReachability(serverId, "unreachable", round.roundId);
+  // 记的时候带上探的这一份档案（2026-11-30 T-0055，审查 D-01 之后 recordReachability 多了这个参数）：
+  // 探在途时档案换了，服务器模块这一次就不记（同验活、验证连接）。没配档案的那台不调——它探不了不是连不上，
+  // 上面的 unreachable 只是给绑定的健康用的；原先靠服务器模块里「这台有档案」的条件不写，现在等价。
+  if (connection !== undefined) {
+    if (error === undefined) {
+      await servers.recordReachability(serverId, connection, "ok", round.roundId);
+    } else if (isUnreachableFamily(error.kind)) {
+      await servers.recordReachability(serverId, connection, "unreachable", round.roundId);
+    }
   }
 
   const at = ctx.now();

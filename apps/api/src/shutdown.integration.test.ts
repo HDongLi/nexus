@@ -1,0 +1,134 @@
+import type { DatabaseHandle } from "@nexus/db";
+import { createFakeExecutor } from "@nexus/servers";
+import { sql } from "drizzle-orm";
+import { describe, expect, it } from "vitest";
+import type { Composed } from "./compose.ts";
+import { shutdownApp } from "./shutdown.ts";
+import { bindingIdOf } from "./testing/deploy-tables.ts";
+import { boot, call, clock, createTestDatabase, type TestApp } from "./testing/kit.ts";
+import { cannedGit, seedProject, signIn } from "./testing/projects.ts";
+import { queueTimers } from "./testing/queue-stage.ts";
+import { HANG } from "./testing/servers-reachability-kit.ts";
+import { registeredId, waitFor } from "./testing/servers-stage.ts";
+
+/**
+ * 平台关停（审查 D-08 第 1 件，2026-11-30 T-0055）：按次序收四个模块、最后关库那一串是组合根的函数 shutdownApp，
+ * 这里直接调它，拿掉哪一步都红。关停会关库，这个现场关完就不能用了：所以单开一个库，不和别人共用。
+ * 两个模块的定时器接在同一个假队列上：「关停之后队列是空的」数得清。
+ */
+
+/** 把四个模块的关停各包一层：先记下名字，再照原样关——断言次序用。类型还是原来那个服务。 */
+function recorded(app: TestApp, order: string[]): Composed {
+  const wrap = <Service extends { shutdown(): Promise<void> }>(
+    name: string,
+    service: Service,
+  ): Service => ({
+    ...service,
+    shutdown: async () => {
+      order.push(name);
+      await service.shutdown();
+    },
+  });
+  return {
+    ...app,
+    deploy: { ...app.deploy, service: wrap("deploy", app.deploy.service) },
+    servers: { ...app.servers, service: wrap("servers", app.servers.service) },
+    queue: { ...app.queue, service: wrap("queue", app.queue.service) },
+    sessions: { ...app.sessions, service: wrap("sessions", app.sessions.service) },
+  };
+}
+
+describe("平台关停", () => {
+  it("调 shutdownApp：验活的定时器清了、在跑的那一轮中止，探测也停了；按次序收四个模块，最后关库", async () => {
+    const own: DatabaseHandle = await createTestDatabase();
+    let closed = false;
+    const time = clock();
+    const timers = queueTimers(time);
+    const fake = createFakeExecutor({ now: time.now, timers });
+    const app = await boot({
+      db: own.db,
+      clock: time,
+      // 工程是直接种进表的、没有仓库：读最新提交交给桩，不起真 git。
+      projects: { git: cannedGit() },
+      servers: { executor: fake.executor, timers },
+      deploy: { executor: fake.executor, timers },
+    });
+    let round: Promise<void> | undefined;
+    try {
+      const chief = await signIn(own.db, app.app, "chief", true);
+      const alice = await signIn(own.db, app.app, "alice");
+      // 一台会挂起的服务器（验活的第一条命令卡住，直到被中止）、一条启用的绑定（探测才有得约）。
+      const serverId = registeredId(
+        await call(app.app, "/api/v1/servers", {
+          method: "POST",
+          cookie: chief.cookie,
+          body: { name: "hang" },
+        }),
+      );
+      const set = await call(app.app, `/api/v1/servers/${String(serverId)}/settings`, {
+        method: "PUT",
+        cookie: chief.cookie,
+        body: { connection: HANG, appRoot: "" },
+      });
+      expect(set.status).toBe(200);
+      const project = await seedProject(own.db, {
+        slug: "shutdown-proj",
+        createdById: alice.user.id,
+      });
+      bindingIdOf(
+        await call(app.app, "/api/v1/bindings", {
+          method: "POST",
+          cookie: chief.cookie,
+          body: { projectId: project.id, serverId },
+        }),
+      );
+      // 关停之前：验活约着（有配了档案的服务器）、探测约着（有启用的绑定）。
+      expect(app.servers.keepalive.state()).toEqual({ scheduled: true, running: false });
+      expect(app.deploy.service.state()).toEqual({
+        inFlight: 0,
+        stopping: false,
+        probing: false,
+        scheduled: true,
+      });
+      expect(timers.pendingCount()).toBe(2);
+      round = app.servers.keepalive.runRound();
+      await waitFor("验活的那一条挂起了", () => fake.calls.length === 1);
+      expect(app.servers.keepalive.state().running).toBe(true);
+
+      const order: string[] = [];
+      await shutdownApp(recorded(app, order), {
+        close: async () => {
+          order.push("database");
+          await own.close();
+          closed = true;
+        },
+      });
+
+      expect(app.servers.keepalive.state(), "验活的定时器清了、在跑的那一轮中止了").toEqual({
+        scheduled: false,
+        running: false,
+      });
+      await round;
+      expect(timers.pendingCount(), "关停之后定时器队列是空的").toBe(0);
+      expect(app.deploy.service.state(), "探测的定时器清了、探测停了").toEqual({
+        inFlight: 0,
+        stopping: true,
+        probing: false,
+        scheduled: false,
+      });
+      expect(order, "发布、服务器、队列、会话，最后才是库").toEqual([
+        "deploy",
+        "servers",
+        "queue",
+        "sessions",
+        "database",
+      ]);
+      await expect(own.db.execute(sql`select 1`), "库真的关了").rejects.toThrow();
+    } finally {
+      // 中间哪一步红了，都先中止挂着的那一轮、再关库，不留挂着的一轮。
+      await app.servers.service.shutdown();
+      await round;
+      if (!closed) await own.close();
+    }
+  }, 60_000);
+});

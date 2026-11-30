@@ -2,10 +2,11 @@ import type { FakeHost, FakeScriptEntry } from "@nexus/deploy";
 import type { DatabaseHandle, Db } from "@nexus/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { DeployStage } from "./testing/deploy-stage.ts";
-import { stageDeploy } from "./testing/deploy-stage.ts";
+import { APP_ROOT, SERVERS, stageDeploy } from "./testing/deploy-stage.ts";
 import { bindingRow, releaseIdOf, type BindingRow } from "./testing/deploy-tables.ts";
 import { ready } from "./testing/deploy-flow.ts";
 import { createTestDatabase } from "./testing/kit.ts";
+import { serverRow } from "./testing/servers-stage.ts";
 
 /**
  * 健康的七种取值和运行的版本（规格 RL-29、RL-31）：七种各造一个；探测顺带验活（规格 RL-28）。
@@ -83,6 +84,25 @@ describe("健康的七种取值，按规格的次序判（规格 RL-29）", () =
     await stage.advance(60_000);
     expect((await bindingRow(db(), bindingId))?.health).toBe("healthy");
     expect(await reachabilityOf(serverId)).toBe("ok");
+  }, 30_000);
+
+  it("没配档案的那台：绑定记成 unreachable，验活不记——清档案时复位的未知和两个空时刻原样留着", async () => {
+    // 2026-11-30 T-0055：recordReachability 带上了「探的那一份档案」，没档案的那台没有可带的，探测不调它。
+    const { bindingId, serverId } = await probeOnce("health-bare");
+    expect(await reachabilityOf(serverId)).toBe("ok");
+    // 发成之后把档案清掉：验活复位成未知；绑定还在、发成过，下一轮照样探这台。
+    const cleared = await stage.chief.request(SERVERS.settings(serverId), {
+      method: "PUT",
+      body: { connection: null, appRoot: APP_ROOT },
+    });
+    expect(cleared.status).toBe(200);
+    await stage.advance(60_000);
+    expect((await bindingRow(db(), bindingId))?.health).toBe("unreachable");
+    expect(await serverRow(db(), serverId)).toMatchObject({
+      reachability: "unknown",
+      reachability_checked_at: null,
+      last_reachable_at: null,
+    });
   }, 30_000);
 
   it("服务被停掉、没设开机自启是 stopped", async () => {

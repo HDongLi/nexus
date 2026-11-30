@@ -5,6 +5,7 @@ import { checkDeployKey } from "./deploy-key.ts";
 import { loadConfig } from "./config.ts";
 import { listenWithFallback, type Listening } from "./listen.ts";
 import { ensureProjectsRoot } from "./projects-root.ts";
+import { shutdownApp } from "./shutdown.ts";
 import { VERSION } from "./version.ts";
 
 /**
@@ -70,18 +71,8 @@ async function main(): Promise<void> {
     "listening",
   );
 
-  installShutdown(log, server, async () => {
-    // 发布模块排最前（设计 06b 的平台关停）：先停探测、再停在途的发布（在跑的命令可能正连着服务器），
-    // 清定时器、中止命令、至多等 2 秒，不改任何发布记录的状态——线上是哪一版留给启动对账（规格 RL-51）。
-    // 服务器模块排下一个（设计 06a 的平台关停）：清验活的定时器、中止在跑的那一轮，至多等 2 秒，不改任何服务器的状态。
-    // 队列排在会话模块前（设计 05「派发器」）：在跑的那一拍可能正在调会话模块合入，先等它收手
-    // （最多 10 秒，规格 Q-47），再收代理进程（请退、宽限、强杀），最后关库；状态和轨迹在库里，不怕（规格 A-64）。
-    await composed.deploy.service.shutdown();
-    await composed.servers.service.shutdown();
-    await composed.queue.service.shutdown();
-    await composed.sessions.service.shutdown();
-    await database.close();
-  });
+  // 按次序收四个模块、最后关库那一串在 shutdown.ts：集成测试直接调它。
+  installShutdown(log, server, () => shutdownApp(composed, database));
 }
 
 function installShutdown(
