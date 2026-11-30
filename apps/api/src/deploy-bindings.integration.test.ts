@@ -22,6 +22,7 @@ const BINDING_KEYS = [
   "createdAt",
   "deployedAt",
   "deployedCommit",
+  "deployedVersion",
   "enabled",
   "health",
   "healthCheckedAt",
@@ -66,7 +67,7 @@ afterAll(async () => {
 });
 
 describe("绑定（规格 RL-22）", () => {
-  it("管理员把工程绑到服务器：201，Binding 恰好十五键、逐字段对上；读表逐字段对上；没发成过算待发布；假执行器没有多收命令；一条 created 事件", async () => {
+  it("管理员把工程绑到服务器：201，Binding 恰好十六键、逐字段对上；读表逐字段对上；没发成过算待发布；假执行器没有多收命令；一条 created 事件", async () => {
     const { chief } = stage;
     const { projectId, serverId } = await fixture("bind");
     const callsBefore = stage.base.calls.length + stage.fake.state.calls.length;
@@ -82,6 +83,7 @@ describe("绑定（规格 RL-22）", () => {
       enabled: true,
       autoRelease: false,
       deployedCommit: "",
+      deployedVersion: "",
       deployedAt: "",
       ahead: true,
       health: "not_deployed",
@@ -106,6 +108,7 @@ describe("绑定（规格 RL-22）", () => {
       health_checked_at: null,
       last_healthy_at: null,
       running_version: "",
+      deployed_version: "",
       last_release_id: null,
       unhealthy_rounds: 0,
       auto_commit: "",

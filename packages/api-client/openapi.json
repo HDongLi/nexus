@@ -18295,6 +18295,9 @@
                           "runningVersion": {
                             "type": "string"
                           },
+                          "deployedVersion": {
+                            "type": "string"
+                          },
                           "lastReleaseId": {
                             "anyOf": [
                               {
@@ -18331,6 +18334,7 @@
                           "healthCheckedAt",
                           "lastHealthyAt",
                           "runningVersion",
+                          "deployedVersion",
                           "lastReleaseId",
                           "createdAt",
                           "updatedAt"
@@ -18613,6 +18617,9 @@
                         "runningVersion": {
                           "type": "string"
                         },
+                        "deployedVersion": {
+                          "type": "string"
+                        },
                         "lastReleaseId": {
                           "anyOf": [
                             {
@@ -18649,6 +18656,7 @@
                         "healthCheckedAt",
                         "lastHealthyAt",
                         "runningVersion",
+                        "deployedVersion",
                         "lastReleaseId",
                         "createdAt",
                         "updatedAt"
@@ -18766,6 +18774,9 @@
                         "runningVersion": {
                           "type": "string"
                         },
+                        "deployedVersion": {
+                          "type": "string"
+                        },
                         "lastReleaseId": {
                           "anyOf": [
                             {
@@ -18802,6 +18813,7 @@
                         "healthCheckedAt",
                         "lastHealthyAt",
                         "runningVersion",
+                        "deployedVersion",
                         "lastReleaseId",
                         "createdAt",
                         "updatedAt"
@@ -19131,6 +19143,9 @@
                         "runningVersion": {
                           "type": "string"
                         },
+                        "deployedVersion": {
+                          "type": "string"
+                        },
                         "lastReleaseId": {
                           "anyOf": [
                             {
@@ -19167,6 +19182,7 @@
                         "healthCheckedAt",
                         "lastHealthyAt",
                         "runningVersion",
+                        "deployedVersion",
                         "lastReleaseId",
                         "createdAt",
                         "updatedAt"
@@ -19772,6 +19788,9 @@
                         "runningVersion": {
                           "type": "string"
                         },
+                        "deployedVersion": {
+                          "type": "string"
+                        },
                         "lastReleaseId": {
                           "anyOf": [
                             {
@@ -19808,6 +19827,7 @@
                         "healthCheckedAt",
                         "lastHealthyAt",
                         "runningVersion",
+                        "deployedVersion",
                         "lastReleaseId",
                         "createdAt",
                         "updatedAt"
@@ -20118,6 +20138,9 @@
                         "runningVersion": {
                           "type": "string"
                         },
+                        "deployedVersion": {
+                          "type": "string"
+                        },
                         "lastReleaseId": {
                           "anyOf": [
                             {
@@ -20154,6 +20177,7 @@
                         "healthCheckedAt",
                         "lastHealthyAt",
                         "runningVersion",
+                        "deployedVersion",
                         "lastReleaseId",
                         "createdAt",
                         "updatedAt"

@@ -24,6 +24,7 @@ export interface BindingRow {
   health_checked_at: string | null;
   last_healthy_at: string | null;
   running_version: string;
+  deployed_version: string;
   last_release_id: string | null;
   created_at: string;
   updated_at: string;
@@ -34,7 +35,7 @@ export interface BindingRow {
   deployed_declaration: unknown;
 }
 
-const BINDING_COLUMNS = sql`id, project_id, server_id, enabled, auto_release, deployed_commit, deployed_at, ahead, health, health_checked_at, last_healthy_at, running_version, last_release_id, created_at, updated_at, unhealthy_rounds, auto_commit, auto_blocked_commit, unit_digest, deployed_declaration`;
+const BINDING_COLUMNS = sql`id, project_id, server_id, enabled, auto_release, deployed_commit, deployed_at, ahead, health, health_checked_at, last_healthy_at, running_version, deployed_version, last_release_id, created_at, updated_at, unhealthy_rounds, auto_commit, auto_blocked_commit, unit_digest, deployed_declaration`;
 
 export async function bindingRow(db: Db, id: string): Promise<BindingRow | undefined> {
   const rows = await db.execute(

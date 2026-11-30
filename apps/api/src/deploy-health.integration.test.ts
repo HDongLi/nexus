@@ -3,13 +3,15 @@ import type { DatabaseHandle, Db } from "@nexus/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { DeployStage } from "./testing/deploy-stage.ts";
 import { APP_ROOT, SERVERS, stageDeploy } from "./testing/deploy-stage.ts";
-import { bindingRow, releaseIdOf, type BindingRow } from "./testing/deploy-tables.ts";
+import { bindingRow, releaseIdOf, releaseRow, type BindingRow } from "./testing/deploy-tables.ts";
 import { ready } from "./testing/deploy-flow.ts";
 import { createTestDatabase } from "./testing/kit.ts";
 import { serverRow } from "./testing/servers-stage.ts";
 
 /**
  * 健康的七种取值和运行的版本（规格 RL-29、RL-31）：七种各造一个；探测顺带验活（规格 RL-28）。
+ * 运行的版本那几条：探测记下自报的版本（running_version）；发成那一刻读到的另记成基准（deployed_version，
+ * 2026-11-30 真机实弹后加——「运行的版本和发出去的不一致」拿它比，不拿发成的提交号比）。
  * 一轮探测的其余性质、待发布、翻转才发事件在 deploy-probe。
  */
 
@@ -159,5 +161,113 @@ describe("运行的版本（规格 RL-31）", () => {
       host.version = "";
     });
     expect(none.row?.running_version).toBe("");
+  }, 60_000);
+
+  it("发成那一刻记下基准：deployed_version 是健康检查读到的自报版本，running_version 同值——自报版本号的、自报提交号的都一样；那一刻没自报是空串", async () => {
+    // 自报版本号的工程（试用自带的演示工程就是）：原先拿 1.0.0 对发成的提交号，永远「不一致」。
+    const own = await ready(stage, "base-own");
+    stage.fake.host(own.host).version = "1.0.0";
+    releaseIdOf(await stage.alice.release(own.bindingId));
+    await stage.settled();
+    expect(await bindingRow(db(), own.bindingId)).toMatchObject({
+      deployed_commit: own.head,
+      deployed_version: "1.0.0",
+      running_version: "1.0.0",
+    });
+    // 接口上是第十六个键，和现在自报的一起给。
+    const listed = await stage.alice.listBindings(`?serverId=${own.serverId}`);
+    expect(listed.status).toBe(200);
+    const shown = (listed.body as { bindings: Array<Record<string, unknown>> }).bindings[0];
+    expect(shown).toMatchObject({
+      deployedCommit: own.head,
+      runningVersion: "1.0.0",
+      deployedVersion: "1.0.0",
+    });
+
+    // 自报提交号的工程：基准就是那个提交号。
+    const byCommit = await ready(stage, "base-commit");
+    stage.fake.host(byCommit.host).version = byCommit.head;
+    releaseIdOf(await stage.alice.release(byCommit.bindingId));
+    await stage.settled();
+    expect(await bindingRow(db(), byCommit.bindingId)).toMatchObject({
+      deployed_version: byCommit.head,
+      running_version: byCommit.head,
+    });
+
+    // 发成那一刻没自报：基准是空串，之后永远不比。
+    const none = await ready(stage, "base-none");
+    releaseIdOf(await stage.alice.release(none.bindingId));
+    await stage.settled();
+    expect(await bindingRow(db(), none.bindingId)).toMatchObject({
+      deployed_version: "",
+      running_version: "",
+    });
+  }, 60_000);
+
+  it("之后探测到的自报版本换了：running_version 跟着换、基准不动（两个都有又不等，行里亮那一句）；换回一样的、或者之后不再自报，不亮", async () => {
+    const current = await ready(stage, "base-drift");
+    const host = stage.fake.host(current.host);
+    host.version = "1.0.0";
+    releaseIdOf(await stage.alice.release(current.bindingId));
+    await stage.settled();
+
+    // 线上换了别的版本（比如有人上了机手动换过）：探测到 1.1.0，基准还是发成那一刻的 1.0.0。
+    host.version = "1.1.0";
+    await stage.advance(60_000);
+    expect(await bindingRow(db(), current.bindingId)).toMatchObject({
+      health: "healthy",
+      running_version: "1.1.0",
+      deployed_version: "1.0.0",
+    });
+
+    // 换回一样的：不亮。
+    host.version = "1.0.0";
+    await stage.advance(60_000);
+    expect(await bindingRow(db(), current.bindingId)).toMatchObject({
+      running_version: "1.0.0",
+      deployed_version: "1.0.0",
+    });
+
+    // 现在没自报（空串）：不比，基准照旧留着。
+    host.version = "";
+    await stage.advance(60_000);
+    expect(await bindingRow(db(), current.bindingId)).toMatchObject({
+      running_version: "",
+      deployed_version: "1.0.0",
+    });
+  }, 60_000);
+
+  it("回退成功后基准是回退那一版的：甲自报 1.0、乙自报 2.0，线上换回甲时读到 1.0——deployed_version 是 1.0，不是乙的 2.0", async () => {
+    const first = await ready(stage, "base-rollback");
+    const host = stage.fake.host(first.host);
+    host.version = "1.0.0";
+    releaseIdOf(await stage.alice.release(first.bindingId));
+    await stage.settled();
+    const second = await stage.pushFiles(first.projectId, { "README.md": "# 第二版\n" });
+    host.version = "2.0.0";
+    releaseIdOf(await stage.alice.release(first.bindingId));
+    await stage.settled();
+    expect(await bindingRow(db(), first.bindingId)).toMatchObject({
+      deployed_commit: second,
+      deployed_version: "2.0.0",
+      running_version: "2.0.0",
+    });
+
+    // 一键回退发的是甲：旧的那一版自报的是它自己的版本号。
+    host.version = "1.0.0";
+    const reply = await stage.alice.rollback(first.bindingId);
+    expect(reply.status).toBe(202);
+    const rollbackId = releaseIdOf(reply);
+    await stage.settled();
+    expect(await releaseRow(db(), rollbackId)).toMatchObject({
+      status: "succeeded",
+      commit: first.head,
+      trigger: "rollback",
+    });
+    expect(await bindingRow(db(), first.bindingId)).toMatchObject({
+      deployed_commit: first.head,
+      deployed_version: "1.0.0",
+      running_version: "1.0.0",
+    });
   }, 60_000);
 });

@@ -11,7 +11,7 @@ import type { Caller, DeployContext } from "./shared.ts";
  * 有在途发布的绑定删不掉（occupied_binding_id 的引用约束）——都不先查后写。
  */
 
-/** 接口上的一条绑定（规格的 Binding，十五键）：时间转成带时区的 ISO 8601，没有的是空串。 */
+/** 接口上的一条绑定（规格的 Binding，十六键）：时间转成带时区的 ISO 8601，没有的是空串。 */
 export type BindingShape = ReturnType<typeof bindingSchema.parse>;
 
 const isoOrEmpty = (value: Date | null): string => (value === null ? "" : value.toISOString());
@@ -31,6 +31,7 @@ export function toBinding(row: BindingRow): BindingShape {
     healthCheckedAt: isoOrEmpty(row.healthCheckedAt),
     lastHealthyAt: isoOrEmpty(row.lastHealthyAt),
     runningVersion: row.runningVersion,
+    deployedVersion: row.deployedVersion,
     lastReleaseId: row.lastReleaseId ?? "",
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),

@@ -1,0 +1,1 @@
+ALTER TABLE "deploy_bindings" ADD COLUMN "deployed_version" text DEFAULT '' NOT NULL;

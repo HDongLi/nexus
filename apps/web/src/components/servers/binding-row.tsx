@@ -275,10 +275,11 @@ export function BindingRow({
       {!binding.enabled ? (
         <p className="mt-1.5 text-ink-2">这条绑定已停用，恢复后才能发布</p>
       ) : null}
+      {/* 那一句说现在的和发成那一刻的（2026-11-30 真机实弹后改：基准是发成时记下的自报版本，两个都照原文显示）。 */}
       {versionMismatch(binding) ? (
         <p className="mt-1.5 text-warning">
-          运行的版本和发出去的不一致：线上自报的是 {binding.runningVersion}，发出去的是{" "}
-          {shortReleaseCommit(binding.deployedCommit)}。
+          运行的版本和发出去的不一致：线上自报的是 {binding.runningVersion}，发成的时候是{" "}
+          {binding.deployedVersion}。
         </p>
       ) : null}
       {ACTION_ORDER.map((action) => {

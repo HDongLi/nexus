@@ -52,6 +52,8 @@ const DOTS: readonly {
   health: string;
   /** 要不要先发成一次（未发布的那台不发）。 */
   deploy: boolean;
+  /** 发成那一刻这台自报的版本（健康检查一步读到的，记成基准 deployedVersion）；不给就是没自报（空串）。 */
+  deployed?: string;
 }[] = [
   { key: "healthy", name: "健康", word: "健康", n: 1, health: "healthy", deploy: true },
   {
@@ -101,6 +103,7 @@ const DOTS: readonly {
     outcome: "ok",
     health: "healthy",
     deploy: true,
+    deployed: "v1.0.0",
   },
   { key: "fresh", name: "未发布", word: "未发布", n: 7, health: "not_deployed", deploy: false },
   { key: "disabled", name: "已停用", word: "已停用", n: 8, health: "disabled", deploy: true },
@@ -127,6 +130,16 @@ export async function sevenHealthDots(page: Page, testInfo: TestInfo): Promise<v
   }
   // 发成了才有「线上」可探：上一次尝试留下的先等它收场，还没发成的再发。
   await waitSettled(page);
+  // 「版本不一致」那句比的是现在自报的和发成那一刻记下的（规格 RL-31 的基准，2026-11-30 真机实弹后改）。假服务器的
+  // 健康检查一步回的是 host.version（缺省空串），端到端只能经编排文件指挥它：发之前先让那一台在健康检查时自报 v1.0.0，
+  // 之后状态探测报 v9.9.9 才对得上「不一致」。调的是造法，不是判定。
+  await setFakeScript(
+    DOTS.flatMap((item) =>
+      item.deployed === undefined
+        ? []
+        : [{ host: `10.3.${attempt}.${item.n}`, step: "health", setsVersion: item.deployed }],
+    ),
+  );
   for (const item of DOTS) {
     const row = made.get(item.key);
     if (row === undefined || !item.deploy) continue;
@@ -177,7 +190,10 @@ export async function sevenHealthDots(page: Page, testInfo: TestInfo): Promise<v
     });
   }
   await expect(cardOf(page, mismatch.name)).toContainText("运行的版本和发出去的不一致");
-  await expect(cardOf(page, mismatch.name)).toContainText("v9.9.9");
+  // 那一句说现在的和发成那一刻的，两个都照原文显示（自报版本号的工程不再拿版本号对提交号）。
+  await expect(cardOf(page, mismatch.name)).toContainText(
+    "线上自报的是 v9.9.9，发成的时候是 v1.0.0",
+  );
   // 视口拉高，整个清单（这一轮登记的十几张卡，按名字排）同屏截一张；截完恢复。
   await page.setViewportSize({ width: 1280, height: 3800 });
   await shot(page, "d11-seven-health-dots");

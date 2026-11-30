@@ -140,6 +140,8 @@ describe("平台启动时对账（规格 RL-52）", () => {
 
     // 重启：线上状态还在同一个假服务器里；编排换成对账时要的样子。
     first.fake.script.splice(0);
+    // 记成成功的那条：对账时健康检查读到的自报版本也要记成基准（2026-11-30 真机实弹后改：原先这个结果被丢掉，基准是空串）。
+    first.fake.host(recovered.host).version = "3.0.0";
     first.fake.script.push(
       { host: rolled.host.host, step: "health", outcome: "fail", times: 1 },
       { host: noPrevious.host.host, step: "health", outcome: "fail" },
@@ -198,8 +200,12 @@ describe("平台启动时对账（规格 RL-52）", () => {
       });
       expect((await rowOf("gone"))?.reason).toContain("连不上");
 
-      // 记账：健康的这条发成了，绑定上是这次的提交；切回的那条线上是上一版。
-      expect((await bindingRow(db(), recovered.bindingId))?.deployed_commit).toBe(recovered.head);
+      // 记账：健康的这条发成了，绑定上是这次的提交，基准是对账时健康检查读到的自报版本；切回的那条线上是上一版。
+      expect(await bindingRow(db(), recovered.bindingId)).toMatchObject({
+        deployed_commit: recovered.head,
+        deployed_version: "3.0.0",
+        running_version: "3.0.0",
+      });
       expect((await bindingRow(db(), rolled.bindingId))?.deployed_commit).toBe(rolled.head);
       expect(first.fake.host(rolled.host).current).toBe(`releases/${firstRelease}`);
       expect((await bindingRow(db(), untouched.bindingId))?.deployed_commit).toBe("");

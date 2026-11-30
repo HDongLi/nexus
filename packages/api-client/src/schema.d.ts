@@ -8477,6 +8477,7 @@ export interface operations {
                             healthCheckedAt: string | "";
                             lastHealthyAt: string | "";
                             runningVersion: string;
+                            deployedVersion: string;
                             lastReleaseId: string | "";
                             /** Format: date-time */
                             createdAt: string;
@@ -8584,6 +8585,7 @@ export interface operations {
                             healthCheckedAt: string | "";
                             lastHealthyAt: string | "";
                             runningVersion: string;
+                            deployedVersion: string;
                             lastReleaseId: string | "";
                             /** Format: date-time */
                             createdAt: string;
@@ -8617,6 +8619,7 @@ export interface operations {
                             healthCheckedAt: string | "";
                             lastHealthyAt: string | "";
                             runningVersion: string;
+                            deployedVersion: string;
                             lastReleaseId: string | "";
                             /** Format: date-time */
                             createdAt: string;
@@ -8856,6 +8859,7 @@ export interface operations {
                             healthCheckedAt: string | "";
                             lastHealthyAt: string | "";
                             runningVersion: string;
+                            deployedVersion: string;
                             lastReleaseId: string | "";
                             /** Format: date-time */
                             createdAt: string;
@@ -8992,6 +8996,7 @@ export interface operations {
                             healthCheckedAt: string | "";
                             lastHealthyAt: string | "";
                             runningVersion: string;
+                            deployedVersion: string;
                             lastReleaseId: string | "";
                             /** Format: date-time */
                             createdAt: string;
@@ -9110,6 +9115,7 @@ export interface operations {
                             healthCheckedAt: string | "";
                             lastHealthyAt: string | "";
                             runningVersion: string;
+                            deployedVersion: string;
                             lastReleaseId: string | "";
                             /** Format: date-time */
                             createdAt: string;

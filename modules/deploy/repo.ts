@@ -68,6 +68,8 @@ export interface BindingRepo {
    * 发成的事实写到绑定上（规格 RL-46）：连同健康、自报的版本、那一版的声明、连续不健康的轮数清零。
    * 健康由调用方给：绑定在途被停用的，发成照常记账但健康停在 disabled（规格 RL-24），不然停用的那一轮它亮成健康。
    * 待发布也由调用方给（ahead）：发的是最新提交就是假；回退成功后线上是旧提交，要按默认分支此刻的最新提交算（规格 RL-32）。
+   * runningVersion 和 deployedVersion 发成那一刻是同一个值（健康检查读到的），只是各有各的往后：前者探测每一轮改写，
+   * 后者是基准、只在这里写（2026-11-30 真机实弹后加，规格 RL-31 勘误）。
    */
   markDeployed(
     tx: Tx,
@@ -76,6 +78,7 @@ export interface BindingRepo {
       releaseId: string;
       commit: string;
       runningVersion: string;
+      deployedVersion: string;
       declaration: Declaration;
       health: "healthy" | "disabled";
       ahead: boolean;
@@ -205,6 +208,7 @@ const bindingQueries = (): BindingRepo => ({
         healthCheckedAt: at,
         lastHealthyAt: at,
         runningVersion: patch.runningVersion,
+        deployedVersion: patch.deployedVersion,
         lastReleaseId: patch.releaseId,
         unhealthyRounds: 0,
         ahead: patch.ahead,

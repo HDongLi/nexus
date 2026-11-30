@@ -39,6 +39,7 @@ const binding = (patch: Partial<Binding> = {}): Binding => ({
   healthCheckedAt: "",
   lastHealthyAt: "",
   runningVersion: "",
+  deployedVersion: "",
   lastReleaseId: "",
   createdAt: "2026-11-30T00:00:00.000Z",
   updatedAt: "2026-11-30T00:00:00.000Z",
@@ -46,6 +47,7 @@ const binding = (patch: Partial<Binding> = {}): Binding => ({
 });
 
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
+const OTHER_COMMIT = "fedcba9876543210fedcba9876543210fedcba98";
 const release = (patch: Partial<Release> = {}): Release => ({
   id: "r-1",
   projectId: "p-1",
@@ -123,19 +125,34 @@ describe("健康圆点的七种样子（规格 RL-29、RL-30，设计 06b「页�
   });
 });
 
-describe("运行的版本和发出去的不一致（规格 RL-31）", () => {
-  it("自报了版本、又和发成的提交逐字对不上才算；平台不换算", () => {
-    expect(versionMismatch(binding({ runningVersion: "", deployedCommit: COMMIT }))).toBe(false);
-    expect(versionMismatch(binding({ runningVersion: COMMIT, deployedCommit: COMMIT }))).toBe(
-      false,
-    );
-    expect(versionMismatch(binding({ runningVersion: "v1.2.3", deployedCommit: COMMIT }))).toBe(
-      true,
-    );
-    // 自报的是另一个提交号：也算对不上（平台只逐字比）。
+describe("运行的版本和发出去的不一致（规格 RL-31；2026-11-30 真机实弹后基准换成发成那一刻的自报版本）", () => {
+  // 表里的 deployedCommit 都是发了 COMMIT 之后的状态：基准不再看它。
+  const CASES: readonly [string, string, string, boolean][] = [
+    ["自报的是提交号，和发成时记下的一样", COMMIT, COMMIT, false],
+    ["自报的是版本号，和发成时记下的一样", "1.0.0", "1.0.0", false],
+    ["现在自报的是另一个提交号", OTHER_COMMIT, COMMIT, true],
+    ["现在自报的是另一个版本号", "9.9.9", "1.0.0", true],
+    ["一边是版本号、一边是提交号：平台不换算，逐字对不上就是不一致", "1.0.0", COMMIT, true],
+    ["现在没自报", "", "1.0.0", false],
+    ["发成那一刻没自报：永远不比", "1.0.0", "", false],
+    ["两边都没自报", "", "", false],
+  ];
+
+  it.each(CASES)("%s：%s 对 %s → %s", (_name, runningVersion, deployedVersion, expected) => {
     expect(
-      versionMismatch(binding({ runningVersion: COMMIT.slice(1), deployedCommit: COMMIT })),
-    ).toBe(true);
+      versionMismatch(binding({ runningVersion, deployedVersion, deployedCommit: COMMIT })),
+    ).toBe(expected);
+  });
+
+  it("自报版本号的工程发成后不再常亮那一句：拿发成的提交号当基准时会亮（2026-11-30 真机实弹的那一台），现在不亮", () => {
+    const demo = binding({
+      runningVersion: "1.0.0",
+      deployedVersion: "1.0.0",
+      deployedCommit: COMMIT,
+    });
+    expect(versionMismatch(demo)).toBe(false);
+    // 旧的判定在同一个绑定上是「亮」：这就是实弹里那句「线上自报的是 1.0.0，发出去的是 c179a4c」的来历。
+    expect(demo.runningVersion !== "" && demo.runningVersion !== demo.deployedCommit).toBe(true);
   });
 });
 

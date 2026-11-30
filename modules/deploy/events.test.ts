@@ -282,7 +282,8 @@ describe("常量的缺省值（规格「未确定」的初值）", () => {
 });
 
 describe("接口的形状（规格「几样形状」）", () => {
-  it("Binding 十五键、Release 十四键、ReleaseDetail 多 steps、Preflight 七键", () => {
+  it("Binding 十六键、Release 十四键、ReleaseDetail 多 steps、Preflight 七键", () => {
+    // deployedVersion 是 2026-11-30 真机实弹后加的第十六个键（规格 RL-31 勘误）。
     expect(Object.keys(bindingSchema.shape).sort()).toEqual(
       [
         "id",
@@ -291,6 +292,7 @@ describe("接口的形状（规格「几样形状」）", () => {
         "enabled",
         "autoRelease",
         "deployedCommit",
+        "deployedVersion",
         "deployedAt",
         "ahead",
         "health",
@@ -325,6 +327,7 @@ describe("接口的形状（规格「几样形状」）", () => {
       enabled: true,
       autoRelease: false,
       deployedCommit: "",
+      deployedVersion: "",
       deployedAt: "",
       ahead: false,
       health: "not_deployed",

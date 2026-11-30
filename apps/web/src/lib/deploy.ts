@@ -27,7 +27,10 @@ type StartedOk = NonNullable<
  * 取数的钩子在 use-deploy-data.ts，页面的拼装在 use-servers-page.ts，节拍（多久重取一次）在 deploy-poll.ts。
  */
 
-/** 一条绑定：恰好十五个键（规格 RL-22；2026-11-30 勘误后加了 lastHealthyAt）。 */
+/**
+ * 一条绑定：恰好十六个键（规格 RL-22；2026-11-30 勘误后加了 lastHealthyAt，同日真机实弹后又加 deployedVersion——
+ * 发成那一刻健康检查读到的自报版本）。
+ */
 export type Binding = NonNullable<BindingsOk>["bindings"][number];
 export type BindingList = NonNullable<BindingsOk>;
 /** 健康七态（规格 RL-29）。 */
@@ -244,11 +247,20 @@ export function healthTitle(health: Health, lastHealthyAt: string): string {
   return `${label} · 上次正常：${formatLocalTime(lastHealthyAt)}`;
 }
 
-/** 运行的版本和发出去的不一致（规格 RL-31）：健康响应自报了版本、又和发成的提交逐字对不上。平台不换算。 */
+/**
+ * 运行的版本和发出去的不一致（规格 RL-31）：现在自报的版本有、发成那一刻记下的也有、两者逐字对不上才算。平台不换算。
+ * 2026-11-30 真机实弹后改：基准从发成的提交号换成发成那一刻健康检查读到的自报版本（deployedVersion）。规格允许工程
+ * 自报自己的版本号，拿版本号对提交号永远「不一致」——试用自带的演示工程第一次发成后就常亮那一句。发成那一刻没自报的
+ * （空串）永远不比。
+ */
 export function versionMismatch(
-  binding: Pick<Binding, "runningVersion" | "deployedCommit">,
+  binding: Pick<Binding, "runningVersion" | "deployedVersion">,
 ): boolean {
-  return binding.runningVersion !== "" && binding.runningVersion !== binding.deployedCommit;
+  return (
+    binding.runningVersion !== "" &&
+    binding.deployedVersion !== "" &&
+    binding.runningVersion !== binding.deployedVersion
+  );
 }
 
 /** 预检的七种原因各一句人话（规格 RL-35、RL-67：不能发的几种原因逐条显示）。 */

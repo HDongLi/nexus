@@ -18,7 +18,7 @@ import { buildOpenApiDocument } from "./contract.ts";
 
 /**
  * 发布模块的契约测试，形状那一半（规格「路由与总则」的几样形状、RL-02；设计 06b「契约」）：
- * Binding 十五个键、Release 十四个键、ReleaseDetail 加七步、Preflight 七个键、请求体都是严格对象。
+ * Binding 十六个键、Release 十四个键、ReleaseDetail 加七步、Preflight 七个键、请求体都是严格对象。
  * 路由那一半在 deploy-contract.test.ts。
  */
 
@@ -51,13 +51,14 @@ function emptyOr(label: string, schema: Schema, check: (member: Schema) => void)
   for (const member of members.filter((item) => literal(item) !== "")) check(member);
 }
 
-describe("Binding 恰好十五个键", () => {
+describe("Binding 恰好十六个键", () => {
   const KEYS = [
     "ahead",
     "autoRelease",
     "createdAt",
     "deployedAt",
     "deployedCommit",
+    "deployedVersion",
     "enabled",
     "health",
     "healthCheckedAt",
@@ -70,7 +71,7 @@ describe("Binding 恰好十五个键", () => {
     "updatedAt",
   ];
 
-  it("清单、建、改开关、停用、恢复回的都是同一个 Binding：严格对象、十五个键全必填、没有嵌套多出来的名字", () => {
+  it("清单、建、改开关、停用、恢复回的都是同一个 Binding：严格对象、十六个键全必填、没有嵌套多出来的名字", () => {
     const shapes: Array<[string, Schema]> = [
       ["清单", field(json(op(COLLECTION, "get"), "200"), "bindings").items as Schema],
       ["建", strict(COLLECTION, "post", "201", "binding")],
@@ -116,6 +117,8 @@ describe("Binding 恰好十五个键", () => {
       expect(member.pattern, "deployedCommit").toBe("^[0-9a-f]{40}$"),
     );
     expect(field(binding, "runningVersion").type).toBe("string");
+    // 发成那一刻的自报版本：2026-11-30 真机实弹后加的第十六个键（规格 RL-31 勘误），也是纯字符串、空串是没自报。
+    expect(field(binding, "deployedVersion").type).toBe("string");
   });
 });
 

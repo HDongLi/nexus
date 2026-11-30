@@ -21,6 +21,8 @@ export const secondsBetween = (from: Date, to: Date): number =>
 /**
  * 发成是一个事务（规格 RL-46）：发布记录置 succeeded、记 finishedAt；绑定上写发成的提交、时间、健康、自报的版本、
  * 那一版的声明、最近一条发布，连续不健康的轮数清零；这条绑定发过 down 的再发一条 up。
+ * 自报的版本是发成那一刻健康检查读到的那个：runningVersion 和基准 deployedVersion 写同一个值。回退成功也走这里，
+ * 基准跟着换成回退那一版的（2026-11-30 真机实弹后改：页面的基准原先是发成的提交号，自报版本号的工程永远「不一致」）。
  * 正常流程发 deploy.release.succeeded。启动对账走这里时发的是 deploy.release.interrupted（outcome 是 recovered，
  * 规格 RL-52：它只发 interrupted）。回退的那次发布成功时顺手关掉这条绑定的自动发布（规格 RL-56）。之后才走收尾。
  */
@@ -51,6 +53,8 @@ export async function succeedRelease(
         releaseId: release.id,
         commit: release.commit,
         runningVersion: job.version,
+        // 基准也是这一刻读到的：之后探测到的自报版本（runningVersion）和它不等才说「不一致」（规格 RL-31 勘误）。
+        deployedVersion: job.version,
         declaration: job.declaration,
         // 在途被停用的绑定照常记账，但健康停在 disabled（规格 RL-24）。
         health: current.enabled ? "healthy" : "disabled",

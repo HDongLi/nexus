@@ -61,8 +61,14 @@ export const deployBindings = pgTable(
     healthCheckedAt: timestamp("health_checked_at", { withTimezone: true }),
     /** 上一次判成 healthy 的时刻；从没有过是空（接口上的 lastHealthyAt，规格勘误）。 */
     lastHealthyAt: timestamp("last_healthy_at", { withTimezone: true }),
-    /** 工程在健康响应里自报的版本；没有是空串。 */
+    /** 工程在健康响应里自报的版本（探测每一轮写）；没有是空串。 */
     runningVersion: text("running_version").notNull().default(""),
+    /**
+     * 发成那一刻健康检查读到的自报版本（接口上的 deployedVersion）；发成那一刻没自报是空串。
+     * 「运行的版本和发出去的不一致」拿它做基准，不拿 deployed_commit 比：自报版本号的工程拿版本号对提交号，
+     * 永远「不一致」（2026-11-30 真机实弹后改，规格 RL-31 勘误）。
+     */
+    deployedVersion: text("deployed_version").notNull().default(""),
     /** 最近一条发布记录（成败都算）；没有是空。只存编号，不建外键：发布记录本来就不删。 */
     lastReleaseId: uuid("last_release_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull(),

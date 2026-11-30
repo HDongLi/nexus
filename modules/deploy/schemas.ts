@@ -54,7 +54,10 @@ export const preflightReasons = z.enum([
 ]);
 export type PreflightReason = z.output<typeof preflightReasons>;
 
-/** Binding 恰好十五个键（2026-11-30 勘误后，多了 lastHealthyAt）。 */
+/**
+ * Binding 恰好十六个键：2026-11-30 勘误后多了 lastHealthyAt；同日真机实弹后又加 deployedVersion
+ * （发成那一刻健康检查读到的自报版本，「运行的版本和发出去的不一致」拿它做基准，空串是那一刻没自报）。
+ */
 export const bindingSchema = z.strictObject({
   id: uuid,
   projectId: uuid,
@@ -68,6 +71,7 @@ export const bindingSchema = z.strictObject({
   healthCheckedAt: datetimeOrEmpty,
   lastHealthyAt: datetimeOrEmpty,
   runningVersion: z.string(),
+  deployedVersion: z.string(),
   lastReleaseId: uuidOrEmpty,
   createdAt: datetime,
   updatedAt: datetime,

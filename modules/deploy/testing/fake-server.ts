@@ -54,6 +54,8 @@ export interface FakeScriptEntry {
   clearsMigrations?: boolean;
   /** 这一条只对前这么多次命中的命令生效（缺省每次都生效）：比如「健康检查只头一次不回」，之后的走后面的条目或 ok。 */
   times?: number;
+  /** 命中这一条的命令真跑成时，线上状态的自报版本先换成它（健康检查、状态命令回的都是它，之后的命令沿用）；失败、连不上、挂住不动。端到端只能经编排文件指挥假服务器，发成那一刻读到哪个版本靠它摆（2026-11-30 真机实弹后加）。 */
+  setsVersion?: string;
 }
 
 /** 一台主机的线上状态。 */
@@ -389,6 +391,7 @@ export function createFakeServerExecutor(options: FakeServerOptions): FakeServer
             exitCode: 1,
           };
         }
+        if (entry?.setsVersion !== undefined) host.version = entry.setsVersion;
         return apply(host, target, name, args, entry, runOptions);
       },
       upload,

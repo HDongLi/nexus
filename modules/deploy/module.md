@@ -63,7 +63,7 @@
 |---|---|
 | `index.ts` | 唯一出口：装配、十二条路由的绑定、结果翻话、导出 |
 | `routes.ts` | 十二条路由的声明，纯数据 |
-| `schemas.ts`、`declaration.ts` | 请求与回应的形状（Binding 十五键、Release 十四键、Preflight 七键）、上限；部署声明的式子、从裸仓读声明、读一个提交的三样 |
+| `schemas.ts`、`declaration.ts` | 请求与回应的形状（Binding 十六键、Release 十四键、Preflight 七键）、上限；部署声明的式子、从裸仓读声明、读一个提交的三样 |
 | `codes.ts`、`events.ts` | 五个失败码；十个事件与 payload 形状（严格对象，发出前过形状）、七步的常量 |
 | `service.ts` | 门面，只做分派 |
 | `bindings.ts` | 建绑定、开关、停用恢复、移除、可见性、翻成接口上的形状 |
@@ -100,7 +100,7 @@
 
 一次发布从头到尾至多 20 分钟（`totalMs`，登记表上的一只定时器，到点中止在跑的命令）。时长都是构造参数。
 
-**发成**是一个事务：记录置 `succeeded`、记完成时刻；绑定上写发成的提交、时间、健康、自报的版本、那一版的声明、最近一条发布，连续不健康的轮数清零；发 `deploy.release.succeeded`；这条绑定发过 `down` 的再发一条 `up`；回退的那次成功顺手关掉自动发布（本来就是关的不动、不发）。
+**发成**是一个事务：记录置 `succeeded`、记完成时刻；绑定上写发成的提交、时间、健康、自报的版本、那一版的声明、最近一条发布，连续不健康的轮数清零；发 `deploy.release.succeeded`；这条绑定发过 `down` 的再发一条 `up`；回退的那次成功顺手关掉自动发布（本来就是关的不动、不发）。自报的版本是发成那一刻健康检查读到的那个，同一个值写两处：`running_version`（之后探测每一轮改写）和基准 `deployed_version`（接口上的 `deployedVersion`，只在这里写；回退成功就是回退那一版的）——页面那句「运行的版本和发出去的不一致」比的是现在自报的和这个基准，不比发成的提交号：自报版本号的工程拿版本号对提交号永远「不一致」，第一次真发布（2026-11-30）就这么常亮过。
 
 **失败**分两种（`failure.ts`）。切换之前（取码、构建、迁移）和切换这一步本身：线上没动——尽力删掉这次的发布目录，状态 `failed`、原因「<步名>没有成，线上没动：…」、`switchedBack` 假。切换之后（重启、健康检查）：自动回退——先确认上一次的发布目录还在，把 `current` 一次改名指回去、重做单元那一段、重启、再做一次健康检查；回退后健康是 `failed`、`switchedBack` 真；回退后仍不健康、上一版的目录不在了、或者这台是第一次发布没有上一版，是 `switchedBack` 假、最重的那句「线上可能不可用，需要人上机」。回退那几支命令走另一条信号：只在平台关停时才中止——总时限到了也得把线上切回去。已经执行了的迁移不倒退。两种都发 `deploy.release.failed`，绑定只记最近一条发布、发成的提交不动。
 
@@ -152,13 +152,13 @@
 
 | 表 | 存什么 |
 |---|---|
-| `deploy_bindings` | 一条绑定一行：`project_id`、`server_id`（都不许删：外键 `RESTRICT`，`deploy_bindings_pair_unique` 一台一工程一条）、`enabled`、`auto_release`、`deployed_commit`、`deployed_at`、`ahead`、`health`（七个值，库上有 CHECK）、`health_checked_at`、`last_healthy_at`、`running_version`、`last_release_id`、`unhealthy_rounds`、`auto_commit`、`auto_blocked_commit`、`unit_digest`、`deployed_declaration`（发成那一版的声明）、`created_at`、`updated_at` |
+| `deploy_bindings` | 一条绑定一行：`project_id`、`server_id`（都不许删：外键 `RESTRICT`，`deploy_bindings_pair_unique` 一台一工程一条）、`enabled`、`auto_release`、`deployed_commit`、`deployed_at`、`ahead`、`health`（七个值，库上有 CHECK）、`health_checked_at`、`last_healthy_at`、`running_version`、`deployed_version`（发成那一刻的自报版本，接口上的 `deployedVersion`）、`last_release_id`、`unhealthy_rounds`、`auto_commit`、`auto_blocked_commit`、`unit_digest`、`deployed_declaration`（发成那一版的声明）、`created_at`、`updated_at` |
 | `deploy_releases` | 一次发布一行，不删：工程、服务器、发起那一刻的服务器名、`binding_id`（随绑定置空：`ON DELETE SET NULL`）、`occupied_binding_id`（在途时占着绑定，收场放开：`RESTRICT`，有在途发布的绑定删不掉）、`commit`、`trigger`、`status`、`step`、`reason`、`switched_back`、`created_by_id`、`started_at`、`finished_at`、`steps`（七项的 jsonb）、`pending_migrations`（发起那一刻的预告） |
 | `deploy_release_logs` | 步骤日志：`(release_id, seq)` 主键、`at`、`text`。一条至多 500 行，写第 N 行时顺手删掉第 N−500 行及更早的 |
 
 约束与索引：在途互斥靠两条**部分唯一索引**（`deploy_releases_one_per_project`、`deploy_releases_one_per_server`，都只管 `status = 'running'` 的行），发起时直接插、撞上就翻成 409，先查后写不管用；清单按 `(started_at DESC, id DESC)` 有索引，游标是行比较；`(binding_id, started_at DESC)` 给「上一次发成的」用。
 
-迁移：`apps/api/drizzle/0010_deploy.sql`（drizzle-kit 生成，`--name deploy`）。
+迁移：`apps/api/drizzle/0010_deploy.sql`（drizzle-kit 生成，`--name deploy`）；`0011_deploy_bindings_deployed_version.sql` 加 `deployed_version` 一列（同法生成，`--name deploy_bindings_deployed_version`，2026-11-30 第一次真发布之后）。
 
 ## 规格没写到、实现时定下的
 
@@ -185,7 +185,7 @@
 - **`createBinding` 立刻重算一次待发布**：不然新绑定要等到下一轮探测才亮「待发布」。回应里带算好的值。
 - **清单的游标是末尾那条候选行的编号**（看得见看不见都算），翻页不会因为中间一条被过滤而漏行或重行。
 - **迁移的预告至多 500 个名字**；`list` 的输出至多 500 行、每行 1 到 200 个字符、带控制字符算「列不出来」；「执行了哪几个」那一行至多列 20 个名字，多了只说总数。
-- **假服务器**：`timeout` 是挂到 `timeoutMs` 按超时拒绝（验每一步的时限），`hang` 是停在闸后面、`releaseHanging()` 才接着走（验发到一半时的样子）；`times` 让一条编排只对前几次命中的命令生效；给了 `scriptFile` 就每次命令之前重读文件（端到端中途改）；`fake` 可以跨「重启」沿用（线上状态住在它里面）。
+- **假服务器**：`timeout` 是挂到 `timeoutMs` 按超时拒绝（验每一步的时限），`hang` 是停在闸后面、`releaseHanging()` 才接着走（验发到一半时的样子）；`times` 让一条编排只对前几次命中的命令生效；`setsVersion` 让命中的命令跑成时把线上状态的自报版本换成给定的（健康检查、状态命令都回它；端到端只能经编排文件指挥假服务器，发成那一刻读到哪个版本靠它摆）；给了 `scriptFile` 就每次命令之前重读文件（端到端中途改）；`fake` 可以跨「重启」沿用（线上状态住在它里面）。
 - **真目录那三样按能力判，不按平台判**：tar、sh 在不在 PATH 上、建不建得了符号链接、改名盖不盖得住已有的链接，各试一次（`probeFakeFiles`）。Windows 开发机开了开发者模式建得了链接，但改名盖不住（EPERM）：规格 RL-43 那条在它上面跳过，Linux 的持续集成上跑。
 - **测试文件比设计说的十个多**：单文件不超 400 行的闸把发起、各步、回退、失败、探测、健康、自动发布、事件、守门、历史、翻页、生命周期拆成了十六个集成测试文件（发起、各步、回退、失败、探测、健康、自动发布、事件、守门、历史、翻页、生命周期、排队、真目录、预检、绑定）和两个契约测试文件。
 
@@ -193,7 +193,7 @@
 
 留空：读接口的 p95、一次发布的用时、一轮探测的时长，发布前的验收再量（设计 06b「预算」）。
 
-测试规模（2026-11-30，逐个文件单跑数出来的）：集成测试十六个文件 91 条（Windows 开发机上 90 条通过，1 条按能力跳过——规格 RL-43 那条，见上一节），契约 2 个文件 16 条，单元 7 个文件 141 条。
+测试规模（2026-11-30，逐个文件单跑数出来的）：集成测试十六个文件 91 条（Windows 开发机上 90 条通过，1 条按能力跳过——规格 RL-43 那条，见上一节），契约 2 个文件 16 条，单元 7 个文件 141 条。T-0061 给 `deploy-health` 加了三条（发成那一刻的基准），那一个文件单跑是 12 条；总数没有重数。
 
 ## 不做什么
 

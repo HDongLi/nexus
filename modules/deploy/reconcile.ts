@@ -109,13 +109,17 @@ async function reconcileOne(
       flight.signal,
     );
     await restartService(ctx, job, ctx.deps.tuning.stepTimeoutMs.restart, flight.signal);
-    await checkHealth(
-      ctx,
-      job,
-      job.declaration,
-      ctx.deps.tuning.stepTimeoutMs.health,
-      flight.signal,
-    );
+    // 读到的自报版本记在这条发布上：发成的事务拿它当基准 deployedVersion（2026-11-30 真机实弹后改——原先丢掉了这个结果，
+    // 对账记成成功的那条绑定基准是空串，之后探测到别的版本也说不出「不一致」）。
+    job.version = (
+      await checkHealth(
+        ctx,
+        job,
+        job.declaration,
+        ctx.deps.tuning.stepTimeoutMs.health,
+        flight.signal,
+      )
+    ).version;
   } catch (err) {
     if (flight.stopping()) return;
     ctx.report("reconcile", { releaseId: release.id }, err);
