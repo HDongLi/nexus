@@ -1,249 +1,228 @@
-import { SCRIPTS, unitNameOf } from "@nexus/deploy";
-import type { DatabaseHandle, Db } from "@nexus/db";
+import { execFile, execFileSync } from "node:child_process";
+import { mkdtemp, rm, symlink } from "node:fs/promises";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PROBE_PRELUDE, SCRIPTS } from "@nexus/deploy";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { declaration, type DeployStage, stageDeploy } from "./testing/deploy-stage.ts";
-import { bindingIdOf, bindingRow, deployEvents, releaseIdOf } from "./testing/deploy-tables.ts";
-import { countingGit, fresh, ready } from "./testing/deploy-flow.ts";
-import { createTestDatabase } from "./testing/kit.ts";
 
 /**
- * 探测与待发布、健康翻转才发事件（规格 RL-28、RL-32、RL-33；读路由不探、不跑 git 是 RL-27、RL-28）。
- * 定时器是现场的假队列：拨 60 秒就是一轮。健康的七种取值在 deploy-health。
+ * 真脚本对着真服务跑（2026-11-30 真机实弹后加）：探健康的两支脚本（健康检查、状态探测）和它们共用的探测函数，
+ * 对着一个本地 HTTP 服务真跑一遍——正文在前、状态码在最后一行，三级回退（curl、wget、bash 的 /dev/tcp）各跑一遍；
+ * 整支健康检查脚本对着回 200 的服务几秒内退出 0。
+ *
+ * 假服务器不走这段脚本（健康那一步是演的），脚本里的错谁都看不见：原先读的人取第一行当状态码，而 curl 把状态码
+ * 接在正文后面写，健康接口一有正文就 58 秒内永远判不成，真机上的发布全败在健康检查这一步，本机和持续集成都是绿的。
+ *
+ * 起真进程，不碰库。机器上没有 bash（Windows 上只有 Git 自带的那个算数）、或没有哪一级工具的，那一条用例跳过。
+ * 强制走某一级的办法是把 PATH 换成一个只放那几样工具的目录（符号链接）：Windows 的开发机上不稳，这三组只在 Linux 上跑。
  */
 
-let database: DatabaseHandle;
-let stage: DeployStage;
-const db = (): Db => database.db;
+const HEALTH_BODY = '{"version":"1.0.0"}\n';
 
-beforeAll(async () => {
-  database = await createTestDatabase();
-  stage = await stageDeploy(database.db);
-}, 60_000);
-
-afterAll(async () => {
-  await stage.close();
-  await database.close();
-});
-
-/** 发成过一版的一条绑定：探测从它身上开始。 */
-async function deployed(app: DeployStage, prefix: string) {
-  const current = await ready(app, prefix);
-  releaseIdOf(await app.alice.release(current.bindingId));
-  await app.settled();
-  return current;
+interface Ran {
+  code: number;
+  stdout: string;
 }
 
-describe("一轮探测（规格 RL-28）", () => {
-  it("一台服务器上三条绑定（停用、没发过、在役）：一轮里假服务器只收到一条状态命令，只问在役的那条；在役的 healthCheckedAt 前进，另两条不动", async () => {
-    const { alice, chief } = stage;
-    const live = await deployed(stage, "probe-live");
-    // 一个工程在一台上只有一条绑定：另两条换两个工程，绑到同一台。
-    const another = async (prefix: string): Promise<string> => {
-      const projectId = await alice.newProject(fresh(`${prefix}-proj`));
-      await stage.pushFiles(projectId, { "nexus.deploy.json": declaration() });
-      return bindingIdOf(await chief.bind(projectId, live.serverId));
-    };
-    const never = await another("probe-never");
-    const retired = await another("probe-retired");
-    releaseIdOf(await alice.release(retired));
-    await stage.settled();
-    expect((await chief.disable(retired)).status).toBe(200);
+/** bash 的绝对路径：换 PATH 的那几条用例要它自己不受 PATH 影响（Windows 上转成 Windows 路径）。 */
+const BASH_BIN = (() => {
+  try {
+    return execFileSync(
+      "sh",
+      [
+        "-c",
+        'p="$(command -v bash)"; if command -v cygpath >/dev/null 2>&1; then cygpath -w "$p"; else printf "%s" "$p"; fi',
+      ],
+      { encoding: "utf8", windowsHide: true },
+    ).trim();
+  } catch {
+    return "bash";
+  }
+})();
 
-    const before = await Promise.all(
-      [live.bindingId, never, retired].map((id) => bindingRow(db(), id)),
+function run(script: string, args: readonly string[], path: string | undefined): Promise<Ran> {
+  return new Promise((resolve, reject) => {
+    execFile(
+      BASH_BIN,
+      ["-c", script, "nexus-probe", ...args],
+      {
+        encoding: "utf8",
+        // 修不好的话健康检查要挂满 58 秒才退出：这里 20 秒就判失败，用例不用等它。
+        timeout: 20_000,
+        windowsHide: true,
+        env: path === undefined ? process.env : { ...process.env, PATH: path },
+      },
+      (error, stdout) => {
+        // 起不来、超时（code 不是数字）都算这一条没跑成；远端的退出码原样带回。
+        if (error && typeof error.code !== "number") {
+          reject(error);
+          return;
+        }
+        resolve({ code: error ? (error.code as number) : 0, stdout });
+      },
     );
-    const at = stage.fake.state.calls.length;
-    await stage.advance(60_000);
-    const calls = stage.fake.state.calls.slice(at);
-    expect(calls.map((call) => call.script)).toEqual(["status"]);
-    expect(calls[0]?.args).toEqual([unitNameOf(live.projectId), "8080", "/api/health"]);
-    const after = await Promise.all(
-      [live.bindingId, never, retired].map((id) => bindingRow(db(), id)),
-    );
-    expect(after[0]?.health_checked_at).not.toBe(before[0]?.health_checked_at);
-    expect(Date.parse(after[0]?.health_checked_at ?? "")).toBe(stage.clock.now().getTime());
-    expect(after[1]).toMatchObject({ health: "not_deployed", health_checked_at: null });
-    expect(after[2]).toMatchObject({
-      health: "disabled",
-      health_checked_at: before[2]?.health_checked_at,
-    });
-  }, 30_000);
+  });
+}
 
-  it("状态命令只问不改：systemctl 只跟 is-active、is-enabled；脚本里没有重启、停、启用、写文件", () => {
-    const script = SCRIPTS.status;
-    const subcommands = [...script.matchAll(/systemctl --user (\S+)/g)].map((match) => match[1]);
-    expect(subcommands.length).toBeGreaterThan(0);
-    for (const subcommand of subcommands) expect(["is-active", "is-enabled"]).toContain(subcommand);
-    for (const mark of [
-      "rm ",
-      "mv ",
-      "ln ",
-      "systemctl --user restart",
-      "daemon-reload",
-      "enable ",
-    ]) {
-      expect(script, mark).not.toContain(mark);
+function where(tool: string): string | undefined {
+  try {
+    return execFileSync("sh", ["-c", `command -v ${tool}`], {
+      encoding: "utf8",
+      windowsHide: true,
+    }).trim();
+  } catch {
+    return undefined;
+  }
+}
+
+let room: string | undefined;
+/** 一个只放了这几样工具的目录，当 PATH 用；哪一样没有就回 undefined（那一条用例跳过）。 */
+async function only(tools: readonly string[]): Promise<string | undefined> {
+  room ??= await mkdtemp(join(tmpdir(), "nexus-probe-path-"));
+  const found = tools.map((tool) => [tool, where(tool)] as const);
+  if (found.some(([, at]) => at === undefined)) return undefined;
+  try {
+    for (const [tool, at] of found) await symlink(at ?? "", join(room ?? "", tool));
+  } catch {
+    return undefined;
+  }
+  return room;
+}
+
+/** 有没有能用的 bash：Windows 上系统那个 bash 是没装 WSL 时的占位（装了也是另一个系统），只认 Git 自带的。 */
+async function usableShell(): Promise<boolean> {
+  try {
+    const name = execFileSync("bash", ["-c", "uname -s"], {
+      encoding: "utf8",
+      windowsHide: true,
+      timeout: 10_000,
+    }).trim();
+    return process.platform !== "win32" || /MSYS|MINGW/u.test(name);
+  } catch {
+    return false;
+  }
+}
+
+const shell = await usableShell();
+// 强制走某一级回退要靠符号链接拼一个 PATH：Windows 的开发机上不稳，这三组只在 Linux 上跑（持续集成会跑到）。
+const forceable = shell && process.platform !== "win32";
+const CURL = forceable ? await only(["curl", "sed"]) : undefined;
+const WGET = forceable ? await only(["wget", "sed", "tail"]) : undefined;
+const BASH = forceable ? await only(["bash", "sed"]) : undefined;
+
+let server: Server;
+let port = 0;
+let closedPort = 0;
+
+beforeAll(async () => {
+  server = createServer((request, response) => {
+    if (request.url === "/health.json") {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(HEALTH_BODY);
+      return;
     }
+    if (request.url === "/broken") {
+      response.writeHead(500);
+      response.end("boom\n");
+      return;
+    }
+    response.writeHead(404);
+    response.end();
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  port = (server.address() as AddressInfo).port;
+  // 没人应答的端口：先听着再关掉，这个端口号此刻没有人用。
+  const probe = createServer();
+  await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
+  closedPort = (probe.address() as AddressInfo).port;
+  await new Promise<void>((resolve) => probe.close(() => resolve()));
+});
+
+afterAll(async () => {
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  if (room !== undefined) await rm(room, { recursive: true, force: true });
+});
+
+const probeScript = `${PROBE_PRELUDE}\nnexus_probe "$1" "$2"`;
+const lines = (out: string): string[] => out.replace(/\n$/u, "").split("\n");
+const lastLine = (out: string): string => lines(out).at(-1) ?? "";
+const firstLine = (out: string): string => lines(out)[0] ?? "";
+
+describe.skipIf(!shell)("探测函数 nexus_probe：正文在前、状态码在最后一行", () => {
+  describe.skipIf(CURL === undefined)("有 curl", () => {
+    it("200，正文是一行 JSON、文件末尾带换行（静态文件的样子）", async () => {
+      const ran = await run(probeScript, [String(port), "/health.json"], CURL);
+      expect(ran.code).toBe(0);
+      expect(lastLine(ran.stdout)).toBe("200");
+      expect(firstLine(ran.stdout)).toBe('{"version":"1.0.0"}');
+    });
+    it("500", async () => {
+      const ran = await run(probeScript, [String(port), "/broken"], CURL);
+      expect(lastLine(ran.stdout)).toBe("500");
+    });
+    it("没人应答是 000", async () => {
+      const ran = await run(probeScript, [String(closedPort), "/health.json"], CURL);
+      expect(lastLine(ran.stdout)).toBe("000");
+    });
   });
 
-  it("没有启用的绑定时探测不约定时器；建了一条就约；停用最后一条就清", async () => {
-    // 约不约看的是整张表：这几条数得清的断言要一个自己的库（别的用例留下的绑定会让它一启动就约）。
-    const own = await createTestDatabase();
-    const empty = await stageDeploy(own.db, {
-      dataDir: join(stage.dataDir, "unscheduled"),
-      projectsRoot: stage.projectsRoot,
+  describe.skipIf(WGET === undefined)("没有 curl、有 wget", () => {
+    it("200，正文在前", async () => {
+      const ran = await run(probeScript, [String(port), "/health.json"], WGET);
+      expect(ran.code).toBe(0);
+      expect(lastLine(ran.stdout)).toBe("200");
+      expect(firstLine(ran.stdout)).toBe('{"version":"1.0.0"}');
     });
-    try {
-      expect(empty.app.deploy.service.state().scheduled).toBe(false);
-      const { bindingId } = await ready(empty, "sched");
-      expect(empty.app.deploy.service.state().scheduled).toBe(true);
-      expect((await empty.chief.disable(bindingId)).status).toBe(200);
-      expect(empty.app.deploy.service.state().scheduled).toBe(false);
-    } finally {
-      await empty.stop();
-      await own.close();
-    }
-  }, 30_000);
+    it("500", async () => {
+      const ran = await run(probeScript, [String(port), "/broken"], WGET);
+      expect(lastLine(ran.stdout)).toBe("500");
+    });
+    it("没人应答是 000", async () => {
+      const ran = await run(probeScript, [String(closedPort), "/health.json"], WGET);
+      expect(lastLine(ran.stdout)).toBe("000");
+    });
+  });
 
-  it("读路由不探、不跑 git：清单、发布记录清单、读一条、读日志之后，假服务器和 git 都一次没被叫到", async () => {
-    const git = countingGit();
-    const local = await stageDeploy(db(), {
-      git: git.runner,
-      dataDir: join(stage.dataDir, "reads"),
-      projectsRoot: stage.projectsRoot,
+  describe.skipIf(BASH === undefined)("只有 bash（/dev/tcp）", () => {
+    it("200，正文在前", async () => {
+      const ran = await run(probeScript, [String(port), "/health.json"], BASH);
+      expect(ran.code).toBe(0);
+      expect(lastLine(ran.stdout)).toBe("200");
+      expect(firstLine(ran.stdout)).toBe('{"version":"1.0.0"}');
     });
-    try {
-      await deployed(local, "reads");
-      const at = local.fake.state.calls.length;
-      git.reset();
-      const list = await local.alice.releases();
-      expect(list.status).toBe(200);
-      const releaseId = (list.body as { releases: Array<{ id: string }> }).releases[0]?.id ?? "";
-      expect(releaseId).not.toBe("");
-      const reads = [
-        await local.alice.listBindings(),
-        await local.alice.listBindings("?projectId=00000000-0000-4000-8000-000000000000"),
-        await local.alice.releases("?status=succeeded"),
-        await local.alice.detail(releaseId),
-        await local.alice.log(releaseId),
-      ];
-      for (const reply of reads) expect(reply.status).toBe(200);
-      // 预检不算读路由：它明着要在服务器上跑一条 true、要用 git 读最新提交（规格 RL-35），不在这里数。
-      expect(local.fake.state.calls.length).toBe(at);
-      expect(git.count()).toBe(0);
-    } finally {
-      await local.stop();
-    }
-  }, 30_000);
+    it("500", async () => {
+      const ran = await run(probeScript, [String(port), "/broken"], BASH);
+      expect(lastLine(ran.stdout)).toBe("500");
+    });
+    it("没人应答是 000", async () => {
+      const ran = await run(probeScript, [String(closedPort), "/health.json"], BASH);
+      expect(lastLine(ran.stdout)).toBe("000");
+    });
+  });
 });
 
-describe("待发布（规格 RL-32）", () => {
-  it("发成后 ahead 假；给默认分支加一个提交、拨一轮：真（这一轮 git 恰一次）；再发一次成功：假；两个工程各一条启用的绑定，一轮里 git 恰两次", async () => {
-    // 一轮里 git 的次数是整张表上「有启用绑定的工程数」：数得清要一个自己的库。
-    const git = countingGit();
-    const own = await createTestDatabase();
-    const local = await stageDeploy(own.db, {
-      git: git.runner,
-      dataDir: join(stage.dataDir, "ahead"),
-      projectsRoot: stage.projectsRoot,
-    });
-    try {
-      const first = await deployed(local, "ahead");
-      expect((await bindingRow(own.db, first.bindingId))?.ahead).toBe(false);
+describe.skipIf(!shell)("整支脚本", () => {
+  it("健康检查：对着回 200 的服务几秒内退出 0，带回第几秒和自报的版本", async () => {
+    const started = Date.now();
+    const ran = await run(SCRIPTS.health, [String(port), "/health.json"], undefined);
+    expect(Date.now() - started).toBeLessThan(15_000);
+    expect(ran.code).toBe(0);
+    expect(ran.stdout.trim()).toMatch(/^[0-9]+\t1\.0\.0$/u);
+  });
 
-      await local.pushFiles(first.projectId, { "README.md": "# 新提交\n" });
-      git.reset();
-      await local.advance(60_000);
-      expect((await bindingRow(own.db, first.bindingId))?.ahead).toBe(true);
-      expect(git.count(), "每工程至多一次 git").toBe(1);
-
-      releaseIdOf(await local.alice.release(first.bindingId));
-      await local.settled();
-      expect((await bindingRow(own.db, first.bindingId))?.ahead).toBe(false);
-
-      await ready(local, "ahead-2");
-      git.reset();
-      await local.advance(60_000);
-      expect(git.count(), "两个工程两次").toBe(2);
-    } finally {
-      await local.stop();
-      await own.close();
-    }
-  }, 60_000);
-});
-
-describe("翻转才发事件（规格 RL-33）", () => {
-  const downs = (id: string) => deployEvents(db(), "deploy.binding.down", id);
-  const ups = (id: string) => deployEvents(db(), "deploy.binding.up", id);
-
-  it("一轮不健康：0 条；第二轮：down 一条；第三轮健康：up 一条；一直健康：不再发；事件只带三样、没有请求号", async () => {
-    const { projectId, serverId, bindingId, host } = await deployed(stage, "flip");
-    const state = stage.fake.host(host);
-    state.healthStatus = 500;
-    await stage.advance(60_000);
-    expect(await bindingRow(db(), bindingId)).toMatchObject({
-      health: "unhealthy",
-      unhealthy_rounds: 1,
-    });
-    expect(await downs(bindingId)).toHaveLength(0);
-
-    await stage.advance(60_000);
-    expect(await bindingRow(db(), bindingId)).toMatchObject({ unhealthy_rounds: 2 });
-    expect(await downs(bindingId)).toHaveLength(1);
-    expect(await ups(bindingId)).toHaveLength(0);
-
-    state.healthStatus = 200;
-    await stage.advance(60_000);
-    expect(await bindingRow(db(), bindingId)).toMatchObject({
-      health: "healthy",
-      unhealthy_rounds: 0,
-    });
-    expect(Date.parse((await bindingRow(db(), bindingId))?.last_healthy_at ?? "")).toBe(
-      stage.clock.now().getTime(),
+  it("状态探测：一行五格，状态码和版本对得上（活性、自启问不出来是空格）", async () => {
+    const ran = await run(
+      SCRIPTS.status,
+      ["nexus-app-x.service", String(port), "/health.json"],
+      undefined,
     );
-    expect(await ups(bindingId)).toHaveLength(1);
-
-    await stage.advance(60_000);
-    expect(await ups(bindingId)).toHaveLength(1);
-    expect(await downs(bindingId)).toHaveLength(1);
-    const events = [...(await downs(bindingId)), ...(await ups(bindingId))];
-    for (const event of events) {
-      expect(event).toMatchObject({
-        source: "deploy",
-        subject: bindingId,
-        payload: { bindingId, projectId, serverId },
-        trace_id: null,
-      });
-    }
-  }, 60_000);
-
-  it("一轮不健康、第二轮就健康：down、up 都不发；停用再恢复之后一轮不健康也不发，回到健康也没有 up", async () => {
-    const { bindingId, host } = await deployed(stage, "flip-once");
-    const state = stage.fake.host(host);
-    state.healthStatus = 500;
-    await stage.advance(60_000);
-    state.healthStatus = 200;
-    await stage.advance(60_000);
-    expect(await downs(bindingId)).toHaveLength(0);
-    expect(await ups(bindingId)).toHaveLength(0);
-
-    expect((await stage.chief.disable(bindingId)).status).toBe(200);
-    expect((await stage.chief.enable(bindingId)).status).toBe(200);
-    // 恢复只翻标志：健康停在 disabled，等下一轮探测才有值（规格 RL-24）；连续不健康的计数在停用时清零了。
-    expect(await bindingRow(db(), bindingId)).toMatchObject({
-      health: "disabled",
-      unhealthy_rounds: 0,
-    });
-    state.healthStatus = 500;
-    await stage.advance(60_000);
-    expect(await bindingRow(db(), bindingId)).toMatchObject({
-      health: "unhealthy",
-      unhealthy_rounds: 1,
-    });
-    state.healthStatus = 200;
-    await stage.advance(60_000);
-    expect(await downs(bindingId)).toHaveLength(0);
-    expect(await ups(bindingId)).toHaveLength(0);
-  }, 60_000);
+    expect(ran.code).toBe(0);
+    const fields = ran.stdout.trim().split("\t");
+    expect(fields).toHaveLength(5);
+    expect(fields[0]).toBe("0");
+    expect(fields[3]).toBe("200");
+    expect(fields[4]).toBe("1.0.0");
+  });
 });

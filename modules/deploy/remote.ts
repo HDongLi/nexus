@@ -92,10 +92,13 @@ export const DISCARD_SCRIPT = String.raw`rm -rf -- "$1"
 rm -f -- "$1.incoming"`;
 
 /**
- * 探一次健康路径：第一行回状态码（没人应答回 000），之后是响应的正文。三级回退：curl、wget、bash 的 /dev/tcp。
- * 两个参数是函数自己的：端口、健康路径。
+ * 探一次健康路径：先回响应的正文，最后一行是状态码（没人应答回 000）。三级回退：curl、wget、bash 的 /dev/tcp，
+ * 三级的次序一样；读的人取最后一行当状态码、其余当正文。两个参数是函数自己的：端口、健康路径。
+ * 2026-11-30 真机实弹：原先注释写「第一行是状态码」、读的人也取第一行，可 curl 的 -w 是接在正文后面写的——
+ * 健康接口一有正文，取到的第一行就是正文，58 秒内永远判不成，真机上的发布全败在健康检查这一步
+ * （假服务器不走这段脚本，本机和持续集成都绿）。
  */
-const PROBE_PRELUDE = String.raw`nexus_probe() {
+export const PROBE_PRELUDE = String.raw`nexus_probe() {
   url="http://127.0.0.1:$1$2"
   if command -v curl >/dev/null 2>&1; then
     curl -s -m 2 -w '\n%{http_code}' "$url" 2>/dev/null
@@ -108,11 +111,11 @@ const PROBE_PRELUDE = String.raw`nexus_probe() {
     printf '%s\n' "$code"
     return 0
   fi
-  raw=$(bash -c 'exec 3<>"/dev/tcp/127.0.0.1/$1" || exit 1; printf "GET %s HTTP/1.0\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n" "$2" >&3; cat <&3' probe "$1" "$2") || { printf '000\n'; return 0; }
+  raw=$(bash -c 'exec 3<>"/dev/tcp/127.0.0.1/$1" || exit 1; printf "GET %s HTTP/1.0\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n" "$2" >&3; cat <&3' probe "$1" "$2") || raw=
+  printf '%s\n' "$raw" | sed '1,/^[[:space:]]*$/d'
   code=$(printf '%s\n' "$raw" | sed -n '1s/^HTTP\/[^ ]* \([0-9][0-9][0-9]\).*/\1/p')
   [ -n "$code" ] || code=000
   printf '%s\n' "$code"
-  printf '%s\n' "$raw" | sed '1,/^[[:space:]]*$/d'
 }
 # 健康响应里自报的版本：JSON 顶层键 version 的字符串值（一段 sed；嵌套对象里也有 version 时取到的未必是顶层）。
 nexus_version() {
@@ -157,8 +160,8 @@ while [ "$#" -ge 3 ]; do
   active=$(systemctl --user is-active -- "$1" 2>/dev/null)
   enabled=$(systemctl --user is-enabled -- "$1" 2>/dev/null)
   out=$(nexus_probe "$2" "$3")
-  code=$(printf '%s\n' "$out" | head -n 1)
-  version=$(printf '%s\n' "$out" | tail -n +2 | nexus_version)
+  code=$(printf '%s\n' "$out" | tail -n 1)
+  version=$(printf '%s\n' "$out" | sed '$d' | nexus_version)
   printf '%s\t%s\t%s\t%s\t%s\n' "$n" "$active" "$enabled" "$code" "$version"
   n=$((n + 1))
   shift 3
@@ -172,9 +175,9 @@ const HEALTH_SOURCE = String.raw`PROBE_PRELUDE
 start=$(date +%s)
 while :; do
   out=$(nexus_probe "$1" "$2")
-  code=$(printf '%s\n' "$out" | head -n 1)
+  code=$(printf '%s\n' "$out" | tail -n 1)
   if [ "$code" = "200" ]; then
-    version=$(printf '%s\n' "$out" | tail -n +2 | nexus_version)
+    version=$(printf '%s\n' "$out" | sed '$d' | nexus_version)
     printf '%s\t%s\n' "$(( $(date +%s) - start ))" "$version"
     exit 0
   fi

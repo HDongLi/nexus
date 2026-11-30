@@ -217,7 +217,15 @@ export {
   probeSymlink,
 } from "./testing/fake-files.ts";
 export type { FakeFiles, FakeFilesCapability } from "./testing/fake-files.ts";
-export { SCRIPTS, remoteCommand, remotePaths, scriptOf, unitNameOf } from "./remote.ts";
+// PROBE_PRELUDE 是探健康的两支共用的探测函数：导出给集成测试，拿它对着真服务跑（2026-11-30 真机实弹后加）。
+export {
+  PROBE_PRELUDE,
+  SCRIPTS,
+  remoteCommand,
+  remotePaths,
+  scriptOf,
+  unitNameOf,
+} from "./remote.ts";
 export { healthSchema, preflightReasons, releaseStatusSchema, triggerSchema } from "./schemas.ts";
 export type { Health, PreflightReason, ReleaseStatus, Trigger } from "./schemas.ts";
 export type { Runner } from "./runner.ts";

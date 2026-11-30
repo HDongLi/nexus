@@ -53,6 +53,11 @@ export function unitScopeOf(job: ReleaseJob): UnitScope {
 /**
  * 跑一条本模块的脚本。命令没跑成（执行器拒绝）时，原始报错连同发布编号进日志再往上抛，由这一步翻成人话。
  * 超时归执行器：timeoutMs 内必定落定，挂住的进程它自己收。
+ *
+ * 例外一样：远端跑了、非零退出（执行器的 remote_failed）是这条命令的结局，不是连接的故障——交回调用方，
+ * 带着退出码和原始报错，由它按这一步的意思说话（「传过去的包不完整」「60 秒内没有回 200」「没有 linger」……）。
+ * 2026-11-30 真机实弹：真实执行器对非零退出一律拒绝，调用方那些「看退出码」的分支在真机上一步都没走到过，
+ * 原因全是兜底的「没有跑成」；假服务器是带着退出码返回的，测试里看不出来。假执行器那一种拒绝从此在这里归一。
  */
 export async function runRemote(
   ctx: DeployContext,
@@ -72,6 +77,12 @@ export async function runRemote(
     await ctx.record(ids, result, false);
     return result;
   } catch (err) {
+    if (err instanceof ExecutorError && err.kind === "remote_failed") {
+      // 没有数字退出码的（输出超限、被平台收掉的）按 1 记：调用方只问「是不是 0」。
+      const failed = { stdout: "", stderr: err.stderr, exitCode: err.exitCode ?? 1 };
+      await ctx.record(ids, failed, true);
+      return failed;
+    }
     // 被中止的那一次不记：那是关停或总时限，原始输出是空的，不是这台服务器的事。
     if (err instanceof ExecutorError && err.kind !== "aborted") {
       await ctx.record(ids, { stdout: "", stderr: err.stderr, exitCode: err.exitCode }, true);

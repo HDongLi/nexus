@@ -1222,5 +1222,24 @@
       "docs/spec/ai-sessions.md",
       "docs/changes/2026-11-26-dev-face/design-04-ai-sessions.md"
     ]
+  },
+  {
+    "id": "T-0060",
+    "title": "修复：真机实弹两处（2026-11-30 试用准备亲验：第一次真发布败在健康检查这一步）——① 探健康两支脚本的输出解析：curl 的 -w 把状态码接在正文后面，读的人却取第一行，健康接口一有正文就 58 秒内永远判不成（假服务器不走这段脚本，本机和持续集成都是绿的）；② runRemote 把「远端跑了、非零退出」翻译成带退出码的结果交回调用方：真实执行器对非零退出一律拒绝，调用方十几处「看退出码」的分支在真机上一步都没走到过，原因全是兜底的「没有跑成」（假服务器是带着退出码返回的，测试里看不出来）",
+    "domain": "deploy",
+    "depends_on": ["T-0052"],
+    "scope": [
+      "modules/deploy/**",
+      "apps/api/src/deploy-probe.integration.test.ts",
+      "docs/changes/2026-11-26-dev-face/design-06b-deploy.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "探测函数三级回退（curl、wget、bash 的 /dev/tcp）都是正文在前、状态码在最后一行；健康检查和状态探测取最后一行当状态码",
+      "集成测试拿真脚本对着本地 HTTP 服务跑：回 200 几秒内退出 0 并带回版本，500 和没人应答各对，三级各跑一遍（Linux）；修前的写法这条测试红",
+      "runRemote：remote_failed 交回退出码和原始报错、记成失败的；连不上、超时、被中止照旧往上抛（单元测试钉住）",
+      "发布模块的单元与集成测试全绿；真机上的发布走通七步（编排者亲验）"
+    ],
+    "context": ["AGENTS.md", "docs/changes/2026-11-26-dev-face/design-06b-deploy.md"]
   }
 ]

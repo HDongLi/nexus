@@ -181,6 +181,21 @@ describe("十一支脚本常量", () => {
     expect(SCRIPTS.health).not.toContain("systemctl");
   });
 
+  it("探测的输出：正文在前、状态码在最后一行，读的人取最后一行（2026-11-30 真机实弹：curl 的 -w 接在正文后面，取第一行拿到的是正文）", () => {
+    for (const name of ["status", "health"] as const) {
+      expect(SCRIPTS[name], name).toContain("code=$(printf '%s\\n' \"$out\" | tail -n 1)");
+      expect(SCRIPTS[name], name).toContain("| sed '$d' | nexus_version");
+      // nexus_version 自己那句「正文里取第一个 version」照旧用 head，这里只禁「拿整个输出取第一行当状态码」。
+      expect(SCRIPTS[name], name).not.toContain('"$out" | head -n 1');
+      expect(SCRIPTS[name], name).not.toContain('"$out" | tail -n +2');
+    }
+    // 第三级回退（bash 的 /dev/tcp）也照这个次序：先正文，末尾一行状态码；连不上也是「000」收尾。
+    const probe = SCRIPTS.health.slice(0, SCRIPTS.health.indexOf("start=$(date +%s)"));
+    expect(probe.lastIndexOf("printf '%s\\n' \"$code\"")).toBeGreaterThan(
+      probe.indexOf("sed '1,/^[[:space:]]*$/d'"),
+    );
+  });
+
   it("启动对账那一条只读：只读「当前」指向哪", () => {
     expect(READLINK_SCRIPT).toBe('readlink -- "$1/current"');
     expect(READLINK_SCRIPT.split("\n").length).toBe(1);
