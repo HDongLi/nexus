@@ -1150,5 +1150,29 @@
       "docs/changes/2026-11-26-dev-face/design-06a-servers.md",
       "docs/changes/2026-11-26-dev-face/review-06a-servers.md"
     ]
+  },
+  {
+    "id": "T-0056",
+    "title": "审查：第 6 片第二波（发布）——后端 T-0052 与前端 T-0053，连同第一波审查之后的三处修复（T-0052 带修的 D-02、D-06，T-0055 的 D-01、D-03、D-08、D-09，T-0053 顺手做的 D-07、D-10），对着规格独立复验",
+    "domain": "docs",
+    "depends_on": ["T-0052", "T-0053", "T-0055"],
+    "scope": [
+      "docs/changes/2026-11-26-dev-face/review-06b-deploy.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "规格 RL-22 到 RL-59、RL-60 到 RL-63 里归发布模块的每一条，RL-04、RL-08、RL-09、RL-14、RL-19 的第二波那一半，RL-64 到 RL-69 的后半，逐条有结论和证据",
+      "第一波审查报告的十条缺陷逐条核销：修掉的八条（D-01、D-02、D-03、D-06、D-07、D-08、D-09、D-10）各有一条复验；记留的两条（D-04、D-05）仍列在案",
+      "第一波没跑成的改坏补上：比较并交换那一层（M07）、删服务器不发可见性事件（M20）、复位验活的更新语句（M27）、页面组件第二轮（FM03、FM06、FM07、FM08）",
+      "对抗性检查：远端十一支脚本逐支读（参数只经 \"$n\"、没有 sudo、删除只在收尾和丢弃两支、路径在平台侧先校验）、在途互斥撞部分唯一索引、看不见和不存在的回应去掉请求号后逐字相等、事件与回应里不带连接档案、应用根目录、命令的原始输出、关停与启动对账的四种处置",
+      "每道论断有验证：读码之外，能在真实环境复现的都复现（截图、断言原文、实测数字）；缺陷按中、低分级，各带修法建议；拿不准的列入「没验的」而不是猜"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/spec/release.md",
+      "docs/changes/2026-11-26-dev-face/design-06b-deploy.md",
+      "docs/changes/2026-11-26-dev-face/design-06a-servers.md",
+      "docs/changes/2026-11-26-dev-face/review-06a-servers.md"
+    ]
   }
 ]

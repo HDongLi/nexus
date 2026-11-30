@@ -19,7 +19,7 @@
   | 传文件（`Executor` 接口加一个方法） | `upload(target: Connection, localPath: string, remotePath: string, options: RunOptions): Promise<void>` | 取码要把一份包放到服务器上。`run`、`configured`、`ExecutorError` 一字不动 |
   | 一个只读小口、取两样（`ServersService` 加一个方法） | `factsOf(serverId: string): Promise<{ name: string; appRoot: string } \| undefined>` | 发起那一刻要记服务器的名字（`Release.serverName`），远端路径要拼应用根目录。两者都是登记的事实，只读库；不存在回 `undefined` |
 
-  并轮时另调 06a 已经写好的 `recordReachability(serverId, result, traceId?)`（「探测与待发布」）。`deploy_bindings.server_id` 对服务器模块出口导出的 `servers` 表建引用约束（`ON DELETE RESTRICT`，RL-19）：删一台有绑定的服务器靠库拒绝，本模块不回头问。
+  并轮时另调 06a 已经写好的 `recordReachability(serverId, result, traceId?)`（「探测与待发布」；2026-11-30 勘误：T-0055 之后多一个「探的那一份档案」参数，见 06a「出口」一节）。`deploy_bindings.server_id` 对服务器模块出口导出的 `servers` 表建引用约束（`ON DELETE RESTRICT`，RL-19）：删一台有绑定的服务器靠库拒绝，本模块不回头问。
 - **对工程模块：** 看不看得见只问 `service.canSee`（G-32，组合根接线，同队列）。要发的提交和部署声明从工程的裸仓读：`git: GitRunner` 和 `repoPathOf(projectId)`（就是 `projectRepoPath(root, id)`）由组合根接进来，**只读**（`log -1` 读最新提交、`show <提交>:<路径>` 读声明、`diff --name-only` 和 `ls-tree` 算迁移的预告、`archive` 导出要发的提交），不改裸仓、不装钩子（RL-54）。`project_id` 对工程表建引用约束（不许删，RL-22）。
 - **对会话模块：零 import。** 自动发布靠组合根把「合入成功那一刻」的回调接给本模块的 `service.onMerged(projectId, commit)`。会话模块为此加一样（只增，动的是已验收的第 4 片，所以写清）：`SessionsDeps` 加可省的 `onMerged?: (input: { projectId: string; commit: string }) => void`，在 `mergeSandbox` 的记账事务提交**之后**调用；回调抛错只记日志，合入照样成功。同会话规格 A-55 的口径：合入的成败不看它。不接回调时靠探测的每一轮顺带看 `ahead`（规格「未确定」的推荐；这一波两条路都接，裁决第 8 题）。
 - **对事件日志：** 写库和发事件同一个事务（RL-62）。**发事件之前先过形状**，多一个键当场抛（同前几片）——RL-61 靠这道闸。
@@ -287,7 +287,7 @@ runRelease(release, signal):
 
 - **一台服务器一个事务**：写每条绑定的 `health`、`health_checked_at`、`running_version`、`unhealthy_rounds`，同事务里发翻转的事件（RL-33、RL-62）。一条绑定出错只影响这一条。
 - **翻转才发事件**（RL-33；裁决第 6 题，规格 RL-33 由编排者出勘误）：`unhealthy_rounds` 数连续不是 healthy 的轮数（`disabled`、`not_deployed` 不数）。从 healthy 翻下去的第一轮只计数，第二轮才发 `deploy.binding.down`（之后一直不健康也不重发）；回到 healthy 计数清零，**这次故障已经发过 `down` 的**（计数不小于 2）才发 `deploy.binding.up`，而且第一轮就发、不等第二轮。一轮不健康就恢复的不发 `up`；`disabled`、`not_deployed` 和从没探过的翻到 healthy 也不发——没有 `down` 的 `up` 是一条解不了任何警报的「恢复」。
-- **顺带验活**（规格「未确定」的最后一问；裁决第 5 题）：这一轮的状态命令成了，这台就是通的，直接调 06a 的 `recordReachability(serverId, "ok", roundId)`；执行器拒绝成连不上那一族，调 `recordReachability(serverId, "unreachable", roundId)`；命令本身没跑成（`remote_failed`）算通（连上了）不记。验活和健康是 06a 分开的两层（「探」和「记」），这里只接「记」。服务器模块自己的验活照旧每 180 秒一轮，有可探绑定的服务器因此每三分钟多被连一次，无害，不改 06a 的定时器。
+- **顺带验活**（规格「未确定」的最后一问；裁决第 5 题）：这一轮的状态命令成了，这台就是通的，直接调 06a 的 `recordReachability(serverId, "ok", roundId)`；执行器拒绝成连不上那一族，调 `recordReachability(serverId, "unreachable", roundId)`（2026-11-30 勘误，T-0055 之后：第二个参数是探的这一份连接档案，写成 `recordReachability(serverId, connection, "ok", roundId)`、`recordReachability(serverId, connection, "unreachable", roundId)`；没配连接档案的那台不调——它探不了不是连不上，原先靠服务器模块里「这台有档案」的条件不写，现在等价）；命令本身没跑成（`remote_failed`）算通（连上了）不记。验活和健康是 06a 分开的两层（「探」和「记」），这里只接「记」。服务器模块自己的验活照旧每 180 秒一轮，有可探绑定的服务器因此每三分钟多被连一次，无害，不改 06a 的定时器。
 - **读路由不探**：绑定清单上的 `health`、`ahead`、`healthCheckedAt` 都是库里的数（RL-27 的验收「读路由时两个执行器的调用数都是 0」）。
 - **RL-30 的「上次正常：X」**：`healthCheckedAt` 是最近一轮的时刻（不论结果），从它推不出上一次 healthy 是什么时候。绑定上落 `last_healthy_at`（每次判成 healthy 时写，发成的那个事务里也写），接口上是第十五个键 `lastHealthyAt`（没有是空串；裁决第 7 题，规格勘误由编排者出，同 06a 给 `Server` 加 `lastReachableAt` 的先例）。
 

@@ -37,7 +37,7 @@ export interface ServersService {
 ```
 
 - 两样都是异步（读库）。抛的只有库的错；「没配」「不存在」回 `undefined` 或 `false`。
-- `service` 上另有一样第二波**可能**多 `Pick` 的：`recordReachability(serverId, result, traceId?)`——把一次探测结果记到服务器上、按翻转发事件（「验活」一节）。第二波若把健康探测和验活并成一轮，用它记那一轮顺带得到的通断；不并就不碰。它现在就在，**不加也不改**上面三样。第二波若还要只读小口（比如发起那一刻服务器的名字，`Release.serverName` 要用），照第 4 片给工程模块加三样的先例在 06b 里加：只增，不改已有的签名。
+- `service` 上另有一样第二波**可能**多 `Pick` 的：`recordReachability(serverId, result, traceId?)`——把一次探测结果记到服务器上、按翻转发事件（2026-11-30 勘误，T-0055 修审查 D-01 之后：签名是 `recordReachability(serverId, probed, result, traceId?)`，第二个参数是**探的那一份连接档案**，结局回 `flipped | unchanged | gone | profile_changed | contended` 而不是布尔——带条件的更新要求三个连接列都等于探的那一份，探在途时档案换了就不记，旧主机的结果不会记到新档案上）（「验活」一节）。第二波若把健康探测和验活并成一轮，用它记那一轮顺带得到的通断；不并就不碰。它现在就在，**不加也不改**上面三样。第二波若还要只读小口（比如发起那一刻服务器的名字，`Release.serverName` 要用），照第 4 片给工程模块加三样的先例在 06b 里加：只增，不改已有的签名。
 
 ### 执行器的接缝
 
@@ -213,7 +213,7 @@ OR EXISTS (SELECT 1 FROM group_servers gs                                       
 | `getSettings(id)`、`setSettings(actorId, id, input, traceId?)` | 读是没有行回 `{ connection: null, appRoot: "" }`。写先问服务器在不在（不在回 `not_found`）；和原来一样回 `ok`，不写不发；变了就插或更新那一行、顺手更新 `servers.updated_at`、发 `servers.server.updated`（`changes` 里只出现真变了的 `connection`、`appRoot`），一个事务。**档案变了（含清掉）就把验活复位成 unknown**：没配档案的不探、停在 unknown（RL-21），换了一台主机之后旧的通断也不再是这台的；复位不是探测的结果，不发事件。写完叫验活重估（下一节） |
 | `verify(actorId, id, traceId?)` | 不在回 `not_found`；没配档案或 `executor.configured` 是假回 `unconfigured`；否则 `executor.run(档案, ["true"], { timeoutMs: 10000, traceId })`，用注入的单调时钟（缺省 `performance.now`）量 `latencyMs`；通记 ok，不通记 unreachable，按翻转发事件。回 `{ ok: true, latencyMs }` 或 `{ ok: false, reason }`。命令失败不出这个用例：结果就是「不通」（RL-20） |
 | `listGroupServers(groupId)`、`setGroupServers(actorId, groupId, serverIds, traceId?)` | 同工程模块的两条：先问组在不在（404）、编号都存在（不在 400，整份不生效）、集合一样不写不发（回原来的次序）、变了删再插并发 `servers.visibility.changed`（RL-16） |
-| `recordReachability(id, result, traceId?)` | 记一次探测结果：一个事务里写 `reachability`、`reachability_checked_at`（通时另写 `last_reachable_at`）。从 ok 变成别的发 `servers.server.unreachable`，从 unreachable 变成 ok 发 `servers.server.reachable`；unknown 变成有值不发——「翻转」说的是通和连不上之间（RL-60）。写入的条件里带一句「这台现在有档案」，轮到它时档案刚被清掉的那一次不记 |
+| `recordReachability(id, probed, result, traceId?)`（2026-11-30 勘误：加 probed，结局不再是布尔，见「出口」一节） | 记一次探测结果：一个事务里写 `reachability`、`reachability_checked_at`（通时另写 `last_reachable_at`）。从 ok 变成别的发 `servers.server.unreachable`，从 unreachable 变成 ok 发 `servers.server.reachable`；unknown 变成有值不发——「翻转」说的是通和连不上之间（RL-60）。写入的条件里带一句「这台现在有档案」，轮到它时档案刚被清掉的那一次不记 |
 | `startKeepalive()`、`shutdown()` | 启动后看一眼要不要约；关停 |
 
 - **没有整表回写**（RL-18）：没有请求体含 `servers` 数组的路由，没有版本号，每台是行级写入。重名由唯一约束保证，撞上一律 409 `servers_name_taken`；同一台把自己从 `prod-a` 改成 `Prod-A` 不撞自己（旧系统会，规格 RL-18 的来源）。
