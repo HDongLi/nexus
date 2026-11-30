@@ -247,7 +247,11 @@ describe("连接设置与验证连接", () => {
       expect(requiredOf(inner).sort(), method).toEqual(["host", "port", "user"]);
       expect(field(inner, "port")).toMatchObject({ type: "integer", minimum: 1, maximum: 65535 });
       expect(field(inner, "user").pattern, "登录名的式子写进契约").toBe(
-        "^[A-Za-z_][A-Za-z0-9_-]*$",
+        "^[A-Za-z_][A-Za-z0-9_.-]*$",
+      );
+      // 描述和服务器模块的规则是同一句话（2026-11-30 审查 D-03：放开点号之后三处同步）。
+      expect(field(inner, "user").description).toBe(
+        "登录名是 1 到 64 个字符，只许字母、数字、下划线、点、连字符，首字符是字母或下划线",
       );
       expect(field(settings, "appRoot").type, method).toBe("string");
     }

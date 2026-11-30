@@ -1,5 +1,5 @@
 import type { Connection } from "./executor.ts";
-import { recordReachability, verify } from "./reachability.ts";
+import { recordReachability, verify, type RecordOutcome } from "./reachability.ts";
 import { create, get, list, remove, update } from "./registry.ts";
 import type { Reachability, ServerRecord } from "./repo.ts";
 import { connectionOf, factsOf, getSettings, setSettings } from "./settings.ts";
@@ -72,14 +72,17 @@ export interface ServersService {
     traceId?: string | undefined,
   ): Promise<GroupServersResult>;
   /**
-   * 记一次探测结果（设计 06a「出口」）：把一次探测结果记到服务器上、按翻转发事件，回 true 是翻转了。
+   * 记一次探测结果（设计 06a「出口」）：按探的那一份档案 probed 把结果记到服务器上、按翻转发事件。
+   * 回 flipped 是翻转了；回 gone、profile_changed、contended 是没记——探完之后档案换了（含清掉）就丢，
+   * 旧主机的结果不记到新档案上（2026-11-30 审查 D-01）。
    * 第二波若把健康探测和验活并成一轮，用它记那一轮顺带得到的通断；不并就不碰。
    */
   recordReachability(
     id: string,
+    probed: Connection,
     result: Exclude<Reachability, "unknown">,
     traceId?: string | undefined,
-  ): Promise<boolean>;
+  ): Promise<RecordOutcome>;
   /** 启动后看一眼要不要约第一轮（规格 RL-21）。 */
   startKeepalive(): Promise<void>;
   /** 关停：清定时器、中止在跑的那一轮，不改任何服务器的状态。 */
@@ -110,7 +113,8 @@ export function createServersService(ctx: ServersContext, hooks: KeepaliveHooks)
     listGroupServers: (groupId) => listGroupServers(ctx, groupId),
     setGroupServers: (actorId, groupId, serverIds, traceId) =>
       setGroupServers(ctx, actorId, groupId, serverIds, traceId),
-    recordReachability: (id, result, traceId) => recordReachability(ctx, id, result, traceId),
+    recordReachability: (id, probed, result, traceId) =>
+      recordReachability(ctx, id, probed, result, traceId),
     startKeepalive: () => hooks.start(),
     shutdown: () => hooks.shutdown(),
   };

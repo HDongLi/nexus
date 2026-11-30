@@ -1,7 +1,7 @@
 import type { Db, Executor as DbExecutor, Tx } from "@nexus/db";
 import { randomUUID } from "node:crypto";
 import { createServersModule, type ServersModule } from "../index.ts";
-import type { Executor } from "../executor.ts";
+import type { Connection, Executor } from "../executor.ts";
 import type {
   NewServer,
   ProbeTarget,
@@ -88,6 +88,16 @@ export function createFakeRepo(): FakeRepo {
     claims.some((claim) => claim.serverId === row.id && scope.groupIds.includes(claim.groupId));
   const rowOf = (id: string): ServerRecord | undefined => rows.find((row) => row.id === id);
   const hasProfile = (id: string): boolean => settings.get(id)?.connHost != null;
+  /** 这台现在的档案就是探的那一份（审查 D-01）：三个连接列逐个相等，同真仓储的 profileIs。 */
+  const isProfile = (id: string, probed: Connection): boolean => {
+    const setting = settings.get(id);
+    return (
+      setting !== undefined &&
+      setting.connUser === probed.user &&
+      setting.connHost === probed.host &&
+      setting.connPort === probed.port
+    );
+  };
 
   return {
     rows,
@@ -193,20 +203,20 @@ export function createFakeRepo(): FakeRepo {
         row.lastReachableAt = null;
       }
     },
-    async flipReachability(_tx, id, from, to, at) {
+    async flipReachability(_tx, id, probed, from, to, at) {
       writes.flipReachability += 1;
       const row = rowOf(id);
-      if (row === undefined || row.reachability !== from || !hasProfile(id)) return false;
+      if (row === undefined || row.reachability !== from || !isProfile(id, probed)) return false;
       row.reachability = to;
       row.reachabilityCheckedAt = at;
       if (to === "ok") row.lastReachableAt = at;
       row.updatedAt = at;
       return true;
     },
-    async touchReachability(_tx, id, state, at) {
+    async touchReachability(_tx, id, probed, state, at) {
       writes.touchReachability += 1;
       const row = rowOf(id);
-      if (row === undefined || row.reachability !== state || !hasProfile(id)) return false;
+      if (row === undefined || row.reachability !== state || !isProfile(id, probed)) return false;
       row.reachabilityCheckedAt = at;
       return true;
     },

@@ -2,16 +2,18 @@ import type { ApiFailure } from "@nexus/api-client";
 import { Button, Dialog, Notice, type DialogProps } from "@nexus/ui-kit";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, callApi } from "../../lib/api.ts";
-import { explainFailure, type Explanation, type FailureDetails } from "../../lib/failure.ts";
+import { explainFailure, type FailureDetails } from "../../lib/failure.ts";
 import { withoutErrorIfFilled } from "../../lib/field-errors.ts";
 import {
   blankServerForm,
   createBody,
+  saveFailureView,
   saveSteps,
   serverFormError,
   serverFormOf,
   settingsBody,
   updateBody,
+  type SaveFailureView,
   type SaveStep,
   type ServerFormField,
   type ServerFormErrors,
@@ -57,6 +59,8 @@ interface StepFailure {
  * 保存分几步由 lib/server-form.ts 的 saveSteps 定：登记先 POST，填了档案或应用根目录再 PUT 设置——
  * 两步都是页面发的，后端不替页面拼。第二步失败时对话框不关、常显那句话并说明「服务器已登记，连接设置没存上」，
  * 再点保存只重发设置那一步。编辑时 PATCH（四样里有变才发）加 PUT 设置（总是整体替换）。
+ * 失败之后显示什么、留哪些按钮由 lib/server-form.ts 的 saveFailureView 定：服务器在对话框背后被删掉了
+ * （那一步回 404）就说「这台服务器已经被删掉了」、只留取消，不再教人「再点保存」（2026-11-30 审查 D-09）。
  * 409 重名挪到名字那一栏挨着说；别的失败在对话框里常显；全程不用浏览器原生对话框。
  */
 export function ServerDialog({
@@ -74,7 +78,9 @@ export function ServerDialog({
       : blankServerForm(),
   );
   const [errors, setErrors] = useState<ServerFormErrors>({});
-  const [failure, setFailure] = useState<Explanation | null>(null);
+  const [failure, setFailure] = useState<SaveFailureView | null>(null);
+  // 服务器已经不在了（审查 D-09）：只留取消。「保存」不画，回车提交在这里也拦下——再发只是又一次 404。
+  const gone = failure !== null && !failure.canSave;
   const [pending, setPending] = useState(false);
   const busy = useDelayedFlag(pending);
   // 提交在途的标记：按钮已经点了不能点，这里当场拒绝第二次，不等界面重画。
@@ -98,7 +104,7 @@ export function ServerDialog({
 
   const submit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
-    if (inFlight.current) return;
+    if (inFlight.current || gone) return;
     const invalid = serverFormError(state);
     if (invalid !== null) {
       // 这次填对了，别的字段下面上一次留下的那句话不再成立。
@@ -171,36 +177,23 @@ export function ServerDialog({
       onSessionExpired();
       return;
     }
-    const text = explainFailure(stopped.failure, stopped.details);
+    // 失败之后显示什么、还能不能再保存由纯函数定（审查 D-09：服务器已经被删掉了就只留取消）。
+    const view = saveFailureView({
+      mode,
+      steps,
+      step: stopped.step,
+      code: stopped.failure.code,
+      text: explainFailure(stopped.failure, stopped.details),
+    });
     // 重名是名字那一栏的事：挨着输入框说，焦点回到那里，人改完就能再交（同建号、改组名的做法）。
     if (stopped.step !== "settings" && stopped.failure.code === "servers_name_taken") {
-      setErrors({ name: text.title });
+      setErrors({ name: view.title });
       setFailure(null);
       inputs.name.current?.focus();
       return;
     }
-    if (stopped.step !== "settings") {
-      setFailure(text);
-      return;
-    }
-    // 设置那一步失败：对话框不关。前面的一步要是已经落了库，说清什么存上了、再点保存会发什么。
-    // 请求号只在服务器给了的时候带上（exactOptionalPropertyTypes 在册）。
-    const partial = (title: string, tail: string): Explanation => ({
-      title,
-      detail: `${text.title}：${text.detail} ${tail}`,
-      ...(text.requestId === undefined ? {} : { requestId: text.requestId }),
-    });
-    if (mode === "create") {
-      setFailure(
-        partial("服务器已登记，连接设置没存上", "再点「保存」只会重发连接设置，不会重复登记。"),
-      );
-      return;
-    }
-    setFailure(
-      steps.includes("patch")
-        ? partial("改动已保存，连接设置没存上", "再点「保存」会重发连接设置。")
-        : partial("连接设置没存上", "填的内容都还在，改一改再点「保存」。"),
-    );
+    // 对话框不关，原因常显（规格 RL-67）。
+    setFailure(view);
   };
 
   // 登记那一步成了之后，这个对话框只是在补连接设置：四样锁住（登记不能再发一遍，改了也不会被存），
@@ -221,9 +214,11 @@ export function ServerDialog({
           <Button variant="secondary" onClick={dialog.onClose}>
             取消
           </Button>
-          <Button type="submit" form="server-form" disabled={pending} aria-busy={pending}>
-            {busy ? `正在${action}…` : action}
-          </Button>
+          {gone ? null : (
+            <Button type="submit" form="server-form" disabled={pending} aria-busy={pending}>
+              {busy ? `正在${action}…` : action}
+            </Button>
+          )}
         </>
       }
     >

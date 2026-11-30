@@ -16828,8 +16828,8 @@
                           "properties": {
                             "user": {
                               "type": "string",
-                              "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$",
-                              "description": "登录名是 1 到 64 个字符，只许字母、数字、下划线、连字符，首字符是字母或下划线"
+                              "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$",
+                              "description": "登录名是 1 到 64 个字符，只许字母、数字、下划线、点、连字符，首字符是字母或下划线"
                             },
                             "host": {
                               "type": "string",
@@ -17074,8 +17074,8 @@
                     "properties": {
                       "user": {
                         "type": "string",
-                        "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$",
-                        "description": "登录名是 1 到 64 个字符，只许字母、数字、下划线、连字符，首字符是字母或下划线"
+                        "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$",
+                        "description": "登录名是 1 到 64 个字符，只许字母、数字、下划线、点、连字符，首字符是字母或下划线"
                       },
                       "host": {
                         "type": "string",
@@ -17128,8 +17128,8 @@
                           "properties": {
                             "user": {
                               "type": "string",
-                              "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$",
-                              "description": "登录名是 1 到 64 个字符，只许字母、数字、下划线、连字符，首字符是字母或下划线"
+                              "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$",
+                              "description": "登录名是 1 到 64 个字符，只许字母、数字、下划线、点、连字符，首字符是字母或下划线"
                             },
                             "host": {
                               "type": "string",

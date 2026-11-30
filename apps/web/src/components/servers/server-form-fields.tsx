@@ -123,7 +123,7 @@ export function ServerConnectionFields({ state, errors, onEdit, inputs }: FieldP
         label="用户"
         name="user"
         placeholder="deploy"
-        hint="服务器上的登录名，不是这里的账号。字母、数字、下划线、连字符。"
+        hint="服务器上的登录名，不是这里的账号。字母、数字、下划线、点、连字符。"
         autoComplete="off"
         spellCheck={false}
         value={state.user}

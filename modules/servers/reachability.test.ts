@@ -15,6 +15,8 @@ const OK = { user: "deploy", host: "app.example", port: 22 };
 const BAD_KEY = { user: "deploy", host: "badkey.example", port: 22 };
 const UNREACHABLE = { user: "deploy", host: "unreachable.example", port: 22 };
 const HANG = { user: "deploy", host: "hang.example", port: 22 };
+/** 另一台：探在途时把档案整体换成它（审查 D-01）。 */
+const OTHER = { user: "ops", host: "other.example", port: 2222 };
 
 /** 让已经排队的异步步骤都跑到各自卡住的地方（这里的桩都是立刻落定的，隔一个宏任务就够）。 */
 const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
@@ -203,11 +205,11 @@ describe("记一次探测结果（规格 RL-21、RL-60）", () => {
   it("没翻转不写状态、只挪「最近一次验活的时刻」；这台现在没有档案的那一次不记", async () => {
     const h = createHarness();
     const server = await withProfile(h, OK);
-    await h.module.service.recordReachability(server.id, "ok");
+    expect(await h.module.service.recordReachability(server.id, OK, "ok")).toBe("flipped");
     expect(h.repo.writes.flipReachability).toBe(1);
     // 只拨 1 秒：拨满 180 秒会把验活定时器一并触发，那一轮也来记这一台，数就不干净了。
     h.clock.tick(1_000);
-    expect(await h.module.service.recordReachability(server.id, "ok")).toBe(false);
+    expect(await h.module.service.recordReachability(server.id, OK, "ok")).toBe("unchanged");
     expect(h.repo.writes.flipReachability).toBe(1);
     expect(h.repo.writes.touchReachability).toBe(1);
     expect(h.repo.rows[0]?.reachabilityCheckedAt).toEqual(h.clock.now());
@@ -216,10 +218,35 @@ describe("记一次探测结果（规格 RL-21、RL-60）", () => {
     await h.module.service.setSettings(ACTOR, server.id, { connection: null, appRoot: "" });
     const afterClear = h.repo.rows[0]?.updatedAt;
     h.clock.tick(1_000);
-    expect(await h.module.service.recordReachability(server.id, "unreachable")).toBe(false);
+    expect(await h.module.service.recordReachability(server.id, OK, "unreachable")).toBe(
+      "profile_changed",
+    );
     expect(h.repo.rows[0]).toMatchObject({ reachability: "unknown", reachabilityCheckedAt: null });
     // 什么都不写：更新时间还停在清档案那一刻。
     expect(h.repo.rows[0]?.updatedAt).toEqual(afterClear);
+  });
+
+  it("探在途时档案整体换成了另一台（审查 D-01）：按旧档案记的那一次不记，回 profile_changed；按新档案记的照记", async () => {
+    const h = createHarness();
+    const server = await withProfile(h, OK);
+    await h.module.service.setSettings(ACTOR, server.id, { connection: OTHER, appRoot: "" });
+    const swappedAt = h.repo.rows[0]?.updatedAt;
+    h.clock.tick(1_000);
+    // 新档案那一台还没探过：旧档案那一台的「通」不许记成它的。
+    expect(await h.module.service.recordReachability(server.id, OK, "ok")).toBe("profile_changed");
+    expect(h.repo.rows[0]).toMatchObject({
+      reachability: "unknown",
+      reachabilityCheckedAt: null,
+      lastReachableAt: null,
+    });
+    // 什么都不写：更新时间还停在换档案那一刻。
+    expect(h.repo.rows[0]?.updatedAt).toEqual(swappedAt);
+    // 「这台现在有档案」照样成立（档案在，只是换了一份）：光靠它拦不住。
+    expect(await h.module.service.connectionOf(server.id)).toEqual(OTHER);
+    expect(await h.module.service.recordReachability(server.id, OTHER, "ok")).toBe("flipped");
+    expect(h.repo.rows[0]?.reachability).toBe("ok");
+    // 服务器已经不在：gone。
+    expect(await h.module.service.recordReachability(U(99), OK, "ok")).toBe("gone");
   });
 });
 

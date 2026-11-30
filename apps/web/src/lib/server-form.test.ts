@@ -3,6 +3,7 @@ import {
   baseUrlOf,
   blankServerForm,
   createBody,
+  saveFailureView,
   saveSteps,
   serverFormError,
   serverFormOf,
@@ -207,5 +208,125 @@ describe("发出去之前先挡一遍（规格 RL-11 到 RL-13 的规则，同�
     expect(serverFormError(filled({ appRoot: "/a b" }))?.field).toBe("appRoot");
     expect(serverFormError(filled({ appRoot: "" }))).toBeNull();
     expect(serverFormError(filled({ appRoot: "/srv/nexus/" }))).toBeNull();
+  });
+
+  it("登录名放开点号（规格 RL-13 勘误，审查 D-03）：svc.deploy、a.b_c-1 收；点号或短横打头、带 @、带空白、65 个字符还是不收", () => {
+    expect(serverFormError(withProfile({ user: "svc.deploy" }))).toBeNull();
+    expect(serverFormError(withProfile({ user: "a.b_c-1" }))).toBeNull();
+    for (const user of [".deploy", "-deploy", "deploy@prod", "deploy prod", "x".repeat(65)])
+      expect(serverFormError(withProfile({ user }))?.field, user).toBe("user");
+    // 拒绝时那句提示和服务器规则是同一句话。
+    expect(serverFormError(withProfile({ user: ".deploy" }))?.message).toBe(
+      "登录名是 1 到 64 个字符，只许字母、数字、下划线、点、连字符，首字符是字母或下划线。",
+    );
+  });
+});
+
+describe("保存失败之后显示什么、留哪些按钮（设计 06a「页面」的两步保存；审查 D-09）", () => {
+  const notFound = { title: "找不到", detail: "这条内容可能已经被删掉了。" };
+  const network = { title: "连不上服务器", detail: "检查网络，稍后重试。" };
+  const deleted = {
+    title: "这台服务器已经被删掉了",
+    detail: "连接设置没有存。",
+    canSave: false,
+  };
+
+  it("登记模式、设置那一步回 not_found（服务器在对话框背后被删掉了）：说「已经被删掉了」「连接设置没有存」，不能再保存", () => {
+    expect(
+      saveFailureView({
+        mode: "create",
+        steps: ["create", "settings"],
+        step: "settings",
+        code: "not_found",
+        text: notFound,
+      }),
+    ).toEqual(deleted);
+  });
+
+  it("编辑模式、设置那一步回 not_found：这一次发没发改四样那一步都一样，只留取消", () => {
+    for (const steps of [["settings"], ["patch", "settings"]] as const)
+      expect(
+        saveFailureView({
+          mode: "edit",
+          steps,
+          step: "settings",
+          code: "not_found",
+          text: notFound,
+        }),
+        steps.join(","),
+      ).toEqual(deleted);
+  });
+
+  it("编辑模式、改四样那一步就回 not_found：服务器已经不在，填的都没有存，不能再保存", () => {
+    expect(
+      saveFailureView({
+        mode: "edit",
+        steps: ["patch", "settings"],
+        step: "patch",
+        code: "not_found",
+        text: notFound,
+      }),
+    ).toEqual({ title: "这台服务器已经被删掉了", detail: "填的内容都没有存。", canSave: false });
+  });
+
+  it("网络失败那条保持原样：登记成了、设置没存上——说清什么存上了、再点会发什么，还能再点保存", () => {
+    expect(
+      saveFailureView({
+        mode: "create",
+        steps: ["create", "settings"],
+        step: "settings",
+        code: "network_error",
+        text: network,
+      }),
+    ).toEqual({
+      title: "服务器已登记，连接设置没存上",
+      detail: "连不上服务器：检查网络，稍后重试。 再点「保存」只会重发连接设置，不会重复登记。",
+      canSave: true,
+    });
+    // 编辑模式：带不带「改动已保存」看这一次有没有发改四样那一步。
+    const unpatched = saveFailureView({
+      mode: "edit",
+      steps: ["settings"],
+      step: "settings",
+      code: "network_error",
+      text: network,
+    });
+    expect(unpatched.title).toBe("连接设置没存上");
+    expect(unpatched.canSave).toBe(true);
+    expect(
+      saveFailureView({
+        mode: "edit",
+        steps: ["patch", "settings"],
+        step: "settings",
+        code: "network_error",
+        text: network,
+      }).title,
+    ).toBe("改动已保存，连接设置没存上");
+  });
+
+  it("登记、改四样那一步的别的失败：原样显示（带请求号），还能再点保存；登记那一步不会是「服务器被删掉了」", () => {
+    const broken = {
+      title: "服务器出了问题",
+      detail: "带上下面的请求号找管理员。",
+      requestId: "r-1",
+    };
+    expect(
+      saveFailureView({
+        mode: "create",
+        steps: ["create"],
+        step: "create",
+        code: "internal_error",
+        text: broken,
+      }),
+    ).toEqual({ ...broken, canSave: true });
+    expect(
+      saveFailureView({
+        mode: "create",
+        steps: ["create"],
+        step: "create",
+        code: "not_found",
+        text: notFound,
+      }),
+    ).toEqual({ ...notFound, canSave: true });
   });
 });

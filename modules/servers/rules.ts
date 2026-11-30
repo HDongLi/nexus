@@ -28,7 +28,7 @@ export const NOTE_RULE = "备注最长 2000 个字符，除换行和制表外不
 export const BASE_URL_RULE =
   "入口地址是 http 或 https 的绝对地址，不带路径、查询串、片段、账号和口令；留空表示没有";
 export const CONNECTION_USER_RULE =
-  "登录名是 1 到 64 个字符，只许字母、数字、下划线、连字符，首字符是字母或下划线";
+  "登录名是 1 到 64 个字符，只许字母、数字、下划线、点、连字符，首字符是字母或下划线";
 export const CONNECTION_HOST_RULE = "主机是主机名或 IP（IPv6 要带方括号），不带空白、斜杠和 @";
 export const CONNECTION_PORT_RULE = "端口是 1 到 65535 的整数";
 export const APP_ROOT_RULE =
@@ -107,9 +107,10 @@ export function baseUrlAccepted(raw: string): boolean {
 
 /**
  * 登录名的式子（写进契约）。收紧成白名单（规格只说不含空白和 @）：它要当 ssh 的参数，
- * 以短横开头的值会被当成选项。
+ * 以短横开头的值会被当成选项；拼参数的那一层自己不设防，规则层是唯一防线，所以只放行用得着的字符。
+ * 2026-11-30 审查 D-03 之后放开点号（规格 RL-13 勘误）：带点号的登录名很常见。首字符规则不动。
  */
-export const CONNECTION_USER_PATTERN = /^[A-Za-z_][A-Za-z0-9_-]*$/;
+export const CONNECTION_USER_PATTERN = /^[A-Za-z_][A-Za-z0-9_.-]*$/;
 
 export function connectionUserAccepted(raw: string): boolean {
   return raw.length >= 1 && raw.length <= USER_MAX && CONNECTION_USER_PATTERN.test(raw);

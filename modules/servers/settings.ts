@@ -39,7 +39,8 @@ export function settingsOfRow(row: SettingsRecord | undefined): ServerSettings {
   return { connection: connectionOfRow(row), appRoot: row?.appRoot ?? "" };
 }
 
-function sameConnection(left: Connection | null, right: Connection | null): boolean {
+/** 两份档案是不是同一份：三个值逐个相等。两边都没有（都清掉了）也算同一份。 */
+export function sameConnection(left: Connection | null, right: Connection | null): boolean {
   if (left === null || right === null) return left === right;
   return left.user === right.user && left.host === right.host && left.port === right.port;
 }

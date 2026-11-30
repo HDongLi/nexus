@@ -185,7 +185,7 @@ export { createServersRepo } from "./repo.ts";
 export { createServersService } from "./service.ts";
 export type { KeepaliveHooks, ServersService } from "./service.ts";
 export { createKeepalive, type Keepalive, type KeepaliveRound } from "./keepalive.ts";
-export { runRound, recordReachability } from "./reachability.ts";
+export { recordReachability, runRound, type RecordOutcome } from "./reachability.ts";
 export { toServer } from "./registry.ts";
 export { connectionOfRow, settingsOfRow } from "./settings.ts";
 export {

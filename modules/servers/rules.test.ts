@@ -121,17 +121,24 @@ describe("连接档案（规格 RL-13）", () => {
     expect(portAccepted(70000)).toBe(false);
   });
 
+  // 2026-11-30 审查 D-03 之后放开点号（规格 RL-13 勘误）：带点号的登录名很常见。首字符规则不动。
   it.each([
     ["deploy", true],
     ["_svc", true],
     ["a-b_c2", true],
+    ["svc.deploy", true],
+    ["a.b_c-1", true],
+    // 连续的点按白名单是收的，有意如此：登录名不是主机名，没有「小节不能为空」的规矩；真有没有这种账号由那台服务器说了算。
+    ["deploy..x", true],
     ["u".repeat(64), true],
     ["", false],
     ["u".repeat(65), false],
     ["-leading", false],
     ["9start", false],
+    ["-deploy", false],
+    [".deploy", false],
+    ["deploy@prod", false],
     ["deploy prod", false],
-    ["ro.ot", false],
     ["中文", false],
     ["--", false],
   ])("登录名 %j 收不收：%s", (raw, accepted) => {

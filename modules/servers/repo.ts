@@ -1,5 +1,6 @@
 import type { Executor, Tx } from "@nexus/db";
 import { and, asc, eq, inArray, sql, type SQL } from "drizzle-orm";
+import type { Connection } from "./executor.ts";
 import { groupServers, serverSettings, servers } from "./schema.ts";
 import type { Reachability } from "./schemas.ts";
 
@@ -76,17 +77,25 @@ export interface ServersRepo {
   resetReachability(tx: Tx, id: string): Promise<void>;
   /**
    * 验活从 from 翻成 to 才写（通时另写上一次通的时刻），带上探测的时刻和更新时间；回 false 是没翻
-   * （已经是 to、被人先改了、或者这台现在没有档案——轮到它时档案刚被清掉的那一次不记）。
+   * （已经是 to、被人先改了，或者这台现在的档案不是探的那一份 probed——轮到它时档案刚被清掉、
+   * 换成了另一台的那一次不记）。
    */
   flipReachability(
     tx: Tx,
     id: string,
+    probed: Connection,
     from: Reachability,
     to: Reachability,
     at: Date,
   ): Promise<boolean>;
-  /** 没翻转：只把「最近一次验活的时刻」挪到 at。回 false 是状态变了或者这台现在没有档案。 */
-  touchReachability(tx: Tx, id: string, state: Reachability, at: Date): Promise<boolean>;
+  /** 没翻转：只把「最近一次验活的时刻」挪到 at。回 false 是没写，原因同 flipReachability。 */
+  touchReachability(
+    tx: Tx,
+    id: string,
+    probed: Connection,
+    state: Reachability,
+    at: Date,
+  ): Promise<boolean>;
   /** 这些编号里真实存在的服务器（规格 RL-16）。回存在的编号本身。 */
   existingIds(ex: Executor, ids: string[]): Promise<string[]>;
   /** 一个组看得见的服务器编号，按编号排。 */
@@ -113,6 +122,14 @@ function scopeCondition(scope: VisibilityScope): SQL | undefined {
 /** 「这台现在有档案」：设置行在，且主机不是空。 */
 const hasProfile = (): SQL =>
   sql`exists (select 1 from ${serverSettings} where ${serverSettings.serverId} = ${servers.id} and ${serverSettings.connHost} is not null)`;
+
+/**
+ * 「这台现在的档案就是探的那一份」（2026-11-30 审查 D-01）：设置行在，且三个连接列都等于探的时候读到的那份。
+ * 探在途的至多 10 秒里管理员可以把档案整体换成另一台：只看「有档案」拦不住，旧主机的结果会记到新档案上。
+ * 不给设置行加版本号、不加迁移——三个值本来就是档案的全部。
+ */
+const profileIs = (probed: Connection): SQL =>
+  sql`exists (select 1 from ${serverSettings} where ${serverSettings.serverId} = ${servers.id} and ${serverSettings.connUser} = ${probed.user} and ${serverSettings.connHost} = ${probed.host} and ${serverSettings.connPort} = ${probed.port})`;
 
 const byName = [sql`lower(${servers.name})`, asc(servers.id)] as const;
 
@@ -211,15 +228,15 @@ export function createServersRepo(): ServersRepo {
         .set({ reachability: "unknown", reachabilityCheckedAt: null, lastReachableAt: null })
         .where(eq(servers.id, id));
     },
-    async flipReachability(tx, id, from, to, at) {
+    async flipReachability(tx, id, probed, from, to, at) {
       const result = await tx.execute(
-        sql`update ${servers} set reachability = ${to}, reachability_checked_at = ${at}, last_reachable_at = case when ${to} = 'ok' then ${at} else last_reachable_at end, updated_at = ${at} where id = ${id} and reachability = ${from} and ${hasProfile()} returning id`,
+        sql`update ${servers} set reachability = ${to}, reachability_checked_at = ${at}, last_reachable_at = case when ${to} = 'ok' then ${at} else last_reachable_at end, updated_at = ${at} where id = ${id} and reachability = ${from} and ${profileIs(probed)} returning id`,
       );
       return (result.rows as unknown[]).length > 0;
     },
-    async touchReachability(tx, id, state, at) {
+    async touchReachability(tx, id, probed, state, at) {
       const result = await tx.execute(
-        sql`update ${servers} set reachability_checked_at = ${at} where id = ${id} and reachability = ${state} and ${hasProfile()} returning id`,
+        sql`update ${servers} set reachability_checked_at = ${at} where id = ${id} and reachability = ${state} and ${profileIs(probed)} returning id`,
       );
       return (result.rows as unknown[]).length > 0;
     },

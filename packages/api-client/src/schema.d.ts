@@ -7878,7 +7878,7 @@ export interface operations {
                     "application/json": {
                         settings: {
                             connection: {
-                                /** @description 登录名是 1 到 64 个字符，只许字母、数字、下划线、连字符，首字符是字母或下划线 */
+                                /** @description 登录名是 1 到 64 个字符，只许字母、数字、下划线、点、连字符，首字符是字母或下划线 */
                                 user: string;
                                 /** @description 主机是主机名或 IP（IPv6 要带方括号），不带空白、斜杠和 @ */
                                 host: string;
@@ -7978,7 +7978,7 @@ export interface operations {
             content: {
                 "application/json": {
                     connection: {
-                        /** @description 登录名是 1 到 64 个字符，只许字母、数字、下划线、连字符，首字符是字母或下划线 */
+                        /** @description 登录名是 1 到 64 个字符，只许字母、数字、下划线、点、连字符，首字符是字母或下划线 */
                         user: string;
                         /** @description 主机是主机名或 IP（IPv6 要带方括号），不带空白、斜杠和 @ */
                         host: string;
@@ -8000,7 +8000,7 @@ export interface operations {
                     "application/json": {
                         settings: {
                             connection: {
-                                /** @description 登录名是 1 到 64 个字符，只许字母、数字、下划线、连字符，首字符是字母或下划线 */
+                                /** @description 登录名是 1 到 64 个字符，只许字母、数字、下划线、点、连字符，首字符是字母或下划线 */
                                 user: string;
                                 /** @description 主机是主机名或 IP（IPv6 要带方括号），不带空白、斜杠和 @ */
                                 host: string;
