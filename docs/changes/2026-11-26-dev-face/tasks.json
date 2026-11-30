@@ -1322,5 +1322,25 @@
       "docs/changes/2026-11-26-dev-face/design-06b-deploy.md",
       "docs/spec/release.md"
     ]
+  },
+  {
+    "id": "T-0064",
+    "title": "页面：收场的那一句改用平台记下的种类（failureKind，T-0062 加的）——不再按停在哪一步推；多出的第四种「切换结果没有确认」说「发布失败，线上是哪一版没有确认」；老记录没有这个字段时才退回按步骤推；被打断的记录带着它时详情里「切回」那一行照它说。编排者 2026-12-01 立项：两张修复卡之间的衔接（页面按 step 加 switchedBack 推，分不出「切换命令没带回结果、又问不出来」那一种，会说成「线上没动」）",
+    "domain": "web",
+    "depends_on": ["T-0062", "T-0063"],
+    "scope": ["apps/web/**", "docs/changes/2026-11-26-dev-face/tasks.json"],
+    "acceptance": [
+      "失败的记录：failureKind 不是空串就用它定那一句（四种），是空串（老记录）才按停在哪一步和有没有切回来推；单元测试表驱动",
+      "切换结果没有确认（unconfirmed）：结果条「发布失败，线上是哪一版没有确认」、绑定行「失败，线上没有确认」、详情里「切回」那一行照实说",
+      "被打断的记录带着 failureKind 时，详情里「切回」那一行照它说；没有这个字段就不画这一行",
+      "真浏览器走查一条：在网络的边上把一条真失败记录改成 unconfirmed，三处文字对得上",
+      "pnpm --filter @nexus/web test、typecheck 绿；pnpm gate:l0 绿；没有浏览器原生弹窗"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/changes/2026-11-26-dev-face/review-06b-deploy.md",
+      "docs/changes/2026-11-26-dev-face/design-06b-deploy.md",
+      "docs/spec/release.md"
+    ]
   }
 ]
