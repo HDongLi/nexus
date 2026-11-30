@@ -1070,7 +1070,8 @@
       "规格 RL-22 到 RL-59、RL-60 到 RL-63 里归发布模块的每一条都有落点的测试，先红后绿",
       "只增不改：服务器模块出口三样的签名一字不动；第 4、5 片的集成测试在定时器换包之后原样全绿",
       "pnpm contracts 之后契约一致性检查绿；migrate:check 绿（迁移 0010 空库可重放、重放幂等）；三张表在集成测试里真跑过",
-      "模块单元测试、集成测试（deploy-* 十个文件）与既有全套集成全绿；pnpm run arch 通过；pnpm verify"
+      "模块单元测试、集成测试（deploy-* 十个文件）与既有全套集成全绿；pnpm run arch 通过；pnpm verify",
+      "随卡交付的两处（2026-11-30 第一波审查移交，中途并入）：执行器的输出上限——显式给 maxBuffer，输出超限认成 remote_failed、不并进 unavailable 也不当超时，「找不到可执行文件」只在真起不来时说（D-02）；UserKnownHostsFile 的值加双引号（D-06）。各有用例或断言"
     ],
     "context": [
       "AGENTS.md",
@@ -1083,17 +1084,20 @@
     "id": "T-0053",
     "title": "实现：服务器页的绑定行、发布与进度、历史、回退（前端）——七种健康圆点、预检卡与两步确认、进度区、历史与详情、ConfirmButton 的三个可省属性、失败翻译、端到端",
     "domain": "web",
-    "depends_on": ["T-0050", "T-0052"],
+    "depends_on": ["T-0050", "T-0052", "T-0055"],
     "scope": ["apps/web/**", "packages/ui-kit/**", "docs/changes/2026-11-26-dev-face/tasks.json"],
     "acceptance": [
       "规格 RL-69 的后半在真浏览器里全绿（设计 06b「端到端」的八步走查），全程没有浏览器原生弹窗",
       "看不见那个工程的账号，那台服务器卡里没有那一行；预检不能发的几种原因逐条常显",
+      "顺手做掉第一波审查记下的两处页面问题：移除的后果在进入确认态后卡内常显，含「要先移走绑定」（review-06a 的 D-07）；卡上的失败提示带上是哪个动作的，只顶掉同一个动作的旧提示（D-10）",
       "apps/web 单元测试与类型检查全绿；数值不进页面；单文件不超过 400 行；逐页截图亲眼看过"
     ],
     "context": [
       "AGENTS.md",
       "docs/spec/release.md",
       "docs/changes/2026-11-26-dev-face/design-06b-deploy.md",
+      "docs/changes/2026-11-26-dev-face/design-06a-servers.md",
+      "docs/changes/2026-11-26-dev-face/review-06a-servers.md",
       "docs/adr/0004-视觉语言.md"
     ]
   },
@@ -1116,6 +1120,32 @@
       "docs/spec/release.md",
       "docs/changes/2026-11-26-dev-face/design-06a-servers.md",
       "docs/changes/2026-11-26-dev-face/review-05-queue.md"
+    ]
+  },
+  {
+    "id": "T-0055",
+    "title": "修复：第 6 片第一波审查移交的四处（review-06a 的 D-01、D-03、D-08、D-09）——探测在途时换了连接档案不再把旧主机的结果记到新档案上；登录名放开点号，规则、契约描述、表单提示同步；补两条改坏就红的用例（进程关停的接线、档案变了复位验活）；服务器被删掉后登记对话框换一副话、只留取消",
+    "domain": "servers",
+    "depends_on": ["T-0052", "T-0054"],
+    "scope": [
+      "modules/servers/**",
+      "apps/api/src/**",
+      "apps/web/src/**",
+      "packages/api-client/**",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "D-01：验活或验证连接在途时换了连接档案，旧主机的结果不记到新档案上——探之前连得上、探完换成另一台这两种都验；改坏那一条就红",
+      "D-03：connectionUserAccepted(\"svc.deploy\") 为真；首字符是短横、带 @、带空白仍是假；规则文案、契约描述、表单提示三处是同一句话",
+      "D-08：进程关停那一串（含发布模块那一步）挪成组合根的函数，集成测试直接调它，删掉就红；验活集成那一条改成先验成通、再换档案、读表复位成 unknown 且两个时刻清空，改坏就红",
+      "D-09：登记之后服务器在对话框背后被删掉，设置那一步回 404 时对话框说「这台服务器已经被删掉了，连接设置没有存」，只留取消；真浏览器里走过并截图",
+      "受影响的测试文件逐个跑全绿，既有用例一条不少；轻闸（L0、L1、契约一致性检查）绿；本卡不加迁移"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/spec/release.md",
+      "docs/changes/2026-11-26-dev-face/design-06a-servers.md",
+      "docs/changes/2026-11-26-dev-face/review-06a-servers.md"
     ]
   }
 ]
