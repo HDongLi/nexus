@@ -5,11 +5,12 @@ import {
   LOG_TAIL_LINES,
   RELEASE_STATUS_INFO,
   TRIGGER_LABELS,
-  releaseOutcome,
   shortReleaseCommit,
   type Release,
   type Tone,
 } from "../../lib/deploy.ts";
+import { releaseOutcome } from "../../lib/deploy-outcome.ts";
+import { CLEANUP_TAIL_NOTE } from "../../lib/deploy-poll.ts";
 import { explainFailure } from "../../lib/failure.ts";
 import { formatLocalTime } from "../../lib/time.ts";
 import { useReleaseDetail, useReleaseLog } from "../../lib/use-deploy-data.ts";
@@ -35,6 +36,8 @@ export interface ReleaseProgressProps {
  * 七步条（每步一个圆点加词，在走的那一步轻微脉动）、原因（有字就常显）、日志的最后几行；收场后显示结果，
  * 一直留到人点关闭或另一条被盯上。记录 2 秒一轮、收场后停；日志从 after = 0 起接着读。
  * 调用方按发布编号给这个组件换 key（换了一条就从头读日志）。
+ * 2026-12-01（T-0063，退修件 (c)）：成功之后收尾的结局跟满了上限还没到，不再自动取，另画一行普通文字解释和怎么办
+ * （CLEANUP_TAIL_NOTE）——不和结果那条抢，结果条照旧说「发布成功」。
  */
 export function ReleaseProgress({
   releaseId,
@@ -43,7 +46,7 @@ export function ReleaseProgress({
   onSettled,
   onClose,
 }: ReleaseProgressProps) {
-  const detail = useReleaseDetail(releaseId, true);
+  const { query: detail, tail } = useReleaseDetail(releaseId, true);
   const record = detail.data?.ok === true ? detail.data.data.release : undefined;
   const detailFailure =
     detail.data !== undefined && !detail.data.ok
@@ -64,7 +67,7 @@ export function ReleaseProgress({
   const outcome = record === undefined ? null : releaseOutcome(record);
   const title =
     record === undefined ? heading : `${projectNameOf(record.projectId)} → ${record.serverName}`;
-  const tail = log.lines.slice(-LOG_TAIL_LINES);
+  const logTail = log.lines.slice(-LOG_TAIL_LINES);
 
   return (
     <Panel
@@ -95,7 +98,7 @@ export function ReleaseProgress({
 
       {record?.steps !== undefined ? (
         <div className="mt-3">
-          <ReleaseSteps steps={record.steps} />
+          <ReleaseSteps steps={record.steps} status={record.status} />
         </div>
       ) : null}
       {record === undefined && detailFailure === null ? (
@@ -124,13 +127,15 @@ export function ReleaseProgress({
           {outcome.detail !== "" ? outcome.detail : null}
         </Notice>
       ) : null}
+      {/* 收尾的结局跟满了上限还没到：一行普通文字，解释和怎么办（不是结果条，结果条照旧是上面那条）。 */}
+      {tail.capped ? <p className="mt-2 text-ink-2">{CLEANUP_TAIL_NOTE}</p> : null}
 
       <div className="mt-3 rounded-control bg-fill px-3 py-2" aria-label="日志的最后几行">
-        {tail.length === 0 ? (
+        {logTail.length === 0 ? (
           <p className="text-caption text-ink-3">还没有日志。</p>
         ) : (
           <ul className="space-y-0.5 font-mono text-caption text-ink-2">
-            {tail.map((line) => (
+            {logTail.map((line) => (
               <li key={line.seq} className="break-words">
                 <time dateTime={line.at} title={line.at} className="tabular-nums text-ink-3">
                   {formatLocalTime(line.at)}

@@ -1,16 +1,18 @@
-import type { QueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
-import { api } from "./api.ts";
+import type { QueryClient, UseQueryResult } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api, type Outcome } from "./api.ts";
 import {
   BINDINGS_POLL_MS,
   PREFLIGHT_STALE_MS,
   RELEASE_POLL_MS,
   cleanupPending,
+  cleanupTail,
   logInterval,
   preflightInterval,
   releaseOf,
   runningInterval,
   tracksRelease,
+  type TailDecision,
 } from "./deploy-poll.ts";
 import {
   bindingsKey,
@@ -68,7 +70,8 @@ export function useProjectsOnce() {
 type TailClock = (release: ReleaseDetail | undefined) => number | undefined;
 function useTailClock(): TailClock {
   const seen = useRef(new Map<string, number>());
-  return (release) => {
+  // 每次重画回同一个函数（useCallback）：下面 useMemo 按它做依赖，不然每次重画都重算。
+  return useCallback((release) => {
     if (release === undefined) return undefined;
     if (release.status !== "succeeded" || !cleanupPending(release)) {
       seen.current.delete(release.id);
@@ -80,7 +83,7 @@ function useTailClock(): TailClock {
       seen.current.set(release.id, at);
     }
     return at;
-  };
+  }, []);
 }
 
 /** 一条发布记录还取不取（deploy-poll.ts 的 tracksRelease）：还取 2 秒一轮，否则停。 */
@@ -88,19 +91,37 @@ function tracks(release: ReleaseDetail | undefined, tailSeenAt: TailClock): numb
   return tracksRelease(release, Date.now(), tailSeenAt(release)) ? RELEASE_POLL_MS : false;
 }
 
+export interface ReleaseDetailData {
+  /** 取数的结果（同 useOutcome 回的那个）。 */
+  query: UseQueryResult<Outcome<ReleaseBody>>;
+  /** 尾巴的判定（deploy-poll.ts 的 cleanupTail）：还取不取、是不是因为上限到了才停。 */
+  tail: TailDecision;
+}
+
 /**
  * 一条发布记录（带七步）：盯着时按它的记录定节拍——在跑 2 秒；成功之后收尾还没结局也接着取，收尾有了结局才停
  * （规格 RL-46：后端先记发成、再补记收尾的结局）；不盯着就不取。
  * 绑定行「上一次发布的结果」用同一个键（useLastReleases），所以进度区和行里画的是同一份。
+ *
+ * 2026-12-01（T-0063，退修件 (c)）：尾巴跟满了上限停下来时，进度区要画一句解释（CLEANUP_TAIL_NOTE），所以把判定交出去。
+ * 每次取回都重算一次，哪怕记录一个字没变——取回的数据和上次相同时是同一份，只盯 data 不会重画；
+ * 而上限到了那次是「取回 → 轮询停」，这一次重画是那句解释唯一的机会，所以把 dataUpdatedAt 也当依赖。
  */
-export function useReleaseDetail(releaseId: string, active: boolean) {
+export function useReleaseDetail(releaseId: string, active: boolean): ReleaseDetailData {
   const tailSeenAt = useTailClock();
-  return useOutcome(
+  const query = useOutcome(
     releaseKey(releaseId),
     () => fetchRelease(releaseId),
     (query) => tracks(releaseOf(query.state.data), tailSeenAt),
     active,
   );
+  const record = releaseOf(query.data);
+  const fetchedAt = query.dataUpdatedAt;
+  const tail = useMemo(
+    () => cleanupTail(record, Date.now(), tailSeenAt(record)),
+    [record, fetchedAt, tailSeenAt],
+  );
+  return { query, tail };
 }
 
 /**
@@ -220,9 +241,14 @@ export function useReleaseHistory(filter: ReleaseFilter): ReleaseHistory {
   return history;
 }
 
+/** 历史那块的查询一并作废（新的记录要出现靠这个：历史自己不轮询，规格 RL-58）。键的前缀同 deploy.ts 的 historyKey。 */
+export function invalidateHistory(queryClient: QueryClient): void {
+  void queryClient.invalidateQueries({ queryKey: ["deploy", "history"] });
+}
+
 /** 发起（或回退）成了、收场了：绑定的健康和待发布、在途清单、历史都要跟上。 */
 export function invalidateDeploy(queryClient: QueryClient): void {
   void queryClient.invalidateQueries({ queryKey: bindingsKey });
   void queryClient.invalidateQueries({ queryKey: runningReleasesKey });
-  void queryClient.invalidateQueries({ queryKey: ["deploy", "history"] });
+  invalidateHistory(queryClient);
 }

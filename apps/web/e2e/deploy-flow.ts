@@ -2,15 +2,25 @@
 // test opens with, advancing the default branch through the queue, and the locators that depend on them.
 // Split off from deploy.spec.ts (and from deploy-kit.ts, which knows no scenario) for the same reason as
 // queue-kit.ts: the 400-line ceiling on the spec.
-import { expect, type Browser, type Locator, type Page, type TestInfo } from "@playwright/test";
+import {
+  expect,
+  test,
+  type Browser,
+  type Locator,
+  type Page,
+  type TestInfo,
+} from "@playwright/test";
 import { ACCOUNTS } from "./accounts.ts";
 import {
   arm,
   bindProject,
+  canReleaseAgain,
+  canReleaseOnce,
   confirmCard,
   createProject,
   declaration,
   ensureProject,
+  historyRows,
   preflightShown,
   progress,
   pushFiles,
@@ -20,6 +30,8 @@ import {
   rollbackFacts,
   rowOf,
   rowsOf,
+  SKIP_LINKS,
+  SKIP_REPLACE,
   type DeployProject,
 } from "./deploy-kit.ts";
 import {
@@ -32,6 +44,7 @@ import {
 } from "./servers-kit.ts";
 import { shot } from "./shots.ts";
 import { signIn } from "./sign-in.ts";
+import { watchForMistakes } from "./watch.ts";
 
 const stamp = Date.now().toString(36);
 
@@ -84,6 +97,40 @@ export const row = (page: Page) => rowOf(page, scene.serverName, scene.project.d
 export const deployedCode = (page: Page) => row(page).locator("code").first();
 export const steps = (page: Page) =>
   progress(page).getByRole("list", { name: "七步" }).getByRole("listitem");
+
+export type Needs = "any" | "once" | "again";
+
+/**
+ * 一条走查：声明它要哪种能力、给足时限、全程盯着脚本异常和原生弹窗。
+ * 2026-12-01（T-0063）从 deploy.spec.ts 挪到这里：那张表贴着 400 行，新加的走查要在别的文件里登记。
+ */
+export function walk(
+  title: string,
+  needs: Needs,
+  timeoutMs: number,
+  body: (page: Page, testInfo: TestInfo) => Promise<void>,
+): void {
+  test(title, async ({ page }, testInfo) => {
+    test.skip(needs === "once" && !canReleaseOnce, SKIP_LINKS);
+    test.skip(needs === "again" && !canReleaseAgain, SKIP_REPLACE);
+    test.setTimeout(timeoutMs);
+    const clean = watchForMistakes(page);
+    await body(page, testInfo);
+    clean();
+  });
+}
+
+/**
+ * 等进度区把成功收场说出来：认结果那条提示条（role=status），不认整块的字。
+ * 2026-11-30 整套实弹：日志里有一句「发布成功，用了 N 秒」（后端发成的事务里写的），记录还在跑、日志先到时
+ * 整块的字就带着它了——认整块会提前放行。
+ */
+export const succeeded = (page: Page): Promise<void> =>
+  expect(progress(page).getByRole("status")).toContainText("发布成功", { timeout: 60_000 });
+export const historySays = (page: Page, word: string): Promise<void> =>
+  expect(
+    historyRows(page).filter({ hasText: scene.project.displayName }).filter({ hasText: word }),
+  ).toBeVisible({ timeout: 15_000 });
 
 /**
  * 回退的目标提交（规格 RL-55「不是当前这个」）：这条绑定此刻在线上的提交，加最近一条成功、而提交不等于它的发布。

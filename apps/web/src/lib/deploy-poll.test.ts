@@ -8,11 +8,14 @@ import {
 } from "./deploy.ts";
 import {
   CLEANUP_TAIL_MS,
+  CLEANUP_TAIL_NOTE,
   IDLE_POLL_MS,
   PREFLIGHT_STALE_MS,
   RELEASE_POLL_MS,
   cleanupPending,
+  cleanupTail,
   detailInterval,
+  inFlightCleared,
   logInterval,
   preflightInterval,
   runningInterval,
@@ -92,6 +95,73 @@ describe("节拍（规格 RL-68：发布的状态 2 秒内跟上，健康和待�
       expect(tracksRelease(record, now, tailSeenAt), name).toBe(expected);
     // 上限：收尾那一步后端的时限是 60 秒，给到 90 秒。
     expect(CLEANUP_TAIL_MS).toBe(90_000);
+  });
+
+  it("尾巴的判定回两样：还取不取、是不是因为上限到了才停（2026-12-01 退修件 (c)）；上限可注入", () => {
+    const seen = 5_000;
+    const table: [
+      string,
+      ReleaseDetail | undefined,
+      number | undefined,
+      number,
+      boolean,
+      boolean,
+    ][] = [
+      ["在跑：取，不是上限", inFlight, undefined, 0, true, false],
+      ["成功，收尾没结局，头一次看到：取", detail(), undefined, seen, true, false],
+      ["成功，收尾没结局，上限之内：取", detail(), seen, seen + 999, true, false],
+      ["成功，收尾没结局，到了上限：停，是上限", detail(), seen, seen + 1_000, false, true],
+      ["成功，收尾有了结局：停，不是上限", detail({}, "passed"), seen, seen + 1_000, false, false],
+      [
+        "失败：停，不是上限",
+        detail({ status: "failed", step: "health" }),
+        undefined,
+        0,
+        false,
+        false,
+      ],
+      [
+        "被打断：停，不是上限",
+        detail({ status: "interrupted", step: "health" }),
+        undefined,
+        0,
+        false,
+        false,
+      ],
+      ["还没取回：停，不是上限", undefined, undefined, 0, false, false],
+    ];
+    for (const [name, record, tailSeenAt, now, keep, capped] of table)
+      expect(cleanupTail(record, now, tailSeenAt, 1_000), name).toEqual({ keep, capped });
+    // 同一条记录、同一个时刻：上限是缺省的 90 秒时还在取，注入成 1 秒就到顶。
+    expect(cleanupTail(detail(), seen + CLEANUP_TAIL_MS - 1, seen)).toEqual({
+      keep: true,
+      capped: false,
+    });
+    expect(cleanupTail(detail(), seen + 1_000, seen, 1_000)).toEqual({ keep: false, capped: true });
+    expect(tracksRelease(detail(), seen + 1_000, seen)).toBe(true);
+  });
+
+  it("上限到了那句解释：说清是收尾的结局没到、跟了多少秒、怎么办（点刷新）", () => {
+    expect(CLEANUP_TAIL_NOTE).toContain("收尾的结局还没有到");
+    expect(CLEANUP_TAIL_NOTE).toContain(`${String(CLEANUP_TAIL_MS / 1000)} 秒`);
+    expect(CLEANUP_TAIL_NOTE).toContain("刷新");
+  });
+
+  it("在途清单从「有」变成「没有」才算一次收场（2026-12-01 审查 D-08）：头一次取到、取失败、还有在跑的都不算", () => {
+    const empty = { releases: [], nextCursor: "", hasMore: false };
+    const one = { releases: [release({ status: "running" })], nextCursor: "", hasMore: false };
+    const two = {
+      releases: [release({ id: "a", status: "running" }), release({ id: "b", status: "running" })],
+      nextCursor: "",
+      hasMore: false,
+    };
+    expect(inFlightCleared(one, empty)).toBe(true);
+    expect(inFlightCleared(one, undefined)).toBe(false);
+    expect(inFlightCleared(undefined, empty)).toBe(false);
+    expect(inFlightCleared(empty, empty)).toBe(false);
+    expect(inFlightCleared(empty, one)).toBe(false);
+    // 还有一条在跑：没有「从有到无」。
+    expect(inFlightCleared(two, one)).toBe(false);
   });
 
   it("收尾的结局晚于「成功」到（2026-11-30 整套并行实弹）：同一条记录接着取，结局到了才停", () => {

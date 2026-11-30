@@ -30,12 +30,28 @@ function pageOf(data: Outcome<ReleasePage> | undefined): ReleasePage | undefined
   return data?.ok === true ? data.data : undefined;
 }
 
+/** 在途清单里有没有在跑的；清单没取到（还没回、取失败）是 false。 */
+function hasRunning(page: ReleasePage | undefined): boolean {
+  return page !== undefined && page.releases.some((item) => item.status === "running");
+}
+
 /** 在途清单：有在途的 2 秒，没有 5 秒。 */
 export function runningInterval(data: Outcome<ReleasePage> | undefined): number {
-  const page = pageOf(data);
-  return page !== undefined && page.releases.some((item) => item.status === "running")
-    ? RELEASE_POLL_MS
-    : IDLE_POLL_MS;
+  return hasRunning(pageOf(data)) ? RELEASE_POLL_MS : IDLE_POLL_MS;
+}
+
+/**
+ * 在途清单从「有」变成「没有」（2026-12-01 审查 D-08）：有一条发布收场了。进度区没经手的收场——自动发布、别的浏览器里
+ * 发起的、人把进度区关了——没有别的信号，页面靠这个认，去作废历史那一份查询（规格 RL-68 的 5 秒那一档）。
+ * 两次都得是取到了的清单；上一次没取到（刚打开页面、上一次取失败）不算一次转变。
+ */
+export function inFlightCleared(
+  previous: ReleasePage | undefined,
+  current: ReleasePage | undefined,
+): boolean {
+  return (
+    previous !== undefined && hasRunning(previous) && current !== undefined && !hasRunning(current)
+  );
 }
 
 /** 一条发布记录（带七步）；还没取回、取失败是 undefined。 */
@@ -60,17 +76,42 @@ export function cleanupPending(release: ReleaseDetail): boolean {
  * 「发布成功」旁边就永远挂着「收尾 没轮到」（单跑十一次都过，是负载小时收尾赶在了下一次轮询之前）。
  * 上限不拿记录里的 finishedAt 比：那是服务器的钟，和浏览器的不一定对得齐。tailSeenAt 还没有（头一次看到）
  * 就先接着取，由取数的那一头记下时刻。
+ *
+ * 2026-12-01（T-0063，退修件 (c)）：判定拆成 cleanupTail，回的不只是「还取不取」，还有「是不是因为上限到了才停」——
+ * 到了上限页面停在「发布成功」加「收尾 没轮到」，原先没有一个字解释，进度区要据 capped 画那一句（CLEANUP_TAIL_NOTE）。
+ * limitMs 可注入：单元测试拿小的数演，页面不传、用 CLEANUP_TAIL_MS。
  */
+export interface TailDecision {
+  /** 还取不取（2 秒一轮）。 */
+  keep: boolean;
+  /** 成功之后收尾的结局一直没到，跟满了上限才停的。别的原因停的都是 false。 */
+  capped: boolean;
+}
+export function cleanupTail(
+  release: ReleaseDetail | undefined,
+  now: number,
+  tailSeenAt: number | undefined,
+  limitMs: number = CLEANUP_TAIL_MS,
+): TailDecision {
+  if (release === undefined) return { keep: false, capped: false };
+  if (release.status === "running") return { keep: true, capped: false };
+  if (release.status !== "succeeded" || !cleanupPending(release))
+    return { keep: false, capped: false };
+  const left = tailSeenAt === undefined || now - tailSeenAt < limitMs;
+  return { keep: left, capped: !left };
+}
+
+/** 这条发布记录还要不要接着取：cleanupTail 的前一半（绑定行的「上一次发布」只要它）。 */
 export function tracksRelease(
   release: ReleaseDetail | undefined,
   now: number,
   tailSeenAt: number | undefined,
 ): boolean {
-  if (release === undefined) return false;
-  if (release.status === "running") return true;
-  if (release.status !== "succeeded" || !cleanupPending(release)) return false;
-  return tailSeenAt === undefined || now - tailSeenAt < CLEANUP_TAIL_MS;
+  return cleanupTail(release, now, tailSeenAt).keep;
 }
+
+/** 上限到了那一刻进度区那一行：解释和怎么办（「刷新」是页头右上角那一个，它作废这一条记录、重取一次）。 */
+export const CLEANUP_TAIL_NOTE = `收尾的结局还没有到：这条记录跟了 ${String(CLEANUP_TAIL_MS / 1000)} 秒就不再自动更新。点右上角的刷新再看。`;
 
 /** 盯着的那条：还取就 2 秒一轮，否则停（判定见 tracksRelease）。 */
 export function detailInterval(

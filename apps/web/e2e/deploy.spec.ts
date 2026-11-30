@@ -1,18 +1,13 @@
-// The servers page's deploy half the way people use it (design 06b「端到端」's eight steps, the second half of
-// spec RL-69; 2026-11-30 T-0053): bind a project, publish with two clicks and watch the seven steps, advance the
-// branch through the queue, fail a health check and switch back, roll back, switch auto-release on; a disabled
-// binding cannot be published and removing the server is refused; the non-administrator's and the outsider's views.
 // Then the confirm card's "cannot deploy" reasons and the button held while the preflight is in flight; after the
-// eight steps, in the same chain, the checks that need one release (deploy-states.ts, deploy-timing.ts).
+// eight steps, in the same chain, the checks that need one release (deploy-states.ts, deploy-timing.ts), and what
+// the second review asked for around a release that settles (deploy-endings.ts, deploy-settling.ts, 2026-12-01).
 //
 // The remote side is the in-repo fake server (playwright.config.ts: SERVERS_EXECUTOR=fake); it lays real
 // directories down, so what this machine can do decides which steps run (deploy-kit.ts) — Linux CI runs all.
 // CI retries once without resetting the backend: every name carries this run's stamp and the retry count.
-import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import {
   arm,
-  canReleaseAgain,
-  canReleaseOnce,
   confirm,
   confirmCard,
   headOf,
@@ -23,8 +18,6 @@ import {
   readBindings,
   readReleases,
   setFakeScript,
-  SKIP_LINKS,
-  SKIP_REPLACE,
 } from "./deploy-kit.ts";
 import {
   advanceThroughQueue,
@@ -32,6 +25,7 @@ import {
   colleagueAndOutsider,
   confirmHeldWhilePreflight,
   deployedCode,
+  historySays,
   narrowShot,
   openWithSession,
   rollbackTarget,
@@ -39,7 +33,11 @@ import {
   row,
   scene,
   steps,
+  succeeded,
+  walk,
 } from "./deploy-flow.ts";
+import { endingWalks } from "./deploy-endings.ts";
+import { settlingWalks } from "./deploy-settling.ts";
 import { confirmCardVariants, sevenHealthDots } from "./deploy-states.ts";
 import { autoFollowedStays, inFlightPreflight, lateCleanupOutcome } from "./deploy-timing.ts";
 import { cardOf, readServers } from "./servers-kit.ts";
@@ -48,37 +46,6 @@ import { watchForMistakes } from "./watch.ts";
 
 /** 这一轮尝试的标记：工程名、服务器名、同事的账号都带着它（重试的那一轮用自己的）。 */
 const stamp = Date.now().toString(36);
-
-type Needs = "any" | "once" | "again";
-
-/** 一条走查：声明它要哪种能力、给足时限、全程盯着脚本异常和原生弹窗。 */
-function walk(
-  title: string,
-  needs: Needs,
-  timeoutMs: number,
-  body: (page: Page, testInfo: TestInfo) => Promise<void>,
-): void {
-  test(title, async ({ page }, testInfo) => {
-    test.skip(needs === "once" && !canReleaseOnce, SKIP_LINKS);
-    test.skip(needs === "again" && !canReleaseAgain, SKIP_REPLACE);
-    test.setTimeout(timeoutMs);
-    const clean = watchForMistakes(page);
-    await body(page, testInfo);
-    clean();
-  });
-}
-
-/**
- * 等进度区把成功收场说出来：认结果那条提示条（role=status），不认整块的字。
- * 2026-11-30 整套实弹：日志里有一句「发布成功，用了 N 秒」（后端发成的事务里写的），记录还在跑、日志先到时
- * 整块的字就带着它了——认整块会提前放行。
- */
-const succeeded = (page: Page): Promise<void> =>
-  expect(progress(page).getByRole("status")).toContainText("发布成功", { timeout: 60_000 });
-const historySays = (page: Page, word: string): Promise<void> =>
-  expect(
-    historyRows(page).filter({ hasText: scene.project.displayName }).filter({ hasText: word }),
-  ).toBeVisible({ timeout: 15_000 });
 
 test.describe.serial("服务器页的发布", () => {
   walk(
@@ -385,6 +352,12 @@ test.describe.serial("服务器页的发布", () => {
       await autoFollowedStays(page, testInfo);
     },
   );
+
+  // 收场的几种样子（审查 D-04、D-08、D-09、观察 (b)、退修件 (c)），2026-12-01 T-0063：页面怎么说在 deploy-endings.ts，
+  // 收场那一刻做什么在 deploy-settling.ts。都放在「有发布在跑」那一条之前，理由同上一条：那一条留下两条挂在半路的
+  // 发布，之后在途清单不再空，「从有到无」那一条就演不出来。
+  endingWalks(walk);
+  settlingWalks(walk);
 
   walk(
     "有发布在跑：进度区自己盯上最早的那一条，另一条上点「发布」，预检卡说「有发布还在跑」（规格 RL-35）",

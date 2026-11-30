@@ -7,21 +7,23 @@ import {
   healthTitle,
   historyKey,
   historyQuery,
-  lastReleaseLabel,
   migrationsSentence,
   oldestRunning,
   reasonSentence,
-  releaseOutcome,
   shortReleaseCommit,
   STEP_LABELS,
+  STEP_LOOK_INFO,
   STEP_ORDER,
   STEP_STATUS_INFO,
   TRIGGER_LABELS,
+  stepLook,
   versionMismatch,
   type Binding,
   type Health,
   type PreflightReason,
   type Release,
+  type ReleaseStatus,
+  type StepStatus,
 } from "./deploy.ts";
 import { explainFailure } from "./failure.ts";
 import { formatLocalTime } from "./time.ts";
@@ -182,52 +184,7 @@ describe("预检不能发的原因各一句人话（规格 RL-35、RL-67）", ()
   });
 });
 
-describe("发布的结果怎么说（规格 RL-45、RL-52、RL-66）", () => {
-  it("成功：绿的话加发成的提交前七位", () => {
-    expect(releaseOutcome(release())).toEqual({
-      tone: "ok",
-      title: "发布成功",
-      detail: `线上是提交 ${COMMIT.slice(0, 7)}`,
-    });
-  });
-
-  it("失败：原因加「已切回上一版」或「没有切回」，看 switchedBack", () => {
-    const failed = release({ status: "failed", step: "health", reason: "健康检查没有成" });
-    expect(releaseOutcome({ ...failed, switchedBack: true })).toEqual({
-      tone: "fail",
-      title: "发布失败，已切回上一版",
-      detail: "健康检查没有成",
-    });
-    expect(releaseOutcome({ ...failed, switchedBack: false })).toEqual({
-      tone: "fail",
-      title: "发布失败，没有切回",
-      detail: "健康检查没有成",
-    });
-  });
-
-  it("在跑：说停在哪一步；被打断：平台写的原因照转述", () => {
-    expect(releaseOutcome(release({ status: "running", step: "switch", finishedAt: "" }))).toEqual({
-      tone: "warn",
-      title: "正在切换",
-      detail: "",
-    });
-    expect(
-      releaseOutcome(release({ status: "interrupted", reason: "平台重启时这次发布被打断了" })),
-    ).toEqual({ tone: "neutral", title: "发布被打断", detail: "平台重启时这次发布被打断了" });
-  });
-
-  it("绑定行里那一句是短的；在跑带步名", () => {
-    expect(lastReleaseLabel(release())).toBe("成功");
-    expect(lastReleaseLabel(release({ status: "failed", switchedBack: true }))).toBe(
-      "失败，已切回上一版",
-    );
-    expect(lastReleaseLabel(release({ status: "failed", switchedBack: false }))).toBe(
-      "失败，没有切回",
-    );
-    expect(lastReleaseLabel(release({ status: "running", step: "fetch" }))).toBe("在跑（取码）");
-    expect(lastReleaseLabel(release({ status: "interrupted" }))).toBe("被打断");
-  });
-
+describe("七步的词和每一步的样子（规格 RL-39、RL-47、RL-52）", () => {
   it("七步的名字、次序、五种结局、三种触发都有给人看的词", () => {
     expect(STEP_ORDER.map((name) => STEP_LABELS[name])).toEqual([
       "取码",
@@ -249,6 +206,24 @@ describe("发布的结果怎么说（规格 RL-45、RL-52、RL-66）", () => {
   it("提交号给人看前七位（工程详情那边是前八位）", () => {
     expect(shortReleaseCommit(COMMIT)).toBe("0123456");
     expect(shortReleaseCommit("abc")).toBe("abc");
+  });
+
+  // 收场的话怎么说（成功、失败三句、被打断）挪到 deploy-outcome.test.ts，跟着源文件分（2026-12-01）。
+
+  it("一步给人看的样子：记录不在跑而这一步还写着 running 是「没跑完」（2026-12-01 审查 D-04）；其余照这一步自己的结局", () => {
+    const SETTLED: readonly ReleaseStatus[] = ["interrupted", "failed", "succeeded"];
+    const OWN: readonly StepStatus[] = ["pending", "passed", "failed", "skipped"];
+    for (const status of SETTLED)
+      expect(stepLook({ status }, { status: "running" }), status).toBe("unfinished");
+    expect(stepLook({ status: "running" }, { status: "running" })).toBe("running");
+    const EVERY: readonly ReleaseStatus[] = [...SETTLED, "running"];
+    for (const status of EVERY)
+      for (const own of OWN) expect(stepLook({ status }, { status: own })).toBe(own);
+    // 没跑完：中性的色、词是「没跑完」，和另外五句都不同（颜色、图标、词三重区分里的词）。
+    expect(STEP_LOOK_INFO.unfinished).toEqual({ tone: "neutral", label: "没跑完" });
+    const labels = Object.values(STEP_LOOK_INFO).map((info) => info.label);
+    expect(new Set(labels).size).toBe(6);
+    expect(Object.keys(STEP_STATUS_INFO)).not.toContain("unfinished");
   });
 });
 

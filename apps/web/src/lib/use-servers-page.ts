@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type Outcome } from "./api.ts";
 import {
   bindingsKey,
@@ -9,7 +9,9 @@ import {
   type BindingList,
   type Release,
   type ReleaseFilter,
+  type ReleasePage,
 } from "./deploy.ts";
+import { inFlightCleared } from "./deploy-poll.ts";
 import { explainFailure, type Explanation } from "./failure.ts";
 import { displayNameOf, type Project } from "./projects.ts";
 import {
@@ -23,6 +25,7 @@ import {
 import { useEndpoint } from "./use-endpoint.ts";
 import {
   invalidateDeploy,
+  invalidateHistory,
   useBindings,
   useLastReleases,
   useProjectsOnce,
@@ -124,6 +127,19 @@ export function useServersPage() {
     if (autoFollowed !== null) return autoFollowed;
     return latched !== null && !dismissed.includes(latched.releaseId) ? latched : null;
   }, [tracked, autoFollowed, latched, dismissed]);
+
+  // 在途清单从「有」变成「没有」：有一条发布收场了而进度区没经手——自动发布、别的浏览器里发起的、人把进度区关了。
+  // 历史自己不轮询，这里作废它那一份查询，收场后 5 秒内历史里多出它（规格 RL-68；2026-12-01 审查 D-08）。
+  // 只拿取到了的清单比：上一次没取到不算一次转变，取失败也不把「有」忘掉。
+  const seenInFlight = useRef<Outcome<ReleasePage> | undefined>(undefined);
+  useEffect(() => {
+    const current = running.data;
+    if (current?.ok !== true) return;
+    const previous = seenInFlight.current;
+    seenInFlight.current = current;
+    if (previous?.ok === true && inFlightCleared(previous.data, current.data))
+      invalidateHistory(queryClient);
+  }, [running.data, queryClient]);
 
   /** 动作带回的那条写回清单缓存：已有的原位换掉，新的按名字插进去；真实的次序靠紧跟着的重取（同队列页）。 */
   const upsert = useCallback(

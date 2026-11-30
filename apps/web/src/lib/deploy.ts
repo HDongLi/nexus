@@ -24,7 +24,8 @@ type StartedOk = NonNullable<
 /**
  * 服务器页上发布那一半的展示逻辑（设计 06b「页面」，2026-11-30 T-0053）：形状全部来自生成的契约（规格 RL-64），
  * 这里不手写接口路径和类型。上半段是类型、缓存键和取数；下半段是纯函数，单元测试表驱动（deploy.test.ts）。
- * 取数的钩子在 use-deploy-data.ts，页面的拼装在 use-servers-page.ts，节拍（多久重取一次）在 deploy-poll.ts。
+ * 取数的钩子在 use-deploy-data.ts，页面的拼装在 use-servers-page.ts，节拍（多久重取一次）在 deploy-poll.ts，
+ * 一条发布怎么说它的结局（成功、失败三句、被打断）在 deploy-outcome.ts（2026-12-01 拆出）。
  */
 
 /**
@@ -190,6 +191,24 @@ export const STEP_STATUS_INFO: Record<StepStatus, ToneLabel> = {
   skipped: { tone: "neutral", label: "跳过" },
 };
 
+/**
+ * 一步给人看的样子：五种结局之外多一种「没跑完」（2026-12-01 审查 D-04 后加）。记录本身已经不在跑（被打断、失败、
+ * 成功）而这一步的状态还停在 running 时用它——对账处置一条在途的发布只改记录的状态和原因、不碰七步的行，
+ * 平台死在哪一步，哪一步就一直写着「在走」，看的人以为它还在跑。页面上画成静态的记号加「没跑完」，不脉动。
+ * 记录还在跑时 running 就是「在走」。纯函数，表驱动（deploy.test.ts）。
+ */
+export type StepLook = StepStatus | "unfinished";
+export const STEP_LOOK_INFO: Record<StepLook, ToneLabel> = {
+  ...STEP_STATUS_INFO,
+  unfinished: { tone: "neutral", label: "没跑完" },
+};
+export function stepLook(
+  release: Pick<Release, "status">,
+  step: Pick<ReleaseStep, "status">,
+): StepLook {
+  return step.status === "running" && release.status !== "running" ? "unfinished" : step.status;
+}
+
 export const TRIGGER_LABELS: Record<ReleaseTrigger, string> = {
   person: "人发起",
   auto: "自动",
@@ -282,54 +301,6 @@ export function migrationsSentence(pending: Preflight["pendingMigrations"]): str
   if (pending === null) return MIGRATIONS_UNAVAILABLE;
   if (pending.length === 0) return MIGRATIONS_NONE;
   return `待执行的迁移的预告 ${String(pending.length)} 个`;
-}
-
-/**
- * 一条发布收场（或走到一半）的结果给人看：成功是一句绿的话加发成的提交；失败是原因加「已切回上一版」或「没有切回」
- * （规格 RL-45、RL-66）；被打断带平台写的原因（规格 RL-52）。进度区收场后和绑定行「上一次发布的结果」共用。
- */
-export interface ReleaseOutcome {
-  tone: Tone;
-  title: string;
-  detail: string;
-}
-export function releaseOutcome(
-  release: Pick<Release, "status" | "step" | "reason" | "switchedBack" | "commit">,
-): ReleaseOutcome {
-  switch (release.status) {
-    case "running":
-      return { tone: "warn", title: `正在${STEP_LABELS[release.step]}`, detail: "" };
-    case "succeeded":
-      return {
-        tone: "ok",
-        title: "发布成功",
-        detail: `线上是提交 ${shortReleaseCommit(release.commit)}`,
-      };
-    case "failed":
-      return {
-        tone: "fail",
-        title: release.switchedBack ? "发布失败，已切回上一版" : "发布失败，没有切回",
-        detail: release.reason,
-      };
-    case "interrupted":
-      return { tone: "neutral", title: "发布被打断", detail: release.reason };
-  }
-}
-
-/** 绑定行里「上一次发布的结果」那一句（短）；原因放在悬停里。 */
-export function lastReleaseLabel(
-  release: Pick<Release, "status" | "step" | "switchedBack">,
-): string {
-  switch (release.status) {
-    case "running":
-      return `在跑（${STEP_LABELS[release.step]}）`;
-    case "succeeded":
-      return "成功";
-    case "failed":
-      return release.switchedBack ? "失败，已切回上一版" : "失败，没有切回";
-    case "interrupted":
-      return "被打断";
-  }
 }
 
 /** 页面按服务器把绑定分给各张卡（设计 06b「页面」：绑定清单一次取全，别为绑定行再加一轮请求）。 */

@@ -12,14 +12,16 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import {
   RELEASE_STATUS_INFO,
   STEP_LABELS,
-  STEP_STATUS_INFO,
+  STEP_LOOK_INFO,
   TRIGGER_LABELS,
   fetchRelease,
   fetchReleaseLog,
   releaseKey,
+  stepLook,
   type ReleaseDetail,
   type ReleaseLogPage,
 } from "../../lib/deploy.ts";
+import { SWITCH_BACK_LABELS, failureKind } from "../../lib/deploy-outcome.ts";
 import { explainFailure, type Explanation } from "../../lib/failure.ts";
 import { useExpireSession } from "../../lib/session.ts";
 import { formatLocalTime } from "../../lib/time.ts";
@@ -156,8 +158,9 @@ export function ReleaseDetailDialog({ releaseId, projectNameOf, onClose }: Relea
                 <Moment at={record.finishedAt} />
               </Row>
             ) : null}
+            {/* 三种收场各一句（2026-12-01 审查 D-09）：切换之前就失败的那次说「没有切换，线上没动」，不说「没有切回」。 */}
             {record.status === "failed" ? (
-              <Row label="切回">{record.switchedBack ? "已切回上一版" : "没有切回"}</Row>
+              <Row label="切回">{SWITCH_BACK_LABELS[failureKind(record)]}</Row>
             ) : null}
             {record.reason !== "" ? <Row label="原因">{record.reason}</Row> : null}
           </DescriptionList>
@@ -165,31 +168,33 @@ export function ReleaseDetailDialog({ releaseId, projectNameOf, onClose }: Relea
           <div>
             <p className="font-medium">七步</p>
             <ol className="mt-2 space-y-1.5" aria-label="七步详情">
-              {record.steps.map((step) => (
-                <li key={step.name} className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
-                  <span className="flex items-center gap-1.5">
-                    <StepMark status={step.status} />
-                    <span>{STEP_LABELS[step.name]}</span>
-                    <span className="text-caption text-ink-3">
-                      {STEP_STATUS_INFO[step.status].label}
+              {record.steps.map((step) => {
+                // 记录不在跑而这一步还写着 running：画成「没跑完」、不脉动（审查 D-04）。
+                const look = stepLook(record, step);
+                return (
+                  <li key={step.name} className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                    <span className="flex items-center gap-1.5">
+                      <StepMark look={look} />
+                      <span>{STEP_LABELS[step.name]}</span>
+                      <span className="text-caption text-ink-3">{STEP_LOOK_INFO[look].label}</span>
                     </span>
-                  </span>
-                  {step.startedAt !== "" ? (
-                    <span className="text-caption text-ink-3">
-                      <Moment label="开始" at={step.startedAt} />
-                      {step.finishedAt !== "" ? (
-                        <>
-                          {" · "}
-                          <Moment label="结束" at={step.finishedAt} />
-                        </>
-                      ) : null}
-                    </span>
-                  ) : null}
-                  {step.reason !== "" ? (
-                    <span className="basis-full text-ink-2">{step.reason}</span>
-                  ) : null}
-                </li>
-              ))}
+                    {step.startedAt !== "" ? (
+                      <span className="text-caption text-ink-3">
+                        <Moment label="开始" at={step.startedAt} />
+                        {step.finishedAt !== "" ? (
+                          <>
+                            {" · "}
+                            <Moment label="结束" at={step.finishedAt} />
+                          </>
+                        ) : null}
+                      </span>
+                    ) : null}
+                    {step.reason !== "" ? (
+                      <span className="basis-full text-ink-2">{step.reason}</span>
+                    ) : null}
+                  </li>
+                );
+              })}
             </ol>
           </div>
 

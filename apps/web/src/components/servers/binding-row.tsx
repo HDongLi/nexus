@@ -2,10 +2,9 @@ import type { ApiFailure, CallResult } from "@nexus/api-client";
 import { Button, ConfirmButton, Notice, StatusBadge, Switch } from "@nexus/ui-kit";
 import { useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, callApi, type Outcome } from "../../lib/api.ts";
 import {
-  lastReleaseLabel,
   preflightKey,
   shortReleaseCommit,
   versionMismatch,
@@ -13,6 +12,7 @@ import {
   type PreflightMode,
   type Release,
 } from "../../lib/deploy.ts";
+import { lastReleaseLabel } from "../../lib/deploy-outcome.ts";
 import { explainFailure, type FailureDetails, type Explanation } from "../../lib/failure.ts";
 import { useExpireSession } from "../../lib/session.ts";
 import { usePreflight } from "../../lib/use-deploy-data.ts";
@@ -42,6 +42,11 @@ const RELEASE_TITLE = "把默认分支此刻的最新提交发到这台服务器
 const ROLLBACK_TITLE =
   "线上换回这台服务器上上一次发成的提交，并关掉这条绑定的自动发布；已经执行的迁移不倒退";
 const REMOVE_TITLE = "只是不再往这台发：线上正在跑的那个工程不动，发布历史留着";
+/**
+ * 服务器拒绝发起的那两个码（规格错误码表里预期的拒绝都是它们：409 四个、422 一个）。确认卡正写着不能发的原因时，
+ * 这两个码不再往行里多记一条红提示（2026-12-01 审查观察 (b)）；别的码照旧。
+ */
+const SAID_BY_CARD: ReadonlySet<number> = new Set([409, 422]);
 
 export interface BindingRowProps {
   binding: Binding;
@@ -89,6 +94,13 @@ export function BindingRow({
   const mode = confirm?.mode ?? "release";
   const preflight = usePreflight(binding.id, mode, confirm !== null);
   const preflightLoading = confirm !== null && preflight.data === undefined;
+  // 确认卡此刻开着、而且正写着不能发的原因（2026-12-01 审查观察 (b)）：记在 ref 里给「发布被拒」那一刻判。
+  // 不用闭包里的 confirm、preflight：那是点下去那一刻的，请求在途时人可能已经把卡收起。副作用里写，不在渲染里写。
+  const cardSaysBlocked = useRef(false);
+  useEffect(() => {
+    cardSaysBlocked.current =
+      confirm !== null && preflight.data?.ok === true && !preflight.data.data.preflight.deployable;
+  });
 
   const fail = (action: Action, failure: ApiFailure, details: FailureDetails): void =>
     setFailures((current) => ({ ...current, [action]: explainFailure(failure, details) }));
@@ -99,10 +111,14 @@ export function BindingRow({
       return next;
     });
 
-  /** 发一个请求：在途时锁这一行，会话没了送回登录页，失败按动作记账。 */
+  /**
+   * 发一个请求：在途时锁这一行，会话没了送回登录页，失败按动作记账。
+   * unshown（可省）：回应用到了再判，真就不往行里记这一条（给「卡里已经说了」的那种失败用）。
+   */
   async function run<T>(
     action: Action,
     call: () => Promise<CallResult & { data?: T }>,
+    unshown?: (failure: ApiFailure) => boolean,
   ): Promise<Outcome<T> | null> {
     if (inFlight.current) return null;
     inFlight.current = true;
@@ -114,7 +130,8 @@ export function BindingRow({
       expire();
       return null;
     }
-    if (!result.ok) fail(action, result.failure, result.details);
+    if (!result.ok && unshown?.(result.failure) !== true)
+      fail(action, result.failure, result.details);
     return result;
   }
   const bindingId = binding.id;
@@ -132,13 +149,18 @@ export function BindingRow({
   /** 第二下才发（规格 RL-67）：预检还没到时不给点第二下——卡里还没东西给人看。 */
   const start = async (target: PreflightMode): Promise<void> => {
     if (preflightLoading) return;
-    const result = await run(target, () =>
-      api.POST(
-        target === "release"
-          ? "/api/v1/bindings/{bindingId}/releases"
-          : "/api/v1/bindings/{bindingId}/rollback",
-        { params: { path: { bindingId } } },
-      ),
+    const result = await run(
+      target,
+      () =>
+        api.POST(
+          target === "release"
+            ? "/api/v1/bindings/{bindingId}/releases"
+            : "/api/v1/bindings/{bindingId}/rollback",
+          { params: { path: { bindingId } } },
+        ),
+      // 服务器拒绝（409、422）而确认卡还开着、正写着不能发的原因：行里不再多一条红提示，卡已经说了（审查观察 (b)）。
+      // 卡不在了、或者失败是别的码（500 之类）：照旧记、常显。
+      (failure) => SAID_BY_CARD.has(failure.status) && cardSaysBlocked.current,
     );
     if (result === null) return;
     if (result.ok) {
