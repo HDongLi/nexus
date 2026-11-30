@@ -62,6 +62,8 @@ const release = (patch: Partial<Release> = {}): Release => ({
   step: "cleanup",
   reason: "",
   switchedBack: false,
+  // 这条之前的老记录：平台还没记收场是哪一种（T-0062 加的第十五个键）。
+  failureKind: "",
   createdById: "u-1",
   startedAt: "2026-11-30T01:00:00.000Z",
   finishedAt: "2026-11-30T01:00:20.000Z",
