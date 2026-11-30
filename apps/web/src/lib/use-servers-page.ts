@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, type Outcome } from "./api.ts";
 import {
   bindingsKey,
@@ -58,7 +58,7 @@ function failureOf<T>(outcome: Outcome<T> | undefined): Explanation | null {
  * 是为了那个文件不超 400 行。两个模块的数据都在这里取、页面自己拼，后端不替页面拼（规格 RL-64）：
  * 服务器清单 5 秒；绑定清单 5 秒；在途的发布有则 2 秒、没有 5 秒；工程清单一次。
  * 进度区盯着的那一条记在这里：人点了发布就盯上那一条；没人点过而有在途的（自动发布），自动盯上最早的那一条，
- * 人关掉过的不再自动盯上（设计 06b「页面」）。
+ * 人关掉过的不再自动盯上（设计 06b「页面」）。自己盯上的那一条收场后结果留着，直到人点关闭或另一条被盯上。
  */
 export function useServersPage() {
   const queryClient = useQueryClient();
@@ -69,6 +69,8 @@ export function useServersPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [tracked, setTracked] = useState<Followed | null>(null);
   const [dismissed, setDismissed] = useState<readonly string[]>([]);
+  // 自己盯上的那一条留的账：它一收场就离开在途清单，只从清单推的话进度区当场卸掉（2026-11-30 持续集成 #55 实弹）。
+  const [latched, setLatched] = useState<Followed | null>(null);
   const [historyFilter, setHistoryFilter] = useState<ReleaseFilter>({
     projectId: "",
     serverId: "",
@@ -101,11 +103,27 @@ export function useServersPage() {
     [projectNameOf, servers],
   );
 
+  // 在途里最早、没被人关掉的那一条：没人点过发布时进度区自己盯上它。
+  const picked = useMemo(
+    () => oldestRunning(runningList.filter((item) => !dismissed.includes(item.id))),
+    [runningList, dismissed],
+  );
+  const autoFollowed = useMemo<Followed | null>(
+    () => (picked === undefined ? null : { releaseId: picked.id, heading: headingOf(picked) }),
+    [picked, headingOf],
+  );
+  // 盯上了就记账：收场后在途清单里没有它了，进度区还要留着显示结果（设计 06b「页面」：留到人点关闭或另一条被盯上）。
+  // 只记真的显示着的：人点过的那条显示期间，后台自己收场的发布没显示过，不算盯上，人关掉自己那条时不冒出来。
+  const latchedId = latched?.releaseId;
+  useEffect(() => {
+    if (tracked === null && autoFollowed !== null && latchedId !== autoFollowed.releaseId)
+      setLatched(autoFollowed);
+  }, [tracked, autoFollowed, latchedId]);
   const followed = useMemo<Followed | null>(() => {
     if (tracked !== null) return tracked;
-    const auto = oldestRunning(runningList.filter((item) => !dismissed.includes(item.id)));
-    return auto === undefined ? null : { releaseId: auto.id, heading: headingOf(auto) };
-  }, [tracked, runningList, dismissed, headingOf]);
+    if (autoFollowed !== null) return autoFollowed;
+    return latched !== null && !dismissed.includes(latched.releaseId) ? latched : null;
+  }, [tracked, autoFollowed, latched, dismissed]);
 
   /** 动作带回的那条写回清单缓存：已有的原位换掉，新的按名字插进去；真实的次序靠紧跟着的重取（同队列页）。 */
   const upsert = useCallback(
@@ -157,6 +175,8 @@ export function useServersPage() {
   const onStarted = useCallback(
     (release: Release): void => {
       setTracked({ releaseId: release.id, heading: headingOf(release) });
+      // 人点的这条接管进度区：上一条自己盯上的结果不再留着，关掉这条时不冒回来。
+      setLatched(null);
       setDismissed((current) => current.filter((id) => id !== release.id));
       invalidateDeploy(queryClient);
     },
@@ -165,7 +185,8 @@ export function useServersPage() {
   /** 盯着的那条收场了：历史里要多出它、状态要更新。 */
   const onSettled = useCallback(() => invalidateDeploy(queryClient), [queryClient]);
   const onCloseProgress = useCallback((releaseId: string): void => {
-    setTracked(null);
+    setTracked((current) => (current?.releaseId === releaseId ? null : current));
+    setLatched((current) => (current?.releaseId === releaseId ? null : current));
     setDismissed((current) => [...current, releaseId]);
   }, []);
 

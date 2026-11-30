@@ -1,23 +1,13 @@
-// The servers page's deploy half the way people use it (design 06b「端到端」's eight steps, the second half
-// of spec RL-69; 2026-11-30 T-0053): an administrator registers a server and binds a project — the row reads
-// "not deployed"; two clicks publish, the progress area walks the seven steps, the row turns green and the
-// history gains a row; the queue advances the default branch, "ahead" appears, publish again; the fake server
-// fails the health check, the release reads "failed, switched back to the previous version"; two clicks roll
-// back; auto-release is switched on and the next merge publishes by itself; a disabled binding cannot be
-// published and removing the server is refused with the reason shown; a non-administrator sees the page and the
-// publish button but no administrator control, and an account that cannot see the project sees no row.
-// Plus the "cannot deploy" reasons in the confirm card and the confirm button held while the preflight is in
-// flight; and after the eight steps, in the same chain, the checks that need one release (deploy-states.ts,
-// deploy-timing.ts): seven health dots, other confirm-card looks, first release failing, history filter and
-// detail dialog, cleanup outcome after "succeeded", preflight while a release is in flight.
+// The servers page's deploy half the way people use it (design 06b「端到端」's eight steps, the second half of
+// spec RL-69; 2026-11-30 T-0053): bind a project, publish with two clicks and watch the seven steps, advance the
+// branch through the queue, fail a health check and switch back, roll back, switch auto-release on; a disabled
+// binding cannot be published and removing the server is refused; the non-administrator's and the outsider's views.
+// Then the confirm card's "cannot deploy" reasons and the button held while the preflight is in flight; after the
+// eight steps, in the same chain, the checks that need one release (deploy-states.ts, deploy-timing.ts).
 //
-// The remote side is the in-repo fake executor wrapped in the in-repo fake server (playwright.config.ts:
-// SERVERS_EXECUTOR=fake). It lays real directories down, so the symlink checks judge what this machine can
-// do, not the platform (deploy-kit.ts): a machine that cannot make a symlink skips publishing altogether, one
-// that cannot rename over an existing link skips everything that needs a second switch. Linux CI runs all.
-//
-// Idempotence (CI is Linux and retries once without resetting the backend): every name carries this run's
-// stamp and the retry count, and setup reuses whatever an earlier attempt left under the same name.
+// The remote side is the in-repo fake server (playwright.config.ts: SERVERS_EXECUTOR=fake); it lays real
+// directories down, so what this machine can do decides which steps run (deploy-kit.ts) — Linux CI runs all.
+// CI retries once without resetting the backend: every name carries this run's stamp and the retry count.
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import {
   arm,
@@ -51,7 +41,7 @@ import {
   steps,
 } from "./deploy-flow.ts";
 import { confirmCardVariants, sevenHealthDots } from "./deploy-states.ts";
-import { inFlightPreflight, lateCleanupOutcome } from "./deploy-timing.ts";
+import { autoFollowedStays, inFlightPreflight, lateCleanupOutcome } from "./deploy-timing.ts";
 import { cardOf, readServers } from "./servers-kit.ts";
 import { shot } from "./shots.ts";
 import { watchForMistakes } from "./watch.ts";
@@ -383,6 +373,16 @@ test.describe.serial("服务器页的发布", () => {
     async (page, testInfo) => {
       await openWithSession(page, testInfo);
       await lateCleanupOutcome(page, testInfo);
+    },
+  );
+
+  walk(
+    "没人点过发布、进度区自己盯上的那一条收场后：结果留着直到人点关闭，历史里多出它（规格 RL-66、RL-58）",
+    "once",
+    120_000,
+    async (page, testInfo) => {
+      await openWithSession(page, testInfo);
+      await autoFollowedStays(page, testInfo);
     },
   );
 

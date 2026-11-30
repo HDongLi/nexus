@@ -1,11 +1,14 @@
-// The deploy spec's timing checks (2026-11-30, T-0053): two orders of arrival the page has to live with.
+// The deploy spec's timing checks (2026-11-30, T-0053): orders of arrival the page has to live with.
 //   - The cleanup step's outcome arrives after "succeeded" (spec RL-46: the platform records the success
 //     first, then runs the last step and records how it went). The progress area has to keep reading until
 //     that outcome is in, or "succeeded" sits next to "cleanup not reached" for good (seen once in a
 //     whole-suite run under load; eleven single-spec runs never showed it).
+//   - A release the progress area picked up by itself is gone from the in-flight list the moment it
+//     settles; its result has to stay anyway (spec RL-66; design 06b「页面」). 2026-11-30, CI #55: the
+//     area was unmounted at that moment and "succeeded" was never shown once.
 //   - While a release is in flight the progress area follows the oldest running one by itself, and the
 //     preflight on another binding says so (spec RL-35; design 06b「页面」).
-// Both run inside deploy.spec.ts's serial chain, for the same reason as deploy-states.ts. Data goes in
+// All run inside deploy.spec.ts's serial chain, for the same reason as deploy-states.ts. Data goes in
 // through the API the page itself reads; the looking happens on the page. Nothing here decides anything.
 import { expect, type Page, type TestInfo } from "@playwright/test";
 import {
@@ -16,6 +19,8 @@ import {
   ensureBinding,
   ensureProject,
   ensureServer,
+  headOf,
+  historyRows,
   preflightShown,
   progress,
   pushFiles,
@@ -23,6 +28,7 @@ import {
   rowOf,
   setFakeScript,
   startRelease,
+  waitSettled,
   type DeployProject,
   type ReleaseRow,
 } from "./deploy-kit.ts";
@@ -125,6 +131,59 @@ async function headingOf(page: Page, release: ReleaseRow): Promise<string> {
   const name = projects.find((item) => item.id === release.projectId)?.displayName;
   expect(name).toBeDefined();
   return `${name} → ${release.serverName}`;
+}
+
+/**
+ * 没人点过发布、进度区自己盯上的那一条收场之后（规格 RL-66；设计 06b「页面」：收场后显示结果，一直留到人点关闭
+ * 或另一条被盯上）：结果留着，不随它离开在途清单而消失；收场那一刻历史清单作废重取，这条记录出现在历史里；
+ * 人点关闭才走。发布从接口发起（页面上没人点过它）：进度区是靠在途清单自己盯上的。只要「能发一次」。
+ * 2026-11-30 持续集成 #55 实弹：followed 只从在途清单推，这条一收场进度区当场卸掉，「发布成功」一次也没显示过，
+ * 收场那一刻该作废的历史清单也没作废。八步里「自动发布」那一步只在 Linux 上跑得到，这一条哪儿都跑得到。
+ * 放在「有发布在跑」那一条之前：那一条留下两条挂在半路的发布，之后在途清单不再空。
+ */
+export async function autoFollowedStays(page: Page, testInfo: TestInfo): Promise<void> {
+  const attempt = String(testInfo.retry);
+  const project = await ensureProject(
+    page,
+    `e2e-auto-${stamp}-${attempt}`,
+    `自动盯上的工程 ${attempt}`,
+  );
+  await pushFiles(project.id, {
+    "nexus.deploy.json": declaration(),
+    "README.md": "# 自动盯上\n",
+  });
+  const name = `自动盯上 ${stamp}-${attempt}`;
+  const binding = await ensureBinding(
+    page,
+    project.id,
+    await ensureServer(page, name, `10.3.${attempt}.31`),
+  );
+  await waitSettled(page);
+  // 健康检查让假服务器多等 12 秒：进度区要显示得出「在走」的样子，窗口得比页面跟上来用的时间长得多。
+  await setFakeScript([{ step: "health", okAfterMs: 12_000 }]);
+  await startRelease(page, binding.id);
+  await openServers(page);
+  await expect(progress(page)).toContainText(project.displayName, { timeout: 20_000 });
+  await expect(steps(page).nth(5)).toContainText("在走");
+  await shotOf(progress(page), "d17-autofollowed-running");
+  // 成功已经记上：认结果那条提示条（role=status），理由同 lateCleanupOutcome。
+  const result = progress(page).getByRole("status");
+  await expect(result).toContainText("发布成功", { timeout: 60_000 });
+  // 结果留着：过了两轮在途清单（空的时候 5 秒一轮）还在。
+  await page.waitForTimeout(7000);
+  await expect(result).toContainText("发布成功");
+  await shotOf(progress(page), "d17-autofollowed-result-stays");
+  // 收场那一刻历史清单作废重取：这条记录在历史里（历史自己不轮询，规格 RL-58）。
+  await expect(
+    historyRows(page).filter({ hasText: project.displayName }).filter({ hasText: "成功" }),
+  ).toBeVisible({ timeout: 15_000 });
+  // 人点关闭才走；行上是发成的提交。
+  await progress(page).getByRole("button", { name: "关闭进度" }).click();
+  await expect(progress(page)).toHaveCount(0);
+  await expect(rowOf(page, name, project.displayName).locator("code").first()).toHaveText(
+    (await headOf(project.id)).slice(0, 7),
+  );
+  await setFakeScript(null);
 }
 
 /**
