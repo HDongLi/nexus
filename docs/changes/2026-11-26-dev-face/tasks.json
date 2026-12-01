@@ -1205,7 +1205,7 @@
   },
   {
     "id": "T-0058",
-    "title": "设计：助手在界面上管理——管理员在设置页增改助手（名字、启动命令、是否支持续接、给进程的环境变量），存库；启动时读的那份配置退为初始种子。产品负责人 2026-11-30 提出「按理说这个应该在界面上设置」；规格 A-07 只说了「从平台配置读出来」，出带日期的勘误",
+    "title": "设计：助手在界面上管理 + 第一个真助手 Claude Code 的适配——管理员在设置页增改助手（名字、种类、可执行文件、模型与用力程度、环境变量按名字透传或给固定值），存库；启动时读的那份配置退成初始种子（表空才灌，坏的跳过、不挡启动）；Claude Code 的适配器：平台进程内翻译它的逐行 JSON、握手当就绪、按会话种类分工具权限、按编号续接、控制请求打断、回执照派发说明加会话凭据交。产品负责人 2026-11-30 提出「按理说这个应该在界面上设置」，第一个接的真助手定的是 Claude Code；规格 A-07 出带日期的勘误",
     "domain": "docs",
     "depends_on": ["T-0057"],
     "scope": [
@@ -1214,13 +1214,17 @@
       "docs/changes/2026-11-26-dev-face/tasks.json"
     ],
     "acceptance": [
-      "设计稿：表、管理员路由、校验（命令是单行、没有控制字符；坏配置不许把平台启动挡住）、设置页的样子、审计事件、和启动配置的关系（种子还是兜底，二选一并说理由）",
-      "规格 A-07 的勘误与设计稿对得上；实现卡（后端、前端）登记好，排在试用之后"
+      "设计稿 design-04b-assistants.md：十三道待裁点各带题面、证据、选项、推荐；和启动配置的关系（选了种子，说理由）；表；契约（六条路由、AssistantConfig、规则：命令的每个参数是单行、没有控制字符，坏配置不挡启动，两个错误码）；适配器的接缝和映射表（就绪、开始处理、一段话、思考、工具调用开始与结束、本轮结束、进程退出；反方向：人的消息、打断）、续接、退出码；事件；页面；验证；卡拆分",
+      "涉及 Claude Code 的事实都是本机实测（2.1.318）：帮助里的参数原文、单发与常驻两种模式的逐行输出、握手与打断的控制消息、续接、认证失败、权限拒绝、Windows 上 npm 垫片的拉起——原貌记在设计稿文末的「实测记录」，不含任何令牌；没测到的逐条标「未实测」",
+      "规格 A-07 的带日期勘误（2026-12-01）与设计稿对得上：清单来自库、启动配置是种子、坏配置不挡启动；随它加的两个错误码进了错误码表；「收起会话」一节没动",
+      "实现卡登记好三张（T-0067 后端：存库与管理、T-0068 后端：Claude Code 适配器、T-0069 前端：设置页），标明排在试用之后；pnpm gate:l0 绿"
     ],
     "context": [
       "AGENTS.md",
       "docs/spec/ai-sessions.md",
-      "docs/changes/2026-11-26-dev-face/design-04-ai-sessions.md"
+      "docs/changes/2026-11-26-dev-face/design-04-ai-sessions.md",
+      "docs/changes/2026-11-26-dev-face/design-05-queue.md",
+      "docs/changes/2026-11-26-dev-face/design-06a-servers.md"
     ]
   },
   {
@@ -1429,6 +1433,92 @@
       "docs/spec/queue.md",
       "docs/spec/release.md",
       "docs/changes/2026-11-26-dev-face/design-04-ai-sessions.md"
+    ]
+  },
+  {
+    "id": "T-0067",
+    "title": "实现：助手存库与管理（后端）——assistants 表与迁移、六条路由（三键清单不变；管理员的清单带配置、新建、改、删、试一下）、规则（编号、名字、命令的每个参数是单行且没有控制字符、环境变量的名字与值、固定值里出现凭据样式的值回 400）、启动配置 ASSISTANTS 退成种子（表空才灌，坏的跳过、不挡启动；config.ts 放宽成合法的 JSON 数组）、AssistantConfig 十三键、环境变量按名字透传、默认助手、两个错误码、三个事件、试一下（通用线协议这条路）。排在产品负责人试用之后；设计 04b 的待裁点 1、8、9、10、11 裁完再开工",
+    "domain": "sessions",
+    "depends_on": ["T-0058", "T-0065"],
+    "scope": [
+      "modules/sessions/**",
+      "apps/api/**",
+      "packages/api-client/**",
+      "packages/contracts/**",
+      "README.md",
+      "docs/changes/2026-11-26-dev-face/design-04b-assistants.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "迁移：assistants 表（主键是短名、adapter 上有检查约束），自检过、空库可重放；契约重生成，AssistantConfig 是十三个键，Assistant 仍是三个键",
+      "六条路由的访问级别与设计 04b 一致：三键清单 user，其余 admin；请求体严格（多一个键 400）；非管理员打管理路由 403、未登录 401",
+      "规则照设计 04b 的表：命令的每个参数不含控制字符、claude-code 恰好一项；固定值的环境变量里出现凭据样式的值回 400 并提示改用按名字透传；这个适配器用不上的键带了 400；两个新错误码各被断言打到",
+      "种子：空表加 ASSISTANTS 灌进去、第一条是默认；坏掉的那一条跳过、启动不失败、日志有那一行；表不空不读；loadConfig 收到不是 JSON 的 ASSISTANTS 不抛；既有集成测试、端到端、试用启动器不用改就绿（测试现场改成给了清单就先清后灌）",
+      "按名字透传的值不进库、不进接口、不进事件、不进日志：集成测试配一个已知串走完登记、读、改、试一下、删，全部响应正文、事件表、内存日志都不含那个串",
+      "三个事件逐场景断言类型、source、subject、键集合、traceId 等于请求号；changes 不带命令和环境变量的值；同事务回滚；没变的写不发",
+      "试一下：假助手回通、带用了多少毫秒和回话；指向不存在命令的助手回 ok 假加一句人话；单次上界 30 秒",
+      "单元、集成、契约测试全绿；pnpm gate:l0 绿；模块卡补「助手」「种子」两段"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/spec/ai-sessions.md",
+      "docs/changes/2026-11-26-dev-face/design-04b-assistants.md",
+      "docs/changes/2026-11-26-dev-face/design-04-ai-sessions.md",
+      "docs/changes/2026-11-26-dev-face/design-06a-servers.md"
+    ]
+  },
+  {
+    "id": "T-0068",
+    "title": "实现：Claude Code 适配器（后端）——适配器的接口与登记（通用线协议原样搬、claude-code 新增）；一个常驻进程、流式输入输出；握手（control_request initialize）当就绪；每轮的 system/init 当开始处理、result 当本轮结束；按会话种类拼命令行（说会话只给 Read、Glob、Grep，沙盒 bypassPermissions，都带 --permission-prompts none、--setting-sources 空串、--strict-mcp-config）；按上下文标识 --session-id 或 --resume，续不上就换标识重起一次；控制请求打断；停止先打断再请退；没就绪就退出时把标准错误的首行记成系统条目；拉起器补两处（挂 error 监听、Windows 的 .cmd 垫片经 cmd.exe /d /c）；队列那段派发说明补三句。排在产品负责人试用之后；设计 04b 的待裁点 2 到 7、12、13 裁完再开工",
+    "domain": "sessions",
+    "depends_on": ["T-0067"],
+    "scope": [
+      "modules/sessions/**",
+      "modules/queue/prompts.ts",
+      "modules/queue/prompts.test.ts",
+      "apps/api/**",
+      "README.md",
+      "docs/试用指引.md",
+      "docs/changes/2026-11-26-dev-face/design-04b-assistants.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "录好的输出样本到期望的事件序列，逐项相等（A-27 的做法）：样本照设计 04b「实测记录」的行——握手回应、init、思考块、正文块、工具调用、字符串的和块数组的两种工具结果、被拒的那行、打断的合成行与结果、认证失败的合成行与结果、续接找不到的结果、几千行 thinking_tokens、不认识的类型",
+      "假的 Claude Code（testing/fake-claude.ts，照实测的线协议说话、不起模型）走通会话的一生：就绪、发消息、工具调用的开始与结束、打断后进程留着、停止、续接、重置、续不上重起一次",
+      "命令行按会话种类逐个参数对：说会话、沙盒、试一下；首次启动带 --session-id、有轨迹带 --resume；模型和用力程度留空就不带；续接不再走标准输入",
+      "拉起器：可执行文件不存在时会话按进程退出收场（exited）、后端不挂；Windows 上 .cmd 经 cmd.exe /d /c 拉得起，空串和带空格的参数原样到达",
+      "真件实弹（本机装着 claude、设了 NEXUS_TEST_CLAUDE=1 才跑）：说会话就绪不超过 5 秒、答得上来，停了再启动接得上，重置后接不上；打断一个长回合 2 秒内收场；沙盒里写得了文件、说会话里写不了——一轮的记录（命令、耗时）抄进模块卡「实测」",
+      "队列那段派发说明补了三句（用你手里的工具发请求、201 才算交上、不贴凭据的值），prompts.test 跟着改；假助手的任务模式行为不变",
+      "试用指引「换成真的助手」改成在设置页登记，写明密钥放在运行平台那个账号的环境变量里、设置里只填名字",
+      "既有集成测试一条断言不改、逐条绿；pnpm gate:l0 绿；模块卡补「Claude Code 适配器」「Windows 上的拉起」两段"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/spec/ai-sessions.md",
+      "docs/changes/2026-11-26-dev-face/design-04b-assistants.md",
+      "docs/changes/2026-11-26-dev-face/design-04-ai-sessions.md",
+      "docs/changes/2026-11-26-dev-face/design-05-queue.md"
+    ]
+  },
+  {
+    "id": "T-0069",
+    "title": "页面：设置页的「助手」一栏——/settings（管理员；侧栏「平台」组加一项「设置」）、助手清单（名字、种类、默认徽章、此刻能不能用）、登记和编辑对话框（名字、种类、可执行文件与固定参数、模型与用力程度、环境变量按名字透传和固定值）、试一下的结果常显、设为默认、两步确认的移除与被在用的会话拦下时的原因、失败翻译加两个码、端到端。排在产品负责人试用之后",
+    "domain": "web",
+    "depends_on": ["T-0066", "T-0067"],
+    "scope": ["apps/web/**", "packages/ui-kit/**", "docs/changes/2026-11-26-dev-face/tasks.json"],
+    "acceptance": [
+      "管理员进 /settings 看到「助手」一栏：清单、登记助手；登记一个通用线协议的假助手后清单里有了、显示可用；空清单时如实说还没有，不显示成加载中",
+      "试一下：在途时按钮锁住，结果常显在行内（通：一句成功提示带回话；不通：reason 那句）；刷新后不残留",
+      "改名生效；设为默认后只有一条带默认徽章；移除要点两下，确认态说明后果；被在用的会话拦下（409 sessions_assistant_in_use）时原因常显、条目还在",
+      "环境变量那一块常显一句「密钥放进运行平台那个账号的环境变量，这里只填名字，值不经过平台」；固定值里填了像密钥的值、保存被拒时那句话显示在这一块",
+      "非管理员：侧栏没有「设置」，直接敲地址是「需要管理员」的挡板卡；窄窗口（768 像素以下）清单和对话框都能用",
+      "页面里没有数值写的颜色、字号、圆角；取数全走生成的客户端；没有浏览器原生弹窗；pnpm --filter @nexus/web test、typecheck 绿；pnpm gate:l3 绿"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/adr/0004-视觉语言.md",
+      "docs/changes/2026-11-26-dev-face/design-04b-assistants.md",
+      "docs/changes/2026-11-26-dev-face/design-06a-servers.md"
     ]
   }
 ]
