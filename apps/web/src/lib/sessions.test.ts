@@ -32,6 +32,8 @@ const session = (patch: Partial<Session> = {}): Session => ({
   lastActivityAt: "2026-11-29T10:00:00Z",
   lastSeq: 0,
   lastExit: null,
+  // 第十四个键（2026-12-01 T-0065）：空串是没收起；页面拿它判断「在不在清单里」的用例在 T-0066 里加。
+  archivedAt: "",
   ...patch,
 });
 
