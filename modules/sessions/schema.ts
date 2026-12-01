@@ -15,7 +15,7 @@ import {
 
 /**
  * 会话模块的六张表（设计 04「表」）。只声明表，不依赖本模块的任何别的文件。
- * 五张跟迁移 0004（T-0028），sandboxes 跟迁移 0005（T-0029）。
+ * 五张跟迁移 0004（T-0028），sandboxes 跟迁移 0005（T-0029）；sessions.archived_at 是迁移 0013（T-0065）。
  */
 
 /**
@@ -50,16 +50,24 @@ export const sessions = pgTable(
     lastExitAt: timestamp("last_exit_at", { withTimezone: true }),
     lastExitCode: integer("last_exit_code"),
     lastExitReason: text("last_exit_reason"),
+    /**
+     * 收起的时刻（2026-12-01 T-0065，迁移 0013；规格 A-75）：收起只把它从清单里拿掉，记录和轨迹都留着。
+     * 主会话永远不收起；沙盒会话跟着沙盒走，废弃沙盒时连带收起（A-77、A-57 勘误）。
+     * 声明在最后一列：ALTER TABLE ADD COLUMN 只会接在表尾，声明的次序、盘上的次序、迁移快照的次序三处一致
+     * （同 sandboxes.merged_by_id）。
+     */
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
   },
   (table) => [
     // 主会话恰一：一个工程至多一行 kind='main'（规格 A-10）。
     uniqueIndex("sessions_project_main_unique")
       .on(table.projectId)
       .where(sql`kind = 'main'`),
-    // 聊天位不重名：一个工程里在役聊天位的名字不重复（规格 A-11）。
+    // 聊天位不重名：一个工程里没收起的聊天位名字不重复（规格 A-11）。
+    // 条件带 archived_at（2026-12-01 T-0065，规格 A-76）：收起之后名字可以再用，照沙盒的「废弃之后名字可以再用」。
     uniqueIndex("sessions_project_chat_name_unique")
       .on(table.projectId, table.name)
-      .where(sql`kind = 'chat'`),
+      .where(sql`kind = 'chat' and archived_at is null`),
     // 一个沙盒一个会话（设计 04「表」）。Postgres 的唯一索引不把 NULL 算重，普通会话的空值不冲突。
     uniqueIndex("sessions_sandbox_id_unique").on(table.sandboxId),
     // 清单和总览按工程读会话。

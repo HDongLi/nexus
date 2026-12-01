@@ -1,6 +1,7 @@
 import { bind, fail, requireUser, type AnyRouteBinding, type AppEnv } from "@nexus/http-kit";
 import type { Context } from "hono";
 import { createSessionsRepo } from "./repo.ts";
+import { archiveBindings } from "./bind-archive.ts";
 import { sandboxBindings } from "./bind-sandboxes.ts";
 import { toAttachment, toEntry, toReceipt, toSession } from "./views.ts";
 import { sessionStreamResponse } from "./stream.ts";
@@ -67,6 +68,11 @@ export function createSessionsModule(input: SessionsDeps): SessionsModule {
   });
   const notFound = (c: Context<AppEnv>) => fail(c, 404, "not_found", NOT_FOUND_MESSAGE);
   const traceId = (c: Context<AppEnv>) => c.get("requestId");
+  /** 已收起的会话不能再启动、发消息、打断（2026-12-01 T-0065，规格 A-76）：三条路由翻同一句话。 */
+  const archived = (c: Context<AppEnv>) =>
+    fail(c, 409, "sessions_session_archived", "这个会话已经收起了，不能再启动、发消息或打断");
+  // 沙盒四条与收起一条的绑定在各自的文件里（铁律 8 拆文件），装配用同一份。
+  const io = { service, caller, notFound, traceId };
 
   return {
     service,
@@ -127,6 +133,7 @@ export function createSessionsModule(input: SessionsDeps): SessionsModule {
           traceId(c),
         );
         if (result.kind === "ok") return c.json({ session: toSession(result.session) }, 200);
+        if (result.kind === "archived") return archived(c);
         if (result.kind === "assistant_unavailable") {
           return fail(c, 409, "sessions_assistant_unavailable", "要用的助手现在用不了");
         }
@@ -156,6 +163,7 @@ export function createSessionsModule(input: SessionsDeps): SessionsModule {
         const { projectId, sessionId } = c.req.valid("param");
         const result = await service.interruptSession(caller(c), projectId, sessionId);
         if (result.kind === "ok") return c.json({ session: toSession(result.session) }, 200);
+        if (result.kind === "archived") return archived(c);
         return notFound(c);
       }),
       bind(sendMessageRoute, async (c) => {
@@ -181,6 +189,7 @@ export function createSessionsModule(input: SessionsDeps): SessionsModule {
             201,
           );
         }
+        if (result.kind === "archived") return archived(c);
         if (result.kind === "blocked") {
           return fail(c, 422, "sessions_message_blocked", "安检拦下了这条消息：疑似向外传凭据", {
             hits: result.hits,
@@ -242,14 +251,9 @@ export function createSessionsModule(input: SessionsDeps): SessionsModule {
           signal: c.req.raw.signal,
         });
       }),
-      // 沙盒四条的绑定在 bind-sandboxes.ts（铁律 8 拆文件）：结果翻话在那里，装配在这里。
-      ...sandboxBindings({
-        service,
-        caller,
-        notFound,
-        traceId,
-        quota: deps.sandboxQuota,
-      }),
+      // 沙盒四条、收起一条的绑定在各自的文件里（铁律 8 拆文件）：结果翻话在那里，装配在这里。
+      ...sandboxBindings({ ...io, quota: deps.sandboxQuota }),
+      ...archiveBindings(io),
       bind(createReceiptRoute, async (c) => {
         const result = await service.createReceipt(
           { authorization: c.req.header("authorization"), body: c.req.valid("json") },
@@ -289,6 +293,7 @@ export {
   SANDBOX_CREATED,
   SANDBOX_DISCARDED,
   SANDBOX_MERGED,
+  SESSION_ARCHIVED,
   SESSION_CREATED,
   SESSION_STARTED,
   SESSION_STOPPED,
@@ -341,7 +346,9 @@ export { sandboxes } from "./schema.ts";
 export { createSupervisor } from "./supervisor.ts";
 export { buildAgentEnv, createSpawnLauncher } from "./process.ts";
 // 定时器的三样（TimerHandle、Timers、createRealTimers）2026-11-30 起从 @nexus/timers 拿，这里不再转出口（设计 06b）。
-export { interruptSession, startSession, stopSession, createSession } from "./lifecycle.ts";
+// 停止 2026-12-01（T-0065）起住在 stop.ts（收起要和它共用那一段，lifecycle.ts 贴着行数上限）；出口不变。
+export { interruptSession, startSession, createSession } from "./lifecycle.ts";
+export { stopSession } from "./stop.ts";
 export { createArchiveExtractor } from "./workspace.ts";
 export { STOP_GRACE_MS, createSessionsContext, findAssistant, truncateForEntry } from "./shared.ts";
 export type {

@@ -3,14 +3,16 @@ import { eventName } from "@nexus/contracts";
 import { payloadSchemas } from "./events.ts";
 
 /**
- * 事件表（规格 A-67 的表）的形状闸：十个名字都过 eventName（A-67 的单元验收），
+ * 事件表（规格 A-67 的表）的形状闸：十一个名字都过 eventName（A-67 的单元验收），
  * payload 都是 strictObject——多一个键当场抛，A-68（事件不带正文、不带路径、不带凭据）靠这道闸保住。
  */
 
-const TEN_EVENTS = [
+const ELEVEN_EVENTS = [
   "sessions.session.created",
   "sessions.session.started",
   "sessions.session.stopped",
+  // 第十一个（2026-12-01 T-0065，规格 A-75）：收起会话。
+  "sessions.session.archived",
   "sessions.message.sent",
   "sessions.message.redacted",
   "sessions.sandbox.created",
@@ -20,12 +22,12 @@ const TEN_EVENTS = [
   "sessions.receipt.recorded",
 ];
 
-describe("十个事件的名字都过 eventName（A-67）", () => {
+describe("十一个事件的名字都过 eventName（A-67）", () => {
   it("全是三段，模块名是 sessions", () => {
-    for (const name of TEN_EVENTS) {
+    for (const name of ELEVEN_EVENTS) {
       expect(eventName.safeParse(name).success, name).toBe(true);
     }
-    expect(Object.keys(payloadSchemas).sort()).toEqual([...TEN_EVENTS].sort());
+    expect(Object.keys(payloadSchemas).sort()).toEqual([...ELEVEN_EVENTS].sort());
   });
 });
 
@@ -220,5 +222,30 @@ describe("七个事件的 actorId 可省（第 5 片加盖）", () => {
     };
     expect(receipt?.safeParse(receiptBase).success).toBe(true);
     expect(receipt?.safeParse({ ...receiptBase, actorId: U3 }).success).toBe(false);
+  });
+});
+
+/**
+ * 收起事件（2026-12-01 T-0065，规格 A-67 的表）：键集合同 created——sessionId、projectId、kind、name、actorId。
+ * actorId 可省：人收的是人，废弃沙盒时连带收的是点废弃的人；队列以平台自己的身份废弃时没有操作者，就不带这个键。
+ */
+describe("sessions.session.archived 的形状（规格 A-75、A-77）", () => {
+  const base = { sessionId: U1, projectId: U2, kind: "chat", name: "问设计" };
+
+  it("带 actorId、缺 actorId 都过；空串、null、不是 uuid 不过；多一个键（正文）不过；kind 只有三种", () => {
+    const check = payloadSchemas["sessions.session.archived"];
+    expect(check?.safeParse({ ...base, actorId: U3 }).success, "带 actorId").toBe(true);
+    expect(check?.safeParse(base).success, "缺 actorId（平台废弃沙盒时连带收的）").toBe(true);
+    expect(check?.safeParse({ ...base, actorId: "" }).success, "空串").toBe(false);
+    expect(check?.safeParse({ ...base, actorId: null }).success, "null").toBe(false);
+    expect(check?.safeParse({ ...base, actorId: "nope" }).success, "不是 uuid").toBe(false);
+    // 事件不带正文（A-68）：多一个键当场抛。
+    expect(check?.safeParse({ ...base, text: "不该在" }).success, "多一个键").toBe(false);
+    for (const kind of ["main", "chat", "sandbox"]) {
+      expect(check?.safeParse({ ...base, kind }).success, kind).toBe(true);
+    }
+    expect(check?.safeParse({ ...base, kind: "task" }).success).toBe(false);
+    // 少一个键也不过：name 是表里有的。
+    expect(check?.safeParse({ sessionId: U1, projectId: U2, kind: "chat" }).success).toBe(false);
   });
 });

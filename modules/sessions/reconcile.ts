@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { appendStandaloneEntry, type ResolvedDeps, type SessionsContext } from "./shared.ts";
 
 /**
- * 重启对账的会话半边（规格 A-65、A-66）。设计 04 把它记在 supervisor.ts 名下；拆出这个文件只因为
+ * 重启对账的会话半边（规格 A-65、A-66、A-78）。设计 04 把它记在 supervisor.ts 名下；拆出这个文件只因为
  * 铁律 8 的行数上限。组合根在迁移之后、听端口之前按序调一次（设计 04「文件怎么分」）。
  */
 export async function reconcileSessionsAtBoot(
@@ -52,5 +52,24 @@ export async function reconcileSessionsAtBoot(
     // 说会话的检出收回；下次启动按那时的默认分支重抽（A-15）。
     const workspaceDir = join(deps.projectsRoot, ".workspaces", session.id);
     await rm(workspaceDir, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
+/**
+ * 启动对账的收起半边（2026-12-01 T-0065，规格 A-78）：沙盒已废弃、它的会话还没收起的，补记成收起。
+ * 这些是 A-77 之前废弃的沙盒留下的——那时废弃不连带收起，会话一直留在清单里，页面上没有入口能清掉它。
+ * 不发事件（规格明说；对账也没有请求号和操作者），不写轨迹；每行一句 UPDATE，没有要和它同生共死的写入。
+ * 照 A-59 的清残：是后台例程，不是路由。排在会话半边之后调：在跑的残状态已经先置成 stopped。
+ */
+export async function reconcileArchivesAtBoot(
+  deps: ResolvedDeps,
+  ctx: SessionsContext,
+): Promise<void> {
+  const stale = await deps.repo.listUnarchivedOfDiscardedSandboxes(deps.db);
+  for (const session of stale) {
+    await deps.repo.updateSession(deps.db, session.id, { archivedAt: ctx.now() });
+  }
+  if (stale.length > 0) {
+    deps.log.info?.({ count: stale.length }, "启动对账：已废弃沙盒的会话补记成收起");
   }
 }

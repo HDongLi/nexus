@@ -1,7 +1,8 @@
 import type { Executor, Tx } from "@nexus/db";
-import { and, asc, desc, eq, gt, inArray, isNotNull, lt, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, sql, type SQL } from "drizzle-orm";
 import {
   receipts,
+  sandboxes,
   sessionAttachments,
   sessionCredentials,
   sessionEntries,
@@ -38,6 +39,8 @@ export interface SessionPatch {
   lastExitAt?: Date | null;
   lastExitCode?: number | null;
   lastExitReason?: string | null;
+  /** 收起的时刻（2026-12-01 T-0065，规格 A-75）。只写一次：收起没有「取消」。 */
+  archivedAt?: Date | null;
 }
 
 export interface SessionsRepo extends SandboxRepo {
@@ -46,15 +49,26 @@ export interface SessionsRepo extends SandboxRepo {
   findSessionById(ex: Executor, id: string): Promise<SessionRow | undefined>;
   /** 一个工程的主会话（A-10：还没有时是 undefined）。 */
   findMainSession(ex: Executor, projectId: string): Promise<SessionRow | undefined>;
-  /** 一个工程的同名聊天位（A-11 查重用）。 */
+  /** 一个工程里用着这个名字、没收起的聊天位（A-11 查重用；A-76：收起之后名字可以再用）。 */
   findChatByName(ex: Executor, projectId: string, name: string): Promise<SessionRow | undefined>;
-  /** 一个工程的全部会话，主会话置顶，其余按创建时间升序（设计 04「页面」的清单次序）。 */
+  /**
+   * 一个工程里没收起的会话，主会话置顶，其余按创建时间升序（设计 04「页面」的清单次序）。
+   * 已收起的不列（2026-12-01 T-0065，规格 A-76）；按编号读走 findSessionById，收起的照旧读得到。
+   */
   listSessionsOfProject(ex: Executor, projectId: string): Promise<SessionRow[]>;
-  /** 一个工程里状态在这几样里的聊天位：配额数的是在跑的位（A-24）。 */
+  /**
+   * 一个工程里状态在这几样里、没收起的聊天位：配额数的是在跑的位（A-24）；总览的在跑聊天位数同这个口径
+   * （A-76：只数没收起的。收起的会话都停着，配额的数不受影响）。
+   */
   countChatsInStatuses(ex: Executor, projectId: string, statuses: string[]): Promise<number>;
   /** 启动对账用：状态还在 starting/running 的会话（规格 A-65）。 */
   listSessionsInStatuses(ex: Executor, statuses: string[]): Promise<SessionRow[]>;
-  /** 改会话行的状态、工作态、助手、退出原因等。 */
+  /**
+   * 启动对账用（规格 A-78）：沙盒已废弃、会话还没收起的那些会话行——A-77 之前废弃的沙盒留下的。
+   * 只读库；对账把它们补记成收起，不发事件。
+   */
+  listUnarchivedOfDiscardedSandboxes(ex: Executor): Promise<SessionRow[]>;
+  /** 改会话行的状态、工作态、助手、退出原因、收起时刻等。 */
   updateSession(ex: Executor, id: string, patch: SessionPatch): Promise<void>;
 
   /** 追加一条轨迹：序号在同一 UPDATE 里原子地 +1 并取回（A-33 连续性靠它加联合主键保住）。 */
@@ -139,6 +153,7 @@ export function createSessionsRepo(): SessionsRepo {
       return rows[0];
     },
     async findChatByName(ex, projectId, name) {
+      // 只认没收起的：收起之后名字可以再用（A-76），和唯一索引的条件（kind = 'chat' and archived_at is null）同一个口径。
       const rows = await ex
         .select()
         .from(sessions)
@@ -147,6 +162,7 @@ export function createSessionsRepo(): SessionsRepo {
             eq(sessions.projectId, projectId),
             eq(sessions.kind, "chat"),
             eq(sessions.name, name),
+            isNull(sessions.archivedAt),
           ),
         );
       return rows[0];
@@ -156,7 +172,7 @@ export function createSessionsRepo(): SessionsRepo {
         ex
           .select()
           .from(sessions)
-          .where(eq(sessions.projectId, projectId))
+          .where(and(eq(sessions.projectId, projectId), isNull(sessions.archivedAt)))
           // 主会话置顶：kind='main' 的排最前；其余按创建时间升序、同刻按序号（编号）定先后。
           .orderBy(
             sql`case when ${sessions.kind} = 'main' then 0 else 1 end`,
@@ -174,12 +190,23 @@ export function createSessionsRepo(): SessionsRepo {
             eq(sessions.projectId, projectId),
             eq(sessions.kind, "chat"),
             inArray(sessions.status, statuses),
+            isNull(sessions.archivedAt),
           ),
         );
       return rows[0]?.count ?? 0;
     },
     async listSessionsInStatuses(ex, statuses) {
       return ex.select().from(sessions).where(inArray(sessions.status, statuses));
+    },
+    async listUnarchivedOfDiscardedSandboxes(ex) {
+      // 只认沙盒会话（sandbox_id 非空的行）：联表按它走 sessions_sandbox_id_unique 这个索引。
+      return ex
+        .select({ session: sessions })
+        .from(sessions)
+        .innerJoin(sandboxes, eq(sessions.sandboxId, sandboxes.id))
+        .where(and(isNotNull(sandboxes.discardedAt), isNull(sessions.archivedAt)))
+        .orderBy(asc(sessions.id))
+        .then((rows) => rows.map((row) => row.session));
     },
     async updateSession(ex, id, patch) {
       if (Object.keys(patch).length === 0) return;

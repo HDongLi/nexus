@@ -6,7 +6,7 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { SESSION_CREATED } from "./events.ts";
 import type { SessionRow } from "./repo.ts";
-import { actorCanSee, actorIdField, stopRequestOf, type Actor } from "./actor.ts";
+import { actorCanSee, actorIdField, type Actor } from "./actor.ts";
 import {
   appendStandaloneEntry,
   findAssistant,
@@ -21,8 +21,9 @@ import {
 import { isAssistantAvailable } from "./overview.ts";
 
 /**
- * 会话的一生（设计 04「文件怎么分」）：建（主会话唯一约束、并发只成一个）、启动（幂等、超时）、停止、
- * 打断、重置、续接（规格 A-10…A-23）。业务规则只住在这里；SQL 在 repo.ts，登记与收尾在 supervisor.ts。
+ * 会话的一生（设计 04「文件怎么分」）：建（主会话唯一约束、并发只成一个）、启动（幂等、超时）、打断、
+ * 重置、续接（规格 A-10…A-23）。业务规则只住在这里；SQL 在 repo.ts，登记与收尾在 supervisor.ts。
+ * 停止住在 stop.ts（2026-12-01 T-0065 原样搬出，只因为这个文件贴着铁律 8 的行数上限；收起要和它共用那一段）。
  */
 
 export type CreateSessionResult =
@@ -35,6 +36,8 @@ export type CreateSessionResult =
 export type StartSessionResult =
   | { kind: "ok"; session: SessionRow }
   | { kind: "not_found" }
+  /** 会话已经收起：不能再启动（2026-12-01 T-0065，规格 A-76）。 */
+  | { kind: "archived" }
   | { kind: "assistant_unavailable" }
   | { kind: "quota_exceeded" }
   /** 沙盒已经合入或废弃：终点，会话不能再启动（A-54）。 */
@@ -43,8 +46,14 @@ export type StartSessionResult =
 
 export type SessionResult = { kind: "ok"; session: SessionRow } | { kind: "not_found" };
 
-/** 看不见的工程和不存在的编号回同一个 404（A-05），会话不属于这个工程也一样（A-37 的同一条）。 */
-async function loadVisibleSession(
+/** 打断的结果比停止多一样：会话已经收起，不能再打断（规格 A-76）。 */
+export type InterruptResult = SessionResult | { kind: "archived" };
+
+/**
+ * 看不见的工程和不存在的编号回同一个 404（A-05），会话不属于这个工程也一样（A-37 的同一条）。
+ * 自 2026-12-01（T-0065）起给同模块的 stop.ts、archive.ts 用：那两处的用例也从这一步读会话。
+ */
+export async function loadVisibleSession(
   ctx: SessionsContext,
   actor: Actor,
   projectId: string,
@@ -276,6 +285,8 @@ export async function startSession(
 ): Promise<StartSessionResult> {
   let session = await loadVisibleSession(ctx, caller, projectId, sessionId);
   if (session === undefined) return { kind: "not_found" };
+  // 已收起的不能再启动（A-76）：排在别的判断之前——重置、幂等、沙盒的死活都轮不到。
+  if (session.archivedAt !== null) return { kind: "archived" };
 
   // 沙盒会话先问它所属沙盒的死活（A-54）：已合入或废弃的是终点，重置也救不回来。
   if (session.kind === "sandbox") {
@@ -353,42 +364,20 @@ export async function startSession(
 }
 
 /**
- * 停止（A-17）：请代理退出，立即回 200；宽限强杀序列在监管器的后台走完。没在跑的什么都不做。
- * 2026-11-29 第 5 片加盖：收 Actor，三种请法（人、平台替人、平台自己）都在 stopRequestOf 里。
+ * 打断（A-18）：让代理停掉这一轮，进程留着。没在处理的回 200 什么都不做。
+ * 已收起的回 "archived"（A-76）：排在最前，连进程都不去问。
+ * （停止不在这里：2026-12-01 T-0065 搬去了 stop.ts——收起要先走停止那一条路，两处共用同一段，lifecycle.ts 贴着行数上限。）
  */
-export async function stopSession(
-  ctx: SessionsContext,
-  supervisor: Supervisor,
-  actor: Actor,
-  projectId: string,
-  sessionId: string,
-  traceId: string | undefined,
-): Promise<SessionResult> {
-  const session = await loadVisibleSession(ctx, actor, projectId, sessionId);
-  if (session === undefined) return { kind: "not_found" };
-  const stop = stopRequestOf(session.id, actor, traceId);
-  const live = supervisor.requestStop(stop);
-  if (!live) return { kind: "ok", session };
-  // 状态先落库：响应里的会话就是 stopped（规格 A-01 的表），退出码等进程真的死了再补。
-  await ctx.deps.repo.updateSession(ctx.deps.db, session.id, {
-    status: "stopped",
-    lastExitAt: ctx.now(),
-    lastExitReason: stop.reason,
-  });
-  const updated = await ctx.deps.repo.findSessionById(ctx.deps.db, session.id);
-  return { kind: "ok", session: updated ?? session };
-}
-
-/** 打断（A-18）：让代理停掉这一轮，进程留着。没在处理的回 200 什么都不做。 */
 export async function interruptSession(
   ctx: SessionsContext,
   supervisor: Supervisor,
   caller: Caller,
   projectId: string,
   sessionId: string,
-): Promise<SessionResult> {
+): Promise<InterruptResult> {
   const session = await loadVisibleSession(ctx, caller, projectId, sessionId);
   if (session === undefined) return { kind: "not_found" };
+  if (session.archivedAt !== null) return { kind: "archived" };
   if (!supervisor.sendInterrupt(session.id)) return { kind: "ok", session };
   // 本轮记成被打断（轨迹一条系统条目，工作态立即翻假；代理稍后的 turn_end 不再改它）。
   await appendStandaloneEntry(ctx.deps, session.id, systemEntry(ctx, "这一轮被打断了。"));

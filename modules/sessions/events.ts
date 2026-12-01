@@ -1,12 +1,13 @@
 import { z } from "zod";
 
 /**
- * 会话模块发出的十个事件（规格 A-67 的表）。名字全是三段，现有 eventName 放行；source 都是 sessions。
+ * 会话模块发出的十一个事件（规格 A-67 的表）。名字全是三段，现有 eventName 放行；source 都是 sessions。
  * payload 的形状全部 strictObject：发出去之前先过形状（shared.ts 的上下文），多一个键当场抛——
  * A-68（事件不带正文、不带路径、不带凭据）靠这道闸保住，不靠自觉。
  *
  * 本卡（T-0028）发其中六个：session.created/started/stopped、message.sent、message.redacted、
  * receipt.recorded；三个 sandbox.* 跟着沙盒走（T-0029），这里一并声明形状，让事件表只有一个出处。
+ * session.archived 是第十一个（2026-12-01 T-0065，规格 A-75 到 A-78）：人收的、废弃沙盒时连带收的。
  *
  * 2026-11-29 第 5 片加盖（设计 05「会话模块要加的几样」第 4 条）：七个事件的 actorId 放宽成可省——
  * 队列模块以「平台自己」这个没有账号的调用方调本模块的用例，平台自己做的事没有操作者，事件里就不带这个键
@@ -16,6 +17,7 @@ import { z } from "zod";
 export const SESSION_CREATED = "sessions.session.created" as const;
 export const SESSION_STARTED = "sessions.session.started" as const;
 export const SESSION_STOPPED = "sessions.session.stopped" as const;
+export const SESSION_ARCHIVED = "sessions.session.archived" as const;
 export const MESSAGE_SENT = "sessions.message.sent" as const;
 export const MESSAGE_REDACTED = "sessions.message.redacted" as const;
 export const SANDBOX_CREATED = "sessions.sandbox.created" as const;
@@ -37,6 +39,20 @@ const sessionCreatedPayload = z.strictObject({
   kind: z.enum(["main", "chat", "sandbox"]),
   name: z.string().max(64),
   /** 人建的是人；平台建的（队列，2026-11-29）没有操作者就不带这个键。 */
+  actorId: id.optional(),
+});
+
+/**
+ * 收起（2026-12-01 T-0065，规格 A-67 的表）：键集合同 created。actorId 是收起的人；废弃沙盒时连带收的，
+ * 是点废弃的人——队列以平台自己的身份废弃时没有操作者，就不带这个键（同第 5 片那七个的记法）。
+ * 启动对账补记的收起（A-78）不发事件，这里不会有它的形状。
+ */
+const sessionArchivedPayload = z.strictObject({
+  sessionId: id,
+  projectId: id,
+  kind: z.enum(["main", "chat", "sandbox"]),
+  name: z.string().max(64),
+  /** 人收的是人；平台废弃沙盒时连带收的没有操作者就不带这个键。 */
   actorId: id.optional(),
 });
 
@@ -147,6 +163,7 @@ export const payloadSchemas: Record<string, z.ZodType> = {
   [SESSION_CREATED]: sessionCreatedPayload,
   [SESSION_STARTED]: sessionStartedPayload,
   [SESSION_STOPPED]: sessionStoppedPayload,
+  [SESSION_ARCHIVED]: sessionArchivedPayload,
   [MESSAGE_SENT]: messageSentPayload,
   [MESSAGE_REDACTED]: messageRedactedPayload,
   [SANDBOX_CREATED]: sandboxCreatedPayload,
@@ -159,6 +176,7 @@ export const payloadSchemas: Record<string, z.ZodType> = {
 export type SessionCreatedPayload = z.output<typeof sessionCreatedPayload>;
 export type SessionStartedPayload = z.output<typeof sessionStartedPayload>;
 export type SessionStoppedPayload = z.output<typeof sessionStoppedPayload>;
+export type SessionArchivedPayload = z.output<typeof sessionArchivedPayload>;
 export type MessageSentPayload = z.output<typeof messageSentPayload>;
 export type MessageRedactedPayload = z.output<typeof messageRedactedPayload>;
 export type SandboxCreatedPayload = z.output<typeof sandboxCreatedPayload>;

@@ -437,7 +437,7 @@ export interface paths {
         };
         /**
          * 一个工程的会话清单
-         * @description 主会话置顶，聊天位、沙盒会话跟着。看不见和不存在回得一样，都是 404。
+         * @description 主会话置顶，聊天位、沙盒会话跟着；只含没收起的。看不见和不存在回得一样，都是 404。
          */
         get: operations["listProjectSessions"];
         put?: never;
@@ -466,7 +466,11 @@ export interface paths {
         get: operations["getSession"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * 收起会话
+         * @description 把一个聊天位从清单里收起：记录、对话轨迹、附件都留着，只是清单和总览里不再有它。在跑的先停（同停止）。已经收起的回 200、什么都不做。主会话回 409 sessions_main_session；沙盒会话跟着沙盒走，回 409 sessions_sandbox_session。
+         */
+        delete: operations["archiveSession"];
         options?: never;
         head?: never;
         patch?: never;
@@ -483,7 +487,7 @@ export interface paths {
         put?: never;
         /**
          * 启动会话
-         * @description 启动立刻回：会话的状态是 starting，代理表示就绪后变 running。已经在跑（或在拉起）就回 200，什么都不做。reset 为真就从空的上下文重新开始。
+         * @description 启动立刻回：会话的状态是 starting，代理表示就绪后变 running。已经在跑（或在拉起）就回 200，什么都不做。reset 为真就从空的上下文重新开始。已收起的会话回 409 sessions_session_archived。
          */
         post: operations["startSession"];
         delete?: never;
@@ -523,7 +527,7 @@ export interface paths {
         put?: never;
         /**
          * 打断本轮
-         * @description 让代理停掉手上这一轮，进程留着：轨迹记一条系统条目，工作态翻假，状态仍是 running。没在处理的回 200，什么都不做。
+         * @description 让代理停掉手上这一轮，进程留着：轨迹记一条系统条目，工作态翻假，状态仍是 running。没在处理的回 200，什么都不做。已收起的会话回 409 sessions_session_archived。
          */
         post: operations["interruptSession"];
         delete?: never;
@@ -543,7 +547,7 @@ export interface paths {
         put?: never;
         /**
          * 发消息
-         * @description 正文 1 到 20000 个码点，可带附件编号。消息先落轨迹（201 带回这条条目），然后才投给代理；会话没在跑的先拉起来，拉起来也不影响「已经记下」。安检命中的类型和次数在 inspection 里。
+         * @description 正文 1 到 20000 个码点，可带附件编号。消息先落轨迹（201 带回这条条目），然后才投给代理；会话没在跑的先拉起来，拉起来也不影响「已经记下」。安检命中的类型和次数在 inspection 里。已收起的会话回 409 sessions_session_archived。
          */
         post: operations["sendMessage"];
         delete?: never;
@@ -4213,6 +4217,7 @@ export interface operations {
                                     /** @enum {string} */
                                     reason: "person" | "platform" | "platform_restart" | "start_timeout" | "exited";
                                 } | null;
+                                archivedAt: string | "";
                             } | null;
                             activeSandboxes: number;
                             conflictSandboxes: number;
@@ -4270,7 +4275,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 这个工程的全部会话 */
+            /** @description 这个工程没收起的会话 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4304,6 +4309,7 @@ export interface operations {
                                 /** @enum {string} */
                                 reason: "person" | "platform" | "platform_restart" | "start_timeout" | "exited";
                             } | null;
+                            archivedAt: string | "";
                         }[];
                     };
                 };
@@ -4418,6 +4424,7 @@ export interface operations {
                                 /** @enum {string} */
                                 reason: "person" | "platform" | "platform_restart" | "start_timeout" | "exited";
                             } | null;
+                            archivedAt: string | "";
                         };
                     };
                 };
@@ -4456,6 +4463,7 @@ export interface operations {
                                 /** @enum {string} */
                                 reason: "person" | "platform" | "platform_restart" | "start_timeout" | "exited";
                             } | null;
+                            archivedAt: string | "";
                         };
                     };
                 };
@@ -4598,6 +4606,7 @@ export interface operations {
                                 /** @enum {string} */
                                 reason: "person" | "platform" | "platform_restart" | "start_timeout" | "exited";
                             } | null;
+                            archivedAt: string | "";
                         };
                     };
                 };
@@ -4622,6 +4631,131 @@ export interface operations {
             };
             /** @description 找不到 */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
+    archiveSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: string;
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 收起了；archivedAt 不是空串 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        session: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            projectId: string;
+                            /** @enum {string} */
+                            kind: "main" | "chat" | "sandbox";
+                            name: string;
+                            assistant: string;
+                            sandboxId: string;
+                            /** @enum {string} */
+                            status: "stopped" | "starting" | "running";
+                            working: boolean;
+                            /** Format: uuid */
+                            createdById: string | null;
+                            /** Format: date-time */
+                            createdAt: string;
+                            /** Format: date-time */
+                            lastActivityAt: string;
+                            lastSeq: number;
+                            lastExit: {
+                                /** Format: date-time */
+                                at: string;
+                                code: number | null;
+                                /** @enum {string} */
+                                reason: "person" | "platform" | "platform_restart" | "start_timeout" | "exited";
+                            } | null;
+                            archivedAt: string | "";
+                        };
+                    };
+                };
+            };
+            /** @description 没有登录，或登录已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 找不到 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 和现有状态冲突 */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4711,6 +4845,7 @@ export interface operations {
                                 /** @enum {string} */
                                 reason: "person" | "platform" | "platform_restart" | "start_timeout" | "exited";
                             } | null;
+                            archivedAt: string | "";
                         };
                     };
                 };
@@ -4853,6 +4988,7 @@ export interface operations {
                                 /** @enum {string} */
                                 reason: "person" | "platform" | "platform_restart" | "start_timeout" | "exited";
                             } | null;
+                            archivedAt: string | "";
                         };
                     };
                 };
@@ -4977,6 +5113,7 @@ export interface operations {
                                 /** @enum {string} */
                                 reason: "person" | "platform" | "platform_restart" | "start_timeout" | "exited";
                             } | null;
+                            archivedAt: string | "";
                         };
                     };
                 };
@@ -5019,6 +5156,24 @@ export interface operations {
             };
             /** @description 找不到 */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 和现有状态冲突 */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5127,6 +5282,7 @@ export interface operations {
                                 /** @enum {string} */
                                 reason: "person" | "platform" | "platform_restart" | "start_timeout" | "exited";
                             } | null;
+                            archivedAt: string | "";
                         };
                         inspection: {
                             /** @enum {string} */
@@ -5177,6 +5333,24 @@ export interface operations {
             };
             /** @description 找不到 */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 和现有状态冲突 */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -17,7 +17,7 @@ import {
 } from "./schemas.ts";
 
 /**
- * 会话与消息那十二条路由的声明（设计 04「契约」）。只有形状，没有行为：生成契约文档时只读声明，
+ * 会话与消息那十三条路由的声明（设计 04「契约」）。只有形状，没有行为：生成契约文档时只读声明，
  * 不起数据库（铁律 5）。这条文件只依赖 @nexus/http-kit、zod 和 schemas.ts（纯形状）。
  *
  * 访问级别全部 user（规格 A-01 的表）；回执的两条在 routes-receipts.ts。
@@ -58,11 +58,11 @@ export const listSessionsRoute = route("user", {
   path: `${API_PREFIX}/projects/{projectId}/sessions`,
   operationId: "listProjectSessions",
   summary: "一个工程的会话清单",
-  description: `主会话置顶，聊天位、沙盒会话跟着。${NOT_FOUND_DESCRIPTION}。`,
+  description: `主会话置顶，聊天位、沙盒会话跟着；只含没收起的。${NOT_FOUND_DESCRIPTION}。`,
   tags: ["sessions"],
   request: { params: projectIdParam },
   responses: {
-    200: json(z.strictObject({ sessions: z.array(sessionSchema) }), "这个工程的全部会话"),
+    200: json(z.strictObject({ sessions: z.array(sessionSchema) }), "这个工程没收起的会话"),
     ...errors(401, 404, 500),
   },
 });
@@ -106,7 +106,7 @@ export const startSessionRoute = route("user", {
   operationId: "startSession",
   summary: "启动会话",
   description:
-    "启动立刻回：会话的状态是 starting，代理表示就绪后变 running。已经在跑（或在拉起）就回 200，什么都不做。reset 为真就从空的上下文重新开始。",
+    "启动立刻回：会话的状态是 starting，代理表示就绪后变 running。已经在跑（或在拉起）就回 200，什么都不做。reset 为真就从空的上下文重新开始。已收起的会话回 409 sessions_session_archived。",
   tags: ["sessions"],
   request: {
     params: sessionIdParam,
@@ -139,12 +139,31 @@ export const interruptSessionRoute = route("user", {
   operationId: "interruptSession",
   summary: "打断本轮",
   description:
-    "让代理停掉手上这一轮，进程留着：轨迹记一条系统条目，工作态翻假，状态仍是 running。没在处理的回 200，什么都不做。",
+    "让代理停掉手上这一轮，进程留着：轨迹记一条系统条目，工作态翻假，状态仍是 running。没在处理的回 200，什么都不做。已收起的会话回 409 sessions_session_archived。",
   tags: ["sessions"],
   request: { params: sessionIdParam },
   responses: {
     200: json(z.strictObject({ session: sessionSchema }), "打断了，或者没在处理"),
-    ...errors(400, 401, 404, 500),
+    ...errors(400, 401, 404, 409, 500),
+  },
+});
+
+/**
+ * 第十八条（2026-12-01 T-0065，规格 A-75 到 A-77）：收起，不删记录。方法用 DELETE 是照规格的路由表——
+ * 页面上这个动作叫「删除」；记录、轨迹、附件都留着，只是不再出现在清单里。
+ */
+export const archiveSessionRoute = route("user", {
+  method: "delete",
+  path: `${API_PREFIX}/projects/{projectId}/sessions/{sessionId}`,
+  operationId: "archiveSession",
+  summary: "收起会话",
+  description:
+    "把一个聊天位从清单里收起：记录、对话轨迹、附件都留着，只是清单和总览里不再有它。在跑的先停（同停止）。已经收起的回 200、什么都不做。主会话回 409 sessions_main_session；沙盒会话跟着沙盒走，回 409 sessions_sandbox_session。",
+  tags: ["sessions"],
+  request: { params: sessionIdParam },
+  responses: {
+    200: json(z.strictObject({ session: sessionSchema }), "收起了；archivedAt 不是空串"),
+    ...errors(401, 404, 409, 500),
   },
 });
 
@@ -154,7 +173,7 @@ export const sendMessageRoute = route("user", {
   operationId: "sendMessage",
   summary: "发消息",
   description:
-    "正文 1 到 20000 个码点，可带附件编号。消息先落轨迹（201 带回这条条目），然后才投给代理；会话没在跑的先拉起来，拉起来也不影响「已经记下」。安检命中的类型和次数在 inspection 里。",
+    "正文 1 到 20000 个码点，可带附件编号。消息先落轨迹（201 带回这条条目），然后才投给代理；会话没在跑的先拉起来，拉起来也不影响「已经记下」。安检命中的类型和次数在 inspection 里。已收起的会话回 409 sessions_session_archived。",
   tags: ["sessions"],
   request: {
     params: sessionIdParam,
@@ -165,7 +184,7 @@ export const sendMessageRoute = route("user", {
       z.strictObject({ entry: entrySchema, session: sessionSchema, inspection: inspectionSchema }),
       "记下了",
     ),
-    ...errors(400, 401, 404, 422, 500),
+    ...errors(400, 401, 404, 409, 422, 500),
   },
 });
 

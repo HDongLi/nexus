@@ -28,6 +28,8 @@ export type SendMessageResult =
       hits: Array<{ type: string; count: number }>;
     }
   | { kind: "not_found" }
+  /** 会话已经收起：不能再发消息（2026-12-01 T-0065，规格 A-76）。调用方翻成 409。 */
+  | { kind: "archived" }
   /** 检查件判了拦截：422，不写轨迹、不投递、不发事件（A-31）。 */
   | { kind: "blocked"; hits: Array<{ type: string; count: number }> }
   /** 附件的编号有不存在或不是这个工程的（A-42）。调用方翻成 400。 */
@@ -69,6 +71,8 @@ export async function sendMessage(
   if (!(await actorCanSee(ctx, actor, projectId))) return { kind: "not_found" };
   const session = await ctx.deps.repo.findSessionById(ctx.deps.db, sessionId);
   if (session === undefined || session.projectId !== projectId) return { kind: "not_found" };
+  // 已收起的不能再发消息（A-76）：排在别的判断之前——安检、附件、落轨迹都轮不到。
+  if (session.archivedAt !== null) return { kind: "archived" };
 
   // 安检在先（A-30）：进方向，先于写轨迹。拦截 422，什么都不落（A-31）。
   const inspection = ctx.deps.inspect(input.text, "in", projectId);

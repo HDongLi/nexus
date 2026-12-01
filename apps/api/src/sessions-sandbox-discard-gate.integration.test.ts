@@ -25,7 +25,7 @@ import {
 } from "./testing/sandboxes.ts";
 import { createTestDatabase } from "./testing/kit.ts";
 import { projectRoots } from "./testing/projects.ts";
-import { sessionsEvents, stageSessions } from "./testing/sessions.ts";
+import { rawSession, sessionsEvents, stageSessions } from "./testing/sessions.ts";
 
 /**
  * 被强制闸拦下的废弃不留副作用（2026-11-30，第 5 片审查 D-05，T-0042）：废弃先判闸、再强杀、杀完再数一遍。
@@ -163,6 +163,9 @@ describe("被强制闸拦下的废弃不留副作用（审查 D-05）", () => {
       // 凭据还在（收尾会删它的行），会话没有 stopped 事件；沙盒、树、分支、默认分支、记录、废弃事件都没动。
       expect(await credentialCount(database.db, sandbox.sessionId)).toBe(1);
       expect(await eventsOn("sessions.session.stopped", sandbox.sessionId)).toEqual([]);
+      // 被拦下的废弃不连带收起会话（2026-12-01 T-0065，A-77：收起只跟着成功的废弃走）：它还在清单里。
+      expect((await rawSession(database.db, sandbox.sessionId))?.archived_at).toBeNull();
+      expect(await eventsOn("sessions.session.archived", sandbox.sessionId)).toEqual([]);
       expect(await listSandboxes(h, p)).toMatchObject({
         sandboxes: [{ id: sandbox.id, state }],
       });
@@ -191,6 +194,16 @@ describe("被强制闸拦下的废弃不留副作用（审查 D-05）", () => {
     expect(await branchThere(h, p.projectId, "nexus-task/forced")).toBe(false);
     const [event] = await eventsOn("sessions.sandbox.discarded", sandbox.id);
     expect(event?.payload).toMatchObject({ unmergedCommits: 0, forced: true });
+    // 废弃成了，它的会话连带收起（A-57 勘误、A-77）：一条收起事件，操作者是点废弃的人。
+    const [archived] = await eventsOn("sessions.session.archived", sandbox.sessionId);
+    expect(archived?.payload).toMatchObject({
+      sessionId: sandbox.sessionId,
+      projectId: p.projectId,
+      kind: "sandbox",
+      name: "forced",
+      actorId: (await rawSession(database.db, sandbox.sessionId))?.created_by_id,
+    });
+    expect((await rawSession(database.db, sandbox.sessionId))?.archived_at).not.toBeNull();
   }, 60_000);
 
   it("强杀前干净、强杀后变脏、没点强制：会话已经停了，树和分支都留着，回 unmerged", async () => {
@@ -224,6 +237,9 @@ describe("被强制闸拦下的废弃不留副作用（审查 D-05）", () => {
       expect(await branchThere(h, p.projectId, "nexus-task/race")).toBe(true);
       expect((await rawSandboxRow(database.db, sandbox.id))?.discarded_at).toBeNull();
       expect(await eventsOn("sessions.sandbox.discarded", sandbox.id)).toEqual([]);
+      // 沙盒没废弃成，会话也不收起：还在清单里，人看一眼再决定要不要强制（2026-12-01 T-0065）。
+      expect((await rawSession(database.db, sandbox.sessionId))?.archived_at).toBeNull();
+      expect(await eventsOn("sessions.session.archived", sandbox.sessionId)).toEqual([]);
     } finally {
       mutable.set(real);
     }

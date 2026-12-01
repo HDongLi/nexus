@@ -7038,6 +7038,20 @@
                                   "reason"
                                 ],
                                 "additionalProperties": false
+                              },
+                              "archivedAt": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "format": "date-time"
+                                  },
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      ""
+                                    ]
+                                  }
+                                ]
                               }
                             },
                             "required": [
@@ -7053,7 +7067,8 @@
                               "createdAt",
                               "lastActivityAt",
                               "lastSeq",
-                              "lastExit"
+                              "lastExit",
+                              "archivedAt"
                             ],
                             "additionalProperties": false
                           },
@@ -7184,7 +7199,7 @@
       "get": {
         "operationId": "listProjectSessions",
         "summary": "一个工程的会话清单",
-        "description": "主会话置顶，聊天位、沙盒会话跟着。看不见和不存在回得一样，都是 404。",
+        "description": "主会话置顶，聊天位、沙盒会话跟着；只含没收起的。看不见和不存在回得一样，都是 404。",
         "tags": [
           "sessions"
         ],
@@ -7201,7 +7216,7 @@
         ],
         "responses": {
           "200": {
-            "description": "这个工程的全部会话",
+            "description": "这个工程没收起的会话",
             "content": {
               "application/json": {
                 "schema": {
@@ -7300,6 +7315,20 @@
                               "reason"
                             ],
                             "additionalProperties": false
+                          },
+                          "archivedAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  ""
+                                ]
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -7315,7 +7344,8 @@
                           "createdAt",
                           "lastActivityAt",
                           "lastSeq",
-                          "lastExit"
+                          "lastExit",
+                          "archivedAt"
                         ],
                         "additionalProperties": false
                       }
@@ -7608,6 +7638,20 @@
                             "reason"
                           ],
                           "additionalProperties": false
+                        },
+                        "archivedAt": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            {
+                              "type": "string",
+                              "enum": [
+                                ""
+                              ]
+                            }
+                          ]
                         }
                       },
                       "required": [
@@ -7623,7 +7667,8 @@
                         "createdAt",
                         "lastActivityAt",
                         "lastSeq",
-                        "lastExit"
+                        "lastExit",
+                        "archivedAt"
                       ],
                       "additionalProperties": false
                     }
@@ -7734,6 +7779,20 @@
                             "reason"
                           ],
                           "additionalProperties": false
+                        },
+                        "archivedAt": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            {
+                              "type": "string",
+                              "enum": [
+                                ""
+                              ]
+                            }
+                          ]
                         }
                       },
                       "required": [
@@ -7749,7 +7808,8 @@
                         "createdAt",
                         "lastActivityAt",
                         "lastSeq",
-                        "lastExit"
+                        "lastExit",
+                        "archivedAt"
                       ],
                       "additionalProperties": false
                     }
@@ -8103,6 +8163,20 @@
                             "reason"
                           ],
                           "additionalProperties": false
+                        },
+                        "archivedAt": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            {
+                              "type": "string",
+                              "enum": [
+                                ""
+                              ]
+                            }
+                          ]
                         }
                       },
                       "required": [
@@ -8118,7 +8192,8 @@
                         "createdAt",
                         "lastActivityAt",
                         "lastSeq",
-                        "lastExit"
+                        "lastExit",
+                        "archivedAt"
                       ],
                       "additionalProperties": false
                     }
@@ -8261,13 +8336,354 @@
             "cookieSession": []
           }
         ]
+      },
+      "delete": {
+        "operationId": "archiveSession",
+        "summary": "收起会话",
+        "description": "把一个聊天位从清单里收起：记录、对话轨迹、附件都留着，只是清单和总览里不再有它。在跑的先停（同停止）。已经收起的回 200、什么都不做。主会话回 409 sessions_main_session；沙盒会话跟着沙盒走，回 409 sessions_sandbox_session。",
+        "tags": [
+          "sessions"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "sessionId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "收起了；archivedAt 不是空串",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "session": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "projectId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "main",
+                            "chat",
+                            "sandbox"
+                          ]
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "assistant": {
+                          "type": "string"
+                        },
+                        "sandboxId": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "stopped",
+                            "starting",
+                            "running"
+                          ]
+                        },
+                        "working": {
+                          "type": "boolean"
+                        },
+                        "createdById": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "lastActivityAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "lastSeq": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "lastExit": {
+                          "type": [
+                            "object",
+                            "null"
+                          ],
+                          "properties": {
+                            "at": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "code": {
+                              "type": [
+                                "integer",
+                                "null"
+                              ]
+                            },
+                            "reason": {
+                              "type": "string",
+                              "enum": [
+                                "person",
+                                "platform",
+                                "platform_restart",
+                                "start_timeout",
+                                "exited"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "at",
+                            "code",
+                            "reason"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "archivedAt": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            {
+                              "type": "string",
+                              "enum": [
+                                ""
+                              ]
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "projectId",
+                        "kind",
+                        "name",
+                        "assistant",
+                        "sandboxId",
+                        "status",
+                        "working",
+                        "createdById",
+                        "createdAt",
+                        "lastActivityAt",
+                        "lastSeq",
+                        "lastExit",
+                        "archivedAt"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "session"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "没有登录，或登录已过期",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "details": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "找不到",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "details": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "和现有状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "details": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "服务器内部错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "details": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "x-auth": "user",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ]
       }
     },
     "/api/v1/projects/{projectId}/sessions/{sessionId}/start": {
       "post": {
         "operationId": "startSession",
         "summary": "启动会话",
-        "description": "启动立刻回：会话的状态是 starting，代理表示就绪后变 running。已经在跑（或在拉起）就回 200，什么都不做。reset 为真就从空的上下文重新开始。",
+        "description": "启动立刻回：会话的状态是 starting，代理表示就绪后变 running。已经在跑（或在拉起）就回 200，什么都不做。reset 为真就从空的上下文重新开始。已收起的会话回 409 sessions_session_archived。",
         "tags": [
           "sessions"
         ],
@@ -8410,6 +8826,20 @@
                             "reason"
                           ],
                           "additionalProperties": false
+                        },
+                        "archivedAt": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            {
+                              "type": "string",
+                              "enum": [
+                                ""
+                              ]
+                            }
+                          ]
                         }
                       },
                       "required": [
@@ -8425,7 +8855,8 @@
                         "createdAt",
                         "lastActivityAt",
                         "lastSeq",
-                        "lastExit"
+                        "lastExit",
+                        "archivedAt"
                       ],
                       "additionalProperties": false
                     }
@@ -8779,6 +9210,20 @@
                             "reason"
                           ],
                           "additionalProperties": false
+                        },
+                        "archivedAt": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            {
+                              "type": "string",
+                              "enum": [
+                                ""
+                              ]
+                            }
+                          ]
                         }
                       },
                       "required": [
@@ -8794,7 +9239,8 @@
                         "createdAt",
                         "lastActivityAt",
                         "lastSeq",
-                        "lastExit"
+                        "lastExit",
+                        "archivedAt"
                       ],
                       "additionalProperties": false
                     }
@@ -8984,7 +9430,7 @@
       "post": {
         "operationId": "interruptSession",
         "summary": "打断本轮",
-        "description": "让代理停掉手上这一轮，进程留着：轨迹记一条系统条目，工作态翻假，状态仍是 running。没在处理的回 200，什么都不做。",
+        "description": "让代理停掉手上这一轮，进程留着：轨迹记一条系统条目，工作态翻假，状态仍是 running。没在处理的回 200，什么都不做。已收起的会话回 409 sessions_session_archived。",
         "tags": [
           "sessions"
         ],
@@ -9107,6 +9553,20 @@
                             "reason"
                           ],
                           "additionalProperties": false
+                        },
+                        "archivedAt": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            {
+                              "type": "string",
+                              "enum": [
+                                ""
+                              ]
+                            }
+                          ]
                         }
                       },
                       "required": [
@@ -9122,7 +9582,8 @@
                         "createdAt",
                         "lastActivityAt",
                         "lastSeq",
-                        "lastExit"
+                        "lastExit",
+                        "archivedAt"
                       ],
                       "additionalProperties": false
                     }
@@ -9258,6 +9719,47 @@
               }
             }
           },
+          "409": {
+            "description": "和现有状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "details": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
           "500": {
             "description": "服务器内部错误",
             "content": {
@@ -9312,7 +9814,7 @@
       "post": {
         "operationId": "sendMessage",
         "summary": "发消息",
-        "description": "正文 1 到 20000 个码点，可带附件编号。消息先落轨迹（201 带回这条条目），然后才投给代理；会话没在跑的先拉起来，拉起来也不影响「已经记下」。安检命中的类型和次数在 inspection 里。",
+        "description": "正文 1 到 20000 个码点，可带附件编号。消息先落轨迹（201 带回这条条目），然后才投给代理；会话没在跑的先拉起来，拉起来也不影响「已经记下」。安检命中的类型和次数在 inspection 里。已收起的会话回 409 sessions_session_archived。",
         "tags": [
           "sessions"
         ],
@@ -9541,6 +10043,20 @@
                             "reason"
                           ],
                           "additionalProperties": false
+                        },
+                        "archivedAt": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            {
+                              "type": "string",
+                              "enum": [
+                                ""
+                              ]
+                            }
+                          ]
                         }
                       },
                       "required": [
@@ -9556,7 +10072,8 @@
                         "createdAt",
                         "lastActivityAt",
                         "lastSeq",
-                        "lastExit"
+                        "lastExit",
+                        "archivedAt"
                       ],
                       "additionalProperties": false
                     },
@@ -9693,6 +10210,47 @@
           },
           "404": {
             "description": "找不到",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "details": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "和现有状态冲突",
             "content": {
               "application/json": {
                 "schema": {

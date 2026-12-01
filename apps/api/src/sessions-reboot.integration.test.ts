@@ -4,6 +4,7 @@ import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDatabase, dumpWarnings, type TestApp } from "./testing/kit.ts";
 import { projectRoots } from "./testing/projects.ts";
+import { createHarness, createSandbox, newProject, sandboxOf, until } from "./testing/sandboxes.ts";
 import {
   FAKE_ASSISTANT,
   SESSIONS,
@@ -195,6 +196,57 @@ describe("启动对账（A-65、A-66）", () => {
       await after.sessions.service.shutdown();
       // 崩溃前的那个应用没走过关停：现在收掉它内存里的桩（表已经对账过了，这里只是收拾测试现场）。
       await before.sessions.service.shutdown();
+    }
+  }, 90_000);
+});
+
+describe("启动对账补记收起（A-78，2026-12-01 T-0065）", () => {
+  it("沙盒已废弃、会话还没收起的记录：重启对账之后是收起的、清单里没有它，没有新事件；再重启不改写", async () => {
+    const root = await roots.fresh();
+    const before = await stageSessions(database.db, root);
+    let after: TestApp | undefined; // 重启后的应用；外层的 finally 统一收掉（关停两次是安全的）
+    try {
+      const h = createHarness(database.db, before, root);
+      const p = await newProject(h, "reboot-arch");
+      const sandbox = sandboxOf(await createSandbox(h, p, "old-discard"));
+      const sessionRow = () => rawSession(database.db, sandbox.sessionId);
+      // 先等这个沙盒的代理报了就绪：它的 started 事件要落在基线之前，不然「对账不发事件」会被它撞红。
+      await until(database.db, "旧沙盒的代理就绪", async () =>
+        (await sessionsEvents(database.db, "sessions.session.started")).some(
+          (event) => event.subject === sandbox.sessionId,
+        ),
+      );
+      // A-77 之前的废弃：沙盒记了废弃，会话没有收起（那时还没有连带收起）。直写表造这条记录。
+      const markDiscarded = sql`update sandboxes set discarded_at = now() where id = ${sandbox.id}`;
+      await database.db.execute(markDiscarded);
+      expect((await sessionRow())?.archived_at).toBeNull();
+      const baseline = (await sessionsEvents(database.db)).length;
+      // 重启：新的组合根起在同一个库、同一个仓库根上，对账在迁移之后跑。
+      after = await stageSessions(database.db, root);
+      const row = await sessionRow();
+      expect(row?.archived_at, "对账把它补记成收起").not.toBeNull();
+      const headers = { ...HOST, cookie: p.cookie };
+      const read = await after.app.request(SESSIONS.session(p.projectId, sandbox.sessionId), {
+        headers,
+      });
+      expect(
+        ((await read.json()) as { session: { archivedAt: string } }).session.archivedAt,
+      ).not.toBe("");
+      const list = await after.app.request(SESSIONS.sessionsOf(p.projectId), { headers });
+      const ids = ((await list.json()) as { sessions: Array<{ id: string }> }).sessions.map(
+        (session) => session.id,
+      );
+      expect(ids).not.toContain(sandbox.sessionId);
+      // 不发事件（规格明说）：对账前后会话模块的事件一条不多。
+      expect(await sessionsEvents(database.db)).toHaveLength(baseline);
+      // 再重启一次：已经收起的不动，时刻不改写，还是没有事件。
+      await after.sessions.service.shutdown();
+      after = await stageSessions(database.db, root);
+      expect((await sessionRow())?.archived_at).toBe(row?.archived_at);
+      expect(await sessionsEvents(database.db)).toHaveLength(baseline);
+    } finally {
+      await before.sessions.service.shutdown();
+      await after?.sessions.service.shutdown();
     }
   }, 90_000);
 });

@@ -48,6 +48,7 @@ function sessionRow(patch: Partial<SessionRow> = {}): SessionRow {
     lastExitAt: null,
     lastExitCode: null,
     lastExitReason: null,
+    archivedAt: null,
     ...patch,
   };
 }

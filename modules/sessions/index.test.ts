@@ -43,6 +43,7 @@ function chatRow(): SessionRow {
     lastExitAt: null,
     lastExitCode: null,
     lastExitReason: null,
+    archivedAt: null,
   };
 }
 

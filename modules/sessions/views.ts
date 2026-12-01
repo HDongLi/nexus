@@ -19,7 +19,7 @@ export interface SandboxView {
   dirty: boolean;
 }
 
-/** Session 恰好十三个键（规格 A-01 的表）。 */
+/** Session 恰好十四个键（规格「路由与总则」；archivedAt 是 2026-12-01 加的第十四个，A-75）。 */
 export function toSession(row: SessionRow) {
   return {
     id: row.id,
@@ -47,6 +47,8 @@ export function toSession(row: SessionRow) {
               | "start_timeout"
               | "exited",
           },
+    // 收起的时刻；没收起是空串（规格：没有的时间是空串，同沙盒的记法）。
+    archivedAt: row.archivedAt === null ? "" : row.archivedAt.toISOString(),
   };
 }
 

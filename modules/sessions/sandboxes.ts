@@ -4,6 +4,7 @@ import { mkdir, readdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { actorCanSee, actorIdField, isPlatform, operatorOf, type Actor } from "./actor.ts";
+import { archiveSessionInTx } from "./archive.ts";
 import { SANDBOX_CREATED, SANDBOX_DISCARDED } from "./events.ts";
 import { insertSessionInTx, launchPreparedSession } from "./lifecycle.ts";
 import { isAssistantAvailable } from "./overview.ts";
@@ -260,7 +261,7 @@ async function countUnmerged(
 
 /**
  * 废弃（A-57、A-58）：工程锁 → 已废弃的直接 200（幂等）→ **先判闸 → 再强杀 → 杀完再数一遍** →
- * 摘树、删分支 → 事务记 discarded_at + 发 sandbox.discarded。git 在事务前：摘了的树无法复活，失败就停在那里。
+ * 摘树、删分支 → 事务记 discarded_at + 发 sandbox.discarded + 连带收起它的会话。git 在事务前：摘了的树无法复活，失败就停在那里。
  *
  * 2026-11-30 改次序（第 5 片审查 D-05）：被强制闸拦下的废弃不留副作用。
  * - **先判闸**：有未合入提交或未提交改动、又没点强制，直接回 unmerged——会话进程、沙盒、分支一动不动。
@@ -336,7 +337,7 @@ export async function discardSandbox(
       return { kind: "unmerged" as const, commits: after.commits, dirty: after.dirty };
     }
 
-    // ④ 摘树、删分支、记账、发事件。
+    // ④ 摘树、删分支、记账、发事件，连带收起它的会话（A-57 勘误、A-77，2026-12-01 T-0065）。
     await cleanupBranchAndWorktree(ctx, projectId, row.task, row.branch);
     await ctx.deps.db.transaction(async (tx) => {
       await ctx.deps.repo.updateSandbox(tx, row.id, { discardedAt: ctx.now() });
@@ -354,6 +355,9 @@ export async function discardSandbox(
         },
         traceId,
       );
+      // 同一次请求、同一个事务里把沙盒会话收起：带不带强制都一样；事件里的操作者是点废弃的人。
+      // 在役的（含已合入没废弃的）不收——它的会话还在清单里，等人废弃（A-77）。
+      await archiveSessionInTx(ctx, tx, row.sessionId, operatorOf(actor), traceId);
     });
     return { kind: "ok" as const };
   });

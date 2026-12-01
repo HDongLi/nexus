@@ -148,7 +148,7 @@ describe("旧路径一律 404（A-03）", () => {
 });
 
 describe("看不见回 404，逐字相等（A-05）", () => {
-  it("乙访问甲的工程：十三条路由逐条 404，正文（去掉 requestId）和访问不存在的编号逐字相等", async () => {
+  it("乙访问甲的工程：十四条路由逐条 404，正文（去掉 requestId）和访问不存在的编号逐字相等", async () => {
     await seedUser(database.db, { username: "bob-outside", password: "bob-password-1" });
     const bob = await loginAs(api.app, "bob-outside", "bob-password-1");
     const missingProjectId = "00000000-0000-4000-8000-0000000000ff";
@@ -170,6 +170,8 @@ describe("看不见回 404，逐字相等（A-05）", () => {
       [SESSIONS.session(alice.projectId, missingSessionId), { method: "GET" }],
       [SESSIONS.start(alice.projectId, missingSessionId), { method: "POST", body: "{}" }],
       [SESSIONS.stop(alice.projectId, missingSessionId), { method: "POST" }],
+      // 收起（2026-12-01 T-0065）：看不看得见工程的闸照别的会话路由。
+      [SESSIONS.session(alice.projectId, missingSessionId), { method: "DELETE" }],
       [SESSIONS.interrupt(alice.projectId, missingSessionId), { method: "POST" }],
       [
         SESSIONS.messages(alice.projectId, missingSessionId),

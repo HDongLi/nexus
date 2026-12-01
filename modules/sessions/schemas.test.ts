@@ -4,6 +4,7 @@ import {
   createSessionRequest,
   createReceiptRequest,
   sendMessageRequest,
+  sessionSchema,
   TASK_NAME_PATTERN,
   ENTRY_MAX_CODEPOINTS,
 } from "./schemas.ts";
@@ -57,6 +58,63 @@ describe("码点数与截断（A-35）", () => {
     expect(codepoints(cut.text)).toBe(ENTRY_MAX_CODEPOINTS);
     const kept = truncateForEntry("短文本");
     expect(kept).toEqual({ text: "短文本", truncated: false });
+  });
+});
+
+describe("Session 的形状（规格「路由与总则」：十四个键）", () => {
+  const session = {
+    id: "00000000-0000-4000-8000-000000000001",
+    projectId: "00000000-0000-4000-8000-000000000002",
+    kind: "chat",
+    name: "问设计",
+    assistant: "fake",
+    sandboxId: "",
+    status: "stopped",
+    working: false,
+    createdById: null,
+    createdAt: "2026-12-01T00:00:00.000Z",
+    lastActivityAt: "2026-12-01T00:00:00.000Z",
+    lastSeq: 0,
+    lastExit: null,
+    archivedAt: "",
+  };
+
+  it("恰好十四个键：archivedAt 是 2026-12-01 加的第十四个（A-75）", () => {
+    expect(Object.keys(sessionSchema.shape).sort()).toEqual(
+      [
+        "id",
+        "projectId",
+        "kind",
+        "name",
+        "assistant",
+        "sandboxId",
+        "status",
+        "working",
+        "createdById",
+        "createdAt",
+        "lastActivityAt",
+        "lastSeq",
+        "lastExit",
+        "archivedAt",
+      ].sort(),
+    );
+    expect(sessionSchema.safeParse(session).success).toBe(true);
+  });
+
+  it("archivedAt：没收起是空串，收起了是带时区的 ISO 时间；别的字符串、null、不带时区都不行", () => {
+    const parse = (archivedAt: unknown) =>
+      sessionSchema.safeParse({ ...session, archivedAt }).success;
+    expect(parse("")).toBe(true);
+    expect(parse("2026-12-01T08:30:00.000Z")).toBe(true);
+    expect(parse(null)).toBe(false);
+    expect(parse("2026-12-01")).toBe(false);
+    expect(parse("2026-12-01T08:30:00")).toBe(false);
+    expect(parse("刚收起")).toBe(false);
+    // 缺这个键不过（契约测试从生成的文档上再钉一遍键集）。
+    const without = Object.fromEntries(
+      Object.entries(session).filter(([key]) => key !== "archivedAt"),
+    );
+    expect(sessionSchema.safeParse(without).success).toBe(false);
   });
 });
 

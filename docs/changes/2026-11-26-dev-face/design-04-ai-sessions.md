@@ -335,3 +335,41 @@
 - SSE 穿反向代理：响应头带了 `X-Accel-Buffering: no`，但新仓的部署配置还没落；配置落地时实弹对一遍长连接。
 - 真实域名的端到端（任务书 §11 条款 4）：本机先走回环 + 页面代理，发布前补。
 - 合入目标是 `main`：第 6 片若引入开发/预发分支，基线与合入目标跟着改（规格「未确定」已记）。
+
+## 收起会话（2026-12-01，T-0065）
+
+规格 2026-12-01 增补「收起会话」一节（A-75 到 A-78）、勘误 A-57：产品负责人试用后反馈「新建的聊天位、废弃掉的沙盒留下的会话，在清单里没有入口能清掉」，裁定是**只从清单里收起，记录和对话轨迹留着**；真删记录、「查看已收起的会话」、恢复收起不做。行为以规格为准，这里记它落在哪。上面「契约」「表」「事件」三节是 2026-11-29 的快照，不改；这一节是三处的增量。
+
+**契约**。路由表加第十八条 `DELETE /api/v1/projects/{projectId}/sessions/{sessionId}`（user 级；看不看得见工程的闸照别的会话路由，看不见 404 且和不存在逐字相等）。收起，不删记录——方法名照规格的路由表，页面上这个动作叫「删除」。处理次序：会话不在或不属于这个工程 → 404；主会话 → 409 `sessions_main_session`；沙盒会话 → 409 `sessions_sandbox_session`（它跟着沙盒走，A-77）；已经收起的 → 200 回它原样，什么都不做、不发事件；在跑或启动中的 → 先走停止那一条路，和 `stop` 路由是同一段代码（`stop.ts` 的 `stopLoadedSession`），退出原因 `person`；然后同一个事务里写 `archived_at`、发 `sessions.session.archived`，回 200 `{ session }`。
+
+`Session` 加第十四个键 `archivedAt`：收起的时刻，没收起是空串。契约里是「空串或带时区的时间」两种字符串的并列（同发布模块 `deployedAt` 的记法），生成的类型是 `string | ""`。
+
+跟着变的读与写：清单 `GET …/sessions` 只含没收起的；总览的 `runningChats` 只数没收起的（`countChatsInStatuses` 一个实现两个名字，配额的数不受影响——收起的会话都停着）；按编号读、读轨迹、读回执对一个已收起的会话照旧回（带着 `archivedAt`）。`start`、`messages`、`interrupt` 对已收起的会话回 409 `sessions_session_archived`，判断排在各入口别的判断之前（重置、幂等、安检都轮不到），三条路由的声明各多一个 409。`stop` 不在此列：对一个已收起、本来就没在跑的会话照 A-17 回 200、什么都不做（规格没写，实现时定下）。三个新错误码登记在 `codes.ts`（`mainSession`、`sandboxSession`、`sessionArchived`），处理函数里照旧写字面码。
+
+落点：声明 `routes-core.ts` 的 `archiveSessionRoute`（`routes-contract.ts` 汇成十九条：规格表的十八条加 SSE 流），绑定 `bind-archive.ts`，用例 `archive.ts`（`archiveSession`，门面上同名）。
+
+**表**。迁移 `0013_sessions_archived_at`，两件事：
+
+- `sessions` 加一列 `archived_at timestamptz`（可空；声明在最后一列，同 `sandboxes.merged_by_id` 的理由）。只写一次：收起没有「取消」。
+- 聊天位不重名的部分唯一索引 `sessions_project_chat_name_unique` 的条件从 `kind = 'chat'` 改成 `kind = 'chat' and archived_at is null`——收起之后名字可以再用（A-76），照 `sandboxes_project_task_unique` 的 `discarded_at is null`。迁移是「删索引、加列、重建索引」，存量行的 `archived_at` 都是空，约束对它们一字不变。
+
+仓储三处读跟着只认没收起的：`listSessionsOfProject`、`findChatByName`（A-11 的查重只管在役的）、`countChatsInStatuses`；`findSessionById` 不变（按编号读要读得到收起的）。主会话恰一的索引不动：主会话永不收起。另加一个对账用的读 `listUnarchivedOfDiscardedSandboxes`（会话表联沙盒表：沙盒已废弃、会话还没收起）。队列的两条只读查询（`sandboxSnapshot`）读的是 `findSessionById`，形状里没有 `archivedAt`，队列模块一行没改。
+
+**事件**。加第十一个 `sessions.session.archived`：subject 是会话编号，payload 是 `sessionId`、`projectId`、`kind`、`name`、`actorId`，键集合同 `created`。三条路都落在 `archive.ts` 的 `archiveSessionInTx`（写入和发事件同一个事务，A-69）：
+
+- 人收聊天位：`archiveSession` 只为这一件事开事务。
+- 废弃沙盒时连带收起（A-57 勘误、A-77）：`discardSandbox` 的记账事务里调它——同一次请求、同一次落库，带不带强制都一样。`actorId` 是点废弃的人。被强制闸拦下的废弃（闸前、强杀后两种）都不收：收起只跟着成功的废弃走，会话还在清单里，人看一眼再决定。在役的沙盒（含已合入没废弃的）不收。队列以平台自己的身份废弃时没有操作者，事件里就不带 `actorId` 这个键——第 5 片的记法，所以新事件的 `actorId` 自出生起就可省。
+- 启动对账补账（A-78）**不走这里、不发事件**：`reconcile.ts` 的 `reconcileArchivesAtBoot` 把「沙盒已废弃、会话还没收起」的行补上 `archived_at`，排在会话半边之后（在跑的残状态已经先置成 stopped）。
+
+**文件怎么分跟着动**。`lifecycle.ts`、`sandboxes.ts`、`index.ts` 都贴着 400 行，办法是拆：
+
+| 文件 | 放什么 |
+|---|---|
+| `stop.ts`（新） | 停止，从 `lifecycle.ts` 原样搬出，拆成两段：`stopSession`（读会话，停止路由用）和 `stopLoadedSession`（会话已在手上；收起和停止路由共用）。搬家的唯一原因是行数，行为一个字节没变 |
+| `archive.ts`（新） | 收起的用例与事务里的那一段（`archiveSession`、`archiveSessionInTx`） |
+| `bind-archive.ts`（新） | 收起那条路由的绑定（结果翻话），同 `bind-sandboxes.ts` 的理由 |
+| `index.ts` | 沙盒四条与收起一条的绑定共用同一份装配件（`io`）；三条路由的「已收起」翻同一句话。出口不变：`stopSession` 照旧从 `index.ts` 出门，事件名多一个 `SESSION_ARCHIVED` |
+
+**并发，记一笔**。「收起」和「启动、发消息」对同一个会话同时发生时没有加会话级互斥：409 的判断在各入口读行那一步，和本模块「停止对启动」并发的既有口径一样（工程锁只管合入、废弃、建沙盒）。两个请求恰好交错（发消息过了判断、收起写完、发消息才拉起）的后果是一个已收起的会话上有一个在跑的进程，下次启动对账收掉。真要堵是两处小改——拉起前的那句状态更新改成带 `archived_at is null` 的条件更新、收起提交后再看一眼在不在册——留给审查裁决，这里不先做。
+
+**页面那一半**（A-79：选中聊天位头部的「删除」、两步确认、废弃沙盒之后清单不再留它的会话）是 T-0066，本文不记。契约先行：页面拿生成的客户端调 `DELETE`；清单里不出现收起的，`Session` 上的 `archivedAt` 页面多半用不到。

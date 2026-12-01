@@ -4,7 +4,8 @@ import { buildOpenApiDocument } from "./contract.ts";
 
 /**
  * 会话模块的契约测试（规格 A-01、A-02、A-39 的契约验收）：只读生成的接口文档，不起数据库。
- * 十三条路由加 SSE 流的访问级别、路径参数名、请求体里没有工作目录和启动参数、附件回没有路径。
+ * 十八条路由加 SSE 流的访问级别、路径参数名、请求体里没有工作目录和启动参数、附件回没有路径。
+ * 2026-12-01（T-0065）：加第十八条 DELETE …/sessions/{sessionId}（收起），Session 是十四个键。
  */
 
 interface Schema {
@@ -38,6 +39,7 @@ const T = {
   get: () => op("/api/v1/projects/{projectId}/sessions/{sessionId}", "get"),
   start: () => op("/api/v1/projects/{projectId}/sessions/{sessionId}/start", "post"),
   stop: () => op("/api/v1/projects/{projectId}/sessions/{sessionId}/stop", "post"),
+  archive: () => op("/api/v1/projects/{projectId}/sessions/{sessionId}", "delete"),
   interrupt: () => op("/api/v1/projects/{projectId}/sessions/{sessionId}/interrupt", "post"),
   messages: () => op("/api/v1/projects/{projectId}/sessions/{sessionId}/messages", "post"),
   transcript: () => op("/api/v1/projects/{projectId}/sessions/{sessionId}/transcript", "get"),
@@ -59,6 +61,7 @@ const USER_ROUTES = [
   "get",
   "start",
   "stop",
+  "archive",
   "interrupt",
   "messages",
   "transcript",
@@ -93,7 +96,7 @@ const body = (o: Operation): Schema => o.requestBody?.content["application/json"
 const keysOf = (schema: Schema): string[] =>
   Object.keys((schema.properties as Record<string, Schema> | undefined) ?? {}).sort();
 
-describe("十三条路由加 SSE 流的访问级别与参数名（A-01）", () => {
+describe("十八条路由加 SSE 流的访问级别与参数名（A-01）", () => {
   it("user 级的路由都带 cookie 鉴权；交回执是 public，不挂鉴权", () => {
     for (const name of USER_ROUTES) {
       const o = T[name]();
@@ -109,6 +112,7 @@ describe("十三条路由加 SSE 流的访问级别与参数名（A-01）", () =
       "get",
       "start",
       "stop",
+      "archive",
       "interrupt",
       "messages",
       "transcript",
@@ -145,6 +149,7 @@ describe("十三条路由加 SSE 流的访问级别与参数名（A-01）", () =
       T.get(),
       T.start(),
       T.stop(),
+      T.archive(),
       T.interrupt(),
       T.messages(),
       T.transcript(),
@@ -165,6 +170,7 @@ describe("十三条路由加 SSE 流的访问级别与参数名（A-01）", () =
       "getSession",
       "startSession",
       "stopSession",
+      "archiveSession",
       "interruptSession",
       "sendMessage",
       "getTranscript",
@@ -256,7 +262,7 @@ describe("Attachment 的回应没有路径字段（A-39 的契约验收）", () 
 });
 
 describe("Session、Entry、Receipt 的键集（规格「路由与总则」）", () => {
-  it("Session 十三个键；Entry 九个键；Inspection 两个键；Assistant 三个键；ProjectState 五个键", () => {
+  it("Session 十四个键；Entry 九个键；Inspection 两个键；Assistant 三个键；ProjectState 五个键", () => {
     const session = field(
       T.get().responses["200"]?.content?.["application/json"]?.schema ?? {},
       "session",
@@ -276,6 +282,8 @@ describe("Session、Entry、Receipt 的键集（规格「路由与总则」）",
         "lastActivityAt",
         "lastSeq",
         "lastExit",
+        // 第十四个键（2026-12-01 T-0065，规格 A-75）：收起的时刻，没收起是空串。形状与 DELETE 的声明在 sessions-archive-contract。
+        "archivedAt",
       ].sort(),
     );
     const entry = field(

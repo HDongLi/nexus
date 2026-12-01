@@ -173,6 +173,13 @@ describe("平台调用方合入与废弃（规格 Q-24；设计 05 第 7 条）"
       projectId: p.projectId,
       reason: "platform",
     });
+    // 废弃成了，它的会话连带收起（2026-12-01 T-0065，A-57 勘误、A-77）：平台自己废弃的没有操作者，
+    // 收起事件里就不带 actorId 这个键（同上面废弃事件的记法）；恰好一条。
+    const archived = await eventsOf(stage.db, "sessions.session.archived", row.sessionId);
+    expect(archived.map((event) => event.payload)).toEqual([
+      { sessionId: row.sessionId, projectId: p.projectId, kind: "sandbox", name: "task-discard-2" },
+    ]);
+    expect((await rawSession(stage.db, row.sessionId))?.archived_at).not.toBeNull();
   }, 60_000);
 });
 

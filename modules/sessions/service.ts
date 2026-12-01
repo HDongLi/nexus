@@ -8,12 +8,15 @@ import {
   createSession,
   interruptSession,
   startSession,
-  stopSession,
   type CreateSessionResult,
+  type InterruptResult,
   type SessionResult,
   type StartSessionResult,
 } from "./lifecycle.ts";
 import { listAssistants, getSession, listSessions, overview } from "./overview.ts";
+import { archiveSession, type ArchiveSessionResult } from "./archive.ts";
+import { reconcileArchivesAtBoot } from "./reconcile.ts";
+import { stopSession } from "./stop.ts";
 import { readTranscript, sendMessage, type SendMessageResult } from "./messages.ts";
 import {
   createReceipt,
@@ -86,7 +89,17 @@ export interface SessionsService {
     sessionId: string,
     traceId: string | undefined,
   ): Promise<SessionResult>;
-  interruptSession(caller: Caller, projectId: string, sessionId: string): Promise<SessionResult>;
+  /**
+   * 收起一个聊天位（2026-12-01 T-0065，规格 A-75 到 A-77）：从清单里收起，记录和轨迹留着；在跑的先停。
+   * 主会话、沙盒会话不收（409）；已经收起的回原样。只有人走路由调它——队列没有「收起」这件事。
+   */
+  archiveSession(
+    caller: Caller,
+    projectId: string,
+    sessionId: string,
+    traceId: string | undefined,
+  ): Promise<ArchiveSessionResult>;
+  interruptSession(caller: Caller, projectId: string, sessionId: string): Promise<InterruptResult>;
   sendMessage(
     actor: Actor,
     projectId: string,
@@ -156,7 +169,10 @@ export interface SessionsService {
     after: number,
   ): Promise<{ session: SessionRow; entries: EntryRow[] } | undefined>;
   subscribeStream(sessionId: string, listener: (message: StreamMessage) => void): () => void;
-  /** 启动对账（A-65、A-66、A-59）：会话半边、沙盒残枝、合入临时树。组合根在迁移之后、听端口之前调一次。 */
+  /**
+   * 启动对账（A-65、A-66、A-78、A-59）：会话半边、收起补账、沙盒残枝、合入临时树。
+   * 组合根在迁移之后、听端口之前调一次。
+   */
   reconcileAtBoot(): Promise<void>;
   /** 一轮附件自净（A-43）。启动时一遍；之后由定时器叫。 */
   runAttachmentCleanup(): Promise<void>;
@@ -197,6 +213,8 @@ export function createSessionsService(deps: ResolvedDeps, supervisor: Supervisor
       startSession(ctx, supervisor, caller, projectId, sessionId, input, traceId),
     stopSession: (actor, projectId, sessionId, traceId) =>
       stopSession(ctx, supervisor, actor, projectId, sessionId, traceId),
+    archiveSession: (caller, projectId, sessionId, traceId) =>
+      archiveSession(ctx, supervisor, caller, projectId, sessionId, traceId),
     interruptSession: (caller, projectId, sessionId) =>
       interruptSession(ctx, supervisor, caller, projectId, sessionId),
     sendMessage: (actor, projectId, sessionId, input, traceId) =>
@@ -222,9 +240,10 @@ export function createSessionsService(deps: ResolvedDeps, supervisor: Supervisor
       return { session, entries };
     },
     subscribeStream: (sessionId, listener) => supervisor.subscribe(sessionId, listener),
-    // 对账的次序（设计 04「文件怎么分」）：会话半边 → 沙盒残枝（prune、空目录）→ 合入临时树。
+    // 对账的次序（设计 04「文件怎么分」）：会话半边 → 收起补账（A-78，在跑的残状态已先置停）→ 沙盒残枝（prune、空目录）→ 合入临时树。
     async reconcileAtBoot() {
       await supervisor.reconcileAtBoot();
+      await reconcileArchivesAtBoot(deps, ctx);
       await reconcileSandboxes(ctx);
     },
     runAttachmentCleanup: runCleanup,

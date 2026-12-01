@@ -29,6 +29,8 @@ export const RECEIPT_PAGE_MAX = 200;
 
 const uuid = z.string().uuid();
 const datetime = z.iso.datetime();
+/** 没有是空串的时间（规格「路由与总则」的记法，同发布、服务器两个模块）。 */
+const datetimeOrEmpty = z.union([datetime, z.literal("")]);
 
 export const sessionKindSchema = z.enum(["main", "chat", "sandbox"]);
 export const sessionStatusSchema = z.enum(["stopped", "starting", "running"]);
@@ -48,7 +50,7 @@ export const exitReasonSchema = z.enum([
   "exited",
 ]);
 
-/** Session 恰好十三个键（规格「路由与总则」）。 */
+/** Session 恰好十四个键（规格「路由与总则」；archivedAt 是 2026-12-01 加的第十四个键，T-0065）。 */
 export const sessionSchema = z.strictObject({
   id: uuid,
   projectId: uuid,
@@ -72,6 +74,8 @@ export const sessionSchema = z.strictObject({
       reason: exitReasonSchema,
     })
     .nullable(),
+  /** 收起的时刻（规格 A-75）；没收起是空串。 */
+  archivedAt: datetimeOrEmpty,
 });
 
 /** 条目上记的附件元数据：恰好三个键，没有路径（A-42）。 */

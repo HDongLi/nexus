@@ -10,10 +10,11 @@
 | 2026-11-29 | 随第 5 片加盖（T-0033 设计定下，T-0034 落地）：出口加没有账号的调用方（`platformCaller`、`isPlatform`，住在 `actor.ts`）、两条只读查询（`sandboxSnapshot`、`sessionReceipts`，住在 `snapshot.ts`）、`sandboxes` 的表定义和一列 `merged_by_id`（迁移 `0006`）；六个用例的调用方放宽成 `Actor`，七个事件的 `actorId` 放宽成可省、`started` 的 `cause` 加 `queue`；假助手加任务模式；沙盒面的 SQL 拆到 `repo-sandboxes.ts`。全部只增不改，逐条见文末「第 5 片为队列加的几样」。见 [设计 05](../../docs/changes/2026-11-26-dev-face/design-05-queue.md) |
 | 2026-11-30 | 随 T-0042 改两处（第 5 片审查 [D-05、移交项 3](../../docs/changes/2026-11-26-dev-face/review-05-queue.md)）：废弃的次序改成「先判闸、再强杀、杀完再数一遍」，被强制闸拦下的废弃不留副作用（队列那头的后果一并记着）；假助手的 `FAKE_COMMIT` 没东西可提交时退一步交空提交。逐条见「规格没写到、实现时定下的」和文末第 9 条 |
 | 2026-11-30 | 第二波（T-0052）只增一处：`SessionsDeps` 多一个可省的 `onMerged`（合入的记账事务提交之后调用，带工程编号和合并提交；组合根把它接给发布模块的自动发布，回调抛错只记日志）；定时器的形状与真实现挪进基础包 `@nexus/timers`，自带的 `testing/timers.ts` 删了 |
+| 2026-12-01 | 随 T-0065 加一样：会话可以从清单里**收起**（规格 A-75 到 A-78，产品负责人试用反馈「新建的聊天位、沙盒删不掉」）——第十八条路由 `DELETE …/sessions/{sessionId}`、`sessions` 加一列 `archived_at`（迁移 `0013`，聊天位不重名的索引只管没收起的）、第十一个事件 `sessions.session.archived`；废弃沙盒时连带收起它的会话（A-57 勘误），启动对账补账。只收起、不删记录。停止从 `lifecycle.ts` 搬到 `stop.ts`（只因为行数）。定下的几处见「规格没写到、实现时定下的」里收起那一条，落点见 [设计 04「收起会话」](../../docs/changes/2026-11-26-dev-face/design-04-ai-sessions.md) |
 
 ## 职责
 
-管「人跟代理的一问一答」：会话（主会话每工程一个、聊天位按名字一个）的一生——建、启动、停、打断、重置；每个会话一个代理子进程的拉起、监管、收尾；对话轨迹的落库与读；附件的流式上传与到期清扫；代理交回来的完工回执。凭据（32 字节、库只存散列）在这里铸、随进程结束作废；出进两方向的安检检查点在这里调用（检查件本身是构造参数，第 8 片换模型层时换构造参数）。任务沙盒也在这里：按任务名开一棵 `.sandboxes/` 下的工作树和它自己的会话（代理站在树里干活），合入协议把任务分支并回默认分支（临时树备料、CAS 落锤、失败反向拨回），废弃先判强制闸、再强杀、杀完再数一遍才摘树（被拦下的废弃什么都不动），废弃之后名字可以再用。
+管「人跟代理的一问一答」：会话（主会话每工程一个、聊天位按名字一个）的一生——建、启动、停、打断、重置；每个会话一个代理子进程的拉起、监管、收尾；对话轨迹的落库与读；附件的流式上传与到期清扫；代理交回来的完工回执。聊天位可以从清单里**收起**（2026-12-01）：记录和轨迹留着，废弃沙盒时连带收起它的会话，启动时把漏掉的补上。凭据（32 字节、库只存散列）在这里铸、随进程结束作废；出进两方向的安检检查点在这里调用（检查件本身是构造参数，第 8 片换模型层时换构造参数）。任务沙盒也在这里：按任务名开一棵 `.sandboxes/` 下的工作树和它自己的会话（代理站在树里干活），合入协议把任务分支并回默认分支（临时树备料、CAS 落锤、失败反向拨回），废弃先判强制闸、再强杀、杀完再数一遍才摘树（被拦下的废弃什么都不动），废弃之后名字可以再用、它的会话收起。
 
 对工程模块的依赖只有三个只读出口（组合根接线）：`projectRepoPath`（裸仓库在哪）、`canSeeProject`（调用者看不看得见）、`slugOf`（短名）。代理进程是平台的孩子：请求触发、有登记可查、关停钩子逐个收掉；唯一常驻的是附件清扫的一个 `unref` 定时器。git 全走工程模块出口的 `createGitRunner`（异步带超时、不读用户配置、身份显式给）。
 
@@ -31,6 +32,7 @@
   | `listSessions/createSession/getSession` | 会话的清单、建（主会话并发只成一个、聊天位撞名 409）、一条 |
   | `startSession` | 启动：幂等；抽检出、铸凭据、踢进程；重置为真时先收掉旧进程、换上下文标识 |
   | `stopSession/interruptSession` | 停（立即回 200，收尾在后台）、打断本轮（进程留着） |
+  | `archiveSession` | 收起一个聊天位（2026-12-01 T-0065，规格 A-75 到 A-77）：在跑的先走停止那一段，同一个事务里写收起时刻、发事件；已经收起的回原样；主会话、沙盒会话 409 |
   | `sendMessage/readTranscript` | 发消息（先落轨迹再投递；不在跑的自动拉起）、读轨迹三种取法（只读库） |
   | `saveAttachment/cleanupAttachments` | 流式收附件（边读边拒）、清过期的 |
   | `createReceipt/listReceipts` | 交回执（凭据验归属）、读回执（游标 + 可见性） |
@@ -38,7 +40,7 @@
   | `mergeSandbox/discardSandbox` | 合入协议七步（冲突派单、CAS 落锤、反向拨回）、废弃（先判闸、再强杀、杀完再数、幂等；被拦下的什么都不动） |
   | `sandboxSnapshot/sessionReceipts` | 两条只读查询（2026-11-29 第 5 片加盖，规格 Q-51）：一个沙盒和它会话的当前状态（记账行加状态、工作态、最后一条人话、最后一条代理条目的序号、最大回执序号）；一个会话某个序号之后的回执。只读库、不跑 git、不判可见性、不挂路由 |
   | `subscribeStream` | SSE：先补 `after` 之后的，再订阅新的 |
-  | `reconcileAtBoot` | 启动对账：starting/running 一律置 stopped（platform_restart）+ 系统条目 + 删凭据 + 未送达说明；沙盒半边跑 `worktree prune`、删空目录、端掉 `.merge` 残留 |
+  | `reconcileAtBoot` | 启动对账：starting/running 一律置 stopped（platform_restart）+ 系统条目 + 删凭据 + 未送达说明；把「沙盒已废弃、会话还没收起」的补记成收起、不发事件（A-78，2026-12-01）；沙盒半边跑 `worktree prune`、删空目录、端掉 `.merge` 残留 |
   | `shutdown` | 关停钩子：清定时器、逐个请退（10 秒宽限、强杀）、等全部落定 |
 
 - **调用方的两种**（2026-11-29 第 5 片加盖）：人（`Caller`）走路由；平台自己（`PlatformCaller`）没有账号，由队列模块用出口上的 `platformCaller(behalfOf?)` 造出来直接调用例。带符号键的对象类型，只有进程内的代码 import 得到那个符号才造得出来——请求体是 JSON，符号进不来；本模块的路由处理函数没有任何一条会造它（规格 Q-51 编排者加的安全约束，旧系统「回环地址当管理员」的口子 B-013 不让它换个样子回来）。`createSandbox`、`sendMessage`、`stopSession`、`mergeSandbox`、`discardSandbox`、`listSandboxes` 六个用例的第一个参数都是 `Actor`（人或平台）：平台时不判可见性（规格裁决 5），记法见文末第 3 条。`behalfOf` 是「替谁做的」。
@@ -54,6 +56,7 @@
   | `GET /api/v1/projects/{projectId}/sessions/{sessionId}` | user | 一条 |
   | `POST /api/v1/projects/{projectId}/sessions/{sessionId}/start` | user | 启动/重置 |
   | `POST /api/v1/projects/{projectId}/sessions/{sessionId}/stop` | user | 停 |
+  | `DELETE /api/v1/projects/{projectId}/sessions/{sessionId}` | user | 收起（2026-12-01，规格 A-75 到 A-77）：只从清单里收起，记录和轨迹留着；主会话、沙盒会话 409 |
   | `POST /api/v1/projects/{projectId}/sessions/{sessionId}/interrupt` | user | 打断 |
   | `POST /api/v1/projects/{projectId}/sessions/{sessionId}/messages` | user | 发消息 |
   | `GET /api/v1/projects/{projectId}/sessions/{sessionId}/transcript` | user | 读轨迹 |
@@ -70,15 +73,18 @@
 
 | 文件 | 放什么 |
 |---|---|
-| `index.ts` | 唯一出口：装配、路由绑定、错误码翻译、导出 |
-| `routes-core.ts`、`routes-sandbox.ts`、`routes-receipts.ts`、`routes-contract.ts` | 路由声明，纯数据 |
+| `index.ts` | 唯一出口：装配、路由绑定、错误码翻译、导出；沙盒四条与收起一条的绑定住在各自的文件里，装配共用同一份 |
+| `routes-core.ts`、`routes-sandbox.ts`、`routes-receipts.ts`、`routes-contract.ts` | 路由声明，纯数据（十九条：规格表的十八条加 SSE 流） |
 | `bind-sandboxes.ts` | 沙盒四条路由的绑定（结果翻话；拆出来是铁律 8 的行数上限） |
+| `bind-archive.ts` | 收起那条路由的绑定（2026-12-01 T-0065；拆出来同上） |
+| `archive.ts` | 收起（规格 A-75 到 A-77，2026-12-01 T-0065）：第十八条路由的用例，和事务里「写收起时刻、发事件」那一段（废弃沙盒的记账事务也调它） |
+| `stop.ts` | 停止（A-17）：读会话与「会话已在手上」两段，收起与停止路由共用后一段。2026-12-01 从 `lifecycle.ts` 原样搬出，只因为行数上限，行为没变 |
 | `actor.ts` | 调用方的两种（2026-11-29 第 5 片加盖）：没有账号的调用方（符号键、`behalfOf`）、`isPlatform`、可见性判定（平台不判）、事件与拉起链上的操作者怎么记、停会话的三种请法。不住在 shared.ts 只因为那边贴着行数上限 |
 | `service.ts` | 全部用例的门面 + 清扫定时器 + 关停 + 工程级互斥锁的装配 |
-| `lifecycle.ts` | 会话的一生：建、启动、停、打断、重置；自动拉起与冲突派单走同一条路 |
+| `lifecycle.ts` | 会话的一生：建、启动、打断、重置；自动拉起与冲突派单走同一条路（停止 2026-12-01 起在 `stop.ts`） |
 | `supervisor.ts` | 进程监管器：登记、NDJSON 事件翻条目、就绪前队列、收尾序列 |
 | `agent-store.ts` | 条目落库（人的、代理的、系统的）与投递 |
-| `reconcile.ts` | 启动对账的会话半边（A-65、A-66）；沙盒半边在 `sandboxes.ts` |
+| `reconcile.ts` | 启动对账的会话半边（A-65、A-66）与收起补账（A-78，2026-12-01）；沙盒半边在 `sandboxes.ts` |
 | `messages.ts` | 发消息（安检、落轨迹、投递）与读轨迹 |
 | `attachments.ts` | 流式 multipart、过期清扫 |
 | `receipts.ts` | 回执入口、凭据校验、带游标的读 |
@@ -101,13 +107,14 @@
 
 都走事件日志，`source` 是 `sessions`，subject 是会话编号（沙盒四件的 subject 是沙盒编号），请求里发的带 `traceId`（等于该请求的请求号；对账与关停发的不带）。要写库的事件和写入在同一个事务里。发出去之前先过 `events.ts` 里的形状，多一个键当场抛——A-68（事件不带正文、路径、凭据）靠这道闸保住。
 
-**七个事件的 `actorId` 自 2026-11-29（第 5 片加盖）起可省**：队列模块以平台自己的身份调本模块的用例，平台自己做的事没有操作者，事件里就不带这个键（缺键，不是空串——空串过不了 uuid）；平台替人做的带上那个人。人触发的路径永远带，已有事件的键集合一个字节不变。`stopped`、`message.redacted` 两件本来就可省；`receipt.recorded` 没有这个键。`started` 的 `cause` 多一个 `queue`（队列带起的）。第 8 片第一个订阅事件的模块要认缺键。
+**七个事件的 `actorId` 自 2026-11-29（第 5 片加盖）起可省**：队列模块以平台自己的身份调本模块的用例，平台自己做的事没有操作者，事件里就不带这个键（缺键，不是空串——空串过不了 uuid）；平台替人做的带上那个人。人触发的路径永远带，已有事件的键集合一个字节不变。`stopped`、`message.redacted` 两件本来就可省；`receipt.recorded` 没有这个键。`session.archived`（2026-12-01 加的第十一个）的 `actorId` 自出生起就可省：队列以平台自己的身份废弃沙盒时连带收起，没有操作者。`started` 的 `cause` 多一个 `queue`（队列带起的）。第 8 片第一个订阅事件的模块要认缺键。
 
 | 事件 | 什么时候发 | payload |
 |---|---|---|
 | `sessions.session.created` | 会话建成（沙盒会话与沙盒行同一个事务） | `sessionId`、`projectId`、`kind`、`name`、`actorId`（平台自己建的不带） |
 | `sessions.session.started` | 代理报就绪、状态翻 running | `sessionId`、`projectId`、`kind`、`actorId`（平台自己带起的不带）、`cause`（person、message、sandbox_conflict、queue） |
 | `sessions.session.stopped` | 进程收尾（人停、平台关停、重启对账、启动超时、自己退出） | `sessionId`、`projectId`、`reason`、`exitCode`、`actorId`（人带起的才带：人停、平台替人停、人合入收回、人废弃） |
+| `sessions.session.archived` | 收起会话（2026-12-01 T-0065，规格 A-75）：人收的（与写入同事务）；废弃沙盒时连带收的（在废弃的记账事务里，`actorId` 是点废弃的人）。启动补账（A-78）的不发 | `sessionId`、`projectId`、`kind`、`name`、`actorId`（平台自己废弃的不带） |
 | `sessions.message.sent` | 用户消息落轨迹（与写入同事务） | `sessionId`、`seq`、`actorId`（发送人；平台自己发的不带）、`attachmentCount`、`redacted` |
 | `sessions.message.redacted` | 进方向脱敏（与写入同事务） | `sessionId`、`projectId`、`direction`、`hits`、`actorId` |
 | `sessions.sandbox.created` | 沙盒建成（与沙盒行、沙盒会话同一事务） | `sandboxId`、`projectId`、`task`、`branch`、`baseCommit`、`actorId`（平台自己建的不带） |
@@ -122,14 +129,14 @@
 
 | 表 | 存什么 |
 |---|---|
-| `sessions` | 会话行：状态、工作态、助手、上下文标识、退出三列。部分唯一索引保「主会话每工程一个」「聊天位名字每工程一个」 |
+| `sessions` | 会话行：状态、工作态、助手、上下文标识、退出三列、收起时刻 `archived_at`（2026-12-01 迁移 `0013`，只写一次）。部分唯一索引保「主会话每工程一个」「聊天位名字每工程一个」——后者的条件是 `kind = 'chat' and archived_at is null`：收起之后名字可以再用（A-76） |
 | `session_entries` | 轨迹。联合主键 `(session_id, seq)`，序号在会话内从 1 连续；`delivered` 记用户消息投出去没有（对账找「没送达的」全靠它） |
 | `session_credentials` | 会话凭据的 SHA-256，散列上唯一。随进程结束（含重启对账）删行 |
 | `session_attachments` | 附件的编号、基本名、大小、kind、存盘扩展名；过期清扫按 `created_at` |
 | `receipts` | 完工回执。`seq` 是 bigserial 全平台连续递增，就是读接口的游标 |
 | `sandboxes` | 任务沙盒：任务名、分支、基线与合并提交、合入的人（`merged_by_id`，2026-11-29 迁移 `0006`：人合的是本人，平台合的是空）、三个时间戳（合入/废弃/撞冲突）。部分唯一索引 `(project_id, task) WHERE discarded_at IS NULL`：在役不重名、废弃后名字可再用。`ahead`、`behind`、`dirty`、`state` 不存库（A-48 现算） |
 
-迁移：`apps/api/drizzle/0004_sessions.sql`、`0005_sandboxes.sql`、`0006_sandboxes_merged_by.sql`（drizzle-kit 生成，`--name` 按卡命名，`migrate:check` 过）。`sandboxes` 的表定义从出口导出（ADR 0006 决定 1：队列的外键引用它，不伸进 `schema.ts`）。
+迁移：`apps/api/drizzle/0004_sessions.sql`、`0005_sandboxes.sql`、`0006_sandboxes_merged_by.sql`、`0013_sessions_archived_at.sql`（drizzle-kit 生成，`--name` 按卡命名，`migrate:check` 过）。`sandboxes` 的表定义从出口导出（ADR 0006 决定 1：队列的外键引用它，不伸进 `schema.ts`）。
 
 ## 进程的一生（怎么监管）
 
@@ -138,7 +145,7 @@
 - **退出**：stdout/stderr 的 close/exit 就是发现（没有轮询探活）。收尾序列：系统条目（超时、中断的轮）→ 置 stopped 记退出三列 → 删凭据 → 发 stopped 事件 → 收工作目录 → 出册。顺序钉死：工作目录的收回排在出册与「落定」之前，紧跟着的重启要先抽新检出（2026-11-29 实弹：停止后的立即重启撞上这把删，tar 在被删的目录里解包，spawn ENOENT）。
 - **停**：路由立即回 200，宽限强杀序列在后台走完（10 秒商量不动就 `taskkill /T /F` 强杀整棵树）。
 - **关停**：应用的进程生命周期钩子调 `service.shutdown()`：逐个请退、等全部落定（封顶宽限×2+1 秒，坏桩不吊死关停）。
-- **启动对账**：库里 starting/running 一律置 stopped/`platform_restart`、系统条目、删光凭据、`delivered=false` 的各补一条「未送达」（不自动重投）；对话一条不少。再发消息自动续上（A-23 同一条路）。
+- **启动对账**：库里 starting/running 一律置 stopped/`platform_restart`、系统条目、删光凭据、`delivered=false` 的各补一条「未送达」（不自动重投）；对话一条不少。再发消息自动续上（A-23 同一条路）。之后把「沙盒已废弃、会话还没收起」的补记成收起，不发事件（A-78，2026-12-01）。
 
 ## 安检（A-30…A-32、A-60）
 
@@ -188,6 +195,12 @@
 - **合入的收回段收不干净不算失败**：请求 200 已落，工作树摘不掉、分支删不掉只进日志；脏树是唯一正常的不摘不删分支。
 - **沙盒会话的启动闸**（A-54）：已合入或废弃的，`start` 回 409 `sessions_sandbox_closed`（重置也救不回来）；发消息自动拉起同样拉不起，消息按「没送达」记轨迹。
 - **沙盒会话可以像普通会话一样发消息**（A-23 同一条路）：cwd 是任务工作树——代理干活就在树里，提交由它自己 `git`（不推送）。
+- **收起（2026-12-01 T-0065，规格 A-75 到 A-78）实现时定下的几处**：
+  - 「已收起」的判断在各入口读行那一步、排在别的判断之前：启动的重置与幂等、发消息的安检与附件、打断的进程都不去问。按编号读、读轨迹、读回执、SSE 流不设闸，照旧回。`stop` 也不设闸——已收起、本来就没在跑的照 A-17 回 200、什么都不做（规格只点了启动、发消息、打断三条回 409）。
+  - 总览的在跑聊天位数与聊天位配额是同一个读（`countChatsInStatuses`），都只数没收起的；收起的会话都停着，配额的数不受影响。
+  - 收起只跟着**成功的**废弃走：被强制闸拦下的废弃（闸前、强杀后两种）不连带收起，会话还在清单里，人看一眼再决定。已合入没废弃的沙盒会话也不收（A-77 的「在役」含这一种）。
+  - 收起那条路由和启动、发消息对同一个会话的并发没有加会话级互斥（本模块「停止对启动」并发的既有口径，工程锁只管合入、废弃、建沙盒）。两个请求恰好交错时，后果是一个已收起的会话上有个在跑的进程，下次启动对账收掉；要堵的两处小改记在设计 04「收起会话」一节，等审查裁决，没有先做。
+  - 收起不另收检出、不广播 SSE 状态：在跑的走停止那一条路，说会话的检出由收尾序列收回；本来就没在跑的没有检出。平台日志记一行（事件是给别的模块看的，日志只给人排障）。
 - **沙盒面的 SQL 住在 `repo-sandboxes.ts`**（2026-11-29 第 5 片加盖改）：T-0029 时架构闸只认 repo.ts/schema.ts 的字面，沙盒面并回了 `repo.ts`；加盖要加队列的三条只读读，`repo.ts` 394 行放不下，按设计 05「编排者裁决」第 6 条把闸的字面放宽到 `repo-*.ts`，沙盒面原样挪出去。`packages/config/dependency-cruiser.mjs` 里点到仓储的三条规则（SQL 只在仓储和表定义、表定义不依赖本模块内部、`routes.ts` 不直接碰仓储）共用一个式子 `repo|repo-<面>`，新文件名不会在哪一条的姊妹规则里开出洞；写成并列而不是分组，是因为检查器自带的正则安全检查不接受「量词套量词」。接口上仍是一个 `SessionsRepo`（`repo.ts` 的接口继承 `SandboxRepo`），测试里从真仓储展开的假仓储不用改。
 - **平台调用方的记法落在哪**（2026-11-29 第 5 片加盖；规则本身在 `actor.ts` 的文档里，这里是实现时拿的主意）：
   - 建沙盒以平台调用方建时，`createdById` 一律是空（带不带 `behalfOf` 都是，规格 Q-19）；事件与拉起链上的操作者才是 `behalfOf`。两者不是同一个，所以 `insertSessionInTx` 多一个可选的操作者参数，缺省是创建人——人调的路径不变。
@@ -219,6 +232,13 @@ T-0029 沙盒预算实测（2026-11-29，同一台开发机单独跑 `sessions-s
 
 T-0042 改了废弃的次序之后（2026-11-30，同一台开发机单独跑 `sessions-sandbox-discard.integration.test.ts`，跑前负载探针 max=14、空闲 6.9 GB）：**废弃** 8 次 247–287 毫秒，**p95 287** / 中位 256——比上面 T-0029 的 189–206 多 50 到 80 毫秒，就是闸干净的那一路在强杀前多出的两回 git（`rev-list`、`status`）；预算 ≤ 2 秒，余量仍在 6 倍以上。同一轮建沙盒 244–258 毫秒、合入 514–564 毫秒，和上次同量级。
 
+T-0065 收起（2026-12-01，同一台开发机，集成测试按 `--no-file-parallelism` 分四批跑，机器平静的一轮四批加起来约 5 分 15 秒）：
+
+- 会话集成 **17 个文件 88 条**全绿：`sessions-archive.integration.test.ts` 是新加的 8 条（A-75 四条、A-76 三条、A-77 一条）；废弃两个文件里加了一条（不带强制的连带收起），并给五个已有的用例加了断言（带强制废弃之后是收起的；被闸拦下的三种情形都不收）；重启加一条（A-78）；守卫的 404 清单多一条路由。
+- 动到夹具的另五个文件各绿：`testing/` 下平台调用方两文件 9 条（平台废弃时收起事件不带 `actorId`），队列的 dispose 6、dispatch 9、waiting 8（队列模块一行没改：它读的是快照的子形状，里面没有 `archivedAt`）。
+- 单元：本模块 8 个文件 **82 条**（加 3 条：事件名与收起事件的形状、`Session` 十四个键与 `archivedAt` 的取值）；`apps/api` 单元 14 个文件 138 条（加 `sessions-archive-contract.test.ts` 3 条：DELETE 的声明、`archivedAt` 的形状、带会话的回应同形）。
+- 顺带打出的 PERF 行（`sessions-sandbox-discard.integration.test.ts` 自带的那一条）：机器平静的那一轮**废弃 8 次 244–272 毫秒**、建沙盒 235–271、合入 490–554，和上面 T-0042 的 247–287 同量级——连带收起只是废弃记账事务里的一句 UPDATE 加一个事件，没有多出子进程。同一台机器负载高的那一轮打出过废弃 502–1203、合入 892–1418，看量级是机器不平静，不进这里的口径（量数字归 `pnpm gate:perf`）。
+
 ## 不做什么
 
 - 不做合入审批与历史改写：看得见工程的人就能合入（规格裁决 3），机械上冲突整体撤回、默认分支不动，事件记操作人。
@@ -227,7 +247,7 @@ T-0042 改了废弃的次序之后（2026-11-30，同一台开发机单独跑 `s
 - 不做回执的收件箱页面、已读位置、分流（第 8 片）；这里只做数据面：入库加带游标的读。
 - 不做检查件的模型层（第 8 片换构造参数）；本片只带规则层。
 - 不做真助手的适配器：通用 NDJSON 适配器 + 仓里的假助手；真的一种一个文件进来，各配录好的输出样本一致性测试。
-- 不做会话的删除、导出、搜索；轨迹不设总量上限（条目本身有 32000 码点的截断）。
+- 不做会话记录的删除、导出、搜索（2026-12-01 起可以从清单里**收起**，记录和轨迹留着；真删记录、「查看已收起的会话」、恢复收起都不做）；轨迹不设总量上限（条目本身有 32000 码点的截断）。
 - 不给代理进程设全局并发上限（规格「未确定」明说没有）：并发只受两条配额管（聊天位 3、沙盒 2，都可在配置换）。
 - 不读助手的私有文件来续上下文：续接只传上下文标识（A-19、A-20）。
 - 不自己读环境变量、不自己起线程；定时器全部登记在监管器里、关停时逐个清掉。
@@ -261,3 +281,5 @@ T-0042 改了废弃的次序之后（2026-11-30，同一台开发机单独跑 `s
 9. **假助手的任务模式**（`testing/fake-assistant.ts`）：`FAKE_TASK_MODE=1` 时，消息里带暗号才照办、不带照旧回声——`FAKE_COMMIT` 在工作目录里写一个文件并提交一次（身份显式给、不签名；2026-11-30 T-0042：git 没东西可提交时退一步交一个空提交，仍交 `done`——同一个工程里第二条提交任务从此能完成并合入，分支只比默认分支多一个空提交）；`FAKE_BLOCKED` 交 `blocked` 回执（再带 `FAKE_ASK` 加一个 ask）；`FAKE_FAILED` 交 `failed` 回执；都不是 blocked 也不是 failed 就交 `done`。回执照平台的说明交：POST 到它环境里 `NEXUS_API_BASE` 的 `/api/v1/receipts`，带 `NEXUS_SESSION_CREDENTIAL`，在一轮结束（`turn_end`）之后。缺省关着，第 4 片的测试行为逐字不变。几个暗号的组合与优先级见上面「规格没写到、实现时定下的」。集成测试里代理真交回执靠一座回环桥（`apps/api/src/testing/queue.ts`：`node:http` 起在回环的系统分配端口上，转给 `app.request()`）。
 
 行数的处置（设计 05「遗留」第 2 条）：`index.ts` 加了八行到 386，没超，没有拆 `bind-core.ts`；`repo.ts` 拆出沙盒面（见「文件」表）；`shared.ts` 398、`supervisor.ts` 400、`lifecycle.ts` 399、`merge.ts` 399 都贴着 400 的上限，下一张动它们的卡要先想拆哪里。
+
+T-0065（2026-12-01）就是那下一张：`lifecycle.ts` 把停止搬出去成 `stop.ts`（388），`sandboxes.ts` 391，`index.ts` 393（沙盒四条与收起一条的绑定共用一份装配件，收起那条在 `bind-archive.ts`）。`shared.ts` 399、`supervisor.ts` 399、`merge.ts` 400 没动，还是贴着线；`apps/api` 里 `sessions-reboot.integration.test.ts` 正好 400，契约测试的增量拆到了 `sessions-archive-contract.test.ts`。再往后的卡动这几张，要先想拆哪里。
