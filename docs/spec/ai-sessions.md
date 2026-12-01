@@ -120,12 +120,12 @@
 
 | 编号 | 要求 | 来源 | 验收 |
 |---|---|---|---|
-| A-01 十七条路由 | 会话模块应交出上面十七条路由，访问级别如表。 | 编排者的约定；旧 R008 到 R015、R021、R023、R024、R112 到 R117 | 契约测试——接口文档里十七条操作的 `x-auth` 与表一致；`/api/v1/projects` 下每条路径的参数名都是编号（`projectId`、`sessionId`、`sandboxId`） |
+| A-01 十八条路由 | 会话模块应交出上面十八条路由，访问级别如表（2026-12-01 勘误：加了「收起会话」那条，原十七条；A-04 到 A-06、A-67、A-68 的计数同批改）。 | 编排者的约定；旧 R008 到 R015、R021、R023、R024、R112 到 R117 | 契约测试——接口文档里十八条操作的 `x-auth` 与表一致；`/api/v1/projects` 下每条路径的参数名都是编号（`projectId`、`sessionId`、`sandboxId`） |
 | A-02 形状不合 | 当请求体或路径参数与上表不符时，系统应回 400 `invalid_request`，不写库、不起进程、不发事件。请求体里出现表里没有的键同样算不合，尤其是 `cwd`、`args`、`env` 这类指定工作目录和启动参数的键：能选的只有助手编号。 | [0002](../adr/0002-模块解剖与契约管线.md) 决定 5。旧接口让调用方指定工作目录和启动参数，建沙盒也让带启动参数（ai_routes.py:29-34、209-213；sandbox_routes.py:65-69、86）：看得见工程的人都能让助手在服务器上的任意目录、带任意旗标启动 | 集成测试——缺 `text`、`kind` 不在三种之内、`reset` 不是布尔、带 `cwd`、带 `args`、带 `env`、`sessionId` 不是 UUID 各回 400；会话数、条目数、进程启动器的调用数、事件数不变。契约测试——建会话和启动两条路由的请求体里没有工作目录和启动参数的字段 |
 | A-03 旧路径不保留 | 当请求打到旧路径时，系统应回 404 `not_found`：`/api/ai/assistants/list`、`/api/ai/summary`、`/api/ai/{name}/status`、`/api/ai/{name}/start`、`/api/ai/{name}/stop`、`/api/ai/{name}/message`、`/api/ai/{name}/keys`、`/api/ai/{name}/task-alias`、`/api/ai/{name}/sessions/import`、`/api/ai/{name}/stream`、`/api/projects/{name}/ai/image`、`/api/projects/{name}/ai/attach`、`/api/projects/{name}/ai/ptystream`、`/api/projects/{name}/ai/transcript`、`/api/projects/{name}/ai/sessions`、`/api/projects/{name}/ai/sandbox`、`/api/projects/{name}/ai/chat`、`/api/projects/{name}/sandboxes`、`/api/projects/{name}/sandboxes/{task}/merge`、`/api/projects/{name}/sandboxes/{task}/discard`、`/api/projects/{name}/sandboxes/prune`、`/api/ai/report`、`/api/ai/reports`、`/api/tick`。 | 编排者的约定 | 集成测试——二十四个旧路径，读和写各回 404 |
-| A-04 错误码 | 这一片回失败时，系统应只用上表十三个码，加已有的 `invalid_request`、`not_found`、`internal_error`、`auth_required`。 | 编排者的约定 | 集成测试——十三个码每个至少被一条断言打到 |
-| A-05 看不见回 404 | 当调用者看不见某个工程时，按工程访问的十三条路由应一律回 404 `not_found`，与编号不存在时回得一样。看不看得见只问工程模块的公开接口（G-32），这一片自己不判。 | P-11、G-32。旧系统回 403，文案说出工程名（deps.py:27-37）；两张路由组只挂「看不看得见」这一道闸（ai_routes.py:23；sandbox_routes.py:19-20） | 集成测试——乙访问甲的工程：十三条路由逐条 404；响应体去掉 `requestId` 后与访问不存在的编号逐字相等 |
-| A-06 不出服务器路径 | 十七条路由成功和失败的响应里都不应出现服务器上的路径：正文不含 `PROJECTS_ROOT`、`DATA_DIR` 的值；`message` 不带底层报错原文（git 的标准错误、助手的命令行）。底层原因连同请求号写日志。 | B-010。旧系统三处外露：上传把服务器上的绝对路径回给页面（ai.py:60、927），启动把整条命令行回给页面（ai.py:247-248），git 失败把标准错误的末尾回给页面（sandbox.py:150、264、298） | 集成测试——每个场景的响应正文都不含两个配置项的值；失败场景的日志里有同一请求号的报错行 |
+| A-04 错误码 | 这一片回失败时，系统应只用上表十六个码，加已有的 `invalid_request`、`not_found`、`internal_error`、`auth_required`。 | 编排者的约定 | 集成测试——十六个码每个至少被一条断言打到 |
+| A-05 看不见回 404 | 当调用者看不见某个工程时，按工程访问的十四条路由应一律回 404 `not_found`，与编号不存在时回得一样。看不看得见只问工程模块的公开接口（G-32），这一片自己不判。 | P-11、G-32。旧系统回 403，文案说出工程名（deps.py:27-37）；两张路由组只挂「看不看得见」这一道闸（ai_routes.py:23；sandbox_routes.py:19-20） | 集成测试——乙访问甲的工程：十四条路由逐条 404；响应体去掉 `requestId` 后与访问不存在的编号逐字相等 |
+| A-06 不出服务器路径 | 十八条路由成功和失败的响应里都不应出现服务器上的路径：正文不含 `PROJECTS_ROOT`、`DATA_DIR` 的值；`message` 不带底层报错原文（git 的标准错误、助手的命令行）。底层原因连同请求号写日志。 | B-010。旧系统三处外露：上传把服务器上的绝对路径回给页面（ai.py:60、927），启动把整条命令行回给页面（ai.py:247-248），git 失败把标准错误的末尾回给页面（sandbox.py:150、264、298） | 集成测试——每个场景的响应正文都不含两个配置项的值；失败场景的日志里有同一请求号的报错行 |
 
 ### 助手与总览
 
@@ -254,8 +254,8 @@
 
 | 编号 | 要求 | 来源 | 验收 |
 |---|---|---|---|
-| A-67 事件信封 | 系统应在上表的时机发上表十个事件：`source` 是 `sessions`，`subject` 如表，`traceId` 是该请求的请求号。对账发的没有请求号，可以不带。 | 编排者的约定；[0002](../adr/0002-模块解剖与契约管线.md) 决定 6；B-011 | 集成测试——逐场景断言事件的类型、`source`、`subject`，payload 的键集合与表一致，`traceId` 等于响应头 `x-request-id`。单元测试——十个事件名都过 `eventName` |
-| A-68 事件不带正文 | 十个事件的 `subject` 和 `payload` 不应出现消息、轨迹、回执的正文，不应出现服务器路径，不应出现凭据。 | security_scan.py:175-176（审计只记元数据，绝不落命中原文）；B-010 | 集成测试——每个事件序列化后不含发出去的任何一段正文、不含 `PROJECTS_ROOT` 和 `DATA_DIR` 的值、不含会话凭据 |
+| A-67 事件信封 | 系统应在上表的时机发上表十一个事件：`source` 是 `sessions`，`subject` 如表，`traceId` 是该请求的请求号。对账发的没有请求号，可以不带。 | 编排者的约定；[0002](../adr/0002-模块解剖与契约管线.md) 决定 6；B-011 | 集成测试——逐场景断言事件的类型、`source`、`subject`，payload 的键集合与表一致，`traceId` 等于响应头 `x-request-id`。单元测试——十一个事件名都过 `eventName` |
+| A-68 事件不带正文 | 十一个事件的 `subject` 和 `payload` 不应出现消息、轨迹、回执的正文，不应出现服务器路径，不应出现凭据。 | security_scan.py:175-176（审计只记元数据，绝不落命中原文）；B-010 | 集成测试——每个事件序列化后不含发出去的任何一段正文、不含 `PROJECTS_ROOT` 和 `DATA_DIR` 的值、不含会话凭据 |
 | A-69 同事务 | 当一次请求既要写库又要发事件时，系统应把两者放进同一个事务。 | [0002](../adr/0002-模块解剖与契约管线.md) 决定 6；B-011 | 集成测试——让仓储在写入后抛错：建会话、建沙盒、废弃各回滚一次，事件表没有新行；发消息、合入、回执并入 A-28、A-55、A-62 |
 
 ### 页面与端到端
