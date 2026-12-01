@@ -1378,5 +1378,57 @@
       "docs/changes/2026-11-26-dev-face/design-06b-deploy.md",
       "docs/adr/0007-新建工程的耗时与预算例外.md"
     ]
+  },
+  {
+    "id": "T-0065",
+    "title": "会话：收起会话（规格 ai-sessions「收起会话」A-75 到 A-78；2026-12-01 产品负责人试用反馈「新建的会话、沙盒删不掉」）——第十八条路由 DELETE /sessions/{sessionId}，只收起、记录和轨迹留着；Session 加 archivedAt（迁移 0013：加列，聊天位不重名的唯一索引改成只管没收起的）；清单与总览只列没收起的；已收起的不能启动、发消息、打断；废弃沙盒时同一次请求里收起它的会话；启动对账补账；三个新错误码；事件 sessions.session.archived。页面那一半是 T-0066",
+    "domain": "sessions",
+    "depends_on": ["T-0042"],
+    "scope": [
+      "modules/sessions/**",
+      "modules/queue/**",
+      "apps/api/drizzle/**",
+      "apps/api/src/sessions-*.test.ts",
+      "apps/api/src/queue-*.test.ts",
+      "apps/api/src/testing/*.ts",
+      "apps/api/src/compose.ts",
+      "packages/api-client/**",
+      "packages/contracts/**",
+      "docs/changes/2026-11-26-dev-face/design-04-ai-sessions.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "DELETE /api/v1/projects/{projectId}/sessions/{sessionId}：聊天位收起（在跑的先停），回 200 带 archivedAt，发一条事件；再收一次 200、不发事件；主会话 409 sessions_main_session；沙盒会话 409 sessions_sandbox_session",
+      "会话清单、总览只含没收起的；按编号读、读轨迹对已收起的照旧回；对已收起的启动、发消息、打断回 409 sessions_session_archived；收起之后名字可以再用",
+      "废弃沙盒（带不带强制都一样）时连带收起它的会话；启动对账把「沙盒已废弃、会话还没收起」的补记成收起，不发事件",
+      "迁移 0013 自检过（空库可重放、重放幂等）；契约重生成，Session 是十四个键；队列模块跟着新形状、行为不变",
+      "集成用例按规格各条的验收栏钉住；发布模块之外调用会话模块出口的模块（队列）的测试不红；pnpm gate:l0 绿"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/spec/ai-sessions.md",
+      "docs/changes/2026-11-26-dev-face/design-04-ai-sessions.md"
+    ]
+  },
+  {
+    "id": "T-0066",
+    "title": "会话页：选中的聊天位可以删除（收起，两步确认；规格 A-79）；废弃沙盒之后左侧清单里不再留它的会话；沙盒卡的「废弃」平时改成和「合入」同一种按钮；两步确认的窗口 3 秒改成 8 秒（ui-kit ConfirmButton 的缺省值；规格 A-72、Q-58、RL-67 的勘误），钉着 3 秒的端到端跟着改。2026-12-01 产品负责人试用反馈",
+    "domain": "web",
+    "depends_on": ["T-0036", "T-0065"],
+    "scope": ["apps/web/**", "packages/ui-kit/**", "docs/changes/2026-11-26-dev-face/tasks.json"],
+    "acceptance": [
+      "会话页：选中的聊天位头部有「删除」，两下确认，确认态说明「从清单里删掉；对话记录平台还留着」；删掉后清单里没有它、选中回到主会话；主会话和沙盒会话没有这个按钮",
+      "废弃沙盒成功之后，左侧清单里不再有它的会话",
+      "沙盒卡的「废弃」平时和「合入」是同一种按钮，确认态是危险色",
+      "两步确认的缺省窗口是 8 秒；端到端里等复原的断言、写着 3 秒的句子都改对；真浏览器走查：建聊天位、点「删除」，第一下之后过 8 秒再点不算确认，重新两下之后清单里没有它",
+      "pnpm --filter @nexus/web test、typecheck 绿；pnpm gate:l0 绿；没有浏览器原生弹窗"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/spec/ai-sessions.md",
+      "docs/spec/queue.md",
+      "docs/spec/release.md",
+      "docs/changes/2026-11-26-dev-face/design-04-ai-sessions.md"
+    ]
   }
 ]
