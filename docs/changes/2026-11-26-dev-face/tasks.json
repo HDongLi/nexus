@@ -1437,7 +1437,7 @@
   },
   {
     "id": "T-0067",
-    "title": "实现：助手存库与管理（后端）——assistants 表与迁移、六条路由（三键清单不变；管理员的清单带配置、新建、改、删、试一下）、规则（编号、名字、命令的每个参数是单行且没有控制字符、环境变量的名字与值、固定值里出现凭据样式的值回 400）、启动配置 ASSISTANTS 退成种子（表空才灌，坏的跳过、不挡启动；config.ts 放宽成合法的 JSON 数组）、AssistantConfig 十三键、环境变量按名字透传、默认助手、两个错误码、三个事件、试一下（通用线协议这条路）。排在产品负责人试用之后；设计 04b 的待裁点 1、8、9、10、11 裁完再开工",
+    "title": "实现：助手存库与管理（后端）——assistants 表与迁移、六条路由（三键清单不变；管理员的清单带配置、新建、改、删、试一下）、规则（编号、名字、命令的每个参数是单行且没有控制字符、环境变量的名字与值、固定值里出现凭据样式的值回 400）、启动配置 ASSISTANTS 退成种子（表空才灌，坏的跳过、不挡启动；config.ts 放宽成合法的 JSON 数组）、AssistantConfig 十三键、环境变量按名字透传、默认助手、两个错误码、三个事件、试一下（通用线协议这条路）。排在产品负责人试用之后；设计 04b 已于 2026-12-01 定稿，待裁点全部按推荐",
     "domain": "sessions",
     "depends_on": ["T-0058", "T-0065"],
     "scope": [
@@ -1469,7 +1469,7 @@
   },
   {
     "id": "T-0068",
-    "title": "实现：Claude Code 适配器（后端）——适配器的接口与登记（通用线协议原样搬、claude-code 新增）；一个常驻进程、流式输入输出；握手（control_request initialize）当就绪；每轮的 system/init 当开始处理、result 当本轮结束；按会话种类拼命令行（说会话只给 Read、Glob、Grep，沙盒 bypassPermissions，都带 --permission-prompts none、--setting-sources 空串、--strict-mcp-config）；按上下文标识 --session-id 或 --resume，续不上就换标识重起一次；控制请求打断；停止先打断再请退；没就绪就退出时把标准错误的首行记成系统条目；拉起器补两处（挂 error 监听、Windows 的 .cmd 垫片经 cmd.exe /d /c）；队列那段派发说明补三句。排在产品负责人试用之后；设计 04b 的待裁点 2 到 7、12、13 裁完再开工",
+    "title": "实现：Claude Code 适配器（后端）——适配器的接口与登记（通用线协议原样搬、claude-code 新增）；一个常驻进程、流式输入输出；握手（control_request initialize）当就绪；每轮的 system/init 当开始处理、result 当本轮结束；按会话种类拼命令行（说会话只给 Read、Glob、Grep，沙盒 bypassPermissions，都带 --permission-prompts none、--setting-sources 空串、--strict-mcp-config）；按上下文标识 --session-id 或 --resume，续不上就换标识重起一次；控制请求打断；停止先打断再请退；没就绪就退出时把标准错误的首行记成系统条目；拉起器补两处（挂 error 监听、Windows 的 .cmd 垫片经 cmd.exe /d /c）；队列那段派发说明补三句。排在产品负责人试用之后；设计 04b 已于 2026-12-01 定稿，待裁点全部按推荐",
     "domain": "sessions",
     "depends_on": ["T-0067"],
     "scope": [
