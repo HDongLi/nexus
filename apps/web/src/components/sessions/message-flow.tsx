@@ -10,6 +10,7 @@ import {
 import { Paperclip } from "lucide-react";
 import { useEffect, useRef } from "react";
 import {
+  canArchiveSession,
   formatSize,
   sessionStatusInfo,
   type Entry,
@@ -23,7 +24,7 @@ import { Composer } from "./composer.tsx";
 /**
  * 右侧的消息流加输入框（设计 04「页面」）。发送即见（A-71）：201 带回的条目直接画，
  * 不做乐观气泡；失败把话还回输入框、原因卡内常显；就绪不是连接中（A-73）。
- * 停止与重置是两步确认（A-72）；全部自绘，不用浏览器原生对话框（实弹条款 2）。
+ * 停止、重置、删除聊天位是两步确认（A-72、A-79）；全部自绘，不用浏览器原生对话框（实弹条款 2）。
  */
 
 export interface MessageFlowProps extends PanelProps {
@@ -40,6 +41,11 @@ export interface MessageFlowProps extends PanelProps {
   onSessionExpired: () => void;
   /** 会话级的动作（启动、停、打断、重置）由页面供：按钮在这里，行为在页面。 */
   onAction: (action: "start" | "stop" | "interrupt" | "reset") => Promise<boolean>;
+  /**
+   * 删掉这段聊天位（A-79，2026-12-01 T-0066）：接口是「收起」，只从清单里去掉，对话记录平台还留着。
+   * 按钮只对聊天位出现（canArchiveSession）；和别的动作一样，行为在页面、锁用同一个 actionPending。
+   */
+  onArchive: () => Promise<boolean>;
   actionPending: boolean;
 }
 
@@ -69,6 +75,7 @@ export function MessageFlow({
   onSessionChanged,
   onSessionExpired,
   onAction,
+  onArchive,
   actionPending,
   ...panel
 }: MessageFlowProps) {
@@ -108,10 +115,13 @@ export function MessageFlow({
       actions={
         <span className="flex items-center gap-1.5">
           {sessionActions(session).map((action) =>
-            // 停止与重置是两步确认（A-72）：第一下变成确认字样，3 秒不点第二下复原。
+            // 停止与重置是两步确认（A-72）：第一下变成确认字样，8 秒不点第二下复原（2026-12-01 起，原 3 秒）。
+            // 按会话编号加动作做键（2026-12-01 T-0066 审查）：头部这一排按钮是同一个实例伺候不同会话的，
+            // 只按动作做键时，在甲上点的第一下切到乙还是确认态，第二下就落在乙头上。窗口从 3 秒改成 8 秒，
+            // 这种误点变得更容易，所以和下面的「删除」一样按会话做键——换了一段会话就重新来。
             action === "stop" || action === "reset" ? (
               <ConfirmButton
-                key={action}
+                key={`${session.id}:${action}`}
                 variant="ghost"
                 size="sm"
                 confirmLabel="再点一次确认"
@@ -123,7 +133,7 @@ export function MessageFlow({
               </ConfirmButton>
             ) : (
               <Button
-                key={action}
+                key={`${session.id}:${action}`}
                 variant="ghost"
                 size="sm"
                 disabled={actionPending}
@@ -133,6 +143,22 @@ export function MessageFlow({
               </Button>
             ),
           )}
+          {/* 删除只给聊天位（A-79）：放在最后一位，是最重的那一个。两步确认，后果一句照规格。
+              按会话编号做键（2026-12-01 T-0066）：换了一段会话，确认态不跟着过去——在甲上点的第一下，
+              不能到乙头上当第二下。 */}
+          {canArchiveSession(session) ? (
+            <ConfirmButton
+              key={session.id}
+              variant="ghost"
+              size="sm"
+              confirmLabel="再点一次删除"
+              confirmTitle="删除：从清单里删掉；对话记录平台还留着"
+              disabled={actionPending}
+              onConfirm={() => void onArchive()}
+            >
+              删除
+            </ConfirmButton>
+          ) : null}
         </span>
       }
     >

@@ -328,6 +328,8 @@ test.describe.serial("服务器页", () => {
   test("移除要点两下：第一下变成确认、卡还在；不点第二下自己复原；第二下卡才消失", async ({
     page,
   }) => {
+    // 这一条里等复原的那一段从 3 秒成了 8 秒（2026-12-01）：窄屏、对话框、两次两步确认加起来离缺省的 30 秒太近。
+    test.setTimeout(60_000);
     const clean = watchForMistakes(page);
     await signIn(page);
     await openServers(page);
@@ -368,8 +370,8 @@ test.describe.serial("服务器页", () => {
     // 第一下不生效：卡还在。
     await expect(card).toBeVisible();
     await shot(page, "12-remove-armed");
-    // 3 秒内没有第二下：按钮自己复原，卡还在。
-    await expect(remove).toBeVisible({ timeout: 10_000 });
+    // 8 秒内没有第二下（规格 A-72 勘误，2026-12-01：原 3 秒）：按钮自己复原，卡还在。
+    await expect(remove).toBeVisible({ timeout: 15_000 });
     await expect(card).toBeVisible();
     await shot(page, "12b-remove-reset");
 

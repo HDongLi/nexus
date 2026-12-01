@@ -5,12 +5,24 @@
 // two clicks, the project detail shows the merge commit and the sandbox leaves the active set;
 // discard another sandbox with two clicks, it is gone; an outsider gets neither the row nor the
 // page. And not once a native dialog.
+// Deleting a chat slot and what discarding does to the session list have their own spec
+// (sessions-archive.spec.ts, 2026-12-01 T-0066); the steps both need live in sessions-kit.ts.
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { ACCOUNTS } from "./accounts.ts";
+import {
+  cardOf,
+  createSandbox,
+  flow,
+  openSessionsPage,
+  sandboxPanel,
+  send,
+  sessionList,
+  sessionsNav,
+} from "./sessions-kit.ts";
 import { signIn } from "./sign-in.ts";
 import { watchForMistakes } from "./watch.ts";
 
@@ -26,18 +38,6 @@ const DIRTY_TASK = "dirty-box";
 
 let projectId = "";
 
-const sessionsNav = (page: Page) => page.getByRole("link", { name: "会话", exact: true });
-const flow = (page: Page) => page.locator('[aria-label="消息流"]');
-const messageInput = (page: Page) => page.getByLabel("消息", { exact: true });
-const sendButton = (page: Page) => page.getByRole("button", { name: "发送", exact: true });
-const sandboxPanel = (page: Page) => page.getByRole("region", { name: "沙盒面板" });
-const sessionList = (page: Page) => page.getByRole("list", { name: "会话清单" });
-
-async function send(page: Page, text: string): Promise<void> {
-  await messageInput(page).fill(text);
-  await sendButton(page).click();
-}
-
 /** 把测试做的活落进沙盒工作树：写一个文件、以测试身份提交一笔（平台的提交身份只在平台跑的 git 上）。 */
 function commitIn(dir: string, message: string): void {
   writeFileSync(join(dir, `change-${Date.now()}.txt`), `${message}\n`, "utf8");
@@ -52,30 +52,6 @@ const dataDir = process.env.E2E_DATA_DIR ?? join(tmpdir(), "nexus-e2e");
 /** 沙盒工作树在数据目录下的位置（config.ts：PROJECTS_ROOT 缺省是 DATA_DIR/projects）。 */
 function sandboxDir(task: string): string {
   return join(dataDir, "projects", ".sandboxes", projectId, task);
-}
-
-async function openSessionsPage(page: Page): Promise<void> {
-  await page.goto("/sessions");
-  await sessionsNav(page).waitFor();
-  await page.getByRole("link", { name: displayName }).first().click();
-  await page.waitForURL(/\/sessions\/[0-9a-f-]{36}/);
-  const found = /\/sessions\/([0-9a-f-]{36})/.exec(page.url());
-  const id = found?.[1];
-  if (id === undefined) throw new Error("会话页的地址里没有工程编号");
-  projectId = id;
-  await expect(page.getByRole("heading", { name: displayName })).toBeVisible({ timeout: 15_000 });
-}
-
-/** 开一个沙盒并等到它的卡出现在面板里；卡要按任务名点，面板里可能同时有别的沙盒。 */
-async function createSandbox(page: Page, task: string): Promise<void> {
-  await sandboxPanel(page).getByLabel("任务名").fill(task);
-  await sandboxPanel(page).getByRole("button", { name: "开沙盒" }).click();
-  await expect(cardOf(page, task)).toBeVisible({ timeout: 30_000 });
-}
-
-/** 沙盒面板里某个任务的卡（不管它在役还是已合入）。 */
-function cardOf(page: Page, task: string) {
-  return sandboxPanel(page).locator("li").filter({ hasText: task });
 }
 
 test.describe.serial("会话页与总览", () => {
@@ -115,7 +91,7 @@ test.describe.serial("会话页与总览", () => {
     // 侧栏的「会话」进总览，总览里点工程进行话页。
     await sessionsNav(page).click();
     await expect(page.getByRole("heading", { name: "会话", level: 1 })).toBeVisible();
-    await openSessionsPage(page);
+    projectId = await openSessionsPage(page, displayName);
 
     // 主会话自动建出来并选中：就绪的会话不显示「连接中」（A-73）。
     await expect(page.getByText("已就绪，发第一条消息开始。")).toBeVisible({ timeout: 15_000 });
@@ -126,7 +102,7 @@ test.describe.serial("会话页与总览", () => {
   test("发一句话：自己的话立刻在，假助手的回话跟着到（A-71 发送即见）", async ({ page }) => {
     const clean = watchForMistakes(page);
     await signIn(page);
-    await openSessionsPage(page);
+    projectId = await openSessionsPage(page, displayName);
     await send(page, "第一句话，请回话");
     // 201 带回的直接画：自己的话不等任何人。
     await expect(flow(page).getByText("第一句话，请回话")).toBeVisible({ timeout: 15_000 });
@@ -138,7 +114,7 @@ test.describe.serial("会话页与总览", () => {
   test("带一张图：页面有名字和大小，没有服务器路径（A-74）", async ({ page }) => {
     const clean = watchForMistakes(page);
     await signIn(page);
-    await openSessionsPage(page);
+    projectId = await openSessionsPage(page, displayName);
     // 一枚一像素的 PNG。
     const png = Buffer.from(
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
@@ -178,7 +154,7 @@ test.describe.serial("会话页与总览", () => {
   test("贴一句带凭据样式的话：看到脱敏版和常显的提示（A-71）", async ({ page }) => {
     const clean = watchForMistakes(page);
     await signIn(page);
-    await openSessionsPage(page);
+    projectId = await openSessionsPage(page, displayName);
     const secret = "ghp_0123456789abcdefghijklmn";
     await send(page, `配置里的令牌 ${secret} 帮我看看`);
     const stream = flow(page);
@@ -195,7 +171,7 @@ test.describe.serial("会话页与总览", () => {
   test("停掉会话再发一句：会话自己起来、话送到了（A-23）", async ({ page }) => {
     const clean = watchForMistakes(page);
     await signIn(page);
-    await openSessionsPage(page);
+    projectId = await openSessionsPage(page, displayName);
     // 两步确认的停止（A-72）。
     await page.getByRole("button", { name: "停止会话" }).click();
     await page.getByRole("button", { name: "再点一次确认" }).click();
@@ -210,7 +186,7 @@ test.describe.serial("会话页与总览", () => {
     test.setTimeout(120_000);
     const clean = watchForMistakes(page);
     await signIn(page);
-    await openSessionsPage(page);
+    projectId = await openSessionsPage(page, displayName);
 
     await createSandbox(page, MERGE_TASK);
     // 给沙盒的会话捎一句话（会话拉起、假助手应答），然后让一笔活落进工作树。
@@ -244,7 +220,7 @@ test.describe.serial("会话页与总览", () => {
   test("不提交的沙盒：两步废弃，它消失（A-74）", async ({ page }) => {
     const clean = watchForMistakes(page);
     await signIn(page);
-    await openSessionsPage(page);
+    projectId = await openSessionsPage(page, displayName);
     await createSandbox(page, DISCARD_TASK);
     // 没有提交、没有改动：两下就废弃掉（A-57），不用强制。
     const card = cardOf(page, DISCARD_TASK);
@@ -258,7 +234,7 @@ test.describe.serial("会话页与总览", () => {
   test("有未提交改动的沙盒：先被强制闸拦下，再强制废弃（A-58、A-72）", async ({ page }) => {
     const clean = watchForMistakes(page);
     await signIn(page);
-    await openSessionsPage(page);
+    projectId = await openSessionsPage(page, displayName);
     await createSandbox(page, DIRTY_TASK);
     // 工作树里落一个没收尾的文件：不带 force 的废弃要被拦（A-58）。
     writeFileSync(join(sandboxDir(DIRTY_TASK), "未收尾.txt"), "活还没干完", "utf8");
@@ -283,7 +259,7 @@ test.describe.serial("会话页与总览", () => {
     await page.route(/\/api\/v1\/projects\/[^/]+\/sessions\/[^/]+\/stream/, (route) =>
       route.abort(),
     );
-    await openSessionsPage(page);
+    projectId = await openSessionsPage(page, displayName);
     await expect(page.getByText("实时连接断开，已切换轮询")).toBeVisible({ timeout: 15_000 });
     await send(page, "断流也要送到");
     // 自己的话立刻在（发送不走流）；回话靠 2 秒一轮的轮询补上。

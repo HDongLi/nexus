@@ -74,9 +74,10 @@ test.describe.serial("服务器页的发布", () => {
   );
 
   walk(
-    "两步确认：预检在取的时候按钮按住不复原，结果到了才起算 3 秒；复原后卡还在，再点一下立刻进入确认态",
+    "两步确认：预检在取的时候按钮按住不复原，结果到了才起算 8 秒；复原后卡还在，再点一下立刻进入确认态",
     "any",
-    60_000,
+    // 2026-12-01：复原的窗口 3 秒成 8 秒，预检演的 4.5 秒成 9 秒，这一条里要真等的两段各长了几秒。
+    90_000,
     async (page, testInfo) => {
       await openWithSession(page, testInfo);
       await confirmHeldWhilePreflight(page);
@@ -263,7 +264,8 @@ test.describe.serial("服务器页的发布", () => {
   walk(
     "管理员停用这条绑定：「已停用」、发布按钮点不动、原因常显；移除这台服务器被拒，原因常显（规格 RL-24、RL-19）",
     "any",
-    60_000,
+    // 2026-12-01：等「移除绑定」复原的那一段从 3 秒成了 8 秒。
+    90_000,
     async (page, testInfo) => {
       await openWithSession(page, testInfo);
       await row(page).getByRole("button", { name: "停用", exact: true }).click();
@@ -271,12 +273,12 @@ test.describe.serial("服务器页的发布", () => {
       await expect(row(page).getByRole("button", { name: "发布", exact: true })).toBeDisabled();
       await expect(row(page).getByText("这条绑定已停用，恢复后才能发布")).toBeVisible();
       await shot(page, "d07-binding-disabled");
-      // 绑定的「移除绑定」也是两下：第一下进入确认态，没有第二下 3 秒后自己复原，绑定还在。
+      // 绑定的「移除绑定」也是两下：第一下进入确认态，没有第二下 8 秒后自己复原（2026-12-01 起，原 3 秒），绑定还在。
       const drop = row(page).getByRole("button", { name: "移除绑定", exact: true });
       await drop.click();
       await expect(row(page).getByRole("button", { name: "再点一次确认移除" })).toBeVisible();
       await shot(page, "d07-remove-binding-armed");
-      await expect(drop).toBeVisible({ timeout: 10_000 });
+      await expect(drop).toBeVisible({ timeout: 15_000 });
       const own = (await readServers(page)).find((server) => server.name === scene.serverName)?.id;
       expect(own).toBeDefined();
       expect(

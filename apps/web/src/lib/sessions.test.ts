@@ -3,9 +3,11 @@ import type { Entry, ProjectState, Sandbox, Session } from "./sessions.ts";
 import {
   aheadBehindLine,
   activeSandboxes,
+  canArchiveSession,
   formatSize,
   mergeEntries,
   messageTooLong,
+  nextSelection,
   overviewCounts,
   overviewDot,
   preselectFrom,
@@ -16,6 +18,7 @@ import {
   sessionStatusInfo,
   sessionTitle,
   sortSessions,
+  withoutSession,
 } from "./sessions.ts";
 
 const session = (patch: Partial<Session> = {}): Session => ({
@@ -32,7 +35,8 @@ const session = (patch: Partial<Session> = {}): Session => ({
   lastActivityAt: "2026-11-29T10:00:00Z",
   lastSeq: 0,
   lastExit: null,
-  // 第十四个键（2026-12-01 T-0065）：空串是没收起；页面拿它判断「在不在清单里」的用例在 T-0066 里加。
+  // 第十四个键（2026-12-01 T-0065）：空串是没收起。页面不读它——清单接口只回没收起的（A-76），
+  // 在不在清单里看的是清单本身（T-0066 定下）。
   archivedAt: "",
   ...patch,
 });
@@ -193,6 +197,50 @@ describe("沙盒的九态与配额（A-48 的词面）", () => {
     expect(aheadBehindLine({ ahead: 3, behind: 1 })).toBe("领先 3 · 落后 1");
     // 算不出来是空（规格 A-01 的表）：页面不说谎，给问号。
     expect(aheadBehindLine({ ahead: null, behind: null })).toBe("领先 ? · 落后 ?");
+  });
+});
+
+describe("收起会话（A-75 到 A-79，2026-12-01 T-0066）：哪一段能删、删了之后选中谁", () => {
+  const main = session({ id: "3a2b3c4d-5e6f-4a5b-8c9d-0e1f2a3b4c5d", kind: "main" });
+  const chat = session({
+    id: "4a2b3c4d-5e6f-4a5b-8c9d-0e1f2a3b4c5d",
+    kind: "chat",
+    name: "问设计",
+  });
+  const sandbox = session({
+    id: "2a2b3c4d-5e6f-4a5b-8c9d-0e1f2a3b4c5d",
+    kind: "sandbox",
+    name: "fix-login",
+  });
+
+  it.each([
+    ["chat", true, "聊天位可以从清单里删掉"],
+    ["main", false, "主会话每个工程恰有一个，不收起（A-75）"],
+    ["sandbox", false, "沙盒会话跟着沙盒走，废弃沙盒时才连带收起（A-77）"],
+  ] as const)("%s：头部给不给「删除」（%s）——%s", (kind, shown, _why) => {
+    expect(canArchiveSession({ kind })).toBe(shown);
+  });
+
+  it.each([
+    ["删除成了：清单里没有它了，选中的正是它", [main, sandbox], chat.id, main.id],
+    ["删除没成：它还在清单里，选中不动", [main, chat, sandbox], chat.id, chat.id],
+    ["删的不是选中的那段：选中不动", [main, chat, sandbox], sandbox.id, sandbox.id],
+    ["沙盒废弃收场：它的会话出列，选中的正是它", [main, chat], sandbox.id, main.id],
+    ["没有主会话就落到第一段", [chat, sandbox], main.id, chat.id],
+    ["清单空了：不动", [], chat.id, null],
+    ["刚进页面还没选中：主会话", [main, chat], null, main.id],
+  ] as const)("%s", (_name, list, selected, expected) => {
+    expect(nextSelection(list, selected)).toBe(expected);
+  });
+
+  it("清单去掉一段：只去那一段；不在清单里的编号不动它；原清单不改", () => {
+    const list = { sessions: [main, chat, sandbox] };
+    expect(withoutSession(list, chat.id).sessions.map((row) => row.id)).toEqual([
+      main.id,
+      sandbox.id,
+    ]);
+    expect(withoutSession(list, "5f0a1c2e-3b4d-4e5f-8a9b-0c1d2e3f4a5b")).toEqual(list);
+    expect(list.sessions).toHaveLength(3);
   });
 });
 

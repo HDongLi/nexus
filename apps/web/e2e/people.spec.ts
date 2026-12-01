@@ -77,7 +77,7 @@ test.describe.serial("人员页", () => {
     clean();
   });
 
-  test("删号要点两下：第一下不生效，3 秒后自己复原", async ({ page }) => {
+  test("删号要点两下：第一下不生效，8 秒后自己复原", async ({ page }) => {
     const clean = watchForMistakes(page);
     await signIn(page);
     // 造一个一次性的账号（真接口，没建过工程，删得掉）。
@@ -94,9 +94,10 @@ test.describe.serial("人员页", () => {
     // 第一下只是进入确认态：按钮换了字，账号还在。
     await expect(row.getByRole("button", { name: "再点一次确认" })).toBeVisible();
     await expect(row).toBeVisible();
-    // 3 秒内没有第二下：按钮自己复原，账号还在。
+    // 8 秒内没有第二下（规格 A-72 勘误，2026-12-01：原 3 秒）：按钮自己复原，账号还在。
+    // 等条件、不睡固定时长；超时要等得到复原之后。
     await expect(row.getByRole("button", { name: "删除", exact: true })).toBeVisible({
-      timeout: 6_000,
+      timeout: 15_000,
     });
 
     // 两下连着点：第一下进入确认态，第二下真的删。

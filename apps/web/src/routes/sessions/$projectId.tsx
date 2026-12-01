@@ -1,5 +1,4 @@
 import { Button, Notice, PageHeader, Panel, buttonClass } from "@nexus/ui-kit";
-import { useQueryClient } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -7,19 +6,19 @@ import { CreateChatDialog } from "../../components/sessions/create-chat-dialog.t
 import { MessageFlow } from "../../components/sessions/message-flow.tsx";
 import { SandboxPanel } from "../../components/sessions/sandbox-panel.tsx";
 import { SessionList } from "../../components/sessions/session-list.tsx";
-import { api, callApi, type Outcome } from "../../lib/api.ts";
+import { api, callApi } from "../../lib/api.ts";
 import { explainFailure, type Explanation } from "../../lib/failure.ts";
 import { isProjectId } from "../../lib/projects.ts";
 import {
+  nextSelection,
   preselectFrom,
   sessionSearch,
   sessionTitle,
   sortSessions,
-  type Session,
-  type SessionList as SessionListData,
 } from "../../lib/sessions.ts";
 import { useCurrentUser, useExpireSession } from "../../lib/session.ts";
 import { useEndpoint } from "../../lib/use-endpoint.ts";
+import { useSessionList } from "../../lib/use-session-list.ts";
 import { useSessionTranscript } from "../../lib/use-session-transcript.ts";
 
 export const Route = createFileRoute("/sessions/$projectId")({
@@ -96,7 +95,6 @@ function SessionPage({
 }) {
   const me = useCurrentUser();
   const expire = useExpireSession();
-  const queryClient = useQueryClient();
   const sessions = useEndpoint(
     ["sessions", "list", projectId],
     () => api.GET("/api/v1/projects/{projectId}/sessions", { params: { path: { projectId } } }),
@@ -118,26 +116,9 @@ function SessionPage({
   const sorted = sessions.data?.ok === true ? sortSessions(sessions.data.data.sessions) : undefined;
   const selected = sorted?.find((session) => session.id === selectedId);
 
-  /** 会话行变了（流推的 status、发送带回的会话）写回清单缓存，左边的点跟着活。 */
-  const writeSession = useCallback(
-    (session: Session): void => {
-      queryClient.setQueryData<Outcome<SessionListData>>(["sessions", "list", projectId], (old) => {
-        if (old === undefined || !old.ok) {
-          return { ok: true, data: { sessions: [session] } };
-        }
-        const known = old.data.sessions.some((row) => row.id === session.id);
-        return {
-          ok: true,
-          data: {
-            sessions: known
-              ? old.data.sessions.map((row) => (row.id === session.id ? session : row))
-              : [...old.data.sessions, session],
-          },
-        };
-      });
-    },
-    [projectId, queryClient],
-  );
+  // 左侧清单的缓存：写回一行、让一行退场（收起了、废弃沙盒时连带收起）。退场的那段不再写回，
+  // 它的流晚到的一次状态推送不会把它塞回清单（lib/use-session-list.ts）。
+  const { writeSession, dropSession } = useSessionList(projectId);
 
   // 进页面先把主会话建出来（A-74：打开工程，主会话显示已就绪）。POST 是幂等的：
   // 主会话已在时服务器回 200 和已有的那段，并发双击也只成一段（A-10）。
@@ -166,13 +147,11 @@ function SessionPage({
     })();
   }, [sessions.data, projectId, expire, writeSession]);
 
-  // 默认选中主会话，没有主会话就选第一段；选中的那段不在清单里了（被废弃收场），回到主会话。
+  // 默认选中主会话，没有主会话就选第一段；选中的那段不在清单里了（收起了、被废弃收场），回到主会话。
   useEffect(() => {
     if (sorted === undefined) return;
-    const exists = selectedId !== null && sorted.some((session) => session.id === selectedId);
-    if (exists) return;
-    const main = sorted.find((session) => session.kind === "main") ?? sorted[0];
-    if (main !== undefined) setSelectedId(main.id);
+    const next = nextSelection(sorted, selectedId);
+    if (next !== null && next !== selectedId) setSelectedId(next);
   }, [sorted, selectedId]);
 
   // 页面开着的时候地址栏的 session 变了（后退、前进到同一工程的另一段）：照新的点名重选。
@@ -226,6 +205,34 @@ function SessionPage({
     },
     [selected, projectId, expire, writeSession],
   );
+
+  /**
+   * 删掉选中的聊天位（A-79，2026-12-01 T-0066）：接口是「收起」，只从清单里去掉，
+   * 记录和对话轨迹平台还留着。成了让这段会话退场（选中回到主会话）；没成原因卡内常显——
+   * 两个 409（主会话、沙盒会话）正常碰不到，按钮只对聊天位出现，碰到了就照服务器的话说。
+   */
+  const archiveSelected = useCallback(async (): Promise<boolean> => {
+    if (selected === undefined) return false;
+    setActionPending(true);
+    const retired = selected.id;
+    const result = await callApi(() =>
+      api.DELETE("/api/v1/projects/{projectId}/sessions/{sessionId}", {
+        params: { path: { projectId, sessionId: retired } },
+      }),
+    );
+    setActionPending(false);
+    if (!result.ok) {
+      if (result.failure.code === "auth_required") {
+        expire();
+        return false;
+      }
+      setMainFailure(explainFailure(result.failure, result.details));
+      return false;
+    }
+    setMainFailure(null);
+    dropSession(retired);
+    return true;
+  }, [selected, projectId, expire, dropSession]);
 
   const meId = me.data?.id ?? "";
   const panelTitle = selected !== undefined ? sessionTitle(selected) : "会话";
@@ -281,6 +288,7 @@ function SessionPage({
               onSessionChanged={writeSession}
               onSessionExpired={expire}
               onAction={runAction}
+              onArchive={archiveSelected}
               actionPending={actionPending}
               title={panelTitle}
               aria-label="消息面板"
@@ -300,6 +308,7 @@ function SessionPage({
             quota={sandboxes.data?.ok === true ? sandboxes.data.data.quota : undefined}
             onRefresh={refresh}
             onOpenSession={setSelectedId}
+            onDiscarded={dropSession}
             onSessionExpired={expire}
           />
           {sandboxes.data && !sandboxes.data.ok ? (

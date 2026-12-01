@@ -20,7 +20,7 @@ type OverviewOk = NonNullable<
   paths["/api/v1/overview"]["get"]["responses"][200]
 >["content"]["application/json"];
 
-/** 一个会话：恰好十三个键（规格 A-01 的表）。形状来自生成的契约。 */
+/** 一个会话：恰好十四个键（规格 A-01 的表；第十四个是 archivedAt，2026-12-01 加，空串是没收起）。形状来自生成的契约。 */
 export type Session = NonNullable<SessionsOk>["sessions"][number];
 
 /** 会话清单接口的成功回体。 */
@@ -74,6 +74,35 @@ export function sortSessions(sessions: readonly Session[]): Session[] {
       a.createdAt.localeCompare(b.createdAt) ||
       a.id.localeCompare(b.id),
   );
+}
+
+/**
+ * 清单变了之后该选中谁：选中的那段还在就还是它；不在了（收起了、沙盒废弃时连带收起了）回到主会话，
+ * 没有主会话就第一段；清单空了给 null（不动）。
+ * 2026-12-01（T-0066，A-79）从会话页的副作用里抽出来：收起会话之后选中落到谁，单元测试要表驱动。
+ */
+export function nextSelection(
+  sessions: readonly Session[],
+  selectedId: string | null,
+): string | null {
+  if (selectedId !== null && sessions.some((session) => session.id === selectedId))
+    return selectedId;
+  const main = sessions.find((session) => session.kind === "main") ?? sessions[0];
+  return main === undefined ? null : main.id;
+}
+
+/**
+ * 头部给不给「删除」（A-79，2026-12-01 T-0066）：只有聊天位。主会话一个工程恰有一个、不收起（A-75）；
+ * 沙盒会话跟着沙盒走，废弃沙盒时才连带收起（A-77）——页面上对它废弃沙盒就是了。
+ * 页面上这个动作叫「删除」，接口是「收起」：只从清单里去掉，记录和对话轨迹平台还留着。
+ */
+export function canArchiveSession(session: Pick<Session, "kind">): boolean {
+  return session.kind === "chat";
+}
+
+/** 清单去掉一段（收起了、沙盒废弃时连带收起了）：页面不等重取，先把它从缓存里拿掉。 */
+export function withoutSession(list: SessionList, sessionId: string): SessionList {
+  return { ...list, sessions: list.sessions.filter((session) => session.id !== sessionId) };
 }
 
 /** 会话状态给人看的一对：色点和词。圆点不是唯一的提示，词要说清楚（ui-kit StatusBadge 的约定）。 */

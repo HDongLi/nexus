@@ -43,7 +43,7 @@ export interface ReleaseConfirmProps {
  * 预检卡（规格 RL-35、RL-66、RL-67；设计 06b「页面」，2026-11-30 T-0053）：点第一下「发布」或「回退」时在行下展开，
  * 常驻、不随按钮复原而收起。里面是要发的提交（前七位、标题、时间）、这台上的提交、迁移的预告、不能发的原因逐条。
  * 回退的卡多两句（规格 RL-56）：会关掉这条绑定的自动发布、已经执行的迁移不倒退。
- * 取数不在这里（use-deploy-data.ts 的 usePreflight）：预检在取的时候按钮按住不复原，结果到了才起算 3 秒。
+ * 取数不在这里（use-deploy-data.ts 的 usePreflight）：预检在取的时候按钮按住不复原，结果到了才起算复原的计时（8 秒）。
  */
 export function ReleaseConfirm({ mode, outcome, onClose }: ReleaseConfirmProps) {
   const rollback = mode === "rollback";

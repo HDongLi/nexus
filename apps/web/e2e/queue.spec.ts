@@ -248,9 +248,9 @@ test.describe.serial("队列页", () => {
     await expect(armedButton).toBeVisible();
     expect((await armedButton.boundingBox())?.height ?? 99).toBeLessThanOrEqual(34);
     await shot(page, "04-queue-confirm-first-click");
-    // 3 秒内不点第二下就复原：等它复原（等条件，不睡固定时长）；任务还在跑，什么都没发生。
+    // 8 秒内不点第二下就复原（规格 A-72 勘误，2026-12-01：原 3 秒）：等它复原（等条件，不睡固定时长）；任务还在跑，什么都没发生。
     await expect(row.getByRole("button", { name: "取消", exact: true })).toBeVisible({
-      timeout: 10_000,
+      timeout: 15_000,
     });
     await expect(row.getByText("在跑", { exact: true })).toBeVisible();
 

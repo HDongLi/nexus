@@ -278,16 +278,18 @@ export async function cannotDeployReasons(
 }
 
 /**
- * 两步确认和预检怎么拼在一起（规格 RL-67；设计 06b「页面」）：预检在取的时候按钮按住不复原（3 秒的计时从预检
- * 结果显示出来那一刻起算）；复原之后卡还在；再点一下「发布」用卡里的内容立刻重新进入确认态。预检在这里被演成
- * 4.5 秒才回（真后端一瞬就回，按住的窗口量不出来）。
+ * 两步确认和预检怎么拼在一起（规格 RL-67；设计 06b「页面」）：预检在取的时候按钮按住不复原（复原的计时从预检
+ * 结果显示出来那一刻起算）；复原之后卡还在；再点一下「发布」用卡里的内容立刻重新进入确认态。
+ * 预检在这里被演成 9 秒才回（真后端一瞬就回，按住的窗口量不出来）。2026-12-01（T-0066）从 4.5 秒改成 9 秒：
+ * 复原的窗口从 3 秒成了 8 秒（规格 A-72、RL-67 勘误），预检不演得比窗口长，就看不到「窗口过了按钮还按着」；
+ * 9 秒仍在预检 10 秒的时限内（规格 RL-35）。
  */
 export async function confirmHeldWhilePreflight(page: Page): Promise<void> {
   let delay = true;
   const pattern = /\/api\/v1\/bindings\/[^/]+\/releases\/preflight/;
   await page.route(pattern, async (route) => {
-    // 预检至多 10 秒（规格 RL-35）：这里演 4.5 秒才回。
-    if (delay) await new Promise((resolve) => setTimeout(resolve, 4500));
+    // 预检至多 10 秒（规格 RL-35）：这里演 9 秒才回。
+    if (delay) await new Promise((resolve) => setTimeout(resolve, 9000));
     await route.continue();
   });
   const publish = row(page).getByRole("button", { name: "发布", exact: true });
@@ -295,15 +297,15 @@ export async function confirmHeldWhilePreflight(page: Page): Promise<void> {
   const card = confirmCard(row(page), "发布");
   await publish.click();
   await expect(card).toContainText("正在预检");
-  // 过了复原的 3 秒还在确认态（预检没到，计时按住）。这里只能等：断言的是「过了这么久还没有复原」。
-  await page.waitForTimeout(3600);
+  // 过了复原的 8 秒还在确认态（预检没到，计时按住）。这里只能等：断言的是「过了这么久还没有复原」。
+  await page.waitForTimeout(8600);
   await expect(armed).toBeVisible();
   await shot(page, "d10-confirm-held-while-preflight");
   await preflightShown(row(page), "发布");
   await expect(card).toContainText("预检通过，可以发布");
   delay = false;
-  // 结果显示出来那一刻起算 3 秒，到点复原；卡常驻不收起。
-  await expect(publish).toBeVisible({ timeout: 10_000 });
+  // 结果显示出来那一刻起算 8 秒，到点复原；卡常驻不收起。
+  await expect(publish).toBeVisible({ timeout: 15_000 });
   await expect(card).toBeVisible();
   await shot(page, "d10-confirm-reset-card-stays");
   // 再点一下「发布」：用卡里的内容立刻重新进入确认态，不重取。
@@ -313,7 +315,7 @@ export async function confirmHeldWhilePreflight(page: Page): Promise<void> {
   await expect(card).toContainText("预检通过，可以发布");
   await page.unroute(pattern);
   // 从头到尾没点第二下：什么都没有发起。
-  await expect(publish).toBeVisible({ timeout: 10_000 });
+  await expect(publish).toBeVisible({ timeout: 15_000 });
   expect(await readReleases(page, `?projectId=${scene.project.id}`)).toHaveLength(0);
 }
 

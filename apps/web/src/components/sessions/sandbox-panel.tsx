@@ -25,6 +25,8 @@ import { useDelayedFlag } from "../../lib/use-delayed-flag.ts";
 /**
  * 沙盒面板（设计 04「页面」）：在役沙盒、各自状态徽章、合入/废弃按钮、配额余量。
  * 合入与废弃都是两步确认（A-72）；被强制闸拦下的废弃给「强制废弃」，也要两步。
+ * 平时的「废弃」和「合入」是同一种按钮（secondary，2026-12-01 T-0066：试用实弹说它是浅色小字、
+ * 看不出是按钮；规格 A-79），确认态照旧换成危险色。
  * 失败按沙盒记账、常显在那一行下面（规格 G-41 的行级口径）。全程自绘，不用原生对话框。
  * 标题行右侧有去队列页的入口（设计 05「入口」，2026-11-29 第 5 片）：队列的任务和沙盒要对着看。
  */
@@ -40,6 +42,11 @@ export interface SandboxPanelProps {
   onRefresh: () => void;
   /** 跳到这个沙盒的会话（冲突的解法派在会话里，得回去看）。 */
   onOpenSession: (sessionId: string) => void;
+  /**
+   * 废弃成了（2026-12-01 T-0066）：后端在这次请求里连带收起了它的会话（A-57 勘误、A-77），
+   * 会话那一侧的收尾——清单里去掉它、选中回到主会话——由页面做。带的是那个会话的编号。
+   */
+  onDiscarded: (sessionId: string) => void;
   onSessionExpired: () => void;
 }
 
@@ -49,6 +56,7 @@ export function SandboxPanel({
   quota,
   onRefresh,
   onOpenSession,
+  onDiscarded,
   onSessionExpired,
 }: SandboxPanelProps) {
   const [task, setTask] = useState("");
@@ -128,7 +136,7 @@ export function SandboxPanel({
     onRefresh();
   };
 
-  const discard = async (sandboxId: string, force: boolean): Promise<void> => {
+  const discard = async (sandboxId: string, sessionId: string, force: boolean): Promise<void> => {
     setPendingId(sandboxId);
     const result = await callApi(() =>
       api.POST("/api/v1/projects/{projectId}/sandboxes/{sandboxId}/discard", {
@@ -157,7 +165,10 @@ export function SandboxPanel({
       delete next[sandboxId];
       return next;
     });
+    // 废弃成了：后端在这次请求里把它的会话也收起了（A-57 勘误、A-77）。沙盒和会话两个清单照旧重取；
+    // 会话那一侧的收尾交给页面——它知道选中的是不是那段会话。
     onRefresh();
+    onDiscarded(sessionId);
   };
 
   const active = sandboxes !== undefined ? activeSandboxes(sandboxes) : undefined;
@@ -239,7 +250,7 @@ export function SandboxPanel({
                 forced={forced[box.id] === true}
                 failure={rowFailures[box.id]}
                 onMerge={() => void merge(box.id)}
-                onDiscard={(force) => void discard(box.id, force)}
+                onDiscard={(force) => void discard(box.id, box.sessionId, force)}
                 onOpenSession={() => onOpenSession(box.sessionId)}
               />
             </li>
@@ -258,7 +269,7 @@ export function SandboxPanel({
                   forced={forced[box.id] === true}
                   failure={rowFailures[box.id]}
                   onMerge={() => void merge(box.id)}
-                  onDiscard={(force) => void discard(box.id, force)}
+                  onDiscard={(force) => void discard(box.id, box.sessionId, force)}
                   onOpenSession={() => onOpenSession(box.sessionId)}
                 />
               </li>
@@ -342,7 +353,8 @@ function SandboxRow({
           </ConfirmButton>
         ) : (
           <ConfirmButton
-            variant="ghost"
+            // 平时和「合入」同一种按钮（2026-12-01 T-0066，A-79）：从前的 ghost 是浅色小字，看不出能点。
+            variant="secondary"
             size="sm"
             confirmLabel="再点一次废弃"
             confirmTitle="废弃：任务分支和工作树会删掉，找不回来"
