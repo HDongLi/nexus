@@ -50,6 +50,8 @@ let database: DatabaseHandle;
 let roots: Roots;
 /** 起过的桩的进程号文件：最后一个用例拿它验「各个桩进程都已结束」。 */
 const pidFiles: string[] = [];
+/** 起过几次桩：最后一个用例拿它对数（文件数应当一次不少）。 */
+let rigs = 0;
 
 beforeAll(async () => {
   database = await createTestDatabase();
@@ -107,16 +109,18 @@ async function rig(
   const pidFile = join(root, "stub.pids");
   const seenFile = join(root, "stub.seen");
   pidFiles.push(pidFile);
+  rigs += 1;
   const api = await boot({
     db: database.db,
     projectsRoot: root,
     projects: {
       gitEndpoint: {
-        backend: nodeBackend(script, {
-          STUB_PID_FILE: pidFile,
-          STUB_SEEN_FILE: seenFile,
-          ...options.env,
-        }),
+        // 第三个参数：拉起那一刻就替桩记下进程号（它可能来不及自己写，见 nodeBackend）。
+        backend: nodeBackend(
+          script,
+          { STUB_PID_FILE: pidFile, STUB_SEEN_FILE: seenFile, ...options.env },
+          pidFile,
+        ),
         ...(options.limits === undefined ? {} : { limits: options.limits }),
         ...(options.timers === undefined ? {} : { timers: options.timers }),
       },
@@ -333,7 +337,9 @@ describe("不留永生进程（规格 GA-18）", () => {
 
   it("上面的失败场景都跑完之后，各个桩进程都已结束", async () => {
     const files = pidFiles.splice(0);
-    expect(files.length).toBeGreaterThanOrEqual(7);
+    // 按实际起过的次数对数，不写死（2026-12-03，持续集成第 89 轮：写死 7 时红在「6 不大于等于 7」）。
+    expect(files.length, `起了 ${String(rigs)} 次，登记 ${String(files.length)} 个`).toBe(rigs);
+    expect(rigs).toBeGreaterThanOrEqual(7);
     let count = 0;
     for (const file of files)
       for (const pid of await stubPids(file)) {

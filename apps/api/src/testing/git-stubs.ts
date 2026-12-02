@@ -1,6 +1,6 @@
 import { createGitBackend, type GitBackend } from "@nexus/projects";
 import type { Timers } from "@nexus/timers";
-import { readFile } from "node:fs/promises";
+import { appendFile, readFile } from "node:fs/promises";
 
 /**
  * 把 http-backend 换成 node 桩：几个桩脚本、起桩的执行器、读进程号的小抄、一个会抛的定时器（设计 07「验证」，2026-12-02 T-0074）。
@@ -12,13 +12,30 @@ import { readFile } from "node:fs/promises";
 /**
  * 桩的执行器：`node -e <脚本> -- http-backend`。`env` 里给的变量盖在 CGI 变量上面：
  * 桩靠它知道把进程号写到哪（STUB_PID_FILE）、睡多久。
+ * 给了 `pidFile`，就在拉起的那一刻替桩把进程号追加进去（2026-12-03，持续集成第 89 轮实弹）：
+ * 桩可能来不及跑自己那一行——POSIX 上收进程是给整组发 SIGKILL，一起来就被收掉时（定时器抛错那一条）
+ * 它永远写不出自己的进程号，测试就无从验「进程已结束」；Windows 上收进程要先起 taskkill，慢一百来毫秒，
+ * 桩来得及写，所以本机是绿的。桩自己那一行照旧，同一个编号会写两遍，读的人不在乎。
  */
-export function nodeBackend(script: string, env: NodeJS.ProcessEnv = {}): GitBackend {
-  return createGitBackend({
+export function nodeBackend(
+  script: string,
+  env: NodeJS.ProcessEnv = {},
+  pidFile?: string,
+): GitBackend {
+  const inner = createGitBackend({
     executable: process.execPath,
     preArgs: ["-e", script, "--"],
     env,
   });
+  if (pidFile === undefined) return inner;
+  return {
+    async start(args, options) {
+      const proc = await inner.start(args, options);
+      if (proc.pid !== undefined)
+        await appendFile(pidFile, `${String(proc.pid)}\n`).catch(() => undefined);
+      return proc;
+    },
+  };
 }
 
 const FS = `const fs = require('node:fs');`;
