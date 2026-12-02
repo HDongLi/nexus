@@ -1,19 +1,63 @@
 // 任务计划的状态怎么查、怎么念（T-0070，2026-12-02）。纯函数，单元测试在 server-tasks.test.ts。
-// 不解析 schtasks 的表格输出（中文系统上是中文），走 PowerShell：任务的状态是枚举，回的是英文名，不随语言变。
+// 不解析 schtasks 的表格输出（中文系统上是中文），走任务计划的 COM 接口：状态是枚举，翻成不随语言变的英文名。
+// 为什么不用 Get-ScheduledTask：它要先连本机的 CIM 服务，普通账户在这台机器上连不上（一律「拒绝访问」），
+// 脚本里再带着 SilentlyContinue，两条任务就都被念成「没有安装」（2026-12-02 真机实弹：服务账户自己查状态被误报）。
+// COM 的读取普通账户做得到。names 只收任务名（固定的几个），不收别的输入。
 import { TASKS } from "./server-task-xml.ts";
 
-/** 每条任务一行：任务名|状态|上一次的结果|上一次启动的时刻。没有这一条任务时状态是 NotFound。 */
-export const STATUS_SCRIPT = [
-  `$names = @(${TASKS.map((task) => `'${task.name}'`).join(", ")})`,
-  "foreach ($n in $names) {",
-  "  $t = Get-ScheduledTask -TaskName $n -ErrorAction SilentlyContinue",
-  "  if ($null -eq $t) { Write-Output ($n + '|NotFound||'); continue }",
-  "  $i = $t | Get-ScheduledTaskInfo",
-  "  $when = ''",
-  "  if ($i.LastRunTime) { $when = $i.LastRunTime.ToString('yyyy-MM-dd HH:mm:ss') }",
-  "  Write-Output ($n + '|' + $t.State + '|' + $i.LastTaskResult + '|' + $when)",
-  "}",
-].join("\n");
+/**
+ * 一段 PowerShell：对 names 里的每一条任务打一行「任务名|状态|上一次的结果|上一次启动的时刻」。
+ * 没有这一条任务时状态是 NotFound；上一次的结果和时刻读不到就留空。
+ * withRunTime 关掉时不取时刻（等一条按需任务跑完只看状态和结果，少一次 COM 调用）。
+ */
+export function statusScript(names: readonly string[], withRunTime: boolean): string {
+  const quoted = names.map((name) => `'${name.split("'").join("''")}'`).join(", ");
+  const when = withRunTime
+    ? [
+        "  $when = ''",
+        "  try { $r = $t.LastRunTime; if ($r -and $r.Year -gt 1900) { $when = $r.ToString('yyyy-MM-dd HH:mm:ss') } } catch {}",
+      ]
+    : ["  $when = ''"];
+  return [
+    "$states = @{ 0 = 'Unknown'; 1 = 'Disabled'; 2 = 'Queued'; 3 = 'Ready'; 4 = 'Running' }",
+    `$names = @(${quoted})`,
+    "$svc = New-Object -ComObject Schedule.Service",
+    "$svc.Connect()",
+    "$folder = $svc.GetFolder('\\')",
+    "foreach ($n in $names) {",
+    "  $t = $null",
+    "  try { $t = $folder.GetTask($n) } catch {}",
+    "  if ($null -eq $t) { Write-Output ($n + '|NotFound||'); continue }",
+    "  $result = ''",
+    "  try { $result = [string]$t.LastTaskResult } catch {}",
+    ...when,
+    "  Write-Output ($n + '|' + $states[[int]$t.State] + '|' + $result + '|' + $when)",
+    "}",
+  ].join("\n");
+}
+
+/** 两条服务任务的状态脚本。 */
+export const STATUS_SCRIPT = statusScript(
+  TASKS.map((task) => task.name),
+  true,
+);
+
+/** 一条任务此刻的状态脚本（等按需任务跑完用）：只看状态和上一次的结果。 */
+export function taskStateScript(name: string): string {
+  return statusScript([name], false);
+}
+
+/** taskStateScript 的输出念成结构；空输出、认不出的行回 undefined（脚本自己没跑起来）。 */
+export function parseTaskState(output: string): { state: string; result: string } | undefined {
+  const line = output
+    .split(/\r?\n/u)
+    .map((part) => part.trim())
+    .find((part) => part !== "");
+  if (line === undefined) return undefined;
+  const [name, state, result] = line.split("|");
+  if (name === undefined || state === undefined) return undefined;
+  return { state, result: result ?? "" };
+}
 
 const STATE_TEXT: Record<string, string> = {
   Running: "正在运行",

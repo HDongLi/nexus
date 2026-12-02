@@ -3,7 +3,7 @@
 // 自己导出的任务文件长得一样，注册时少一个变量。每个字段为什么那样写，写在 README 的「放到服务器上」。
 import { join, resolve } from "node:path";
 
-export type TaskId = "api" | "tunnel";
+export type TaskId = "api" | "tunnel" | "install";
 
 /**
  * 登录类型（2026-12-02 编排者真机实测后定下两种）：
@@ -13,9 +13,25 @@ export type TaskId = "api" | "tunnel";
  */
 export type LogonType = "S4U" | "Password";
 
+/** 两条常驻的服务：开机自启；start、stop、status 管的就是这两条。 */
 export const TASKS: ReadonlyArray<{ id: TaskId; name: string; template: string }> = [
   { id: "api", name: "nexus2-api", template: "api-task.xml" },
   { id: "tunnel", name: "nexus2-tunnel", template: "tunnel-task.xml" },
+];
+
+/**
+ * 按需的一条：装依赖。没有触发器，以服务账户的身份在任务计划的会话里跑（`deps` 叫它）。
+ * 为什么要经任务计划：SSH 登录的会话里普通账户读不了自己建的目录联接，任务计划的会话里读得了
+ * （2026-12-02 真机实测）——装依赖是服务账户自己能做的事，不必找管理员。
+ */
+export const DEMAND_TASKS: ReadonlyArray<{ id: TaskId; name: string; template: string }> = [
+  { id: "install", name: "nexus2-install", template: "install-task.xml" },
+];
+
+/** install 注册、uninstall 删除的是全部三条。 */
+export const ALL_TASKS: ReadonlyArray<{ id: TaskId; name: string; template: string }> = [
+  ...TASKS,
+  ...DEMAND_TASKS,
 ];
 
 export const TEMPLATE_DIR = join(import.meta.dirname, "..", "infra", "windows");
@@ -62,25 +78,33 @@ export function toUtf16WithBom(text: string): Buffer {
 
 /** 生成的任务文件落在 <home>\tasks\<任务名>.xml。 */
 export function taskXmlPath(home: string, id: TaskId): string {
-  const task = TASKS.find((candidate) => candidate.id === id);
+  const task = ALL_TASKS.find((candidate) => candidate.id === id);
   const name = task?.name ?? "nexus2-task";
   return join(home, "tasks", `${name}.xml`);
 }
 
 export const TASKS_USAGE = [
   "用法：",
-  "  node tools/server-tasks.ts <install|uninstall|start|stop|status> --home <目录> [--user <服务账户>] [--logon s4u|password]",
-  "    install    填好 infra/windows 的两个模板写到 <目录>\\tasks，再注册任务计划 nexus2-api、nexus2-tunnel（要管理员）",
-  "    uninstall  停掉并删除这两条任务计划（要管理员）",
-  "    start      立刻运行这两条",
+  "  node tools/server-tasks.ts <install|uninstall|start|stop|status|deps> --home <目录> [--user <服务账户>] [--logon s4u|password]",
+  "    install    填好 infra/windows 的三个模板写到 <目录>\\tasks，再注册任务计划 nexus2-api、nexus2-tunnel、nexus2-install（要管理员）",
+  "    uninstall  停掉并删除这三条任务计划（要管理员）",
+  "    start      立刻运行两条服务任务（nexus2-api、nexus2-tunnel）",
   "    stop       结束这两条；等几秒还剩着后端或隧道的进程，就按进程树结束",
-  "    status     两条任务的状态，再探一下后端的健康探测",
+  "    status     两条服务任务的状态，再探一下后端的健康探测",
+  "    deps       装依赖：叫 nexus2-install 这条按需任务以服务账户的身份跑一遍 pnpm install，等它跑完，打出 install.log 的末尾",
   "  --user  只在 install 时要：任务以哪个账户运行。本机账户只写账号名，域账户写 域\\账号。",
   "  --logon 只在 install 时有用，缺省 s4u（不存口令）。password 存口令：口令读 <目录>\\secrets\\<账号>.password 的第一行。",
 ].join("\n");
 
-export type TasksCommand = "install" | "uninstall" | "start" | "stop" | "status";
-const COMMANDS: readonly TasksCommand[] = ["install", "uninstall", "start", "stop", "status"];
+export type TasksCommand = "install" | "uninstall" | "start" | "stop" | "status" | "deps";
+const COMMANDS: readonly TasksCommand[] = [
+  "install",
+  "uninstall",
+  "start",
+  "stop",
+  "status",
+  "deps",
+];
 const LOGON_FLAGS: Record<string, LogonType> = { s4u: "S4U", password: "Password" };
 
 export type TasksArgs =
@@ -122,7 +146,7 @@ export function parseTasksArgs(argv: readonly string[]): TasksArgs {
     }
   }
   if (command === undefined) {
-    return { ok: false, reason: "缺一个动作：install、uninstall、start、stop、status" };
+    return { ok: false, reason: "缺一个动作：install、uninstall、start、stop、status、deps" };
   }
   if (home === undefined)
     return { ok: false, reason: "缺 --home <目录>（server.json 所在的目录）" };

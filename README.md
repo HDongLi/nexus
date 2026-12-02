@@ -85,14 +85,22 @@ icacls C:\nexus2 /grant "<服务账户>:(OI)(CI)M" /T
 
 服务进程以服务账户的身份读写自己的数据目录，不借管理员写盘（任务书实弹条款 7）。管理员在 `C:\` 下建的目录，普通账户默认未必写得进去，所以把 home 整棵树的修改权明确给服务账户。**未实测**：以服务账户跑到哪一步报「拒绝访问」，先回到这一条。
 
-### 2. 装依赖（管理员）
+### 2. 装依赖（第一次用管理员；任务计划装好之后服务账户自己装）
+
+第一次，代码刚检出、任务计划还没装（管理员）：
 
 ```bat
 cd C:\nexus2\app
 pnpm install --frozen-lockfile
 ```
 
-依赖**由管理员账户装**，不改 `pnpm-workspace.yaml`：pnpm 默认用目录联接组织依赖，这台 Windows 上普通账户自己建的联接它自己读不了（错误 448「不受信任的挂载点」），管理员建的联接普通账户能读。服务账户只负责运行。（2026-12-02 真机实测）
+任务计划装好之后，装依赖走任务计划的会话（谁跑都行，见第 7 步的 `deps`）：
+
+```bat
+node tools\server-tasks.ts deps --home C:\nexus2
+```
+
+为什么不直接 `pnpm install`：pnpm 用目录联接组织依赖，而这台 Windows 上，**SSH 登录的会话里**普通账户读不了自己建的联接（错误 448「不受信任的挂载点」），装到一半就倒；**任务计划那种登录的会话里**同一个账户读得了，管理员账户在哪种会话里都读得了（2026-12-02 真机实测）。不改 `pnpm-workspace.yaml`。
 
 ### 3. 写 server.json
 
@@ -183,7 +191,7 @@ node tools\server-tasks.ts install --home C:\nexus2 --user <服务账户> --logo
 
 口令文件的第一行就是服务账户的口令（`--user` 写 `WIN\acct` 还是 `acct` 都读 `secrets\acct.password`）。工具读它的第一行，经标准输入交给任务计划的接口登记：口令不进命令行参数、日志和输出；口令文件本身只许服务账户和管理员读。第 4 步已经收紧过 `secrets` 的话，中间那条 `icacls` 不用再做。
 
-填好的两个文件在 `C:\nexus2\tasks\`，注册成两条任务：`nexus2-api`（`node tools\serve.ts --home C:\nexus2`）和 `nexus2-tunnel`（`tunnel.ts`）。任务用运行 install 的这一个 node，所以要在代码检出里跑。模板在 `infra/windows/`，每一项的值和为什么：
+填好的三个文件在 `C:\nexus2\tasks\`，注册成三条任务：两条常驻的 `nexus2-api`（`node tools\serve.ts --home C:\nexus2`）、`nexus2-tunnel`（`tunnel.ts`），加一条按需的 `nexus2-install`（装依赖，`deps` 叫它才跑，没有触发器、30 分钟上限）。任务用运行 install 的这一个 node，所以要在代码检出里跑。模板在 `infra/windows/`，两条常驻任务每一项的值和为什么：
 
 | 设置 | 值 | 为什么 |
 |---|---|---|
@@ -199,16 +207,18 @@ node tools\server-tasks.ts install --home C:\nexus2 --user <服务账户> --logo
 
 ### 7. 启停、看状态、看日志
 
-都在管理员的终端里跑（`stop` 要管理员，下面说）：
+服务账户自己就能跑（SSH 登进去就行，2026-12-02 真机实测）；只有 `stop` 后半段的残留核对要管理员，下面说：
 
 ```bat
 cd C:\nexus2\app
 node tools\server-tasks.ts start  --home C:\nexus2
 node tools\server-tasks.ts status --home C:\nexus2
 node tools\server-tasks.ts stop   --home C:\nexus2
+node tools\server-tasks.ts deps   --home C:\nexus2
 ```
 
-- `status` 列两条任务的状态和上一次的结果，再探 `http://127.0.0.1:<端口>/api/v1/system/health`；有任务不在或后端不通，退出码不是 0。健康探测走 HTTP，谁跑都行。
+- `status` 列两条常驻任务的状态和上一次的结果，再探 `http://127.0.0.1:<端口>/api/v1/system/health`；有任务不在或后端不通，退出码不是 0。查状态走任务计划自己的接口，普通账户也查得到（系统的 `Get-ScheduledTask` 要连本机的 CIM 服务，普通账户连不上，会把任务念成「没有安装」——2026-12-02 真机实弹）。
+- `deps` 叫 `nexus2-install` 以服务账户的身份跑一遍 `pnpm install --frozen-lockfile`，等它跑完，打出 `logs\install.log` 的末尾；它的退出码就是 pnpm 的。任务叫了却一直不动（连查三次都没开始）就停下来说原因——多半是服务账户改过口令、任务计划里存的还是旧的，要重新 `install`。
 - `stop` 是硬停（等同于一次断电）：先叫任务计划结束，等几秒，还剩着后端或 ssh 的进程就按进程树结束。后端启动时会对账，在跑的会话标成「平台重启时停的」。后半段要管理员：它靠查别的进程的命令行找残留，普通账户在这台机器上查不了（2026-12-02 真机实测）；不是管理员时它只做「结束任务」，并明说没有核对残留。
 - 看日志（PowerShell）：`Get-Content C:\nexus2\logs\api.log -Wait -Tail 50`。`api.log` 一行一条 JSON；`serve.log` 记每次起后端、每次退出和几秒后再拉；`tunnel.log` 是 ssh 自己的话。`api.log` 过 50MB，在下一次起后端时转成 `api.log.1`（留到 `.3`）。
 - 后端自己退了，`serve.ts` 5 秒后拉回，间隔翻倍到 60 秒封顶，跑满 30 秒复位；隧道断了同理。
@@ -233,17 +243,19 @@ scp -r apps\web\dist <用户>@<公网门地址>:<页面静态目录的上一级>
 
 拷过去的是 `dist` 这个目录，边缘上 `root` 指到它。页面按同源调 `/api/`，构建不需要任何地址配置。`scp` 是逐个文件覆盖、不删旧的：传的几秒里新旧混着，旧标签页引用的旧资源也还在，不会 404。
 
-### 10. 更新后端（管理员）
+### 10. 更新后端
+
+这一串服务账户自己就能做完（第 2 步说了为什么装依赖要经任务计划）：
 
 ```bat
 cd C:\nexus2\app
 git pull
-pnpm install --frozen-lockfile
+node tools\server-tasks.ts deps --home C:\nexus2
 node tools\server-tasks.ts stop --home C:\nexus2
 node tools\server-tasks.ts start --home C:\nexus2
 ```
 
-依赖由管理员装（第 2 步）。拉了代码就再装一次依赖：锁文件没变它什么都不做，变了就装上新的。数据库的迁移在后端启动时自动跑，不用另外操作。
+拉了代码就再装一次依赖：锁文件没变它什么都不做，变了就装上新的。数据库的迁移在后端启动时自动跑，不用另外操作。**要用管理员的只剩两件**：第一次 `install`，和服务账户改过口令之后重新 `install`（任务计划里存的口令要跟着换）。
 
 ## 检查
 

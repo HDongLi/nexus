@@ -9,8 +9,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { needlesFor, withNeedle } from "./server-procs.ts";
-import { describeResult, formatStatus, healthUrl, STATUS_SCRIPT } from "./server-task-status.ts";
 import {
+  describeResult,
+  formatStatus,
+  healthUrl,
+  parseTaskState,
+  STATUS_SCRIPT,
+  taskStateScript,
+} from "./server-task-status.ts";
+import {
+  ALL_TASKS,
+  DEMAND_TASKS,
   fillTemplate,
   parseTasksArgs,
   qualifiedUser,
@@ -31,7 +40,7 @@ const values = {
 };
 
 async function render(id: TaskId, logon: LogonType = "S4U"): Promise<string> {
-  const task = TASKS.find((candidate) => candidate.id === id);
+  const task = ALL_TASKS.find((candidate) => candidate.id === id);
   assert.ok(task !== undefined);
   const template = await readFile(join(TEMPLATE_DIR, task.template), "utf8");
   return fillTemplate(template, { ...values, logon });
@@ -120,6 +129,35 @@ test("api 的动作是 serve.ts、隧道的是 tunnel.ts，都带 --home；两�
   );
 });
 
+test("装依赖的那条按需任务：没有触发器、可按需运行、以服务账户跑 server-deps.ts、30 分钟上限", async () => {
+  const xml = await render("install");
+  assert.match(xml, /<Triggers \/>\s*<Principals>/u);
+  assert.match(xml, /<LogonType>S4U<\/LogonType>/u);
+  assert.match(xml, /<RunLevel>LeastPrivilege<\/RunLevel>/u);
+  assert.match(xml, /<AllowStartOnDemand>true<\/AllowStartOnDemand>/u);
+  assert.match(xml, /<ExecutionTimeLimit>PT30M<\/ExecutionTimeLimit>/u);
+  assert.match(xml, /<MultipleInstancesPolicy>IgnoreNew<\/MultipleInstancesPolicy>/u);
+  assert.ok(
+    xml.includes(
+      `<Arguments>"C:\\nexus2\\app\\tools\\server-deps.ts" --home "C:\\nexus2"</Arguments>`,
+    ),
+  );
+  assert.doesNotMatch(xml, /\{\{/u);
+  assert.doesNotMatch(xml, /<Password>/u);
+  assert.deepEqual(
+    DEMAND_TASKS.map((task) => task.name),
+    ["nexus2-install"],
+  );
+  assert.deepEqual(
+    ALL_TASKS.map((task) => task.id),
+    ["api", "tunnel", "install"],
+  );
+  assert.equal(
+    taskXmlPath("C:\\nexus2", "install"),
+    join("C:\\nexus2", "tasks", "nexus2-install.xml"),
+  );
+});
+
 test("占位符的值要转义；填不上的占位符报错，不带着花括号注册", () => {
   const xml = fillTemplate("<UserId>{{USER}}</UserId><Command>{{NODE}}</Command>", {
     ...values,
@@ -173,6 +211,8 @@ test("命令行：五个动作；--home 必给；install 还要 --user；--x=v �
   const s4u = parseTasksArgs(["install", "--home", home, "--user", "nexus", "--logon=S4U"]);
   assert.ok(s4u.ok);
   assert.equal(s4u.logon, "S4U");
+  const depsArgs = parseTasksArgs(["deps", "--home", home]);
+  assert.ok(depsArgs.ok && depsArgs.command === "deps" && depsArgs.home === home);
   const reasons: Record<string, string[]> = {
     缺一个动作: [],
     "缺 --home": ["start"],
@@ -211,9 +251,27 @@ test("状态念成人话：说明码、退出码、失败码；任务不在算�
   assert.equal(describeResult("-2147024891"), "失败（-2147024891，0x80070005）");
   assert.equal(describeResult(""), "没有记录");
   assert.equal(describeResult("abc"), "abc");
-  assert.ok(STATUS_SCRIPT.includes("Get-ScheduledTask"));
+  // 状态查询走任务计划的 COM 接口，不走 Get-ScheduledTask：后者要先连 CIM，普通账户在这台机器上连不上，
+  // 查不到就被念成「没有安装」（2026-12-02 真机实弹）。
+  assert.ok(STATUS_SCRIPT.includes("Schedule.Service"));
+  assert.ok(!STATUS_SCRIPT.includes("Get-ScheduledTask"));
   for (const task of TASKS) assert.ok(STATUS_SCRIPT.includes(`'${task.name}'`));
   assert.equal(healthUrl(4260), "http://127.0.0.1:4260/api/v1/system/health");
+});
+
+test("单条任务的状态脚本：任务名进去、单引号转义、不取时刻；输出念成状态和结果，空的认不出", () => {
+  const script = taskStateScript("nexus2-install");
+  assert.ok(script.includes("$names = @('nexus2-install')"));
+  assert.ok(script.includes("Schedule.Service"));
+  assert.ok(!script.includes("LastRunTime"));
+  assert.ok(taskStateScript("it's").includes("'it''s'"));
+  assert.deepEqual(parseTaskState("nexus2-install|Running|267009|\r\n"), {
+    state: "Running",
+    result: "267009",
+  });
+  assert.deepEqual(parseTaskState("nexus2-install|NotFound||"), { state: "NotFound", result: "" });
+  assert.equal(parseTaskState(""), undefined);
+  assert.equal(parseTaskState("noise"), undefined);
 });
 
 // ---- stop 之后找自己人 ----
