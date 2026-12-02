@@ -13,7 +13,7 @@ import {
 } from "./deploy.ts";
 import { inFlightCleared } from "./deploy-poll.ts";
 import { explainFailure, type Explanation } from "./failure.ts";
-import { displayNameOf, type Project } from "./projects.ts";
+import { knownProjectName, type Project } from "./projects.ts";
 import {
   serversListKey,
   settingsKey,
@@ -91,11 +91,7 @@ export function useServersPage() {
   const lastReleases = useLastReleases(bindingList);
 
   const projectNameOf = useCallback(
-    (projectId: string): string => {
-      const project = projectList?.find((item) => item.id === projectId);
-      // 工程清单还没到、或者清单里没有它：不下结论，只说取不到。
-      return project === undefined ? "（工程名取不到）" : displayNameOf(project);
-    },
+    (projectId: string): string => knownProjectName(projectId, projectList),
     [projectList],
   );
   const headingOf = useCallback(

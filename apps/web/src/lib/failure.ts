@@ -1,4 +1,12 @@
 import type { ApiFailure, CallResult } from "@nexus/api-client";
+import {
+  blockLines,
+  deleteBlockedDetail,
+  deleteForbiddenDetail,
+  type DeleteBlocker,
+  type DeleteBlockLine,
+  orderBlockers,
+} from "./delete-blocked.ts";
 
 /** 一处安检命中：类型和次数（规格 Q-09 的形状，同会话规格发消息那条）。 */
 export interface InspectionHit {
@@ -8,7 +16,8 @@ export interface InspectionHit {
 
 /**
  * 失败响应里 `error.details` 带的东西：锁定还要等多少秒；废弃沙盒被强制闸拦下时的两个数；
- * 入队的说明被安检拦下时命中的类型和次数（2026-11-29 第 5 片接进来）。
+ * 入队的说明被安检拦下时命中的类型和次数（2026-11-29 第 5 片接进来）；
+ * 删除工程被挡时是哪几种情形（2026-12-02 T-0079，规格 P-41）。
  */
 export interface FailureDetails {
   retryAfterSeconds?: number;
@@ -18,6 +27,8 @@ export interface FailureDetails {
   dirty?: boolean;
   /** 入队被拦（queue_text_blocked）时命中的类型和次数；服务器没给就不带。 */
   hits?: InspectionHit[];
+  /** 删除被挡（projects_delete_blocked）时挡着的情形；服务器没给就不带。 */
+  reasons?: DeleteBlocker[];
 }
 
 /** 命中列表里只收形状对得上的（类型是字符串、次数是有限的数）。 */
@@ -50,6 +61,7 @@ export function detailsOf(result: CallResult): FailureDetails {
   if (typeof commits === "number" && Number.isFinite(commits)) out.commits = commits;
   if (typeof dirty === "boolean") out.dirty = dirty;
   if (Array.isArray(error?.hits)) out.hits = hitsOf(error.hits);
+  if (Array.isArray(error?.reasons)) out.reasons = orderBlockers(error.reasons);
   return out;
 }
 
@@ -85,7 +97,15 @@ export interface Explanation {
   detail: string;
   /** 只有服务器出了问题、或者不认识的失败才带：找管理员时对得上日志。口令不对这类预期的失败不带，带了只是噪音。 */
   requestId?: string;
+  /**
+   * 逐条列出来的那几行（删除工程被挡时用，规格 P-41）：每条说什么被挡了、去哪儿处理。
+   * 页面逐行常显，不把它们揉进 detail 那一句话里。
+   */
+  lines?: DeleteBlockLine[];
 }
+
+/** 一行的形状在 delete-blocked.ts；这里再交出去一次，页面只认 failure.ts 这一个出口。 */
+export type { DeleteBlockLine };
 
 /**
  * 服务器给了话就用它那句，没给（空的、全是空白）才用页面自己的。
@@ -96,6 +116,23 @@ export interface Explanation {
 function saidByServer(failure: ApiFailure, own: string): string {
   const said = failure.message.trim();
   return said === "" ? own : said;
+}
+
+/** 删除被挡的整段说明：标题一句、逐条的几行、合起来的一句版。reasons 要已经排好序。 */
+function deleteBlocked(reasons: readonly DeleteBlocker[]): Explanation {
+  return {
+    title: "这个工程现在删不了",
+    detail: deleteBlockedDetail(reasons),
+    lines: blockLines(reasons),
+  };
+}
+
+/**
+ * 删除工程时被拒的 403：删除的对话框里照服务器的话说「删除」（explainFailure 里同一个码说的是「改」，
+ * 改显示名的对话框照旧用它）。正文和它的来历在 delete-blocked.ts。
+ */
+export function explainProjectDeleteForbidden(failure: ApiFailure): Explanation {
+  return { title: "权限不够", detail: deleteForbiddenDetail(failure.message) };
 }
 
 /**
@@ -136,6 +173,11 @@ export function explainFailure(failure: ApiFailure, details: FailureDetails = {}
         detail: "仓库没有建起来，什么都没有留下。稍后再试；还不行带请求号找管理员。",
         requestId: failure.requestId,
       };
+    case "projects_delete_blocked":
+      // 规格 P-40、P-41（2026-12-02 T-0079）：照 details.reasons 逐条说，不靠拆服务器那句 message。
+      // 预期内的失败：说清楚怎么办就好，不带请求号。lines 给页面逐行常显；detail 是同一段话的一句版。
+      // 这里的 reasons 也过一遍次序：detailsOf 排过，直接调 explainFailure 传 details 的调用方没排。
+      return deleteBlocked(orderBlockers(details.reasons));
     case "not_found":
       return { title: "找不到", detail: "这条内容可能已经被删掉了。" };
     case "identity_username_taken":

@@ -11,21 +11,52 @@ import {
   Panel,
 } from "@nexus/ui-kit";
 import { useQueryClient } from "@tanstack/react-query";
-import { Link, createFileRoute } from "@tanstack/react-router";
-import { Plus, RefreshCw } from "lucide-react";
+import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
+import { Plus, RefreshCw, X } from "lucide-react";
 import { useState } from "react";
 import { CreateProjectDialog } from "../../components/projects/create-project-dialog.tsx";
 import { api, type Outcome } from "../../lib/api.ts";
 import { explainFailure } from "../../lib/failure.ts";
-import { avatarOf, displayNameOf, type Project, type ProjectList } from "../../lib/projects.ts";
+import {
+  avatarOf,
+  deletedNoticeOf,
+  displayNameOf,
+  type Project,
+  type ProjectList,
+} from "../../lib/projects.ts";
 import { useExpireSession } from "../../lib/session.ts";
 import { formatLocalTime } from "../../lib/time.ts";
 import { useEndpoint } from "../../lib/use-endpoint.ts";
 
 export const Route = createFileRoute("/projects/")({
   head: () => ({ meta: [{ title: "工程 · nexus" }] }),
+  // 删成之后从详情页带来的短名（规格 P-48）：只在地址栏里走一遭，刷新、点侧栏回来都不带，所以不残留。
+  // 只认一个 deleted 字符串；别的键原样留着不报错（清单页自己没有别的 search）。
+  validateSearch: (search: Record<string, unknown>): Record<string, unknown> => search ?? {},
   component: ProjectsPage,
 });
+
+/**
+ * 清单上那句「已删除 <短名>」（规格 P-48）：做成了什么、工程已经不在，用一条绿色的提示说，不是弹窗。
+ * 可以关掉；关掉就把地址栏里那个短名去掉，刷新也不回来。
+ */
+function DeletedNotice({ slug }: { slug: string }) {
+  const navigate = useNavigate();
+  return (
+    <Notice tone="success" title={`已删除 ${slug}`} className="relative mb-4 pr-11">
+      <p>工程已经不在清单里，短名 {slug} 可以给别的工程用。</p>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label="关闭提示"
+        className="absolute top-2 right-2"
+        onClick={() => void navigate({ to: "/projects", search: {}, replace: true })}
+      >
+        <X />
+      </Button>
+    </Notice>
+  );
+}
 
 /** 创建时间。宽屏占行右侧的一列；窄屏行右没有空间，折进主列，缀在短名前面。 */
 function CreatedAt({ value, aside }: { value: string; aside?: boolean }) {
@@ -69,6 +100,7 @@ function ProjectsPage() {
   const queryClient = useQueryClient();
   const expire = useExpireSession();
   const [createOpen, setCreateOpen] = useState(false);
+  const deleted = deletedNoticeOf(Route.useSearch());
 
   // 新建成了就把接口回的那条并进清单缓存的最前（接口按创建时间降序，新的在前）：
   // 不再发一次清单请求，清单立刻有它，也不闪一下「正在取」。
@@ -107,6 +139,7 @@ function ProjectsPage() {
         }
       />
       <PageBody wide>
+        {deleted !== null ? <DeletedNotice slug={deleted.slug} /> : null}
         <Panel title="工程清单" aria-label="工程清单">
           {projects.data?.ok ? (
             projects.data.data.projects.length > 0 ? (

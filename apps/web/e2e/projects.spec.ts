@@ -1,8 +1,12 @@
 // The projects pages the way a colleague uses them (spec P-38): sign in, create one, open its
 // detail, rename it, see a duplicate slug refused, and an outsider sees an empty list.
+// 2026-12-02 (T-0079, spec P-48/P-49): deleting one — the two-step confirmation that wants the slug,
+// the way back to the list with "已删除 <短名>", the slug reusable, a running session blocking it, and
+// a colleague who can see the project but cannot delete it.
 import { expect, test, type Page } from "@playwright/test";
 import { ACCOUNTS } from "./accounts.ts";
 import { signIn } from "./sign-in.ts";
+import { openSessionsPage, send } from "./sessions-kit.ts";
 import { watchForMistakes } from "./watch.ts";
 
 const rows = (page: Page) => page.getByRole("list", { name: "工程清单" }).locator("li");
@@ -25,6 +29,8 @@ const ownRow = (page: Page) => rows(page).filter({ hasText: slug });
 // and carries on when it cannot clear it).
 const slug = `e2e-proj-${Date.now().toString(36)}`;
 const displayName = "演示工程";
+/** 这个工程的编号：删除那条走查删它之前问接口要来（走查后面直接打开它的地址，验「不存在」）。 */
+let deletedId = "";
 
 // These tests build on each other (create, then look at, then rename). fullyParallel would run
 // them at once, so they are pinned to run in order inside one worker.
@@ -130,6 +136,196 @@ test.describe.serial("工程页", () => {
     await expect(dialog).toBeHidden();
     clean();
   });
+
+  test("删除工程：短名输错删不掉、取消不留痕、输对了回清单看到「已删除」", async ({ page }) => {
+    const clean = watchForMistakes(page);
+    await signIn(page);
+    await page.goto("/projects");
+    await ownRow(page).click();
+    await expect(page.getByRole("heading", { level: 1, name: slug })).toBeVisible({
+      timeout: 15_000,
+    });
+
+    // 入口在页面最底下，单独一块（规格 P-48）。
+    const entry = page.getByRole("button", { name: "删除工程", exact: true });
+    await entry.scrollIntoViewIfNeeded();
+    await entry.click();
+    const dialog = page.getByRole("dialog", { name: "删除工程" });
+    await expect(dialog).toBeVisible();
+    // 一打开焦点就在短名输入框上，输入框是空的，「删除」点不动。
+    const remove = dialog.getByRole("button", { name: "删除", exact: true });
+    await expect(dialog.getByLabel("短名", { exact: true })).toBeFocused();
+    await expect(remove).toBeDisabled();
+
+    // 输错了点不动；输对了才点得动（规格 P-49 第 1 步）。
+    await dialog.getByLabel("短名", { exact: true }).fill(`${slug}-wrong`);
+    await expect(remove).toBeDisabled();
+    await dialog.getByLabel("短名", { exact: true }).fill(slug);
+    await expect(remove).toBeEnabled();
+
+    // 取消不留痕：对话框没了，工程还在清单里。
+    await dialog.getByRole("button", { name: "取消" }).click();
+    await expect(dialog).toBeHidden();
+    await navProjects(page).click();
+    await expect(ownRow(page)).toBeVisible();
+
+    // 输对短名删成（规格 P-49 第 2 步）：回到工程清单，看得到「已删除 <短名>」，清单里没有它。
+    // 先记下它的编号：走查后面直接打开它的地址，验「不存在」。
+    const listed = await page.request.get("/api/v1/projects");
+    expect(listed.status()).toBe(200);
+    deletedId =
+      ((await listed.json()) as { projects: { slug: string; id: string }[] }).projects.find(
+        (project) => project.slug === slug,
+      )?.id ?? "";
+    expect(deletedId).not.toBe("");
+    await ownRow(page).click();
+    await expect(page.getByRole("heading", { level: 1, name: slug })).toBeVisible({
+      timeout: 15_000,
+    });
+    await entry.scrollIntoViewIfNeeded();
+    await entry.click();
+    await expect(dialog).toBeVisible();
+    await dialog.getByLabel("短名", { exact: true }).fill(slug);
+    await remove.click();
+    await page.waitForURL((url) => url.pathname === "/projects", { timeout: 30_000 });
+    await expect(page.getByRole("status").filter({ hasText: `已删除 ${slug}` })).toBeVisible();
+    await expect(ownRow(page)).toHaveCount(0);
+    // 直接打开它的地址是「这个工程不存在，或者你看不到它」（规格 P-46、P-49）。
+    await page.goto(`/projects/${deletedId}`);
+    await expect(page.getByText("这个工程不存在，或者你看不到它。")).toBeVisible({
+      timeout: 15_000,
+    });
+    // 刷新后那句「已删除」不残留：它只跟着那一次跳转走。
+    await page.goto("/projects");
+    await expect(page.getByRole("status").filter({ hasText: "已删除" })).toHaveCount(0);
+    clean();
+  });
+
+  test("同一个短名可以再建一个（规格 P-45、P-49 第 3 步）", async ({ page }) => {
+    const clean = watchForMistakes(page);
+    await signIn(page);
+    await page.goto("/projects");
+    await createButton(page).click();
+    const dialog = page.getByRole("dialog", { name: "新建工程" });
+    await dialog.getByLabel("短名", { exact: true }).fill(slug);
+    await dialog.getByLabel("显示名", { exact: true }).fill("重建的工程");
+    await dialog.getByRole("button", { name: "创建" }).click();
+    await expect(dialog).toBeHidden({ timeout: 30_000 });
+    await expect(ownRow(page)).toContainText("重建的工程");
+    clean();
+  });
+});
+
+test("有在跑会话的工程删不了：原因逐条常显，对话框还开着，工程还在；停掉会话再删就成了", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const clean = watchForMistakes(page);
+  await signIn(page);
+  // 造一个有自己的在跑聊天位的工程（真接口建工程；打开会话页、发一句话把主会话拉起来，sessions-kit）。
+  const busySlug = `e2e-busy-${Date.now().toString(36)}`;
+  const busyName = "在跑的工程";
+  const made = await page.request.post("/api/v1/projects", {
+    data: { slug: busySlug, displayName: busyName },
+  });
+  expect(made.status()).toBe(201);
+  const busyId = ((await made.json()) as { project: { id: string } }).project.id;
+  await openSessionsPage(page, busyName);
+  // 会话页一打开主会话是「没起」的：发第一句话才拉起（A-23，sessions-kit 的 send）。
+  // 主会话起来了才算在跑：清单里那一段有「停止会话」。
+  await send(page, "让主会话跑起来的一句话");
+  await expect(page.getByRole("button", { name: "停止会话" })).toBeVisible({ timeout: 30_000 });
+
+  // 去删：对话框里逐条看得到原因和去哪儿处理，对话框还开着，工程还在（规格 P-49 第 4 步）。
+  await page.goto(`/projects/${busyId}`);
+  await expect(page.getByRole("heading", { level: 1, name: busyName })).toBeVisible({
+    timeout: 15_000,
+  });
+  const entry = page.getByRole("button", { name: "删除工程", exact: true });
+  await entry.scrollIntoViewIfNeeded();
+  await entry.click();
+  const dialog = page.getByRole("dialog", { name: "删除工程" });
+  await dialog.getByLabel("短名", { exact: true }).fill(busySlug);
+  await dialog.getByRole("button", { name: "删除", exact: true }).click();
+  // 原因逐条常显：是什么、去哪儿处理；对话框不关；输入留着。
+  await expect(dialog.getByRole("alert")).toContainText("有会话的助手还在运行", {
+    timeout: 30_000,
+  });
+  await expect(dialog.getByRole("alert")).toContainText("会话页");
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel("短名", { exact: true })).toHaveValue(busySlug);
+  await dialog.getByRole("button", { name: "取消" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("heading", { level: 1, name: busyName })).toBeVisible();
+
+  // 停掉会话再删：成了（两步确认的停止，A-72）。
+  await openSessionsPage(page, busyName);
+  await page.getByRole("button", { name: "停止会话" }).click();
+  await page.getByRole("button", { name: "再点一次确认" }).click();
+  await expect(page.getByRole("button", { name: "启动" })).toBeVisible({ timeout: 15_000 });
+  await page.goto(`/projects/${busyId}`);
+  await expect(page.getByRole("heading", { level: 1, name: busyName })).toBeVisible({
+    timeout: 15_000,
+  });
+  await entry.scrollIntoViewIfNeeded();
+  await entry.click();
+  await dialog.getByLabel("短名", { exact: true }).fill(busySlug);
+  await dialog.getByRole("button", { name: "删除", exact: true }).click();
+  await page.waitForURL((url) => url.pathname === "/projects", { timeout: 30_000 });
+  await expect(page.getByRole("status").filter({ hasText: `已删除 ${busySlug}` })).toBeVisible();
+  clean();
+});
+
+test("看得见但不是创建人的账号打开详情：没有「删除工程」（规格 P-39、P-49 第 5 步）", async ({
+  page,
+  browser,
+}) => {
+  const clean = watchForMistakes(page);
+  await signIn(page);
+  // 甲建一个工程，放进一个组，再把乙加进去（建组加成员的小抄在 groups.spec.ts）：乙看得见、删不了。
+  const suffix = Date.now().toString(36);
+  const sharedSlug = `e2e-shared-${suffix}`;
+  const madeProject = await page.request.post("/api/v1/projects", {
+    data: { slug: sharedSlug, displayName: "组内共享工程" },
+  });
+  expect(madeProject.status()).toBe(201);
+  const projectId = ((await madeProject.json()) as { project: { id: string } }).project.id;
+  const listedUsers = await page.request.get("/api/v1/users");
+  const accounts = (await listedUsers.json()) as {
+    accounts: { id: string; username: string }[];
+  };
+  const otherId = accounts.accounts.find(
+    (account) => account.username === ACCOUNTS.other.username,
+  )?.id;
+  expect(otherId).toBeDefined();
+  const madeGroup = await page.request.post("/api/v1/groups", {
+    data: { name: `删除走查组${suffix}`, memberIds: [otherId] },
+  });
+  expect(madeGroup.status()).toBe(201);
+  const groupId = ((await madeGroup.json()) as { group: { id: string } }).group.id;
+  const handedOver = await page.request.put(`/api/v1/groups/${groupId}/projects`, {
+    data: { projectIds: [projectId] },
+  });
+  expect(handedOver.status()).toBe(200);
+
+  const base = new URL(page.url()).origin;
+  const otherContext = await browser.newContext({ baseURL: base });
+  const otherPage = await otherContext.newPage();
+  const cleanOther = watchForMistakes(otherPage);
+  await signIn(otherPage, ACCOUNTS.other);
+  await otherPage.goto(`/projects/${projectId}`);
+  await expect(otherPage.getByRole("heading", { level: 1, name: "组内共享工程" })).toBeVisible({
+    timeout: 15_000,
+  });
+  // 乙看得见这个工程，但没有「删除工程」，也没有「改显示名」（两个入口是同一个判断）。
+  await expect(otherPage.getByRole("button", { name: "删除工程", exact: true })).toHaveCount(0);
+  await expect(otherPage.getByRole("button", { name: "改显示名" })).toHaveCount(0);
+  // 乙直接调接口也是 403：入口只是不画，闸在接口上。
+  const forced = await otherPage.request.delete(`/api/v1/projects/${projectId}`);
+  expect(forced.status()).toBe(403);
+  cleanOther();
+  await otherContext.close();
+  clean();
 });
 
 test("另一个非管理员账号登录后清单是空的", async ({ page }) => {

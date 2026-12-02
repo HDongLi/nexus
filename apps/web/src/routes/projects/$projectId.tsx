@@ -13,9 +13,13 @@ import {
   buttonClass,
 } from "@nexus/ui-kit";
 import { useQueryClient } from "@tanstack/react-query";
-import { Link, createFileRoute } from "@tanstack/react-router";
+import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { Pencil } from "lucide-react";
 import { useState } from "react";
+import {
+  DeleteProjectDialog,
+  type DeleteProjectOutcome,
+} from "../../components/projects/delete-project-dialog.tsx";
 import { UpdateProjectDialog } from "../../components/projects/update-project-dialog.tsx";
 import { api, type Outcome } from "../../lib/api.ts";
 import { explainFailure, type Explanation } from "../../lib/failure.ts";
@@ -93,6 +97,74 @@ function Creator({ id }: { id: string }) {
   );
 }
 
+/**
+ * 页面最底下的「删除工程」（规格 P-48，2026-12-02 T-0079）：单独一块，说清这是个危险动作。
+ * 只有创建者和管理员看得到，判断和「改显示名」入口是同一个 canEdit（规格 P-29、P-39）。
+ * 403 的话常显在这一块里：对话框说完就关，工程原样，原因留在页面上。
+ */
+function DeleteProjectPanel({
+  project,
+  canEdit,
+  onDeleted,
+  onGone,
+  onSessionExpired,
+}: {
+  project: Project;
+  canEdit: boolean;
+  onDeleted: () => void;
+  /** 别人或别的窗口已经删了：页面换成「不存在」那张卡。 */
+  onGone: () => void;
+  onSessionExpired: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [forbidden, setForbidden] = useState<Explanation | null>(null);
+  if (!canEdit) return null;
+
+  const onSettled = (outcome: DeleteProjectOutcome): void => {
+    setOpen(false);
+    if (outcome.kind === "deleted") onDeleted();
+    else if (outcome.kind === "gone") onGone();
+    else setForbidden({ title: outcome.title, detail: outcome.detail });
+  };
+
+  return (
+    <Panel
+      title="危险动作"
+      aria-label="删除工程"
+      // 危险的那一块给一圈淡红的边，和平常的卡分开；颜色只用有名字的类（决策记录 0004）。
+      className="border border-destructive/25"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="font-medium">删除这个工程</p>
+          <p className="text-ink-2">
+            连同仓库里的全部提交和分支一起删，删了不能恢复。短名会被释放，别的工程可以用它。
+          </p>
+        </div>
+        <Button variant="destructive" onClick={() => setOpen(true)}>
+          删除工程
+        </Button>
+      </div>
+      {forbidden !== null ? (
+        <Notice tone="error" title={forbidden.title} className="mt-3">
+          {forbidden.detail}
+        </Notice>
+      ) : null}
+      {open ? (
+        <DeleteProjectDialog
+          project={project}
+          onClose={() => setOpen(false)}
+          onSettled={onSettled}
+          onSessionExpired={() => {
+            setOpen(false);
+            onSessionExpired();
+          }}
+        />
+      ) : null}
+    </Panel>
+  );
+}
+
 function ProjectDetailPage() {
   const { projectId } = Route.useParams();
   const detail = useEndpoint(["projects", "detail", projectId], () =>
@@ -101,17 +173,21 @@ function ProjectDetailPage() {
   const me = useCurrentUser();
   const expire = useExpireSession();
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const [updateOpen, setUpdateOpen] = useState(false);
+  const [gone, setGone] = useState(false);
   const project = detail.data?.ok === true ? detail.data.data.project : undefined;
 
   // 「改显示名和头像字」只有创建者和管理员看得到（规格 P-29）：判断只用清单或详情里的
-  // createdById 和「我是谁」里的 id、isAdmin，不另问接口。
+  // createdById 和「我是谁」里的 id、isAdmin，不另问接口。删除入口是同一个判断（规格 P-39）。
   const canEdit = me.data !== undefined && (me.data.id === project?.createdById || me.data.isAdmin);
 
   if (!isProjectId(projectId)) return <MissingProject />;
   // 不是编号的形状就不问接口了：地址栏里手滑的地址，按不存在处理。
   if (detail.data && !detail.data.ok && detail.data.failure.code === "not_found")
     return <MissingProject />;
+  // 删到一半发现别人已经删了（404）：不用等下一次取数，当场换成「不存在」那张卡。
+  if (gone) return <MissingProject />;
 
   // 改成了：详情里的记录换新的（最新提交不变），清单里的那一条也跟着换，两边不再各取一次。
   const onUpdated = (next: Project): void => {
@@ -141,6 +217,19 @@ function ProjectDetailPage() {
       ? explainFailure(detail.data.failure, detail.data.details)
       : null;
   const text = failureText();
+
+  // 删成了（规格 P-48）：先把它从清单缓存里摘掉，再回清单并带上短名——清单页据此说一句
+  // 「已删除 <短名>」。那句话跟着这一次跳转走，刷新就不在，不另存。清单随后照常重取，两边一致。
+  const onDeleted = (): void => {
+    const slug = project?.slug ?? "";
+    queryClient.setQueryData<Outcome<ProjectList>>(["projects", "list"], (old) =>
+      old !== undefined && old.ok
+        ? { ok: true, data: { projects: old.data.projects.filter((p) => p.id !== projectId) } }
+        : old,
+    );
+    queryClient.removeQueries({ queryKey: ["projects", "detail", projectId] });
+    void navigate({ to: "/projects", search: { deleted: slug }, replace: true });
+  };
 
   return (
     <>
@@ -213,6 +302,14 @@ function ProjectDetailPage() {
                 </DescriptionList>
               ) : null}
             </Panel>
+            {/* 入口在页面最底下，单独一块（设计 08「页面」）。 */}
+            <DeleteProjectPanel
+              project={detail.data.data.project}
+              canEdit={canEdit}
+              onDeleted={onDeleted}
+              onGone={() => setGone(true)}
+              onSessionExpired={() => expire()}
+            />
           </>
         ) : null}
         {text !== null ? (
