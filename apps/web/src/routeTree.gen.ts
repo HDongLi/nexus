@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as PeopleRouteImport } from './routes/people'
+import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as GroupsIndexRouteImport } from './routes/groups/index'
 import { Route as GroupsGroupIdRouteImport } from './routes/groups/$groupId'
 import { Route as ProjectsIndexRouteImport } from './routes/projects/index'
@@ -34,6 +35,11 @@ const LoginRoute = LoginRouteImport.update({
 const PeopleRoute = PeopleRouteImport.update({
   id: '/people',
   path: '/people',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SettingsRoute = SettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
 const GroupsIndexRoute = GroupsIndexRouteImport.update({
@@ -81,6 +87,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
   '/people': typeof PeopleRoute
+  '/settings': typeof SettingsRoute
   '/groups/$groupId': typeof GroupsGroupIdRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
   '/sessions/$projectId': typeof SessionsProjectIdRoute
@@ -94,6 +101,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
   '/people': typeof PeopleRoute
+  '/settings': typeof SettingsRoute
   '/groups/$groupId': typeof GroupsGroupIdRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
   '/sessions/$projectId': typeof SessionsProjectIdRoute
@@ -108,6 +116,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
   '/people': typeof PeopleRoute
+  '/settings': typeof SettingsRoute
   '/groups/$groupId': typeof GroupsGroupIdRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
   '/sessions/$projectId': typeof SessionsProjectIdRoute
@@ -123,6 +132,7 @@ export interface FileRouteTypes {
     | '/'
     | '/login'
     | '/people'
+    | '/settings'
     | '/groups/$groupId'
     | '/projects/$projectId'
     | '/sessions/$projectId'
@@ -136,6 +146,7 @@ export interface FileRouteTypes {
     | '/'
     | '/login'
     | '/people'
+    | '/settings'
     | '/groups/$groupId'
     | '/projects/$projectId'
     | '/sessions/$projectId'
@@ -149,6 +160,7 @@ export interface FileRouteTypes {
     | '/'
     | '/login'
     | '/people'
+    | '/settings'
     | '/groups/$groupId'
     | '/projects/$projectId'
     | '/sessions/$projectId'
@@ -163,6 +175,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   LoginRoute: typeof LoginRoute
   PeopleRoute: typeof PeopleRoute
+  SettingsRoute: typeof SettingsRoute
   GroupsGroupIdRoute: typeof GroupsGroupIdRoute
   ProjectsProjectIdRoute: typeof ProjectsProjectIdRoute
   SessionsProjectIdRoute: typeof SessionsProjectIdRoute
@@ -194,6 +207,13 @@ declare module '@tanstack/react-router' {
       path: '/people'
       fullPath: '/people'
       preLoaderRoute: typeof PeopleRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/settings': {
+      id: '/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof SettingsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/groups/': {
@@ -259,6 +279,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   LoginRoute: LoginRoute,
   PeopleRoute: PeopleRoute,
+  SettingsRoute: SettingsRoute,
   GroupsGroupIdRoute: GroupsGroupIdRoute,
   ProjectsProjectIdRoute: ProjectsProjectIdRoute,
   SessionsProjectIdRoute: SessionsProjectIdRoute,

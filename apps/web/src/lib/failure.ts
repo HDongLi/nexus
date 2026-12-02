@@ -1,4 +1,4 @@
-import type { ApiFailure, CallResult } from "@nexus/api-client";
+import type { ApiFailure } from "@nexus/api-client";
 import {
   blockLines,
   deleteBlockedDetail,
@@ -7,63 +7,16 @@ import {
   type DeleteBlockLine,
   orderBlockers,
 } from "./delete-blocked.ts";
+import { type FailureDetails } from "./failure-details.ts";
 
-/** 一处安检命中：类型和次数（规格 Q-09 的形状，同会话规格发消息那条）。 */
-export interface InspectionHit {
-  type: string;
-  count: number;
-}
-
-/**
- * 失败响应里 `error.details` 带的东西：锁定还要等多少秒；废弃沙盒被强制闸拦下时的两个数；
- * 入队的说明被安检拦下时命中的类型和次数（2026-11-29 第 5 片接进来）；
- * 删除工程被挡时是哪几种情形（2026-12-02 T-0079，规格 P-41）。
- */
-export interface FailureDetails {
-  retryAfterSeconds?: number;
-  /** 废弃被拦时的未合入提交数（A-58）。 */
-  commits?: number;
-  /** 废弃被拦时工作树里有没有未提交的改动。 */
-  dirty?: boolean;
-  /** 入队被拦（queue_text_blocked）时命中的类型和次数；服务器没给就不带。 */
-  hits?: InspectionHit[];
-  /** 删除被挡（projects_delete_blocked）时挡着的情形；服务器没给就不带。 */
-  reasons?: DeleteBlocker[];
-}
-
-/** 命中列表里只收形状对得上的（类型是字符串、次数是有限的数）。 */
-function hitsOf(value: unknown): InspectionHit[] {
-  if (!Array.isArray(value)) return [];
-  const out: InspectionHit[] = [];
-  for (const hit of value) {
-    if (typeof hit !== "object" || hit === null) continue;
-    const { type, count } = hit as { type?: unknown; count?: unknown };
-    if (
-      typeof type === "string" &&
-      type !== "" &&
-      typeof count === "number" &&
-      Number.isFinite(count)
-    )
-      out.push({ type, count });
-  }
-  return out;
-}
-
-/** 从客户端返回的整个结果里取 details。响应不是约定的形状时给空的，不崩。 */
-export function detailsOf(result: CallResult): FailureDetails {
-  const error = (result.error as { error?: { details?: Record<string, unknown> } } | null)?.error
-    ?.details;
-  const seconds = error?.retryAfterSeconds;
-  const commits = error?.commits;
-  const dirty = error?.dirty;
-  const out: FailureDetails = {};
-  if (typeof seconds === "number" && Number.isFinite(seconds)) out.retryAfterSeconds = seconds;
-  if (typeof commits === "number" && Number.isFinite(commits)) out.commits = commits;
-  if (typeof dirty === "boolean") out.dirty = dirty;
-  if (Array.isArray(error?.hits)) out.hits = hitsOf(error.hits);
-  if (Array.isArray(error?.reasons)) out.reasons = orderBlockers(error.reasons);
-  return out;
-}
+// 响应里 details 的认形状在 failure-details.ts（2026-12-02 T-0069 拆出去，为了这个文件不超 400 行，同 delete-blocked.ts 的做法）。
+// 这里原样再交出去：页面、api.ts 和测试都只认 failure.ts 这一个出口，import 不用改。
+export {
+  detailsOf,
+  type FailureDetails,
+  type FailureIssue,
+  type InspectionHit,
+} from "./failure-details.ts";
 
 /** 还要等多久，给人看的写法：不满一分钟说秒，满了说分钟（向上取整，别说早了）。 */
 export function waitingTime(seconds: number | undefined): string {
@@ -252,6 +205,15 @@ export function explainFailure(failure: ApiFailure, details: FailureDetails = {}
         title: "合入没有完成",
         detail: "默认分支没有动，什么都没变。稍后再试；还不行带下面的请求号找管理员。",
         requestId: failure.requestId,
+      };
+    // 助手管理的两个码（设计 04b「错误码」，2026-12-02 T-0069）。都是预期内的 409：说清楚怎么办就好，不带请求号。
+    case "sessions_assistant_taken":
+      return { title: "编号已被占用", detail: "换一个编号再试。" };
+    case "sessions_assistant_in_use":
+      // 移除被挡：去哪儿处理（会话页收起），以及「对话记录都还在」——不说明的话，人会以为删助手连带删了记录。
+      return {
+        title: "还有会话在用这个助手",
+        detail: "先在会话页把用它的会话收起，再来移除。移除不影响已有的对话记录。",
       };
     // 队列域的六个码（docs/spec/queue.md 错误码表，第 5 片接进来，2026-11-29）。都是预期内的失败：
     // 说清楚怎么办就好，不带请求号。状态对不上的四个多半是别人（或派发器）刚改了这条任务——

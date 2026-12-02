@@ -1,6 +1,6 @@
 import type { ApiFailure } from "@nexus/api-client";
 import { describe, expect, it } from "vitest";
-import { detailsOf, explainFailure, firstFailure, waitingTime } from "./failure.ts";
+import { explainFailure, firstFailure, waitingTime } from "./failure.ts";
 
 const failure = (patch: Partial<ApiFailure>): ApiFailure => ({
   status: 500,
@@ -259,6 +259,22 @@ describe("把失败翻成给人看的话", () => {
     },
   );
 
+  it.each([
+    // 编号被占用：换一个编号（设计 04b「错误码」）。
+    ["sessions_assistant_taken", "编号已被占用", ["编号"]],
+    // 还有会话在用：先收起会话；对话记录还在这件事要说到（设计 04b「页面」）。
+    ["sessions_assistant_in_use", "还有会话在用这个助手", ["收起", "对话记录"]],
+  ] as const)(
+    "助手管理的两个 409 %s 说得出是哪一种、下一步做什么（设计 04b，2026-12-02 T-0069）",
+    (code, title, next) => {
+      const text = explainFailure(failure({ status: 409, code }));
+      expect(text.title).toBe(title);
+      for (const word of next) expect(text.detail).toContain(word);
+      // 都是预期内的失败：说清楚怎么办就好，不带请求号。
+      expect(text.requestId).toBeUndefined();
+    },
+  );
+
   it("工程域的三个码各有自己的说法（docs/spec/projects.md 错误码表）", () => {
     expect(explainFailure(failure({ status: 409, code: "projects_slug_taken" }))).toEqual({
       title: "短名已被占用",
@@ -316,74 +332,5 @@ describe("waitingTime", () => {
     [900, "15 分钟后"],
   ] as const)("%s 秒 → %s", (seconds, text) => {
     expect(waitingTime(seconds)).toBe(text);
-  });
-});
-
-describe("detailsOf", () => {
-  const resultWith = (error: unknown) => ({ response: new Response(null, { status: 429 }), error });
-
-  it("从客户端的结果里取出 retryAfterSeconds", () => {
-    expect(
-      detailsOf(
-        resultWith({ error: { code: "auth_locked_out", details: { retryAfterSeconds: 838 } } }),
-      ),
-    ).toEqual({ retryAfterSeconds: 838 });
-  });
-
-  it("从客户端的结果里取出强制废弃的两个数", () => {
-    expect(
-      detailsOf(
-        resultWith({
-          error: { code: "sessions_sandbox_unmerged", details: { commits: 2, dirty: false } },
-        }),
-      ),
-    ).toEqual({ commits: 2, dirty: false });
-    // 类型不对的不收：不是数字的提交数、不是布尔的改动标记都当没说。
-    expect(
-      detailsOf(
-        resultWith({
-          error: { code: "sessions_sandbox_unmerged", details: { commits: "3", dirty: 1 } },
-        }),
-      ),
-    ).toEqual({});
-  });
-
-  it("从客户端的结果里取出安检命中的类型和次数（入队被拦时的 details.hits）", () => {
-    const hits = [
-      { type: "github-token", count: 1 },
-      { type: "jwt", count: 2 },
-    ];
-    expect(
-      detailsOf(
-        resultWith({ error: { code: "queue_text_blocked", details: { hits: [...hits] } } }),
-      ),
-    ).toEqual({ hits });
-    // 形状不对的条目不收；一条都不剩时给空列表（页面会说服务器没说明命中了什么）。
-    expect(
-      detailsOf(
-        resultWith({
-          error: {
-            code: "queue_text_blocked",
-            details: { hits: [{ type: 3 }, "x", null, { type: "a", count: Number.NaN }] },
-          },
-        }),
-      ),
-    ).toEqual({ hits: [] });
-    // 不是数组：当没给。
-    expect(
-      detailsOf(resultWith({ error: { code: "queue_text_blocked", details: { hits: "x" } } })),
-    ).toEqual({});
-  });
-
-  it("没有 details、不是约定的形状、秒数不是数字：都给空的", () => {
-    expect(detailsOf(resultWith({ error: { code: "auth_required" } }))).toEqual({});
-    expect(detailsOf(resultWith(null))).toEqual({});
-    expect(detailsOf(resultWith("Bad Gateway"))).toEqual({});
-    expect(detailsOf(resultWith({ error: { details: { retryAfterSeconds: "soon" } } }))).toEqual(
-      {},
-    );
-    expect(
-      detailsOf(resultWith({ error: { details: { retryAfterSeconds: Number.NaN } } })),
-    ).toEqual({});
   });
 });

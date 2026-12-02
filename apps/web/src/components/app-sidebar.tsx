@@ -13,6 +13,7 @@ import {
   FolderGit2,
   MessagesSquare,
   Server,
+  Settings,
   Users,
   UsersRound,
   type LucideIcon,
@@ -41,7 +42,11 @@ interface NavItem {
 const NAV_GROUPS: { label: string; items: readonly NavItem[] }[] = [
   {
     label: "平台",
-    items: [{ to: "/", label: "系统状态", icon: Activity, exact: true }],
+    items: [
+      { to: "/", label: "系统状态", icon: Activity, exact: true },
+      // 助手管理（2026-12-02 T-0069，设计 04b「页面」）：设置页管的是整个平台的助手，不属于哪一个工程，所以放「平台」组；只有管理员看得到。
+      { to: "/settings", label: "设置", icon: Settings, exact: false, adminOnly: true },
+    ],
   },
   {
     label: "开发",
