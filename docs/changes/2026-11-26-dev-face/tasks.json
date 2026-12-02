@@ -1560,5 +1560,31 @@
       "tools/trial-mode.ts",
       "tools/trial-start.ts"
     ]
+  },
+  {
+    "id": "T-0071",
+    "title": "修复：远端命令的子进程一启动就关上标准输入——run 起的 ssh 不再带一根开着的输入管道。Windows 自带的 ssh 客户端在标准输入是一根永不结束的管道时，远端命令跑完后经常不退出（2026-12-02 在开发服务器上的对照实验：6 次里卡住 4 次，每次都等到被收掉；启动后立刻关上输入管道：6 次全在 1 秒上下退出）；平台的验活探测、验证连接、发布里的每一条远端命令都经这条路，上线当天平台自己的探测约一半挂满超时、服务器页时通时断。传文件（upload）不变：内容仍经标准输入流进去、流完才结束",
+    "domain": "servers",
+    "depends_on": [],
+    "scope": [
+      "modules/servers/ssh-executor.ts",
+      "modules/servers/module.md",
+      "apps/api/src/servers-executor.integration.test.ts",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "run 起的子进程拿不到一根开着的输入管道：一启动就关上标准输入（或根本不给）。用一条「标准输入读到结束才退出」的脚本顶替 ssh：run 在几秒内落定、退出码 0（改之前这一条会一直挂到超时）",
+      "upload 不变：文件内容经标准输入流进去、读完才结束；已有的传文件用例照旧绿",
+      "超时、中止、起不来、按表分类、输出超限的用例照旧绿；execFile 的其余选项（超时、SIGKILL、windowsHide、maxBuffer）一字不动；run 的命令行逐个参数不变",
+      "module.md 执行器一节补一条：日期、现象（实测的数）、为什么这样改",
+      "pnpm gate:l0 绿；apps/api 的 servers-executor 集成测试绿"
+    ],
+    "context": [
+      "AGENTS.md",
+      "modules/servers/ssh-executor.ts",
+      "modules/servers/module.md",
+      "apps/api/src/servers-executor.integration.test.ts",
+      "docs/changes/2026-11-26-dev-face/design-06a-servers.md"
+    ]
   }
 ]
