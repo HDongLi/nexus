@@ -1520,5 +1520,44 @@
       "docs/changes/2026-11-26-dev-face/design-04b-assistants.md",
       "docs/changes/2026-11-26-dev-face/design-06a-servers.md"
     ]
+  },
+  {
+    "id": "T-0070",
+    "title": "实现：平台的服务器形态——后端的正式起法与常驻（tools/serve.ts：读一份服务器配置、设好环境、拉起后端、崩了自己拉回来、日志落盘）、到边缘的反向隧道（tools/tunnel.ts：ssh -R 常驻、断了退避重连）、Windows 任务计划的安装/卸载/启停（tools/server-tasks.ts 加 infra/windows 模板：开机自启、以服务账户运行、不存口令）、边缘 nginx 的配置模板（infra/nginx：页面静态文件由边缘出、/api 转到隧道、SSE 不缓冲）。2026-12-02 开发服务器换成 Windows、要正式上线而立；后端不改",
+    "domain": "infra",
+    "depends_on": [],
+    "scope": [
+      "tools/serve.ts",
+      "tools/tunnel.ts",
+      "tools/server-tasks.ts",
+      "tools/server-*.ts",
+      "tools/server*.test.ts",
+      "tools/serve.test.ts",
+      "tools/tunnel.test.ts",
+      "infra/**",
+      "README.md",
+      "AGENTS.md",
+      "docs/试用指引.md",
+      "package.json",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "tools/serve.ts --home <目录>：读 <目录>\\server.json（zod 校验，不合法就起不来并说清哪一项），给后端设 NODE_ENV=production、HOST=127.0.0.1、PORT、PORT_ATTEMPTS=1、DATA_DIR、PROJECTS_ROOT、LOG_LEVEL、PUBLIC_ORIGIN，可省的 DEPLOY_KEY_FILE、ASSISTANTS、DATABASE_URL；拉起 apps/api/src/main.ts；后端的标准输出和错误写进 logs\\api.log，自己的话写 logs\\serve.log；后端自己退了（不是被叫停）隔几秒拉回来，间隔 5 秒起翻倍到 60 秒封顶、拉起成功后复位；本机 Windows 上实测：健康探测通、杀掉后端后自动拉回",
+      "tools/tunnel.ts --home <目录>：按 server.json 的 tunnel 段拼 ssh -N -R（ExitOnForwardFailure、ServerAliveInterval=15、ServerAliveCountMax=4、BatchMode、StrictHostKeyChecking=yes、UserKnownHostsFile 和 -i 都在 home 的 tunnel 目录下）；断了按 5 秒起翻倍到 60 秒封顶重连，连上后复位；单元测试钉住命令行拼法和退避序列",
+      "tools/server-tasks.ts install|uninstall|start|stop|status：从 infra/windows 的模板生成两条任务计划（nexus2-api、nexus2-tunnel）：触发器系统启动时、以指定的服务账户运行、登录类型 S4U（不存口令，没人登录也起）、失败每分钟重启；install 要管理员权限，没有就明说；XML 生成有单元测试；本机不要求真注册",
+      "infra/nginx/ 有边缘 vhost 的模板：443 上出页面静态文件（SPA 回落）、/api/ 反代到隧道落点、SSE 不缓冲、上传体积、X-Forwarded-Proto 与 Host 透传；全部用占位符，不含任何真实地址、账号、域名",
+      "README 加「放到服务器上」一节：目录怎么摆、server.json 长什么样、装任务计划、首次建号、发页面（构建后拷到边缘）、怎么启停看日志；AGENTS.md 的地图加 infra/ 一行、tools/ 一行补上服务器起法",
+      "pnpm gate:l0 绿；tools 下新增的单元测试绿；没有 .bat/.sh；口令、令牌不进任何日志"
+    ],
+    "context": [
+      "AGENTS.md",
+      "README.md",
+      "docs/charter.md",
+      "apps/api/src/config.ts",
+      "apps/api/src/main.ts",
+      "tools/dev.ts",
+      "tools/trial-mode.ts",
+      "tools/trial-start.ts"
+    ]
   }
 ]
