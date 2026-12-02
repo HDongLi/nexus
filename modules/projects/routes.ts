@@ -1,14 +1,15 @@
 import { API_PREFIX, errors, json, route } from "@nexus/http-kit";
 import { z } from "zod";
+import { DELETE_BLOCKERS } from "./codes.ts";
 import { AVATAR_RULE, avatarAccepted, DISPLAY_NAME_RULE, displayNameAccepted } from "./names.ts";
 import { SLUG_PATTERN, SLUG_RULE } from "./slug.ts";
 
 /**
  * 这个模块的路由声明。只有形状，没有行为：生成契约文档时只读这一个文件，不起数据库。
  *
- * 四条路由，访问级别都是 user（规格 P-01）：新建不看是不是管理员，登录了就能建（规格 P-14）。
- * 旧的 /api/projects/* 路径不保留，打到那儿一律 404（规格 P-03）。
- * 这里只多依赖两个纯规则的文件（slug.ts、names.ts）：契约和用例校验的是同一条规则，不抄第二遍。
+ * 五条路由，访问级别都是 user（规格 P-01；删除是 2026-12-02 加的第五条，P-39）：新建不看是不是管理员，
+ * 登录了就能建（规格 P-14）；谁能删在用例里判（P-39）。旧的 /api/projects/* 路径不保留，打到那儿一律 404（规格 P-03）。
+ * 这里只多依赖三个纯数据的文件（slug.ts、names.ts、codes.ts）：契约和用例校验的是同一条规则，不抄第二遍。
  */
 
 const id = z.string().uuid();
@@ -125,6 +126,47 @@ export const updateRoute = route("user", {
   },
 });
 
+/** 删除成功的样子（规格 P-39）。 */
+const okSchema = z.strictObject({ ok: z.literal(true) });
+
+/** 删除被挡的几种情形（规格 P-41）：五个值之一构成的数组，至少一项。 */
+export const deleteBlockerSchema = z.enum(DELETE_BLOCKERS);
+
+/**
+ * 409 的形状（规格 P-41，设计 08「契约」）：details.reasons 列出全部挡着的情形，页面照它逐条说，不靠拆句子。
+ * 写进契约，生成的客户端就带类型（同身份模块 429 的 retryAfterSeconds）。
+ */
+const blockedBody = z.object({
+  error: z.object({
+    code: z.string().min(1),
+    message: z.string().min(1),
+    requestId: z.string().min(1),
+    details: z.strictObject({ reasons: z.array(deleteBlockerSchema).min(1) }),
+  }),
+});
+
+export const deleteRoute = route("user", {
+  method: "delete",
+  path: `${API_PREFIX}/projects/{projectId}`,
+  operationId: "deleteProject",
+  summary: "删除工程",
+  description:
+    "只有创建者和管理员能删。删掉记录、仓库（全部提交和分支）、可见性关系和停用的发布绑定，短名随之释放；" +
+    "会话的记录和发布历史留着。有在役的沙盒、没结束的会话、没收场的队列任务、启用中的发布绑定或没结束的发布时回 409，" +
+    "details.reasons 说清是哪几种。再删一次回 404。",
+  tags: ["projects"],
+  request: { params: projectParams },
+  responses: {
+    200: json(okSchema, "删掉了"),
+    ...errors(400, 401, 403, 404),
+    409: {
+      description: "有挡着的情形；details.reasons 列出是哪几种",
+      content: { "application/json": { schema: blockedBody } },
+    },
+    ...errors(500),
+  },
+});
+
 /**
  * 一个组的可见工程那两条（人员规格 G-01、G-31，2026-11-28）：关系表是这个模块的，路由也归它，
  * 路径跟着用户组走。都是 admin：改的是「谁看得见」，是管理员的活。
@@ -183,6 +225,7 @@ export const projectsContract = {
     createRoute,
     detailRoute,
     updateRoute,
+    deleteRoute,
     getGroupProjectsRoute,
     setGroupProjectsRoute,
   ],

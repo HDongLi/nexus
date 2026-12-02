@@ -7,7 +7,7 @@ import type {
   FakeServerExecutor,
 } from "@nexus/deploy";
 import { createFakeServerExecutor } from "@nexus/deploy";
-import type { GitRunner } from "@nexus/projects";
+import type { EraseRepository, GitRunner, ProjectDeletionChecks } from "@nexus/projects";
 import type { Connection, Executor } from "@nexus/servers";
 import { createFakeExecutor, type FakeExecutor } from "@nexus/servers";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -136,6 +136,10 @@ export interface DeployStageOptions {
   tuning?: DeployDeps["tuning"];
   /** 工程模块的 git 执行器（发布模块跟着用同一个）：会数的桩、失败桩。 */
   git?: GitRunner;
+  /** 删除前要问的三句（规格 P-42「把检查换成恒回『没有』的桩」）：不传就是生产接线的那三句。 */
+  deletionChecks?: ProjectDeletionChecks;
+  /** 删仓库目录那一步的桩（规格 P-43）。 */
+  erase?: EraseRepository;
   /** 会话模块的可替换件（合入的回调换成记数的桩）。 */
   sessions?: ComposeInput["sessions"];
   /** 服务器模块的可替换件（可见性桩）。发布模块的执行器缺省套在它的执行器外面。 */
@@ -210,7 +214,19 @@ export async function stageDeploy(db: Db, options: DeployStageOptions = {}): Pro
     clock: time,
     dataDir,
     projectsRoot,
-    ...(options.git === undefined ? {} : { projects: { git: options.git } }),
+    ...(options.git === undefined &&
+    options.deletionChecks === undefined &&
+    options.erase === undefined
+      ? {}
+      : {
+          projects: {
+            ...(options.git === undefined ? {} : { git: options.git }),
+            ...(options.deletionChecks === undefined
+              ? {}
+              : { deletionChecks: options.deletionChecks }),
+            ...(options.erase === undefined ? {} : { erase: options.erase }),
+          },
+        }),
     ...(options.sessions === undefined ? {} : { sessions: options.sessions }),
     ...(options.servers === undefined ? {} : { servers: options.servers }),
     ...(options.assistants === undefined ? {} : { assistants: options.assistants }),

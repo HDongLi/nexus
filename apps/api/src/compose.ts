@@ -14,8 +14,10 @@ import {
   createProjectsRepo,
   projectRepoPath,
   projectsContract,
+  type EraseRepository,
   type GitRunner,
   type GroupExists,
+  type ProjectDeletionChecks,
   type ProjectRepo,
   type ProjectsModule,
   type Visibility,
@@ -71,7 +73,7 @@ import { clientIp } from "./http/client-ip.ts";
 import { sshKnownHostsFile } from "./deploy-key.ts";
 import { createIdentityVerifier } from "./http/identity-verifier.ts";
 
-/** 工程模块的可替换件。不给就是真的；集成测试换进来（规格 P-10、P-20、P-22、G-31）。 */
+/** 工程模块的可替换件。不给就是真的；集成测试换进来（规格 P-10、P-20、P-22、P-43、G-31）。 */
 export interface ProjectsOptions {
   /** 可见性判定：比如换成恒假、恒真（范围形状见 @nexus/projects 的 VisibilityScope）。 */
   canSee?: Visibility;
@@ -81,6 +83,10 @@ export interface ProjectsOptions {
   git?: GitRunner;
   /** 仓储：换成写入之后故意抛错的，验事件跟着回滚、刚建的仓库被扔掉（规格 P-20）。 */
   repo?: ProjectRepo;
+  /** 删除前要问的三句：换成恒回「没有」的桩、会抛错的桩（规格 P-40、P-42）。 */
+  deletionChecks?: ProjectDeletionChecks;
+  /** 删仓库目录那一步：换成记调用的桩、失败的桩（规格 P-43）。 */
+  erase?: EraseRepository;
 }
 
 /** 会话模块的可替换件（规格 A-27、A-30 的验收缝）。不给就是真的；集成测试换桩。 */
@@ -220,6 +226,9 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
 
   // 可见性是「管理员全部；否则创建者或组员」（规格 G-32）；「组在不在」接身份模块的公开查询（规格 G-31）。
   // 认证结果里的组编号经访问闸进请求上下文，工程的路由处理函数组装给模块（规格 G-34）。
+  // 删除前要问的三句（设计 08「模块边界」，2026-12-02 T-0078）：工程模块定形状，这里接会话、发布、队列的只读查询。
+  // 那三个模块都在工程模块之后才建，所以写成闭包（删除发生在启动之后，那时都在）；发布模块先留一个位，同下面 onMerged 的接法。
+  let deploy: DeployModule | undefined;
   const projects = createProjectsModule({
     db: input.db,
     repo: input.projects?.repo ?? createProjectsRepo(),
@@ -228,6 +237,16 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
     git: input.projects?.git ?? createGitRunner(),
     canSee: input.projects?.canSee ?? callerScope,
     groupExists: input.projects?.groupExists ?? identity.service.groupExists,
+    deletionChecks: input.projects?.deletionChecks ?? {
+      sessions: (projectId) => sessions.service.projectDeletionCheck(projectId),
+      // 问不出来不能说「不挡」：发布模块没装好时宁可这一句抛错（500），也不回「没有」。
+      bindings: (projectId) => {
+        if (deploy === undefined) throw new Error("发布模块还没装好，问不出有没有在途的发布");
+        return deploy.service.projectDeletionCheck(projectId);
+      },
+      tasks: (projectId) => queue.service.projectDeletionCheck(projectId),
+    },
+    ...(input.projects?.erase === undefined ? {} : { erase: input.projects.erase }),
     // 建仓失败时模块要把底层原因连同请求号写进日志（规格 P-05）。
     log: input.log,
     ...clock,
@@ -236,8 +255,6 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
   // 会话模块与工程模块是 ADR 0006 的第一种关系（sessions → projects 单向）：
   // 运行时只调三个只读出口——canSee / slugOf / projectRepoPath（设计 04「模块边界」，T-0028 接线）。
   // 合入成功那一刻的回调接到发布模块（设计 06b「自动发布」的快路）：两个模块互不 import，接线只在这里。
-  // 发布模块在会话模块之后才建，所以这里先留一个位；合入发生在启动之后，那时位子上已经有它。
-  let deploy: DeployModule | undefined;
   const sessions = createSessionsModule({
     db: input.db,
     eventLog,

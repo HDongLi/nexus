@@ -3,6 +3,12 @@ import type { EmitInput, EventRecord } from "@nexus/event-log";
 import { GitError, type GitOutput, type GitRunner } from "../git.ts";
 import type { NewProject, ProjectRecord, ProjectRepo } from "../repo.ts";
 import type { VisibilityScope } from "../repo.ts";
+import {
+  eraseRepository,
+  renameRepository,
+  type EraseRepository,
+  type EraseStep,
+} from "../repository.ts";
 
 /**
  * 给单元测试用的替身：仓储、数据库、事件日志、git 执行器、时钟都在内存里，不碰真的库。
@@ -31,9 +37,13 @@ export interface FakeRepo extends ProjectRepo {
     projects: ProjectRecord[];
     /** 关系表的行：(projectId, groupId)。可见性的范围过滤照它算。 */
     groups: Array<{ projectId: string; groupId: string }>;
+    /** 删过的工程编号，按删的先后。 */
+    deleted: string[];
   };
   /** 设了，每条记录写进去之后都抛它：验「记录写不进库时回到什么都没发生过」（规格 P-20）。 */
   failAfterInsert?: unknown;
+  /** 设了，每条记录删掉之后都抛它：验「检查之后情形变了，库拒绝」翻成 409（规格 P-42）。 */
+  failAfterDelete?: unknown;
 }
 
 export function createFakeRepo(seed: ProjectRecord[] = []): FakeRepo {
@@ -41,6 +51,7 @@ export function createFakeRepo(seed: ProjectRecord[] = []): FakeRepo {
   const state: FakeRepo["state"] = {
     projects: seed.map((project) => ({ ...project })),
     groups: [],
+    deleted: [],
   };
   const find = (id: string): ProjectRecord | undefined => state.projects.find((p) => p.id === id);
   const groupVisible = (projectId: string, groupIds: string[]): boolean =>
@@ -103,6 +114,16 @@ export function createFakeRepo(seed: ProjectRecord[] = []): FakeRepo {
       for (const projectId of projectIds) {
         if (!groupVisible(projectId, [groupId])) state.groups.push({ groupId, projectId });
       }
+    },
+    async delete(_ex, id) {
+      // 和真仓储一样：不在就回 false；在就删掉记录，关系表的行随外键跟着没（规格 P-42）。
+      const index = state.projects.findIndex((project) => project.id === id);
+      if (index < 0) return false;
+      state.projects.splice(index, 1);
+      state.groups = state.groups.filter((row) => row.projectId !== id);
+      state.deleted.push(id);
+      if (repo.failAfterDelete !== undefined) throw repo.failAfterDelete;
+      return true;
     },
   };
   /** 全部记录，创建时间降序，同一时刻按编号降序（和真仓储同一个次序）。 */
@@ -241,4 +262,35 @@ export function createFakeLog(): FakeLog {
     error: (info, message) => void lines.push({ level: "error", info, message }),
     entries: () => lines.map((line) => ({ ...line })),
   };
+}
+
+/**
+ * 删仓库目录那一步的替身（规格 P-43 的验收靠它，不在操作系统上造「删不掉的目录」）：
+ * 记下每次调用，底下照真实现做；设了 fail 就在那一步故意失败——改名失败时什么都不动，
+ * 删除失败时真改了名再失败（留下 `<编号>.git.deleted-<时间戳>`，和真件失败时留下的一样）。
+ */
+export interface FakeErase extends EraseRepository {
+  calls: Array<{ root: string; id: string; timestamp: number }>;
+  fail?: EraseStep | undefined;
+}
+
+export function createFakeErase(inner: EraseRepository = eraseRepository): FakeErase {
+  const erase: FakeErase = {
+    calls: [],
+    async run(input) {
+      erase.calls.push({ ...input });
+      if (erase.fail === "rename") {
+        return { ok: false, step: "rename", err: new Error("桩：改名失败") };
+      }
+      if (erase.fail === "remove") {
+        // 真改名、假删除：用例看得到留下的是改名后的那个目录。
+        const renamed = await renameRepository(input.root, input.id, input.timestamp);
+        return renamed
+          ? { ok: false, step: "remove", err: new Error("桩：删除失败") }
+          : { ok: true, existed: false };
+      }
+      return inner.run(input);
+    },
+  };
+  return erase;
 }

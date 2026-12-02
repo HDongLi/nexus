@@ -1,5 +1,6 @@
 import type { Keepalive } from "@nexus/servers";
 import { onMerged as merged, refreshAhead } from "./auto.ts";
+import { projectDeletionCheck } from "./deletion.ts";
 import {
   createBinding,
   filterVisible,
@@ -131,6 +132,10 @@ export interface DeployService {
   /** 没有在途的发布、没有在跑的探测时兑现。测试用它等，不睡固定时长。 */
   whenIdle(): Promise<void>;
   state(): { inFlight: number; stopping: boolean; probing: boolean; scheduled: boolean };
+  /** 删除工程前的一句只读查询（2026-12-02，设计 08）：启用中的绑定几条、没结束的发布几次。不判可见性。 */
+  projectDeletionCheck(
+    projectId: string,
+  ): Promise<{ enabledBindings: number; runningReleases: number }>;
 }
 
 /** 探测要重估「要不要约」的四个调用点之二、三、四（建成、移除、停用、恢复之后；第一是启动）。 */
@@ -289,5 +294,6 @@ export function createDeployService(ctx: DeployContext, parts: DeployParts): Dep
       const probe = prober.state();
       return { ...runner.state(), probing: probe.running, scheduled: probe.scheduled };
     },
+    projectDeletionCheck: (projectId) => projectDeletionCheck(ctx, projectId),
   };
 }

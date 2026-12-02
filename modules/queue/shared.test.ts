@@ -302,6 +302,7 @@ describe("上下文的改状态入口（规格 Q-13）", () => {
       findById: async () => undefined,
       findOpenByDedupeKey: async () => undefined,
       listOpenOfProject: async () => [],
+      countOpenOfProject: async () => 0,
       listClosedOfProject: async () => [],
       listForTick: async () => [],
       listInStatus: async () => [],

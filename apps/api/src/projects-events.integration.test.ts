@@ -1,6 +1,7 @@
 import type { DatabaseHandle } from "@nexus/db";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { remove } from "./testing/deletion.ts";
 import { call, createTestDatabase, type Reply } from "./testing/kit.ts";
 import {
   PROJECTS,
@@ -19,8 +20,9 @@ import {
 } from "./testing/projects.ts";
 
 /**
- * 两个事件的信封和内容（规格 P-34、P-35），以及记录对账号的引用约束（设计 02）。
- * 事件只能从真路由打出来，所以前两条用例各建一个真的工程；引用约束是库的事，记录直接种进表里。
+ * 三个事件的信封和内容（规格 P-34、P-35、P-44），以及记录对账号的引用约束（设计 02）。
+ * 事件只能从真路由打出来，所以前几条用例各建一个真的工程；引用约束是库的事，记录直接种进表里。
+ * 删除事件那条用例是 2026-12-02 随 T-0078 加的。
  */
 
 let database: DatabaseHandle;
@@ -40,7 +42,7 @@ beforeEach(async () => {
   await clearProjects(database.db);
 });
 
-describe("两个事件", () => {
+describe("三个事件", () => {
   it("建一个、改两次：每条事件的类型、source、subject、payload 的键集合、traceId 逐条照表（P-34）", async () => {
     const { api, alice } = await stage(database.db, await roots.fresh());
     const id = createdId(
@@ -122,6 +124,33 @@ describe("两个事件", () => {
     ]);
     // 对照组：根目录确实是个非空的路径，查的不是空串
     expect(root.length).toBeGreaterThan(10);
+    expect(leaksPath(JSON.stringify(events), root)).toBe(false);
+  });
+
+  it("删一个：多一条 projects.project.deleted，type、source、subject、payload 的键集合同「建成」，traceId 等于响应头的请求号（P-44）", async () => {
+    const root = await roots.fresh();
+    const { api, alice } = await stage(database.db, root);
+    const id = createdId(await create(api.app, alice.cookie, { slug: "alpha" }, "trace-1"));
+    const deleted = await remove(api.app, alice.cookie, id, "trace-2");
+    expect(deleted.status).toBe(200);
+    expect(deleted.requestId).toBe("trace-2");
+
+    const events = await projectsEvents(database.db);
+    expect(
+      events.map((event) => [
+        event.type,
+        event.source,
+        event.subject,
+        Object.keys(event.payload).sort(),
+        event.trace_id,
+      ]),
+    ).toEqual([
+      ["projects.project.created", "projects", id, ["actorId", "projectId", "slug"], "trace-1"],
+      ["projects.project.deleted", "projects", id, ["actorId", "projectId", "slug"], "trace-2"],
+    ]);
+    // 编号和短名都记（短名删后可能被新工程重用，P-45），操作者是删的人
+    expect(events[1]?.payload).toEqual({ projectId: id, slug: "alpha", actorId: alice.user.id });
+    expect(await projectRows(database.db)).toEqual([]);
     expect(leaksPath(JSON.stringify(events), root)).toBe(false);
   });
 });

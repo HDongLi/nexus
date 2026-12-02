@@ -6,6 +6,7 @@
 | 一句话 | 发布：工程绑到服务器、七步发布与自动回退、健康与待发布、自动发布、一键回退 |
 | 2026-11-29 | 由模块模板生成。下面每一节都要填实，填不出来的那一节就是还没想清楚的地方 |
 | 2026-11-30 | 随开发面重置第 6 片第二波（T-0052）填实：十二条路由、三张表、部署声明、七步与两种失败、时限、探测与待发布、自动发布、一键回退、启动对账与关停、十个事件、假服务器。以[规格](../../docs/spec/release.md) RL-22 到 RL-59、RL-60 到 RL-63 里归发布模块的部分为准，落在哪见[设计 06b](../../docs/changes/2026-11-26-dev-face/design-06b-deploy.md) |
+| 2026-12-02 | 随 T-0078（删除工程）改两处约束、只增一个只读查询：`deploy_bindings.project_id` 改成随工程删（`ON DELETE CASCADE`——停用的绑定跟着工程走，启用中的在删除前就被工程模块挡了）；`deploy_releases.project_id` 去掉外键、列照旧（发布历史比工程活得久，规格 RL-59 的勘误）。迁移 `0014_deploy_project_deletion`。`service.projectDeletionCheck(工程编号)`：启用中的绑定几条、没结束的发布几次，组合根接给工程模块（工程规格 P-40）。发布记录的可见性对管理员不再问工程在不在（工程删了之后管理员照旧看得到它的历史，P-46）。见[设计 08](../../docs/changes/2026-11-26-dev-face/design-08-project-deletion.md) |
 
 ## 职责
 
@@ -33,6 +34,7 @@
   | `listReleases(caller, filter)` | 发布记录清单：新的在前，一页 50 条，游标翻页；游标不是已有的编号回 `bad_cursor` |
   | `getRelease(caller, id)`、`readLog(caller, id, after)` | 读一条（带七步）、按游标读日志（一页 200 行） |
   | `onMerged(projectId, commit)` | 合入成功那一刻的组合根接线（会话模块的 `onMerged` 接过来）：重算待发布、查自动发布。关停之后不接 |
+  | `projectDeletionCheck(projectId)` | 一句只读查询（2026-12-02 T-0078，工程规格 P-40）：这个工程启用中的绑定几条、没结束的发布（`running`）几次。组合根接给工程模块，删除前问；不跑 git、不调执行器、不判可见性。停用的绑定上有在途的发布也算（RL-24：停用之后发布照常跑完） |
   | `reconcileAtBoot()` | 听端口之前：原始输出的日志轮换一遍，再处置每条在途的发布 |
   | `start()`、`shutdown()`、`whenIdle()`、`state()` | 启动后看一眼要不要约第一轮探测；关停先停探测再停在途的发布、不改任何发布记录的状态 |
 
@@ -66,6 +68,7 @@
 | `schemas.ts`、`declaration.ts` | 请求与回应的形状（Binding 十六键、Release 十四键、Preflight 七键）、上限；部署声明的式子、从裸仓读声明、读一个提交的三样 |
 | `codes.ts`、`events.ts` | 五个失败码；十个事件与 payload 形状（严格对象，发出前过形状）、七步的常量 |
 | `service.ts` | 门面，只做分派 |
+| `deletion.ts` | 工程模块删除前要的那一句只读查询 `projectDeletionCheck`（2026-12-02）：两句计数并行问 |
 | `bindings.ts` | 建绑定、开关、停用恢复、移除、可见性、翻成接口上的形状 |
 | `preflight.ts`、`release.ts` | 预检的七种原因和迁移的预告；发起的事务（核对现状再写） |
 | `auto.ts` | 自动发布：重算待发布、合入那一刻的回调、`autoCheck`、`deploy.auto.blocked` |
@@ -154,13 +157,13 @@
 
 | 表 | 存什么 |
 |---|---|
-| `deploy_bindings` | 一条绑定一行：`project_id`、`server_id`（都不许删：外键 `RESTRICT`，`deploy_bindings_pair_unique` 一台一工程一条）、`enabled`、`auto_release`、`deployed_commit`、`deployed_at`、`ahead`、`health`（七个值，库上有 CHECK）、`health_checked_at`、`last_healthy_at`、`running_version`、`deployed_version`（发成那一刻的自报版本，接口上的 `deployedVersion`）、`last_release_id`、`unhealthy_rounds`、`auto_commit`、`auto_blocked_commit`、`unit_digest`、`deployed_declaration`（发成那一版的声明）、`created_at`、`updated_at` |
-| `deploy_releases` | 一次发布一行，不删：工程、服务器、发起那一刻的服务器名、`binding_id`（随绑定置空：`ON DELETE SET NULL`）、`occupied_binding_id`（在途时占着绑定，收场放开：`RESTRICT`，有在途发布的绑定删不掉）、`commit`、`trigger`、`status`、`step`、`reason`、`switched_back`、`failure_kind`（这次发布相对线上是怎么收场的：空串或 `untouched`、`switched_back`、`not_switched_back`、`unconfirmed`，库上有 CHECK；接口上的 `failureKind`，2026-12-01 加）、`created_by_id`、`started_at`、`finished_at`、`steps`（七项的 jsonb）、`pending_migrations`（发起那一刻的预告） |
+| `deploy_bindings` | 一条绑定一行：`project_id`（随工程删：外键 `CASCADE`，2026-12-02 起；此前是 `RESTRICT`）、`server_id`（不许删：外键 `RESTRICT`；`deploy_bindings_pair_unique` 一台一工程一条）、`enabled`、`auto_release`、`deployed_commit`、`deployed_at`、`ahead`、`health`（七个值，库上有 CHECK）、`health_checked_at`、`last_healthy_at`、`running_version`、`deployed_version`（发成那一刻的自报版本，接口上的 `deployedVersion`）、`last_release_id`、`unhealthy_rounds`、`auto_commit`、`auto_blocked_commit`、`unit_digest`、`deployed_declaration`（发成那一版的声明）、`created_at`、`updated_at` |
+| `deploy_releases` | 一次发布一行，不删：工程（只存编号、不建外键，2026-12-02 起：历史比工程活得久）、服务器（同）、发起那一刻的服务器名、`binding_id`（随绑定置空：`ON DELETE SET NULL`）、`occupied_binding_id`（在途时占着绑定，收场放开：`RESTRICT`，有在途发布的绑定删不掉——工程级联删绑定时也撞它，工程模块翻成 409 `release_in_flight`）、`commit`、`trigger`、`status`、`step`、`reason`、`switched_back`、`failure_kind`（这次发布相对线上是怎么收场的：空串或 `untouched`、`switched_back`、`not_switched_back`、`unconfirmed`，库上有 CHECK；接口上的 `failureKind`，2026-12-01 加）、`created_by_id`、`started_at`、`finished_at`、`steps`（七项的 jsonb）、`pending_migrations`（发起那一刻的预告） |
 | `deploy_release_logs` | 步骤日志：`(release_id, seq)` 主键、`at`、`text`。一条至多 500 行，写第 N 行时顺手删掉第 N−500 行及更早的 |
 
 约束与索引：在途互斥靠两条**部分唯一索引**（`deploy_releases_one_per_project`、`deploy_releases_one_per_server`，都只管 `status = 'running'` 的行），发起时直接插、撞上就翻成 409，先查后写不管用；清单按 `(started_at DESC, id DESC)` 有索引，游标是行比较；`(binding_id, started_at DESC)` 给「上一次发成的」用。
 
-迁移：`apps/api/drizzle/0010_deploy.sql`（drizzle-kit 生成，`--name deploy`）；`0011_deploy_bindings_deployed_version.sql` 加 `deployed_version` 一列（同法生成，`--name deploy_bindings_deployed_version`，2026-11-30 第一次真发布之后）；`0012_deploy_releases_failure_kind.sql` 加 `failure_kind` 一列和它的 CHECK（同法生成，`--name deploy_releases_failure_kind`，2026-12-01 审查 06b 之后）。
+迁移：`apps/api/drizzle/0010_deploy.sql`（drizzle-kit 生成，`--name deploy`）；`0011_deploy_bindings_deployed_version.sql` 加 `deployed_version` 一列（同法生成，`--name deploy_bindings_deployed_version`，2026-11-30 第一次真发布之后）；`0012_deploy_releases_failure_kind.sql` 加 `failure_kind` 一列和它的 CHECK（同法生成，`--name deploy_releases_failure_kind`，2026-12-01 审查 06b 之后）；`0014_deploy_project_deletion.sql` 改两处引用约束（同法生成，`--name deploy_project_deletion`，2026-12-02 T-0078：绑定的工程编号改成随工程删，发布记录的工程编号去掉外键）。
 
 ## 规格没写到、实现时定下的
 
@@ -184,6 +187,7 @@
 - **对账记成成功的那条不带原因**，和平时发成的一样；「记为成功」写在它的日志里（规格 RL-52 只对另外两种处置要求写原因）。
 - **回退成功后「待发布」按默认分支此刻的最新提交重算**，不照「发成即不待发布」记：线上是旧提交、默认分支上更新的那个还等着（2026-11-30 集成测试实弹：原先回退后亮成不待发布，要等下一轮探测才纠正）。读不出最新提交按「待发布」记。
 - **服务器删了的发布记录照样看得见**：历史活得比服务器久（`server_name` 是发起那一刻记的）。可见性判定时服务器不在库里的那部分按「看得见」放行，只看工程。
+- **工程删了的发布记录管理员照样看得见，别的人看不见**（2026-12-02，T-0078；设计 08「表与约束」，工程规格 P-46）：历史也比工程活得久（RL-59 的勘误），发布记录的工程编号不再建外键。工程没了，工程模块的 `canSeeProject` 对谁都回看不见，所以可见性里工程这一半对管理员不再问（管理员本来就看得见全部工程，G-32）；非管理员照旧只问工程。绑定随工程一起没，这条对绑定没有影响。停用的绑定随工程删（`CASCADE`）不发 `deploy.binding.deleted`：没有发布模块的代码参与，同删组的先例（G-39）；历史行上指向这些绑定的 `binding_id` 随 `SET NULL` 置空，和平时移除绑定一个样子。
 - **`createBinding` 立刻重算一次待发布**：不然新绑定要等到下一轮探测才亮「待发布」。回应里带算好的值。
 - **清单的游标是末尾那条候选行的编号**（看得见看不见都算），翻页不会因为中间一条被过滤而漏行或重行。
 - **迁移的预告至多 500 个名字**；`list` 的输出至多 500 行、每行 1 到 200 个字符、带控制字符算「列不出来」；「执行了哪几个」那一行至多列 20 个名字，多了只说总数。

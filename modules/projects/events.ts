@@ -2,7 +2,7 @@ import { z } from "zod";
 import { SLUG_PATTERN } from "./slug.ts";
 
 /**
- * 工程模块发出的两个事件（规格的事件表）。名字带三层：模块.对象.动作。
+ * 工程模块发出的三个事件（规格的事件表）。名字带三层：模块.对象.动作。
  * subject 一律是工程编号：路径里的 `projectId` 用的也是它（规格「术语」）。
  * payload 里不许出现服务器上的路径（规格 P-35），所以只放编号、短名和操作者。
  */
@@ -11,6 +11,11 @@ import { SLUG_PATTERN } from "./slug.ts";
 export const PROJECT_CREATED = "projects.project.created" as const;
 /** 显示名或头像字真的变了。没变的请求不发（规格 P-31）。 */
 export const PROJECT_UPDATED = "projects.project.updated" as const;
+/**
+ * 工程删掉了（2026-12-02 加，规格 P-44）：和删记录在同一个事务里。
+ * 编号和短名都记：短名删后可能被新工程重用（P-45），事后分得清是哪一个。
+ */
+export const PROJECT_DELETED = "projects.project.deleted" as const;
 /**
  * 一个组看得见的工程真的变了：管理员整体替换，或建工程自动挂上（人员规格的事件表，2026-11-28）。
  * subject 是组编号。删组时关系表的行随外键没了，这条不发（规格 G-39）。
@@ -27,6 +32,9 @@ const slug = z.string().regex(SLUG_PATTERN);
 const actor = { projectId: id, slug, actorId: id };
 
 export const projectCreatedPayload = z.strictObject({ ...actor });
+
+/** 删掉了：和「建成」同样三个键（谁、哪个工程、短名）。 */
+export const projectDeletedPayload = z.strictObject({ ...actor });
 
 /** 一处改动的前后两个值。 */
 const change = z.strictObject({ from: z.string(), to: z.string() });
@@ -59,4 +67,5 @@ export type ProjectUpdatedChanges = {
 export type VisibilityChangedChanges = { projectIds: { from: string[]; to: string[] } };
 export type ProjectCreatedPayload = z.output<typeof projectCreatedPayload>;
 export type ProjectUpdatedPayload = z.output<typeof projectUpdatedPayload>;
+export type ProjectDeletedPayload = z.output<typeof projectDeletedPayload>;
 export type VisibilityChangedPayload = z.output<typeof visibilityChangedPayload>;

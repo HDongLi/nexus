@@ -3,16 +3,25 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createProjectsService } from "../service.ts";
-import { callerScope, type Caller, type GroupExists, type Visibility } from "../shared.ts";
+import {
+  callerScope,
+  type Caller,
+  type GroupExists,
+  type ProjectDeletionChecks,
+  type Visibility,
+} from "../shared.ts";
+import type { EraseRepository } from "../repository.ts";
 import {
   ALICE,
   createClock,
+  createFakeErase,
   createFakeEventLog,
   createFakeGit,
   createFakeLog,
   createFakeRepo,
   fakeDb,
   type Clock,
+  type FakeErase,
   type FakeEventLog,
   type FakeGit,
   type FakeLog,
@@ -33,6 +42,13 @@ export const CHIEF: Caller = { id: CHIEF_ID, isAdmin: true, groupIds: [] };
 /** 乙：另一个普通账号，不在任何组里。 */
 export const BOB: Caller = { id: BOB_ID, isAdmin: false, groupIds: [] };
 
+/** 删除前的三句查询都回「没有」：什么都挡不住，删除一路走到底（规格 P-39 的基线）。 */
+export const NOTHING_BLOCKING: ProjectDeletionChecks = {
+  sessions: async () => ({ runningSessions: 0, activeSandboxes: 0 }),
+  bindings: async () => ({ enabledBindings: 0, runningReleases: 0 }),
+  tasks: async () => ({ openTasks: 0 }),
+};
+
 export interface Harness {
   service: ReturnType<typeof createProjectsService>;
   repo: FakeRepo;
@@ -42,6 +58,8 @@ export interface Harness {
   clock: Clock;
   tx: Tx;
   root: string;
+  /** 删仓库目录那一步的替身：记调用、可按步骤失败，底下是真的改名和删除。 */
+  erase: FakeErase;
   removeAll(): Promise<void>;
 }
 
@@ -54,6 +72,10 @@ export async function setup(
     groupExists?: GroupExists;
     /** 设了就换掉仓储（造「查重之后撞上唯一约束」那种交错）。 */
     repo?: FakeRepo;
+    /** 删除前的三句查询。缺省都回「没有」。 */
+    deletionChecks?: ProjectDeletionChecks;
+    /** 删仓库目录那一步。缺省是记调用的替身（底下是真的）；只想要真实现就传 { run: eraseRepository.run }。 */
+    erase?: EraseRepository;
   } = {},
 ): Promise<Harness> {
   const root = await mkdtemp(join(tmpdir(), "nexus-projects-unit-"));
@@ -63,6 +85,7 @@ export async function setup(
   const log = createFakeLog();
   const eventLog = createFakeEventLog();
   const repo = options.repo ?? createFakeRepo(options.seed);
+  const erase = createFakeErase(options.erase);
   const service = createProjectsService({
     db: fakeDb(tx),
     repo,
@@ -71,6 +94,8 @@ export async function setup(
     git,
     canSee: options.canSee ?? callerScope,
     groupExists: options.groupExists ?? (async () => true),
+    deletionChecks: options.deletionChecks ?? NOTHING_BLOCKING,
+    erase,
     log,
     now: clock.now,
   });
@@ -83,6 +108,7 @@ export async function setup(
     clock,
     tx,
     root,
+    erase,
     removeAll: () => rm(root, { recursive: true, force: true }),
   };
 }

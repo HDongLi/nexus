@@ -52,6 +52,11 @@ export interface ReleaseRepo {
     filter: ReleaseFilter & { cursor?: string | undefined; limit: number },
   ): Promise<ReleaseRow[]>;
   hasRunning(ex: Executor, key: { projectId: string } | { serverId: string }): Promise<boolean>;
+  /**
+   * 一个工程没结束的发布（status 是 running）有几次（2026-12-02，删除工程前的一句只读查询，设计 08「模块边界」）。
+   * 停用的绑定上也可能有：停用之后发布照常跑完（规格 RL-24），它占着那条绑定（RL-37）。不判可见性。
+   */
+  countRunningReleases(ex: Executor, projectId: string): Promise<number>;
   /** 启动对账用：全部在途的，按发起先后。 */
   listRunning(ex: Executor): Promise<ReleaseRow[]>;
   /** 这台服务器上这个工程最近一条成功的发布；给了 notCommit 就要提交不等于它的。 */
@@ -183,6 +188,12 @@ export function releaseQueries(): ReleaseRepo {
       );
       const has = (result.rows as Array<{ has: unknown }>)[0]?.has;
       return has === true || has === "t" || has === 1;
+    },
+    async countRunningReleases(ex, projectId) {
+      const result = await ex.execute(
+        sql`select count(*)::int as n from ${deployReleases} where ${deployReleases.projectId} = ${projectId} and ${deployReleases.status} = 'running'`,
+      );
+      return (result.rows as Array<{ n: number }>)[0]?.n ?? 0;
     },
     async listRunning(ex) {
       return ex

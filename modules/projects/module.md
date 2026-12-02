@@ -7,14 +7,17 @@
 | 2026-11-27 | 随开发面重置第 2 片建立。行为以 [规格](../../docs/spec/projects.md) 为准，落在哪见 [设计 02](../../docs/changes/2026-11-26-dev-face/design-02-projects.md) |
 | 2026-11-28 | 随第 3 片加盖：关系表 `project_groups`、建工程自动挂组、一个组的可见工程两条路由、可见性接上用户组。以 [人员规格](../../docs/spec/people.md) G-31 到 G-35 为准，落在哪见 [设计 03](../../docs/changes/2026-11-26-dev-face/design-03-people.md) |
 | 2026-11-29 | 随第 4 片加盖（T-0028）：出口加三样只读小口——`projectRepoPath(root, 编号)`（裸仓库的目录规则，原本只在 `repository.ts` 内部用，会话模块要用工程的裸仓，规则只写一处）、`service.canSee(调用者, 编号)`（`Promise<boolean>`，只读库不跑 git——现有的 `service.get` 会为 `head` 跑一次 git，当不得总览和轨迹的「一个子进程都不许起」（规格 A-09））、`service.slugOf(编号)`（短名，合入提交的说明用，规格 A-50）。方向仍是 sessions → projects 单向，ADR 0006 的第一种关系：运行时只调这三个出口，工程模块对会话一无所知。见 [设计 04](../../docs/changes/2026-11-26-dev-face/design-04-ai-sessions.md) |
+| 2026-12-02 | 随 T-0078 加盖：第五条路由 `DELETE /api/v1/projects/{projectId}`、用例 `service.remove`（在 `remove.ts`）、第三个工程事件 `projects.project.deleted`、第四个失败码 `projects_delete_blocked`；删除前要问的三句查询的形状 `ProjectDeletionChecks`（组合根把会话、发布、队列的只读查询接进来）、删仓库目录那一步的构造参数 `erase`（先改名再删）。以规格 P-39 到 P-49 为准，落在哪见 [设计 08](../../docs/changes/2026-11-26-dev-face/design-08-project-deletion.md) |
 
 ## 职责
 
-回答「有哪些工程、这个工程是什么」。路由和它们底下的东西都在这里：记录、裸仓库、事件、可见性的范围、用户组关系表。
+回答「有哪些工程、这个工程是什么」。路由和它们底下的东西都在这里：记录、裸仓库、事件、可见性的范围、用户组关系表，2026-12-02 起还有删除。
 
 和身份模块只有一个方向、两样东西（规格 G-31）：`projects.created_by_id` 用引用约束指向身份模块出口导出的 `identityUsers`（`ON DELETE RESTRICT`，建过工程的账号删不掉）；`project_groups.group_id` 指向 `identityGroups`（`ON DELETE CASCADE`，删组时关系随外键没，不经过本模块的代码）。运行时只调身份模块一个公开查询「组在不在」（组合根接线进构造参数）；身份模块对本模块一无所知。
 
-不管：服务器端的工作树和 AI 会话怎么用仓库（第 4 片）；用户组本身的建、改名、换成员、删（身份模块的）；预览、端口、发布（第 6 片及以后）。
+删除是本模块自己的事（谁能删、什么时候不删、事务、磁盘）；会话、发布、队列只被各问一句只读查询（规格 P-40），形状由本模块定（`ProjectDeletionChecks`），组合根接线——那三个模块都已经依赖本模块的出口，反过来 import 就成环。指向本模块表的外键有三处：`project_groups.project_id` 随工程删（CASCADE）、`deploy_bindings.project_id` 随工程删（2026-12-02 起，迁移 0014）、发布记录的工程编号不建外键（历史比工程活得久）。
+
+不管：服务器端的工作树和 AI 会话怎么用仓库（第 4 片）；用户组本身的建、改名、换成员、删（身份模块的）；预览、端口、发布（第 6 片及以后）；删工程时替人结束会话、废弃沙盒、删发布历史（规格 P-47）。
 
 ## 公开接口
 
@@ -27,15 +30,17 @@
   | `service.create(调用者, { slug, displayName?, avatar? }, traceId?)` | 新建：先查短名、建仓库，再开事务写记录、挂组、发事件——一次提交 |
   | `service.get(调用者, 编号)` | 一条看得见的记录加 `head`；看不见和不存在都回 `undefined` |
   | `service.update(调用者, 编号, { displayName?, avatar? }, traceId?)` | 改显示名和头像字：先看不看得见、能不能改、有没有变 |
+  | `service.remove(调用者, 编号, traceId?)` | 删除（2026-12-02，规格 P-39 到 P-44）：看不看得见、能不能删、有没有挡着的（三句只读查询并行问），然后一个事务删记录、发事件，提交之后才先改名再删仓库目录；回 `ok`、`not_found`、`forbidden`、`blocked`（带 `reasons`） |
   | `service.listGroupProjects(组编号)` | 一个组看得见的工程编号。组不在回 `not_found` |
   | `service.setGroupProjects(操作者编号, 组编号, 工程编号[], traceId?)` | 整体替换一个组看得见的工程 |
 
 - 调用者（`Caller`）是 `{ id, isAdmin, groupIds }`：组编号由访问闸在认证时放进请求上下文（身份模块的认证结果里，规格 G-34），处理函数组装给模块。模块不调身份模块取组。
-- 依赖全部由创建函数传进来：数据库、仓储、事件日志、仓库根目录、git 执行器、可见性判定、`groupExists`。`now` 拨表，`git` 换桩，`canSee` 换范围，`groupExists` 换恒真恒假的桩，`repo` 换成写入后抛错的，测试靠这几样。
+- 依赖全部由创建函数传进来：数据库、仓储、事件日志、仓库根目录、git 执行器、可见性判定、`groupExists`、`deletionChecks`（删除前的三句）、`erase`（删仓库目录，缺省真实现）。`now` 拨表，`git` 换桩，`canSee` 换范围，`groupExists` 换恒真恒假的桩，`repo` 换成写入后抛错的，`deletionChecks` 换成恒回「没有」或会抛错的桩，`erase` 换成记调用或失败的桩，测试靠这几样。
 - `createGitRunner(options)`：缺省的 git 执行器。可执行文件、前置参数、每条命令的超时（缺省 30 秒）、追加的环境变量都可以换。
 - `callerScope`：缺省的可见性范围——管理员全部；否则「创建者是我」或「我的任何一个组看得见」。
-- `projectsErrorCodes`：工程这件事的三个失败码。
-- 路由（声明在 `routes.ts`，只依赖 `@nexus/http-kit`、`zod` 和两个纯规则的文件）：
+- `eraseRepository`：缺省的删仓库目录那一步（`<编号>.git` 先改名成 `<编号>.git.deleted-<毫秒>` 再删；目录不在不算错；失败回 `ok: false` 带败在哪一步）；`renameRepository` 只做改名那一步，测试看得到改名后的名字。
+- `projectsErrorCodes`：工程这件事的四个失败码；`DELETE_BLOCKERS` 是挡着的五种情形（次序照规格 P-41）。
+- 路由（声明在 `routes.ts`，只依赖 `@nexus/http-kit`、`zod` 和三个纯数据的文件）：
 
   | 方法与路径 | 访问级别 | 作用 |
   |---|---|---|
@@ -43,6 +48,7 @@
   | `POST /api/v1/projects` | user | 新建。登录了就能建，不看是不是管理员；建完组里的人立刻看得见 |
   | `GET /api/v1/projects/{projectId}` | user | 详情。记录加默认分支最新一次提交 |
   | `PATCH /api/v1/projects/{projectId}` | user | 改显示名和头像字。只有创建者和管理员（G-35：不放宽到组员） |
+  | `DELETE /api/v1/projects/{projectId}` | user | 删除（2026-12-02）。只有创建者和管理员；有挡着的情形回 409 `projects_delete_blocked`，`details.reasons` 列出是哪几种 |
   | `GET /api/v1/groups/{groupId}/projects` | admin | 一个组看得见的工程。组不存在回 404 |
   | `PUT /api/v1/groups/{groupId}/projects` | admin | 整体替换。组不在回 404，工程编号不在回 400 |
 
@@ -53,17 +59,18 @@
 | 文件 | 放什么 |
 |---|---|
 | `index.ts` | 唯一出口：把路由声明绑到用例上 |
-| `routes.ts` | 六条路由的声明，纯数据 |
+| `routes.ts` | 七条路由的声明，纯数据 |
 | `service.ts` | 清单、详情、改；全部用例的门面 |
 | `create.ts` | 新建（建仓、写记录、挂组、发事件，一次提交） |
+| `remove.ts` | 删除（2026-12-02）：七步的次序；五个数到 `reasons` 的纯函数 |
 | `group-visibility.ts` | 一个组的可见工程：读、整体替换 |
-| `shared.ts` | 依赖和结果的形状、上下文（发事件先过形状、失败写日志、扔掉仓库）、可见性判定 |
+| `shared.ts` | 依赖和结果的形状、上下文（发事件先过形状、失败写日志、扔掉仓库、删仓库目录）、可见性判定、`ProjectDeletionChecks` |
 | `repo.ts`、`schema.ts` | 这个模块唯一写 SQL 的地方，和 `projects`、`project_groups` 两张表；可见性范围的下推也在 repo |
 | `git.ts` | git 执行器：异步子进程、超时、不读服务器用户的配置 |
-| `repository.ts` | 怎么建裸仓库、怎么读最新提交、怎么扔掉 |
+| `repository.ts` | 怎么建裸仓库、怎么读最新提交、怎么扔掉、怎么删（先改名再删） |
 | `initial-files.ts` | 初始提交的三个文件，默认分支名 |
 | `slug.ts`、`names.ts` | 短名的规则；显示名和头像字的规则 |
-| `events.ts`、`codes.ts` | 三个事件和它们 payload 的形状；三个失败码 |
+| `events.ts`、`codes.ts` | 三个工程事件（加一个组的事件）和它们 payload 的形状；四个失败码、挡着的五种情形和那句人话 |
 | `testing/` | 单元测试用的内存替身和装配 |
 
 ## 建仓
@@ -81,6 +88,20 @@
 
 跑 git 的规矩（规格 P-18、P-22）：走异步子进程，每条命令带超时，超时就结束那个进程；系统配置关掉（`GIT_CONFIG_NOSYSTEM=1`），全局配置换成一个空文件（`GIT_CONFIG_GLOBAL`），不许停下来问（`GIT_TERMINAL_PROMPT=0`）；分支名、作者、提交者都显式给。作者和提交者是常量 `nexus <nexus@localhost>`。
 
+## 删除
+
+一次删除走七步（设计 08「用例的次序」，规格 P-39 到 P-44，2026-12-02）：
+
+1. 校验路径参数（路由那一层）：不是编号的形状回 400，后面都不走。
+2. 看不看得见：和详情、改同一条查询；看不见和不存在回同一个 404（规格 P-11）。
+3. 能不能删：只有创建者和管理员，否则 403 `projects_forbidden`（先 404 后 403，旁人探不出「存在但看不见」的工程）。
+4. 有没有挡着的：三句只读查询**并行**问（`Promise.all`）——会话与沙盒一句、发布一句、队列一句——任何一句抛错就往上抛（问不出来不能说「不挡」）。五个数翻成 `reasons` 是一个纯函数，次序固定：`session_running`、`sandbox_active`、`task_open`、`binding_enabled`、`release_in_flight`；非空就回 409 `projects_delete_blocked`，`details.reasons` 带全部原因，这时什么都没动。
+5. 事务：一条 `DELETE … RETURNING`，可见性关系和停用的发布绑定由 `ON DELETE CASCADE` 在同一条语句里跟着走；同一个事务里发 `projects.project.deleted`。回 0 行是被别人删了，回 404。库拒绝引用约束（沿 `cause` 链认 23001、23503）翻成 409、`reasons` 恰是 `release_in_flight`——检查之后、事务之前有人发起了发布的那种窄情形；别的原因往上抛。
+6. 提交之后才动磁盘：`<编号>.git` 先改名成 `<编号>.git.deleted-<毫秒>`（毫秒取自注入的时钟），再整个删掉。目录不在（`ENOENT`）不算错；别的失败只记一条错误日志（工程编号、请求号、败在改名还是删除、底层原因），不重试、不回滚、不再抛。这一步是构造参数 `erase`，测试换桩。
+7. 回 200 `{ ok: true }`：接口等改名和删除都落定才回。
+
+三句查询的形状住在本模块（`ProjectDeletionChecks`），组合根把会话、发布、队列的只读查询接进来：那三个模块都已经依赖本模块的出口，反过来 import 就成环。
+
 ## 事件
 
 都走事件日志，`source` 是 `projects`，工程事件的 `subject` 是工程编号，`projects.visibility.changed` 的 `subject` 是组编号，请求里发的带 `traceId`（等于该请求的请求号）。`actorId` 是操作者的账号编号。要写库的事件和写入在同一个事务里。发出去之前先过 `events.ts` 里的形状。
@@ -89,11 +110,12 @@
 |---|---|---|---|
 | `projects.project.created` | 工程建成 | 工程编号 | `projectId`、`slug`、`actorId` |
 | `projects.project.updated` | 显示名或头像字真的变了（没变不发） | 工程编号 | `projectId`、`slug`、`actorId`、`changes` |
+| `projects.project.deleted` | 工程删掉了（2026-12-02 加，规格 P-44）：和删记录在同一个事务里 | 工程编号 | `projectId`、`slug`、`actorId`（和「建成」同样三个键；短名删后可能被重用，编号和短名都记） |
 | `projects.visibility.changed` | 一个组看得见的工程真的变了：管理员整体替换（`cause: "admin"`）或建工程自动挂上（`cause: "project_created"`），每个组一条（人员规格 G-34、G-36） | 组编号 | `groupId`、`actorId`、`changes`（`projectIds` 的 from/to，全量）、`cause` |
 
-删组时关系表的行随外键没了，不发这条事件（人员规格 G-39）：没有本模块的代码参与。
+删组时关系表的行随外键没了，不发这条事件（人员规格 G-39）：没有本模块的代码参与。删工程同理：停用的发布绑定随外键没了，不发 `deploy.binding.deleted`（发布模块的代码没参与）。
 
-订阅：无。
+订阅：无（第 8 片接上事件投递之后，会话模块可以订 `projects.project.deleted` 清自己那些行，设计 08 待裁点 4）。
 
 ## 拥有的表
 
@@ -101,6 +123,8 @@
 |---|---|
 | `projects` | 工程记录。`slug` 上有唯一约束；`created_by_id` 非空，引用 `identity_users.id`，`ON DELETE RESTRICT` |
 | `project_groups` | 「哪个组看得见哪些工程」的关系（规格 G-31）。联合主键；`project_id` 引用 `projects`、`group_id` 引用 `identity_groups`，都是 `ON DELETE CASCADE`；`group_id` 上另有索引，按组读可见工程用 |
+
+别处指向 `projects` 的外键（2026-12-02 随删除对齐，迁移 0014 归发布模块）：发布模块的 `deploy_bindings.project_id` 随工程删（`CASCADE`：停用的绑定跟着走，启用中的在删除前就被挡了）；发布记录的工程编号不建外键（历史比工程活得久，规格 RL-59 的勘误）。会话、轨迹、回执、沙盒、队列任务的工程编号只存编号、不建外键（会话规格 A-10 的理由），工程删了它们的行原地不动。
 
 ## 规格没写到、实现时定下的
 
@@ -120,6 +144,14 @@
 - **空的 git 全局配置文件放在操作系统的临时目录里**（`<临时目录>/nexus-git-*/gitconfig`），一个进程建一份、第一次跑命令时才建，几个执行器共用。进程退出不清：它只有名字，几个字节。不按执行器建：集成测试每装配一次应用就多一个目录，跑一遍套件会在临时目录里留下一百多个（2026-11-28 清点实弹）。
 - **回滚时裸仓库删不掉，记一条警告。** 那就剩下了「有仓库没记录」（规格 P-06），不吞掉。Windows 上杀毒软件可能正开着新文件，删的时候稍等重试几次。
 - **模块要记日志，但自己不依赖日志库。** 应用把日志器传进来，模块只认「一行一个对象、一句话」的最小形状。
+- **删除的几处（2026-12-02 实现时定下，规格 P-39 到 P-47、设计 08）**：
+  - **三句查询是必需的构造参数**（`deletionChecks`）：不给就是没法删——问不出来不能说「不挡」。发布模块在组合根里比工程模块后建，接线写成闭包；真到调用时它还没装好，那一句宁可抛错（500）也不回「没有」。
+  - **409 的那句人话由 `reasons` 拼**（`deleteBlockedMessage`）：照表的次序逐种用「；」连，末尾一句「先处理这些再删」；`task_open` 的那句是「有队列任务还没收场」（设计 08 只写了四句，第五句是实现补的）。页面照 `details.reasons` 说，不靠拆句子。
+  - **库拒绝引用约束时只认得出一种情形**：改完两处约束之后，删除这条路上还会被拒绝的只剩「在途的发布占着一条停用的绑定」，所以翻成 `release_in_flight`。约束再改，这里的翻译要跟着改（设计 08 第 5 步的提醒）。
+  - **删仓库目录那一步做成构造参数 `erase`**，缺省 `eraseRepository`（先改名再删，`renameRepository` 单独导出只为验改名后的名字）；目录不在不算错。`remove` 的那几次文件系统级重试沿用（Windows 上杀毒软件开着新文件），这不属于裁决说的「不重试」。
+  - **接口等改名和删除都落定才回 200**。删除那一步的耗时没有另量：仓库刚建成时对象多半已经打成包，几十毫秒的事；仓库很大、机器很慢时会超写接口的预算，超得多再把删除挪到回应之后（设计 08 第 7 步）。
+  - **`visibleById`、三句计数都不进删除的事务**：检查和事务之间那一点窗口由库把关（上面那条翻译），会话那边没有约束可依，后果有界（设计 08「遗留」第一条）。
+  - **真并发那一半没有自动化护栏**：两个删除同时到只成一个 200、删除撞上同短名新建——进程内的库把请求串行化了，和 A-10 同一条口径，等真 Postgres 那天再补。
 
 ## 实测
 
@@ -140,9 +172,9 @@
 ## 不做什么
 
 - 不建工作树、不放钩子、不放工程的配置文件、不占端口、不派脚手架任务：那是这家单位的样子（规格「明确不做的」）。
-- 不提供删除、归档、分页、搜索、改短名、上传图标、迁移仓库地址。
+- 不提供归档（软删除）、回收站、批量删除、分页、搜索、改短名、上传图标、迁移仓库地址。删除 2026-12-02 起做了（规格 P-39 到 P-49），删的时候不替人结束会话、不废弃沙盒、不删服务器上已经发出去的发布目录、不删会话的记录和轨迹、不删发布历史（P-40、P-47）。
 - 不建配额。
 - 不定仓库从外面怎么克隆（SSH 还是 HTTP）：规格「未确定」。
-- 不清扫崩溃留下的没有记录的仓库目录：目录名取编号，它不占短名；要不要清扫没有定。
+- 不清扫崩溃留下的、或者删除时没删掉的仓库目录：目录名取编号，它不占短名；要不要清扫没有定。
 - 不管「谁能改」之外的组语义：组的建、改名、换成员、删在身份模块；把组接进「谁能改」不放宽（G-35 已定）。
 - 不自己读环境变量、不自己起线程。配置由应用读。

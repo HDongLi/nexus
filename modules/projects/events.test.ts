@@ -1,24 +1,27 @@
 import { eventEnvelope, eventName } from "@nexus/contracts";
 import { describe, expect, it } from "vitest";
-import { projectsErrorCodes } from "./codes.ts";
+import { DELETE_BLOCKERS, projectsErrorCodes } from "./codes.ts";
 import {
   PROJECT_CREATED,
+  PROJECT_DELETED,
   PROJECT_UPDATED,
   projectCreatedPayload,
+  projectDeletedPayload,
   projectUpdatedPayload,
 } from "./events.ts";
-import { projectsContract } from "./routes.ts";
+import { deleteBlockerSchema, projectsContract } from "./routes.ts";
 
 const ID = "30000000-0000-4000-8000-000000000001";
 const ACTOR = "10000000-0000-4000-8000-000000000001";
 
 describe("事件名（规格 P-36、事件表）", () => {
-  it("两个事件名和规格的事件表逐字一致，都过契约的事件名正则", () => {
-    expect([PROJECT_CREATED, PROJECT_UPDATED]).toEqual([
+  it("三个事件名和规格的事件表逐字一致，都过契约的事件名正则", () => {
+    expect([PROJECT_CREATED, PROJECT_UPDATED, PROJECT_DELETED]).toEqual([
       "projects.project.created",
       "projects.project.updated",
+      "projects.project.deleted",
     ]);
-    for (const name of [PROJECT_CREATED, PROJECT_UPDATED]) {
+    for (const name of [PROJECT_CREATED, PROJECT_UPDATED, PROJECT_DELETED]) {
       expect(eventName.safeParse(name).success, name).toBe(true);
       // 进得了信封：subject 是工程编号，source 是模块名
       expect(
@@ -36,7 +39,7 @@ describe("事件名（规格 P-36、事件表）", () => {
   });
 });
 
-describe("事件的 payload（规格 P-34、P-35）", () => {
+describe("事件的 payload（规格 P-34、P-35、P-44）", () => {
   it("建成：键恰好是 projectId、slug、actorId，都是编号或短名", () => {
     const payload = { projectId: ID, slug: "alpha", actorId: ACTOR };
     expect(projectCreatedPayload.safeParse(payload).success).toBe(true);
@@ -47,6 +50,15 @@ describe("事件的 payload（规格 P-34、P-35）", () => {
     expect(projectCreatedPayload.safeParse({ projectId: ID, slug: "alpha" }).success).toBe(false);
     expect(projectCreatedPayload.safeParse({ ...payload, slug: "Alpha" }).success).toBe(false);
     expect(projectCreatedPayload.safeParse({ ...payload, actorId: "alice" }).success).toBe(false);
+  });
+
+  it("删掉了：键和「建成」同样三个，多一个、少一个都过不了", () => {
+    const payload = { projectId: ID, slug: "alpha", actorId: ACTOR };
+    expect(projectDeletedPayload.safeParse(payload).success).toBe(true);
+    expect(projectDeletedPayload.safeParse({ ...payload, root: "/srv/projects" }).success).toBe(
+      false,
+    );
+    expect(projectDeletedPayload.safeParse({ projectId: ID, slug: "alpha" }).success).toBe(false);
   });
 
   it("改了：多一个 changes，只列真变了的键，每个键带 from 和 to", () => {
@@ -69,21 +81,37 @@ describe("事件的 payload（规格 P-34、P-35）", () => {
   });
 });
 
-describe("失败码（规格 P-04）", () => {
-  it("对外的那张表恰好是规格的三个码，一个不多一个不少", () => {
-    // 三个码各自由哪条真路由打出来，在 apps/api 的 projects-*.integration.test.ts 里逐个走了一遍
+describe("失败码（规格 P-04、P-41）", () => {
+  it("对外的那张表恰好是规格的四个码，一个不多一个不少", () => {
+    // 四个码各自由哪条真路由打出来，在 apps/api 的 projects-*.integration.test.ts 里逐个走了一遍
     expect(Object.values(projectsErrorCodes).sort()).toEqual([
       "projects_creation_failed",
+      "projects_delete_blocked",
       "projects_forbidden",
       "projects_slug_taken",
     ]);
+  });
+
+  it("挡着的五种情形：次序照规格 P-41，契约里的枚举和它是同一份", () => {
+    expect(DELETE_BLOCKERS).toEqual([
+      "session_running",
+      "sandbox_active",
+      "task_open",
+      "binding_enabled",
+      "release_in_flight",
+    ]);
+    expect(deleteBlockerSchema.options).toEqual([...DELETE_BLOCKERS]);
+    for (const reason of DELETE_BLOCKERS) {
+      expect(deleteBlockerSchema.safeParse(reason).success, reason).toBe(true);
+    }
+    expect(deleteBlockerSchema.safeParse("unknown_reason").success).toBe(false);
   });
 });
 
 describe("路由声明（规格 P-01，加人员规格 G-01 的两条）", () => {
   const declared = projectsContract.routes;
 
-  it("工程的四条访问级别都是 user，方法和路径照规格；一个组的可见工程那两条是 admin、跟着组走", () => {
+  it("工程的五条访问级别都是 user，方法和路径照规格；一个组的可见工程那两条是 admin、跟着组走", () => {
     expect(
       declared.map((item) => [item.access, item.route.method.toUpperCase(), item.route.path]),
     ).toEqual([
@@ -91,6 +119,7 @@ describe("路由声明（规格 P-01，加人员规格 G-01 的两条）", () =>
       ["user", "POST", "/api/v1/projects"],
       ["user", "GET", "/api/v1/projects/{projectId}"],
       ["user", "PATCH", "/api/v1/projects/{projectId}"],
+      ["user", "DELETE", "/api/v1/projects/{projectId}"],
       ["admin", "GET", "/api/v1/groups/{groupId}/projects"],
       ["admin", "PUT", "/api/v1/groups/{groupId}/projects"],
     ]);
@@ -110,10 +139,11 @@ describe("路由声明（规格 P-01，加人员规格 G-01 的两条）", () =>
     return request && "body" in request ? request.body : undefined;
   };
 
-  it("工程路径的参数名都是 projectId，组路径的都是 groupId；收请求体的都必填", () => {
+  it("工程路径的参数名都是 projectId，组路径的都是 groupId；收请求体的都必填；删除没有请求体", () => {
     expect(declared.map((item) => paramNames(item))).toEqual([
       [],
       [],
+      ["projectId"],
       ["projectId"],
       ["projectId"],
       ["groupId"],
@@ -124,6 +154,7 @@ describe("路由声明（规格 P-01，加人员规格 G-01 的两条）", () =>
       true,
       false,
       true,
+      false,
       false,
       true,
     ]);
@@ -141,6 +172,7 @@ describe("路由声明（规格 P-01，加人员规格 G-01 的两条）", () =>
       "createProject",
       "getProject",
       "updateProject",
+      "deleteProject",
       "getGroupProjects",
       "setGroupProjects",
     ]);

@@ -73,6 +73,11 @@ export interface QueueService {
   ): Promise<ActionResult>;
   /** 启动对账（规格 Q-48）：库里在跑的逐条置等人。回对了几条。 */
   reconcileAtBoot(): Promise<number>;
+  /**
+   * 删除工程前的一句只读查询（2026-12-02，设计 08 待裁点 3，编排者采纳）：这个工程有几个没收场的任务
+   * （排队、在跑、等人）。只读库、不调会话模块、不判可见性——问的人是工程模块（工程规格 P-40 的 d）。
+   */
+  projectDeletionCheck(projectId: string): Promise<{ openTasks: number }>;
   /** 跑一拍（测试与组合根用，不等定时器醒）。 */
   tick(): Promise<void>;
   /** 叫醒一拍（规格 Q-45 的四个入口都从这里走）。 */
@@ -140,6 +145,9 @@ export function createQueueService(ctx: QueueContext, dispatcher: Dispatcher): Q
       return afterAction(await retry(ctx, caller, projectId, taskId, traceId), true);
     },
     reconcileAtBoot: () => reconcileAtBoot(ctx),
+    async projectDeletionCheck(projectId) {
+      return { openTasks: await repo.countOpenOfProject(db, projectId) };
+    },
     tick: () => dispatcher.runTick(),
     wake: () => dispatcher.wake(),
     shutdown: () => dispatcher.shutdown(),

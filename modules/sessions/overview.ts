@@ -143,3 +143,22 @@ export async function overview(
   }
   return states;
 }
+
+/**
+ * 删除工程前工程模块要问的那一句（2026-12-02，设计 08「模块边界」；工程规格 P-40 的 a、b）：
+ * 「这个工程有几个没结束的会话、几个在役的沙盒」。只读库：不跑 git、不起子进程、不挂路由、不判可见性
+ * （问的人是工程模块，它已经判过）。返回值的形状由工程模块定（ProjectDeletionChecks.sessions），这里结构相同即可。
+ * 没结束的会话是 starting 或 running，哪一种会话都算：代理进程还在平台手里（工程规格「术语」）。
+ * 会话模块已经依赖工程模块的出口，工程模块反过来 import 它就成环——所以是「工程模块定形状，组合根接线」。
+ */
+export async function projectDeletionCheck(
+  ctx: SessionsContext,
+  projectId: string,
+): Promise<{ runningSessions: number; activeSandboxes: number }> {
+  const { db, repo } = ctx.deps;
+  const [runningSessions, activeSandboxes] = await Promise.all([
+    repo.countSessionsInStatuses(db, projectId, ["starting", "running"]),
+    repo.countRunningSandboxes(db, projectId),
+  ]);
+  return { runningSessions, activeSandboxes };
+}

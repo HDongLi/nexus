@@ -1,9 +1,10 @@
 import { bind, fail, requireUser, type AnyRouteBinding, type AppEnv } from "@nexus/http-kit";
 import type { Context } from "hono";
-import { projectsErrorCodes } from "./codes.ts";
+import { deleteBlockedMessage, projectsErrorCodes } from "./codes.ts";
 import type { ProjectRecord } from "./repo.ts";
 import {
   createRoute,
+  deleteRoute,
   detailRoute,
   getGroupProjectsRoute,
   listRoute,
@@ -90,6 +91,29 @@ export function createProjectsModule(deps: ProjectsServiceDeps): ProjectsModule 
         }
         return notFound(c);
       }),
+      // 删除（规格 P-39 到 P-44，2026-12-02）：403 说的是「删除」不是「改」；409 把全部原因放进 details.reasons，
+      // 页面照它逐条说，不靠拆句子（规格 P-41）。看不见、不存在、查完到删完之间被别人删了，都是同一个 404。
+      bind(deleteRoute, async (c) => {
+        const result = await service.remove(
+          caller(c),
+          c.req.valid("param").projectId,
+          c.get("requestId"),
+        );
+        if (result.kind === "ok") return c.json({ ok: true }, 200);
+        if (result.kind === "forbidden") {
+          return fail(c, 403, projectsErrorCodes.forbidden, "只有创建者和管理员能删除这个工程");
+        }
+        if (result.kind === "blocked") {
+          return fail(
+            c,
+            409,
+            projectsErrorCodes.deleteBlocked,
+            deleteBlockedMessage(result.reasons),
+            { reasons: result.reasons },
+          );
+        }
+        return notFound(c);
+      }),
       bind(getGroupProjectsRoute, async (c) => {
         const result = await service.listGroupProjects(c.req.valid("param").groupId);
         if (result.kind === "ok") return c.json({ projectIds: result.projectIds }, 200);
@@ -115,7 +139,8 @@ export function createProjectsModule(deps: ProjectsServiceDeps): ProjectsModule 
 }
 
 export { projectsContract } from "./routes.ts";
-export { projectsErrorCodes } from "./codes.ts";
+export { DELETE_BLOCKERS, projectsErrorCodes } from "./codes.ts";
+export type { DeleteBlocker } from "./codes.ts";
 export { createProjectsRepo } from "./repo.ts";
 export { createProjectsService } from "./service.ts";
 // 缺省的可见性范围（管理员全部；否则创建者或组员），2026-11-28 起随出口导出，组合根当缺省用。
@@ -123,8 +148,8 @@ export { callerScope } from "./shared.ts";
 export { createGitRunner, GIT_IDENTITY, GIT_TIMEOUT_MS, GitError } from "./git.ts";
 export type { GitOutput, GitRunner, GitRunnerOptions } from "./git.ts";
 export { DEFAULT_BRANCH, INITIAL_FILES } from "./initial-files.ts";
-export { projectRepoPath } from "./repository.ts";
-export type { ProjectHead } from "./repository.ts";
+export { eraseRepository, projectRepoPath, renameRepository } from "./repository.ts";
+export type { EraseRepository, EraseResult, EraseStep, ProjectHead } from "./repository.ts";
 export { projectGroups, projects } from "./schema.ts";
 // 2026-11-30 第 6 片第二波（T-0052，设计 06b「表」）：加导出 projects 表定义——发布模块的绑定表和发布记录
 // 对它建引用约束（不许删，规格 RL-22）。引用的是出口导出的表定义，不伸进 schema.ts（ADR 0006 决定 1；
@@ -134,9 +159,11 @@ export type { ProjectsService } from "./service.ts";
 export type { GroupProjectsResult } from "./group-visibility.ts";
 export {
   PROJECT_CREATED,
+  PROJECT_DELETED,
   PROJECT_UPDATED,
   VISIBILITY_CHANGED,
   projectCreatedPayload,
+  projectDeletedPayload,
   projectUpdatedPayload,
   visibilityChangedPayload,
 } from "./events.ts";
@@ -146,9 +173,12 @@ export type { VisibilityScope } from "./repo.ts";
 export type {
   CreateProjectInput,
   CreateProjectResult,
+  DeleteCounts,
+  ProjectDeletionChecks,
   ProjectDetail,
   ProjectsLog,
   ProjectsServiceDeps,
+  RemoveProjectResult,
   UpdateProjectInput,
   UpdateProjectResult,
 } from "./shared.ts";

@@ -39,6 +39,16 @@ export function toBinding(row: BindingRow): BindingShape {
 }
 
 /**
+ * 工程这一半的可见性。非管理员只问工程模块的公开判定（规格 G-32）；管理员不问——
+ * 工程删了之后它的发布历史只有管理员还看得见（2026-12-02，设计 08「表与约束」、工程规格 P-46）：
+ * 发布记录比工程活得久，工程没了 canSeeProject 就回看不见，而管理员本来就看得见全部工程。
+ * 绑定随工程一起没，所以这条对绑定没有影响。
+ */
+function projectVisible(ctx: DeployContext, caller: Caller, projectId: string): Promise<boolean> {
+  return caller.isAdmin ? Promise.resolve(true) : ctx.deps.canSeeProject(caller, projectId);
+}
+
+/**
  * 看不看得见一条绑定或一条发布记录：工程看得见、服务器也看得见，两样都真才是（规格 RL-05、RL-27、RL-58）。
  * serverMayBeGone（发布记录用）：服务器已经删了的，它的历史对看得见这个工程的人可见——历史要活得比服务器久
  * （规格 RL-19、RL-23）；服务器在不在只问 factsOf（出口上只读的小口），不读它的表。
@@ -49,7 +59,7 @@ export async function visible(
   row: { projectId: string; serverId: string },
   options: { serverMayBeGone?: boolean } = {},
 ): Promise<boolean> {
-  if (!(await ctx.deps.canSeeProject(caller, row.projectId))) return false;
+  if (!(await projectVisible(ctx, caller, row.projectId))) return false;
   if (await ctx.deps.servers.canSee(caller, row.serverId)) return true;
   return (
     options.serverMayBeGone === true && (await ctx.deps.servers.factsOf(row.serverId)) === undefined
@@ -74,22 +84,19 @@ export async function filterVisible<T extends { projectId: string; serverId: str
   };
   const answers = await Promise.all(
     rows.map((row) =>
-      ask(`p:${row.projectId}`, () => ctx.deps.canSeeProject(caller, row.projectId)).then(
-        (project) =>
-          project
-            ? ask(`s:${row.serverId}`, () =>
-                ctx.deps.servers
-                  .canSee(caller, row.serverId)
-                  .then(
-                    (yes) =>
-                      yes ||
-                      (options.serverMayBeGone === true &&
-                        ctx.deps.servers
-                          .factsOf(row.serverId)
-                          .then((facts) => facts === undefined)),
-                  ),
-              )
-            : false,
+      ask(`p:${row.projectId}`, () => projectVisible(ctx, caller, row.projectId)).then((project) =>
+        project
+          ? ask(`s:${row.serverId}`, () =>
+              ctx.deps.servers
+                .canSee(caller, row.serverId)
+                .then(
+                  (yes) =>
+                    yes ||
+                    (options.serverMayBeGone === true &&
+                      ctx.deps.servers.factsOf(row.serverId).then((facts) => facts === undefined)),
+                ),
+            )
+          : false,
       ),
     ),
   );

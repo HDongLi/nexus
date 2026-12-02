@@ -55,6 +55,12 @@ export interface ProjectRepo {
     profile: { displayName: string; avatar: string },
     at: Date,
   ): Promise<void>;
+  /**
+   * 删掉一条工程记录（规格 P-42）：可见性关系、停用的发布绑定由 `ON DELETE CASCADE` 在同一条语句里跟着走，
+   * 用例不另写删除。回 false 是 0 行——查完到删完之间被别人删了。发布记录上指向工程的引用约束已去掉（设计 08「表与约束」），
+   * 所以这条路上还能被库拒绝的只剩「在途的发布占着一条停用的绑定」，由用例翻译。
+   */
+  delete(tx: Tx, id: string): Promise<boolean>;
   /** 这些编号里真实存在的工程（规格 G-27）。回存在的编号本身。 */
   existingIds(ex: Executor, ids: string[]): Promise<string[]>;
 
@@ -110,6 +116,11 @@ export function createProjectsRepo(): ProjectRepo {
         .update(projects)
         .set({ displayName: profile.displayName, avatar: profile.avatar, updatedAt: at })
         .where(eq(projects.id, id));
+    },
+    async delete(tx, id) {
+      // 无参的 returning：带列选择的 returning 是重载，在两种事务类型的并集上解析不出来（发布模块实测过）。
+      const rows = await tx.delete(projects).where(eq(projects.id, id)).returning();
+      return rows.length > 0;
     },
     async existingIds(ex, ids) {
       if (ids.length === 0) return [];

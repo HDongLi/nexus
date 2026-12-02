@@ -1,4 +1,4 @@
-import { mkdir, rm, rmdir, writeFile } from "node:fs/promises";
+import { mkdir, rename, rm, rmdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { GitRunner } from "./git.ts";
 import { DEFAULT_BRANCH, INITIAL_FILES, initialFiles } from "./initial-files.ts";
@@ -36,6 +36,12 @@ export interface ProjectHead {
  */
 export const projectRepoPath = (root: string, id: string): string => join(root, `${id}.git`);
 const bareRepo = projectRepoPath;
+/**
+ * 删仓库时改名后的目录（规格 P-43）：`<编号>.git.deleted-<毫秒的时间值>`。先改名再删是编排者 2026-12-02 定的：
+ * 改名一步到位，删是成千上万个文件的活，中途平台死了，不会留下一个顶着正式名字的半个仓库。
+ */
+export const erasedPath = (root: string, id: string, timestamp: number): string =>
+  `${bareRepo(root, id)}.deleted-${String(timestamp)}`;
 const scratchRepo = (root: string, id: string): string => join(root, SCRATCH_DIR, id);
 
 /**
@@ -96,6 +102,69 @@ export async function buildRepository(options: {
 export async function discardRepository(root: string, id: string): Promise<boolean> {
   return remove(bareRepo(root, id));
 }
+
+/** 删仓库目录败在哪一步（规格 P-43：日志里要说清是改名还是删除）。 */
+export type EraseStep = "rename" | "remove";
+/** 删仓库目录的结果：成了（existed 说目录本来在不在），或者败在哪一步、底层原因是什么。 */
+export type EraseResult =
+  | { ok: true; existed: boolean }
+  | { ok: false; step: EraseStep; err: unknown };
+
+/**
+ * 删仓库目录那一步（规格 P-43）：`<编号>.git` 先改名成 `<编号>.git.deleted-<毫秒>`，再整个删掉；
+ * 目录本来就不在不算错；别的失败不抛、回 ok 假，由用例记日志——记录已经没了，接口的成功与否不取决于这一步。
+ * 做成构造参数（`ProjectsServiceDeps.erase`）是为了测试换桩：不在操作系统上造「删不掉的目录」。
+ */
+export interface EraseRepository {
+  run(input: { root: string; id: string; timestamp: number }): Promise<EraseResult>;
+}
+
+/** 目录不在（改名那一步报 ENOENT）。只认这个错误码，别的都算失败。 */
+function isMissing(err: unknown): boolean {
+  return (err as { code?: unknown }).code === "ENOENT";
+}
+
+/**
+ * 只做改名那一步（规格 P-43）：回 false 是目录本来就不在。
+ * 单独拿出来是为了能验「改名后的目录名」：删完就什么都没有了，名字只在两步之间看得见。
+ */
+export async function renameRepository(
+  root: string,
+  id: string,
+  timestamp: number,
+): Promise<boolean> {
+  try {
+    await rename(bareRepo(root, id), erasedPath(root, id, timestamp));
+    return true;
+  } catch (err) {
+    if (isMissing(err)) return false;
+    throw err;
+  }
+}
+
+export const eraseRepository: EraseRepository = {
+  async run({ root, id, timestamp }) {
+    let renamed: boolean;
+    try {
+      renamed = await renameRepository(root, id, timestamp);
+    } catch (err) {
+      return { ok: false, step: "rename", err };
+    }
+    if (!renamed) return { ok: true, existed: false };
+    try {
+      // 沿用 remove 的那几次文件系统级重试（Windows 上杀毒软件开着新文件用）；它回 false 时底层原因已经没了，所以这里直接 rm。
+      await rm(erasedPath(root, id, timestamp), {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+        retryDelay: 20,
+      });
+      return { ok: true, existed: true };
+    } catch (err) {
+      return { ok: false, step: "remove", err };
+    }
+  },
+};
 
 /**
  * 读默认分支最新一次提交，只跑一次 git（规格 P-25）。

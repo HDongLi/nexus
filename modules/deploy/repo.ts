@@ -69,6 +69,11 @@ export interface BindingRepo {
   setUnitDigest(tx: Tx, id: string, digest: string): Promise<void>;
   hasEnabledBindings(ex: Executor): Promise<boolean>;
   /**
+   * 一个工程启用中的绑定有几条（2026-12-02，删除工程前的一句只读查询，设计 08「模块边界」）。
+   * 停用的不数：裁决 2「停用的绑定不挡」。不判可见性——问的人是工程模块。
+   */
+  countEnabledBindings(ex: Executor, projectId: string): Promise<number>;
+  /**
    * 发成的事实写到绑定上（规格 RL-46）：连同健康、自报的版本、那一版的声明、连续不健康的轮数清零。
    * 健康由调用方给：绑定在途被停用的，发成照常记账但健康停在 disabled（规格 RL-24），不然停用的那一轮它亮成健康。
    * 待发布也由调用方给（ahead）：发的是最新提交就是假；回退成功后线上是旧提交，要按默认分支此刻的最新提交算（规格 RL-32）。
@@ -201,6 +206,12 @@ const bindingQueries = (): BindingRepo => ({
     );
     const has = (result.rows as Array<{ has: unknown }>)[0]?.has;
     return has === true || has === "t" || has === 1;
+  },
+  async countEnabledBindings(ex, projectId) {
+    const result = await ex.execute(
+      sql`select count(*)::int as n from ${deployBindings} where ${deployBindings.projectId} = ${projectId} and ${deployBindings.enabled}`,
+    );
+    return (result.rows as Array<{ n: number }>)[0]?.n ?? 0;
   },
   async markDeployed(tx, bindingId, patch, at) {
     await tx

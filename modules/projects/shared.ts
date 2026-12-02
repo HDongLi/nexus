@@ -4,21 +4,29 @@ import type { EventLog, EventRecord } from "@nexus/event-log";
 import type { ZodType } from "zod";
 import {
   PROJECT_CREATED,
+  PROJECT_DELETED,
   PROJECT_UPDATED,
   VISIBILITY_CHANGED,
   projectCreatedPayload,
+  projectDeletedPayload,
   projectUpdatedPayload,
   visibilityChangedPayload,
 } from "./events.ts";
 import type { GitRunner } from "./git.ts";
 import type { ProjectRecord, ProjectRepo, VisibilityScope } from "./repo.ts";
-import { discardRepository, type ProjectHead } from "./repository.ts";
+import {
+  discardRepository,
+  eraseRepository,
+  type EraseRepository,
+  type ProjectHead,
+} from "./repository.ts";
+import type { DeleteBlocker } from "./codes.ts";
 
 /**
  * 几个用例文件共用的东西：依赖的形状、结果的形状、上下文。
- * 形状也放在这里，是为了让 service.ts 和 create.ts、group-visibility.ts 都不必回头引用对方（模块依赖必须无环）。
- * 用例本身在 service.ts（清单、详情、改）、create.ts（新建）和 group-visibility.ts（一个组的可见工程）；
- * 业务规则只住在这三个文件里，依赖全部由创建函数显式传进来，模块不自己去拿。
+ * 形状也放在这里，是为了让 service.ts 和 create.ts、remove.ts、group-visibility.ts 都不必回头引用对方（模块依赖必须无环）。
+ * 用例本身在 service.ts（清单、详情、改）、create.ts（新建）、remove.ts（删除）和 group-visibility.ts（一个组的可见工程）；
+ * 业务规则只住在这四个文件里，依赖全部由创建函数显式传进来，模块不自己去拿。
  */
 
 /**
@@ -45,6 +53,30 @@ export const callerScope: Visibility = (caller) =>
  */
 export type GroupExists = (groupId: string) => Promise<boolean>;
 
+/**
+ * 删除前要问的三句（规格 P-40，设计 08「模块边界」，2026-12-02）：会话与沙盒一句、发布一句、队列一句。
+ * 形状由本模块定；组合根把会话、发布、队列模块的只读查询接进来，测试换桩。
+ * 会话、发布、队列都已经依赖本模块的出口，本模块反过来 import 它们就成环——所以是「工程模块定形状，组合根接线」。
+ * 三句都用各自的连接，不进本模块的事务；检查和事务之间那一点窗口，发布那边由库把关（设计 08「用例的次序」第 5 步）。
+ */
+export interface ProjectDeletionChecks {
+  /** 没结束的会话（starting 或 running，哪一种会话都算）有几个、在役的沙盒（没合入没废弃）有几个。 */
+  sessions(projectId: string): Promise<{ runningSessions: number; activeSandboxes: number }>;
+  /** 启用中的绑定有几条、没结束的发布（status 是 running）有几次。 */
+  bindings(projectId: string): Promise<{ enabledBindings: number; runningReleases: number }>;
+  /** 没收场的队列任务（排队、在跑、等人）有几条（设计 08 待裁点 3，编排者 2026-12-02 采纳）。 */
+  tasks(projectId: string): Promise<{ openTasks: number }>;
+}
+
+/** 三句查询回的五个数，翻成 reasons 之前的样子（remove.ts 的 blockersOf）。 */
+export interface DeleteCounts {
+  runningSessions: number;
+  activeSandboxes: number;
+  openTasks: number;
+  enabledBindings: number;
+  runningReleases: number;
+}
+
 /** 模块要记日志时的最小形状：应用把它的日志器传进来，模块不依赖具体的日志库。 */
 export interface ProjectsLog {
   warn(info: Record<string, unknown>, message: string): void;
@@ -62,6 +94,10 @@ export interface ProjectsServiceDeps {
   canSee: Visibility;
   /** 「用户组在不在」。身份模块的公开查询，组合根接线；测试换桩（规格 G-31）。 */
   groupExists: GroupExists;
+  /** 删除前要问的三句（规格 P-40）。组合根接线；不给就是没法删——问不出来不能说「不挡」。 */
+  deletionChecks: ProjectDeletionChecks;
+  /** 删仓库目录那一步（规格 P-43）。缺省是真实现；测试换成记调用的桩、失败的桩。 */
+  erase?: EraseRepository;
   /** 日志。底层原因连同请求号写在这里，不回给调用方（规格 P-05）。 */
   log?: ProjectsLog;
   /** 当前时间。由应用或测试传入，模块不直接读系统时钟。 */
@@ -92,6 +128,13 @@ export type UpdateProjectResult =
   | { kind: "not_found" }
   | { kind: "forbidden" };
 
+/** 删除的四种结局（规格 P-39、P-40）：删掉了、看不见或不存在、看得见但删不了、有挡着的（带全部原因）。 */
+export type RemoveProjectResult =
+  | { kind: "ok" }
+  | { kind: "not_found" }
+  | { kind: "forbidden" }
+  | { kind: "blocked"; reasons: DeleteBlocker[] };
+
 /** 一条看得见的工程加它默认分支的最新提交（规格 P-25）。 */
 export interface ProjectDetail {
   project: ProjectRecord;
@@ -113,6 +156,11 @@ export interface ProjectsContext {
   report(step: string, projectId: string, traceId: string | undefined, err: unknown): void;
   /** 记录落不下时扔掉刚建的仓库；删不掉要留痕（规格 P-06）。 */
   discard(projectId: string, traceId: string | undefined): Promise<void>;
+  /**
+   * 记录删掉之后删仓库目录（规格 P-43）：先改名再删；目录本来就不在不算错；别的失败只记一条错误日志
+   * （工程编号、请求号、败在改名还是删除、底层原因），不重试、不回滚、不再抛。
+   */
+  erase(projectId: string, traceId: string | undefined): Promise<void>;
 }
 
 /**
@@ -122,6 +170,7 @@ export interface ProjectsContext {
 const PAYLOAD_SCHEMAS: Record<string, ZodType> = {
   [PROJECT_CREATED]: projectCreatedPayload,
   [PROJECT_UPDATED]: projectUpdatedPayload,
+  [PROJECT_DELETED]: projectDeletedPayload,
   [VISIBILITY_CHANGED]: visibilityChangedPayload,
 };
 
@@ -157,6 +206,20 @@ export function createProjectsContext(deps: ProjectsServiceDeps): ProjectsContex
       if (!(await discardRepository(deps.root, projectId))) {
         deps.log?.warn({ requestId: traceId, projectId }, "记录没落下，裸仓库却删不掉");
       }
+    },
+    async erase(projectId, traceId) {
+      // 时间戳取自注入的时钟（设计 08「用例的次序」第 6 步）。
+      const result = await (deps.erase ?? eraseRepository).run({
+        root: deps.root,
+        id: projectId,
+        timestamp: now().getTime(),
+      });
+      if (result.ok) return;
+      // 只记一条：记录已经没了，留下的目录不占短名（P-19）；不再抛，接口照旧回 200。
+      deps.log?.error(
+        { requestId: traceId, projectId, step: result.step, err: result.err },
+        "工程删掉了，仓库目录删不掉",
+      );
     },
   };
 }

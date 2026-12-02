@@ -13,7 +13,13 @@ import {
   type SessionResult,
   type StartSessionResult,
 } from "./lifecycle.ts";
-import { listAssistants, getSession, listSessions, overview } from "./overview.ts";
+import {
+  listAssistants,
+  getSession,
+  listSessions,
+  overview,
+  projectDeletionCheck,
+} from "./overview.ts";
 import { archiveSession, type ArchiveSessionResult } from "./archive.ts";
 import { reconcileArchivesAtBoot } from "./reconcile.ts";
 import { stopSession } from "./stop.ts";
@@ -149,6 +155,12 @@ export interface SessionsService {
   sandboxSnapshot(sandboxId: string): Promise<SandboxSnapshot | undefined>;
   /** 一个会话在某个序号之后的回执，升序、至多 limit 条（规格 Q-33、Q-51）：只读库。 */
   sessionReceipts(sessionId: string, after: number, limit: number): Promise<ReceiptRow[]>;
+  /**
+   * 删除工程前的一句只读查询（2026-12-02，设计 08）：没结束的会话几个、在役的沙盒几个。只读库，不判可见性。
+   */
+  projectDeletionCheck(
+    projectId: string,
+  ): Promise<{ runningSessions: number; activeSandboxes: number }>;
   createReceipt(
     input: { authorization: string | undefined; body: ReceiptInput },
     traceId: string | undefined,
@@ -231,6 +243,7 @@ export function createSessionsService(deps: ResolvedDeps, supervisor: Supervisor
       discardSandbox(ctx, supervisor, locks, actor, projectId, sandboxId, input, traceId),
     sandboxSnapshot: (sandboxId) => sandboxSnapshot(ctx, sandboxId),
     sessionReceipts: (sessionId, after, limit) => sessionReceipts(ctx, sessionId, after, limit),
+    projectDeletionCheck: (projectId) => projectDeletionCheck(ctx, projectId),
     createReceipt: (input, traceId) => createReceipt(ctx, input, traceId),
     listReceipts: (caller, query) => listReceipts(ctx, caller, query),
     async streamSnapshot(caller, projectId, sessionId, after) {

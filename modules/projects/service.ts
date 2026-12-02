@@ -6,6 +6,7 @@ import {
   type GroupProjectsResult,
 } from "./group-visibility.ts";
 import { normalizeAvatar, normalizeDisplayName } from "./names.ts";
+import { remove } from "./remove.ts";
 import type { ProjectRecord } from "./repo.ts";
 import { readHead } from "./repository.ts";
 import {
@@ -16,13 +17,14 @@ import {
   type ProjectDetail,
   type ProjectsContext,
   type ProjectsServiceDeps,
+  type RemoveProjectResult,
   type UpdateProjectInput,
   type UpdateProjectResult,
 } from "./shared.ts";
 
 /**
- * 工程模块的用例：清单、详情、改显示名和头像字在这里，新建在 create.ts，
- * 一个组的可见工程在 group-visibility.ts。业务规则只住在这三个文件里。
+ * 工程模块的用例：清单、详情、改显示名和头像字在这里，新建在 create.ts，删除在 remove.ts，
+ * 一个组的可见工程在 group-visibility.ts。业务规则只住在这四个文件里。
  * 这一行到 300 行是上限，超了就拆，不调限额（任务书 P11）。
  */
 
@@ -45,6 +47,11 @@ export interface ProjectsService {
     input: UpdateProjectInput,
     traceId?: string | undefined,
   ): Promise<UpdateProjectResult>;
+  /**
+   * 删除（规格 P-39 到 P-44，2026-12-02）：只有创建者和管理员；有挡着的情形回 blocked（带全部原因）。
+   * 事务里删记录、发事件，提交之后才删仓库目录；目录删不掉只记日志，结果照旧 ok。
+   */
+  remove(caller: Caller, id: string, traceId?: string | undefined): Promise<RemoveProjectResult>;
   /** 一个组看得见的工程：读（规格 G-01 的表）。组不存在回 not_found。 */
   listGroupProjects(groupId: string): Promise<GroupProjectsResult>;
   /** 一个组看得见的工程：整体替换（规格 G-28）。actorId 是操作者的账号编号。 */
@@ -71,6 +78,7 @@ export function createProjectsService(deps: ProjectsServiceDeps): ProjectsServic
     create: (caller, input, traceId) => create(ctx, caller, input, traceId),
     get: (caller, id) => get(ctx, caller, id),
     update: (caller, id, input, traceId) => update(ctx, caller, id, input, traceId),
+    remove: (caller, id, traceId) => remove(ctx, caller, id, traceId),
     listGroupProjects: (groupId) => listGroupProjects(ctx, groupId),
     setGroupProjects: (actorId, groupId, projectIds, traceId) =>
       setGroupProjects(ctx, actorId, groupId, projectIds, traceId),

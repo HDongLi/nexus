@@ -56,6 +56,11 @@ export interface QueueRepo {
   ): Promise<TaskRow | undefined>;
   /** 一个工程的在途任务，按入队先后。 */
   listOpenOfProject(ex: Executor, projectId: string): Promise<TaskRow[]>;
+  /**
+   * 一个工程没收场的任务（排队、在跑、等人）有几条（2026-12-02，删除工程前的一句只读查询，设计 08 待裁点 3；
+   * 工程规格 P-40 的 d）。只数状态是这三种的，不看沙盒处置——收了场而沙盒待处置的任务由在役的沙盒那一句挡。
+   */
+  countOpenOfProject(ex: Executor, projectId: string): Promise<number>;
   /** 一个工程最近收场的若干条，新的在前（清单不翻页，规格「路由与总则」）。 */
   listClosedOfProject(ex: Executor, projectId: string, limit: number): Promise<TaskRow[]>;
   /** 派发器一拍要的行：在途的，加已收场而沙盒还没处置完的；按入队先后（设计 05「派发器」）。 */
@@ -113,6 +118,15 @@ export function createQueueRepo(): QueueRepo {
           and(eq(queueTasks.projectId, projectId), inArray(queueTasks.status, [...OPEN_STATUSES])),
         )
         .orderBy(...byAge);
+    },
+    async countOpenOfProject(ex, projectId) {
+      const rows = await ex
+        .select({ count: sql<number>`count(*)::int` })
+        .from(queueTasks)
+        .where(
+          and(eq(queueTasks.projectId, projectId), inArray(queueTasks.status, [...OPEN_STATUSES])),
+        );
+      return rows[0]?.count ?? 0;
     },
     async listClosedOfProject(ex, projectId, limit) {
       // 已收场 = 状态不在途的三种里；收场一律写 finishedAt，按它新的在前。

@@ -99,6 +99,13 @@
       "when": 1796088268995,
       "tag": "0013_sessions_archived_at",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796223115320,
+      "tag": "0014_deploy_project_deletion",
+      "breakpoints": true
     }
   ]
 }

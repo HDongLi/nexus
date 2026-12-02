@@ -20,9 +20,9 @@ import type { Declaration } from "./declaration.ts";
  * 发布模块的三张表（设计 06b「表」，2026-11-30；迁移 0010_deploy）。只声明表，不依赖本模块的任何别的文件
  * （只为列的类型引一声 declaration.ts 的类型）。
  *
- * 两份引用约束都是「对方出口导出的表定义」（ADR 0006 决定 1）：工程编号引用工程表、服务器编号引用服务器表，都不许删。
- * 发布记录的服务器编号只存编号、不建外键：历史要活得比服务器久（规格 RL-19 的验收要的是「删了服务器，
- * 之前发布历史的 serverName 还是原来的名字」）。工程现在没有删除，工程编号的外键照规格 RL-22 建着不许删。
+ * 引用约束都是「对方出口导出的表定义」（ADR 0006 决定 1）：服务器编号引用服务器表、不许删；绑定表的工程编号引用工程表、
+ * 随工程删（2026-12-02 随删除工程改，设计 08「表与约束」、迁移 0014：停用的绑定跟着工程走，启用中的在删除前就被挡了）。
+ * 服务器编号和发布记录的工程编号都只存编号、不建外键：历史要活得比服务器、比工程久（规格 RL-19、RL-59）。
  */
 
 /** 发布记录上一步的留痕，存成 JSON（接口上翻成 steps 的七项；没有的时间在这里是 null）。 */
@@ -42,9 +42,10 @@ export const deployBindings = pgTable(
   "deploy_bindings",
   {
     id: uuid("id").primaryKey(),
+    /** 随工程删（2026-12-02，设计 08「表与约束」）：工程删掉时停用的绑定跟着没，启用中的在删除前就被挡了。 */
     projectId: uuid("project_id")
       .notNull()
-      .references(() => projects.id, { onDelete: "restrict" }),
+      .references(() => projects.id, { onDelete: "cascade" }),
     serverId: uuid("server_id")
       .notNull()
       .references(() => servers.id, { onDelete: "restrict" }),
@@ -106,9 +107,8 @@ export const deployReleases = pgTable(
   "deploy_releases",
   {
     id: uuid("id").primaryKey(),
-    projectId: uuid("project_id")
-      .notNull()
-      .references(() => projects.id, { onDelete: "restrict" }),
+    /** 只存编号，不建外键（2026-12-02 起同 server_id，设计 08「表与约束」）：发布历史要活得比工程久（规格 RL-59、勘误）。 */
+    projectId: uuid("project_id").notNull(),
     /** 只存编号，不建外键：历史要活得比服务器久。 */
     serverId: uuid("server_id").notNull(),
     /** 发起那一刻服务器的名字：服务器以后删了，历史还认得（规格的 Release）。 */

@@ -1,10 +1,16 @@
-import { mkdir, mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { GitError } from "./git.ts";
 import { INITIAL_FILES } from "./initial-files.ts";
-import { buildRepository, INITIAL_COMMIT_SUBJECT } from "./repository.ts";
+import {
+  buildRepository,
+  erasedPath,
+  eraseRepository,
+  INITIAL_COMMIT_SUBJECT,
+  renameRepository,
+} from "./repository.ts";
 import { createFakeGit, type FakeGit } from "./testing/fake.ts";
 
 /**
@@ -101,5 +107,47 @@ describe("建仓（规格 P-17、P-19、P-20）", () => {
       expect(git.calls).toHaveLength(step);
       expect(await readdir(root)).toEqual([]);
     }
+  });
+});
+
+describe("删仓库目录：先改名再删（规格 P-43）", () => {
+  const STAMP = 1_797_000_000_123;
+
+  /** 一个像样的裸仓库目录，里面有一个文件。 */
+  async function withRepo(root: string): Promise<void> {
+    await mkdir(join(root, `${ID}.git`), { recursive: true });
+    await writeFile(join(root, `${ID}.git`, "HEAD"), "ref: refs/heads/main\n", "utf8");
+  }
+
+  it("改名后的目录名是 <编号>.git.deleted-<毫秒>，里面的东西原样搬过去；原名不在了", async () => {
+    const root = await scratch();
+    await withRepo(root);
+    expect(await renameRepository(root, ID, STAMP)).toBe(true);
+    const renamed = erasedPath(root, ID, STAMP);
+    expect(renamed).toBe(join(root, `${ID}.git.deleted-${String(STAMP)}`));
+    expect(await readdir(root)).toEqual([`${ID}.git.deleted-${String(STAMP)}`]);
+    expect(await readFile(join(renamed, "HEAD"), "utf8")).toBe("ref: refs/heads/main\n");
+  });
+
+  it("整个删完：原名不在，也没有以 .deleted- 结尾的目录；只动这一个，邻居不碰", async () => {
+    const root = await scratch();
+    await withRepo(root);
+    const neighbor = join(root, "30000000-0000-4000-8000-000000000002.git");
+    await mkdir(neighbor, { recursive: true });
+    expect(await eraseRepository.run({ root, id: ID, timestamp: STAMP })).toEqual({
+      ok: true,
+      existed: true,
+    });
+    expect(await readdir(root)).toEqual(["30000000-0000-4000-8000-000000000002.git"]);
+  });
+
+  it("目录本来就不在不算错：改名那一步 ENOENT，回 existed 假，根目录里什么都没多", async () => {
+    const root = await scratch();
+    expect(await renameRepository(root, ID, STAMP)).toBe(false);
+    expect(await eraseRepository.run({ root, id: ID, timestamp: STAMP })).toEqual({
+      ok: true,
+      existed: false,
+    });
+    expect(await readdir(root)).toEqual([]);
   });
 });

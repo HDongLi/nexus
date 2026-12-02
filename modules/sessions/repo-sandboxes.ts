@@ -1,6 +1,6 @@
 import type { Executor } from "@nexus/db";
-import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
-import { sandboxes } from "./schema.ts";
+import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { sandboxes, sessions } from "./schema.ts";
 
 /**
  * 沙盒面的 SQL（迁移 0005、0006；规格 A-44…A-48、A-56…A-59）。
@@ -27,7 +27,8 @@ export interface SandboxPatch {
 // 沙盒面的九个读写的约定：insertSandbox 撞「在役不重名」按唯一约束的错失败（调用方认它，A-46）；
 // findActiveByTask 分幂等回 200 与已合入占名 409（A-46）；清单回没废弃的（A-47）；
 // countRunningSandboxes 数在役 = 没合入没废弃（A-45）；updateSandbox 改记账字段；清残按工程枚举（A-59）；
-// countActive 总览与配额同口径，冲突数是库内近似（撞过冲突未收场，设计 04 裁决 5）。
+// countActive 总览与配额同口径，冲突数是库内近似（撞过冲突未收场，设计 04 裁决 5）；
+// countSessionsInStatuses 按状态数一个工程的会话、不分种类（2026-12-02 删除工程前的一句只读查询，设计 08）。
 export interface SandboxRepo {
   insertSandbox(ex: Executor, row: NewSandbox): Promise<SandboxRow>;
   findSandboxById(ex: Executor, id: string): Promise<SandboxRow | undefined>;
@@ -38,6 +39,11 @@ export interface SandboxRepo {
   listProjectsWithSandboxes(ex: Executor): Promise<string[]>;
   countActiveSandboxes(ex: Executor, projectId: string): Promise<number>;
   countSandboxesWithConflictMark(ex: Executor, projectId: string): Promise<number>;
+  /**
+   * 一个工程里状态在这几样里的会话有几个，主会话、聊天位、沙盒会话都算，收起的也算
+   * （删除工程前问「有没有没结束的会话」，工程规格 P-40 的 b）。只读库；可见性由问的人判。
+   */
+  countSessionsInStatuses(ex: Executor, projectId: string, statuses: string[]): Promise<number>;
 }
 
 export function createSandboxRepo(): SandboxRepo {
@@ -112,6 +118,14 @@ export function createSandboxRepo(): SandboxRepo {
             isNull(sandboxes.mergedAt),
           ),
         );
+      return rows[0]?.count ?? 0;
+    },
+    async countSessionsInStatuses(ex, projectId, statuses) {
+      // 住在沙盒面这个文件只因为 repo.ts 贴着行数上限（设计 08「文件怎么分」）；查的是会话表。
+      const rows = await ex
+        .select({ count: sql<number>`count(*)::int` })
+        .from(sessions)
+        .where(and(eq(sessions.projectId, projectId), inArray(sessions.status, statuses)));
       return rows[0]?.count ?? 0;
     },
   };
