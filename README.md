@@ -119,7 +119,10 @@ node tools\server-tasks.ts deps --home C:\nexus2
     "port": 22,
     "remotePort": 18210,
     "keyFile": "tunnel/id_ed25519",
-    "knownHostsFile": "tunnel/known_hosts"
+    "knownHostsFile": "tunnel/known_hosts",
+    "forwards": [
+      { "listenPort": 12022, "targetHost": "<内网机器>", "targetPort": 22 }
+    ]
   }
 }
 ```
@@ -134,9 +137,26 @@ node tools\server-tasks.ts deps --home C:\nexus2
 | `deployKeyFile` | 可省 | `DEPLOY_KEY_FILE` | 不给就是平台没有部署钥匙（见上面「第一次用」） |
 | `databaseUrl` | 可省 | `DATABASE_URL` | 不给用进程内的库。带着库的口令，所以这个文件不入仓 |
 | `assistants` | 可省 | `ASSISTANTS` | 数组，每一项的形状见[《试用指引》](docs/试用指引.md)的「换成真的助手」；不给就是空清单 |
-| `tunnel` | 可省 | — | 六项都要：`user`、`host`、`port`、`remotePort`、`keyFile`、`knownHostsFile` |
+| `tunnel` | 可省 | — | 六项都要：`user`、`host`、`port`、`remotePort`、`keyFile`、`knownHostsFile`；`forwards` 可省（见下面「经边缘连到另一台内网机器」） |
 
 多一个不认识的键就不起（拼错的 `tunel` 不会悄悄变成「不建隧道」）。校验不过时起不来，标准错误里逐项说清哪里不对，不回显值。后端其余的环境变量（`PASSWORD_MIN_LENGTH`、两项配额）从服务账户的环境继承。
+
+#### 经边缘连到另一台内网机器（`tunnel.forwards`）
+
+平台的服务器登记只认「账号、主机、端口」。有一台内网机器从这台 Windows 上直接连不到、只能经边缘的回环端口到达时，在 `tunnel` 段里加一个 `forwards` 清单：每一条在本机的 `127.0.0.1:<listenPort>` 上开一个口，经边缘转到 `targetHost:targetPort`（边缘那一头看过去的地址）。然后把平台上那台机器的服务器登记指向 `127.0.0.1` 和这个 `listenPort`，就连过去了（2026-12-02 立卡时整条链路真机验证过：本机转发 → 边缘回环端口 → 那台机器的 sshd）。
+
+```json
+"forwards": [
+  { "listenPort": 12022, "targetHost": "<内网机器在边缘上的回环地址或主机名>", "targetPort": 22 },
+  { "listenPort": 13080, "targetHost": "<另一台>", "targetPort": 8080 }
+]
+```
+
+- 每项三样都要：`listenPort` 是本机监听的端口（1–65535，清单里不能重复——同一个端口只能有一个人听）；`targetHost` 是边缘那一头看过去的主机名或地址，**不能带空白和冒号**（ssh 的 `-L` 参数靠冒号分段）；`targetPort` 是目标的端口。哪一项不对，起不来时点名「`tunnel.forwards` 第几项」哪里不对。
+- 只监听本机回环地址，这台 Windows 上的别的机器连不进来；账号、主机、端口、钥匙、指纹文件和反向隧道用同一份，`StrictHostKeyChecking=yes` 那一套也一字不差。
+- 每条转发自己一个常驻的 `ssh`，自己的退避重连（和反向隧道一样 5 秒起翻倍、60 秒封顶、跑满 30 秒复位）；一条断了不影响反向隧道和别的转发。`tunnel.log` 里每行前面带「转发 `<listenPort>`：」的就是它的话。
+- 不写 `forwards` 就没有本地转发，行为和以前一字不差；写了空数组 `[]` 也一样（一条都不开）。
+- **边缘那边要允许这个方向的转发**（**未实测**，照 OpenSSH 的 `authorized_keys` 选项写的）：`<服务账号>` 的 `authorized_keys` 要是限制了转发（第 8 步那一行 `restrict,port-forwarding,permitlisten=…`），本地转发还要再加 `permitopen="<targetHost>:<targetPort>"`——每条转发一个，几条就写几个，主机和端口要和 `forwards` 里写的**一字不差**。没加的话 ssh 会连上但转发建不起来：`ExitOnForwardFailure=yes` 让它退出、按退避重连，`tunnel.log` 里那一条转发反复出现「ssh 退出」。要确认是不是这里被拒：拿 `--print` 打出来的那一行，去掉开头的 `-N`、在 `ssh` 后面加 `-v`，手动跑一次，调试输出里会写是哪一条转发没获准。
 
 ### 4. 隧道的钥匙和指纹
 
@@ -222,13 +242,13 @@ node tools\server-tasks.ts deps   --home C:\nexus2
 - `stop` 是硬停（等同于一次断电）：先叫任务计划结束，等几秒，还剩着后端或 ssh 的进程就按进程树结束。后端启动时会对账，在跑的会话标成「平台重启时停的」。后半段要管理员：它靠查别的进程的命令行找残留，普通账户在这台机器上查不了（2026-12-02 真机实测）；不是管理员时它只做「结束任务」，并明说没有核对残留。
 - 看日志（PowerShell）：`Get-Content C:\nexus2\logs\api.log -Wait -Tail 50`。`api.log` 一行一条 JSON；`serve.log` 记每次起后端、每次退出和几秒后再拉；`tunnel.log` 是 ssh 自己的话。`api.log` 过 50MB，在下一次起后端时转成 `api.log.1`（留到 `.3`）。
 - 后端自己退了，`serve.ts` 5 秒后拉回，间隔翻倍到 60 秒封顶，跑满 30 秒复位；隧道断了同理。
-- 手跑看一眼：`node tools\serve.ts --home C:\nexus2`，Ctrl+C 连后端一起停；加 `--print-env` 只打环境变量的名字（带 `*` 的是 server.json 设的）。`node tools\tunnel.ts --home C:\nexus2 --print` 打出将要执行的 ssh 命令，什么都不连。
+- 手跑看一眼：`node tools\serve.ts --home C:\nexus2`，Ctrl+C 连后端一起停；加 `--print-env` 只打环境变量的名字（带 `*` 的是 server.json 设的）。`node tools\tunnel.ts --home C:\nexus2 --print` 打出将要执行的 ssh 命令（反向隧道一条，`forwards` 里每个本地转发各一条），什么都不连。
 
 ### 8. 边缘 nginx
 
 `infra/nginx/edge.conf.example` 换掉尖括号的占位符，放到边缘的 `conf.d` 下，`nginx -t` 过了再 `systemctl reload nginx`。每一行为什么在，注释里写着。边缘上还有两件事：
 
-- `<服务账号>` 的 `authorized_keys` 放上隧道公钥。只许它做这一条转发的话，行首加 `restrict,port-forwarding,permitlisten="127.0.0.1:<隧道落点端口>"`（2026-12-02 真机实测：带着这一串，隧道照常建起来）。
+- `<服务账号>` 的 `authorized_keys` 放上隧道公钥。只许它做这一条转发的话，行首加 `restrict,port-forwarding,permitlisten="127.0.0.1:<隧道落点端口>"`（2026-12-02 真机实测：带着这一串，隧道照常建起来）。`server.json` 里还写了 `forwards`（本地转发）的话，这一行还得再放行，见第 3 步的「经边缘连到另一台内网机器」。
 - 隧道只绑在边缘的回环上（`-R 127.0.0.1:…`），sshd 不用为它改 `GatewayPorts`。
 
 ### 9. 发页面

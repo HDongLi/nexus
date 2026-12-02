@@ -317,10 +317,11 @@ test("常驻：拉起后跑稳了（跑满 stableMs），下一次退避从头�
   const supervisor = startSupervisor({
     start: () => {
       starts += 1;
-      const script = starts <= 2 ? "process.exit(1)" : "setTimeout(() => process.exit(0), 200)";
+      const script = starts <= 2 ? "process.exit(1)" : "setTimeout(() => process.exit(0), 1500)";
       return spawn(process.execPath, ["-e", script], { stdio: "ignore" });
     },
-    stableMs: 100,
+    // 两条线要分开：Windows 上起一个 node 就要 130–310 毫秒，原先 100 对 200 时秒退的被算成跑稳（2026-12-02 实弹）。
+    stableMs: 1000,
     retryWait: async (ms) => {
       waits.push(ms);
       if (waits.length >= 3) supervisor.stop();
@@ -328,7 +329,7 @@ test("常驻：拉起后跑稳了（跑满 stableMs），下一次退避从头�
   });
   await supervisor.done;
   assert.equal(starts, 3);
-  // 前两次秒退：5 秒、10 秒；第三次跑满 100 毫秒才算稳，退避复位，所以又是 5 秒。
+  // 前两次秒退：5 秒、10 秒；第三次跑满 1000 毫秒才算稳，退避复位，所以又是 5 秒。
   assert.deepEqual(waits, [5000, 10000, 5000]);
 });
 

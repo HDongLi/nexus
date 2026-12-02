@@ -1729,8 +1729,10 @@
     "scope": [
       "tools/server-tunnel.ts",
       "tools/server-config.ts",
+      "tools/server-config-fields.ts",
       "tools/tunnel.ts",
       "tools/tunnel.test.ts",
+      "tools/tunnel-run.test.ts",
       "tools/serve.test.ts",
       "tools/server-supervisor.ts",
       "README.md",

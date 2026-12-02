@@ -2,8 +2,20 @@
 // 纯函数，单元测试表驱动（serve.test.ts）。配置文件不入仓：真实地址、账号、口令只住在服务器上。
 // 校验是手写的显式函数，不用 zod：根依赖里没有它，不为工具层再引一个依赖、改锁文件（编排者 2026-12-02 定）。
 // 报错只说哪一项、哪里不对，不回显值：databaseUrl 里带着库的口令（实弹条款 7）。
+// 读字段的那几个原语和 tunnel.forwards 的校验在 server-config-fields.ts（T-0076 拆出去：这个文件过 400 行了）。
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import {
+  isRecord,
+  portNumber,
+  text,
+  unknownKeys,
+  validateForwards,
+  type ForwardSpec,
+} from "./server-config-fields.ts";
+
+/** 一条本地转发。形状和为什么在 server-config-fields.ts（T-0076）。这里再导出：拼命令的那几个文件从这一个门取配置的类型。 */
+export type { ForwardSpec };
 
 /** 到边缘的反向隧道（ssh -R）。四样必填的地址和两个文件都在 server.json 的 tunnel 段里。 */
 export interface TunnelConfig {
@@ -19,6 +31,8 @@ export interface TunnelConfig {
   keyFile: string;
   /** 主机指纹文件，绝对路径。StrictHostKeyChecking=yes，第一次连接的指纹由人核对后放进去。 */
   knownHostsFile: string;
+  /** 本地转发清单（可省）。不给就没有；给了每条自己一个常驻的 ssh，和反向隧道互不影响。 */
+  forwards?: readonly ForwardSpec[];
 }
 
 /** 一台服务器的配置。相对路径都已经按 home 解析成绝对路径。 */
@@ -52,62 +66,18 @@ const ROOT_KEYS = [
   "assistants",
   "tunnel",
 ] as const;
-const TUNNEL_KEYS = ["user", "host", "port", "remotePort", "keyFile", "knownHostsFile"] as const;
+const TUNNEL_KEYS = [
+  "user",
+  "host",
+  "port",
+  "remotePort",
+  "keyFile",
+  "knownHostsFile",
+  "forwards",
+] as const;
 
 export function serverConfigFile(home: string): string {
   return join(home, "server.json");
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function unknownKeys(
-  raw: Record<string, unknown>,
-  known: readonly string[],
-  where: string,
-): string[] {
-  return Object.keys(raw)
-    .filter((key) => !known.includes(key))
-    .map((key) => `${where}不认识的键：${key}（拼错了？多出来的一项不生效，所以干脆不起）`);
-}
-
-/** 一段非空的字符串。缺了（必填时）、不是字符串、只剩空白，各说一句，回 undefined。 */
-function text(
-  raw: Record<string, unknown>,
-  key: string,
-  required: boolean,
-  problems: string[],
-): string | undefined {
-  const value = raw[key];
-  if (value === undefined) {
-    if (required) problems.push(`缺少必填的一项：${key}`);
-    return undefined;
-  }
-  if (typeof value !== "string" || value.trim() === "") {
-    problems.push(`${key}：要是一个非空的字符串`);
-    return undefined;
-  }
-  return value;
-}
-
-/** 1 到 65535 的整数。小数、字符串、越界都不收：端口号没有「差不多」。 */
-function portNumber(
-  raw: Record<string, unknown>,
-  key: string,
-  required: boolean,
-  problems: string[],
-): number | undefined {
-  const value = raw[key];
-  if (value === undefined) {
-    if (required) problems.push(`缺少必填的一项：${key}`);
-    return undefined;
-  }
-  if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 65535) {
-    problems.push(`${key}：要是 1 到 65535 的整数（JSON 里不加引号）`);
-    return undefined;
-  }
-  return value;
 }
 
 /** 路径：相对的按 home 解析成绝对路径，绝对的原样。后端的工作目录是 apps\api，不给相对路径留歧义。 */
@@ -155,6 +125,7 @@ function validateTunnel(
   const remotePort = portNumber(raw, "remotePort", true, problems);
   const keyFile = pathIn(raw, "keyFile", true, problems, home);
   const knownHostsFile = pathIn(raw, "knownHostsFile", true, problems, home);
+  const forwards = validateForwards(raw.forwards, problems);
   if (
     user === undefined ||
     host === undefined ||
@@ -175,7 +146,18 @@ function validateTunnel(
   if (user.includes("@")) problems.push("tunnel.user：只写账号本身，不带 @ 和主机");
   return problems.length > 0
     ? { ok: false, problems }
-    : { ok: true, value: { user, host, port, remotePort, keyFile, knownHostsFile } };
+    : {
+        ok: true,
+        value: {
+          user,
+          host,
+          port,
+          remotePort,
+          keyFile,
+          knownHostsFile,
+          ...(forwards === undefined ? {} : { forwards }),
+        },
+      };
 }
 
 /** 校验一份 server.json（已经解析成对象）。所有的问题一次列全，改的时候不用改一项跑一次。 */
