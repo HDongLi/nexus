@@ -4,13 +4,16 @@
 // tunnel.forwards 里每一条再拼一条 ssh -N -L 127.0.0.1:<listenPort>:<targetHost>:<targetPort>，各自一个常驻的 ssh、
 // 各自退避：某一条断了不影响反向隧道和别的转发。没有 tunnel 段就什么都不做、退出码 0：这一台不对外，
 // 任务计划里那一条照样可以注册。
-// 拼命令在 server-tunnel.ts、常驻在 server-supervisor.ts（都带单元测试）；这里只认参数、接日志、装信号。
+// 拼命令在 server-tunnel.ts、常驻在 server-supervisor.ts、单实例锁在 tunnel-lock.ts（都带单元测试）；这里只认参数、接日志、装信号。
+// 单实例（T-0080，2026-12-03）：同一个 --home 目录下同一时间只跑一个——后端的守护进程（serve.ts）会盯着这把锁，
+// 没人持有就把这一个拉起来；任务计划里那一条留着也不冲突，谁先拿到锁谁跑，没拿到的立刻以退出码 3 退出。
 import { spawn, type ChildProcess } from "node:child_process";
 import { closeSync, openSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { loadServerConfig, parseServerArgs, type ForwardSpec } from "./server-config.ts";
 import { openLineLog } from "./server-log.ts";
+import { acquireTunnelLock, ALREADY_RUNNING_EXIT } from "./tunnel-lock.ts";
 import { startSupervisor, type Supervisor } from "./server-supervisor.ts";
 import {
   forwardArgs,
@@ -50,6 +53,13 @@ async function main(): Promise<number> {
   if (args.print) {
     for (const line of printableCommands(config)) console.log(line);
     return 0;
+  }
+
+  // 拿锁在开日志之前：没拿到的不往 tunnel.log 里写一行（它不是这一个进程的日志）。
+  const lock = await acquireTunnelLock(args.home);
+  if (lock === undefined) {
+    console.error("隧道已经在跑：这个目录下另一个 tunnel.ts 持有锁，这一个不连，退出。");
+    return ALREADY_RUNNING_EXIT;
   }
 
   await mkdir(config.logDir, { recursive: true });
@@ -130,6 +140,7 @@ async function main(): Promise<number> {
   await Promise.all(supervisors.map((one) => one.done));
   say("隧道已断，tunnel 退出");
   await log.close();
+  await lock.release();
   return 0;
 }
 

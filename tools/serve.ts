@@ -3,6 +3,8 @@
 // 读 <目录>\server.json，给后端设好环境，拉起 apps/api/src/main.ts（同 apps/api/package.json 的 start），守着它：
 // 它自己退了就隔几秒再拉（5 秒起翻倍、60 秒封顶、跑满 30 秒复位）；收到 Ctrl+C 就把它一起收掉再退出。
 // 算法和校验在 server-config.ts、server-supervisor.ts（带单元测试）；这里只认参数、接日志、装信号。
+// server.json 有 tunnel 段时顺手盯着隧道（T-0080，2026-12-03）：每一拍探一次锁，没人持有就把 tunnel.ts 拉起来——
+// 开机后任务计划那一条不一定起（2026-12-03 实弹），后端回来了隧道就得跟着回来。循环在 serve-tunnel.ts。
 // 收尾只挂在信号上（SIGINT、SIGTERM、SIGHUP），不挂「标准输入关闭」：任务计划底下标准输入不是一条真的流，
 // 挂上它有开机就读到 EOF、当场退出的风险（2026-12-02 实现定下）。
 import { spawn, type ChildProcess } from "node:child_process";
@@ -11,6 +13,7 @@ import { access, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { backendEnv, loadServerConfig, parseServerArgs } from "./server-config.ts";
 import { openLineLog, rotateLog } from "./server-log.ts";
+import { PROBE_MS, startTunnelKeeper } from "./serve-tunnel.ts";
 import { startSupervisor } from "./server-supervisor.ts";
 import { portFree } from "./trial-procs.ts";
 
@@ -62,7 +65,8 @@ async function main(): Promise<number> {
   await mkdir(config.dataDir, { recursive: true });
   await mkdir(config.logDir, { recursive: true });
   const apiLog = join(config.logDir, "api.log");
-  const log = openLineLog(join(config.logDir, "serve.log"));
+  const serveLog = join(config.logDir, "serve.log");
+  const log = openLineLog(serveLog);
   // 自己说的话同时写文件和标准错误：在终端里手跑时看得见，任务计划底下标准错误没人看也不碍事。
   const say = (line: string): void => {
     log.write(line);
@@ -107,6 +111,14 @@ async function main(): Promise<number> {
     },
   });
 
+  // 任务计划里那一条隧道留着当兜底，谁先拿到锁谁跑（见 serve-tunnel.ts 的头注）。
+  const keeper =
+    config.tunnel === undefined
+      ? undefined
+      : startTunnelKeeper({ home: config.home, logFile: serveLog, say });
+  if (keeper !== undefined)
+    say(`serve 顺手盯着隧道：每 ${String(PROBE_MS / 1000)} 秒探一次锁，没人持有就拉 tunnel.ts`);
+
   let told = 0;
   const onStop =
     (signal: NodeJS.Signals): (() => void) =>
@@ -119,12 +131,14 @@ async function main(): Promise<number> {
       }
       say(`收到 ${signal}，正在停后端`);
       supervisor.stop();
+      void keeper?.stop();
     };
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
     process.on(signal, onStop(signal));
   }
 
   await supervisor.done;
+  if (keeper !== undefined) await keeper.done;
   say("serve 已停");
   await log.close();
   return 0;

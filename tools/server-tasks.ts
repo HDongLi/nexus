@@ -14,6 +14,8 @@ import { access, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { loadServerConfig } from "./server-config.ts";
+import { tunnelStatusLine } from "./serve-tunnel.ts";
+import { tunnelRunning } from "./tunnel-lock.ts";
 import { exitCodeFromLog, INSTALL_LOG } from "./server-deps-locate.ts";
 import {
   PASSWORD_HINT,
@@ -350,7 +352,11 @@ async function status(home: string): Promise<number> {
     return 1;
   }
   const healthy = await probe(loaded.config.port);
-  return shown.missing || !healthy ? 1 : 0;
+  // 隧道在不在探的是锁（T-0080）：任务计划那一条起没起不要紧，守护进程会拉；真没在跑才算不健康。
+  const tunnelDown =
+    loaded.config.tunnel !== undefined && !(await tunnelRunning(loaded.config.home));
+  if (loaded.config.tunnel !== undefined) console.log(await tunnelStatusLine(loaded.config.home));
+  return shown.missing || !healthy || tunnelDown ? 1 : 0;
 }
 
 async function main(): Promise<number> {

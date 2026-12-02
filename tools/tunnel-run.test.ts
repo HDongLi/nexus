@@ -311,3 +311,32 @@ test("常驻各管各的：两条隧道各一个实例，一条反复断、另�
   assert.equal(reverseStarts, 1);
   assert.equal(await isAlive(pid), false);
 });
+
+test("单实例（T-0080）：同一个目录再起一个 tunnel.ts，它立刻以退出码 3 退出——不连 ssh、不往 tunnel.log 里写", async () => {
+  const { dir, daemon, logFile } = await startTunnelWithFakeSsh();
+  try {
+    const logBefore = await readFile(logFile, "utf8");
+    const startsBefore = await readFile(join(dir, "starts"), "utf8");
+    const patch = join(dir, "patch.cjs");
+    const second = spawn(
+      process.execPath,
+      ["--import", pathToFileURL(patch).href, TUNNEL_SCRIPT, "--home", dir],
+      {
+        stdio: ["ignore", "pipe", "pipe"],
+        env: { ...process.env, FAKE_SSH_DIR: dir, FAKE_SSH_CODE: FAKE_SSH },
+      },
+    );
+    let heard = "";
+    second.stderr?.on("data", (chunk: Buffer) => (heard += chunk.toString("utf8")));
+    const timer = setTimeout(() => second.kill(), 15_000);
+    const code = await new Promise<number | null>((resolve) => second.once("exit", resolve));
+    clearTimeout(timer);
+    assert.equal(code, 3, `第二个实例说：\n${heard}`);
+    assert.match(heard, /隧道已经在跑/u);
+    assert.equal(await readFile(logFile, "utf8"), logBefore, "没拿到锁的不该往 tunnel.log 里写");
+    assert.equal(await readFile(join(dir, "starts"), "utf8"), startsBefore, "没拿到锁的不该连 ssh");
+  } finally {
+    await killTree(daemon.pid ?? 0);
+    await rm(dir, { recursive: true, force: true });
+  }
+});
