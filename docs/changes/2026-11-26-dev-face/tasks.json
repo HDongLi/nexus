@@ -1729,13 +1729,11 @@
     "depends_on": ["T-0070"],
     "scope": [
       "tools/server-tunnel.ts",
-      "tools/server-tunnel.test.ts",
       "tools/server-config.ts",
-      "tools/server-config.test.ts",
       "tools/tunnel.ts",
       "tools/tunnel.test.ts",
+      "tools/serve.test.ts",
       "tools/server-supervisor.ts",
-      "tools/server-supervisor.test.ts",
       "README.md",
       "docs/changes/2026-11-26-dev-face/tasks.json"
     ],
