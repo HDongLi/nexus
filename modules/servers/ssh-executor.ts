@@ -23,6 +23,8 @@ import {
  *
  * 2026-11-30 第二波加 upload（设计 06b「执行器往下加的三样」，只增）：同一条连接上的 `cat > 路径`，文件经标准输入流进去。
  * run 一字不动。
+ *
+ * 2026-12-02（T-0071）：run 起的子进程一启动就关上标准输入（原因见 ssh 里关输入那一段）；upload 不动。
  */
 
 export interface SshExecutorOptions {
@@ -216,7 +218,18 @@ export function createSshExecutor(options: SshExecutorOptions): Executor {
         child.kill("SIGKILL");
       };
       runOptions.signal?.addEventListener("abort", onAbort, { once: true });
-      if (feed !== undefined) {
+      if (feed === undefined) {
+        // run：子进程一起来就关上它的标准输入（T-0071，2026-12-02）。
+        // execFile 把三个标准流都接成管道，run 这条路原先从来不关标准输入——它成了子进程眼里一根「永不结束的管道」。
+        // Windows 自带的 ssh 客户端（OpenSSH_for_Windows_9.5p2）在这种输入下，远端命令跑完后经常不退出：
+        // 同一条命令、同一条钥匙、同一个目标，开发服务器上的对照实验——输入管道一直开着：6 次里 4 次卡住、每次都等到
+        // 15 秒被收掉；启动后立刻关掉输入管道：6 次全退、每次 0.5 到 1 秒。平台的验活探测、验证连接、发布里的每一条
+        // 远端命令都走 run，所以探测约一半挂满超时、服务器页时通时断。run 不需要给 ssh 喂任何东西（命令在参数里），
+        // 关上是对的；upload 那一支不动——文件内容要经标准输入流进去、流完才结束。
+        // child.stdin 在 execFile 下一定有，仍按可能为空、可能已销毁处理：关不上不是这一回的失败，结局照旧看子进程。
+        const stdin = child.stdin;
+        if (stdin !== null && !stdin.destroyed) stdin.end();
+      } else {
         feed(child, (err) => {
           localFailure = err;
           child.kill("SIGKILL");
