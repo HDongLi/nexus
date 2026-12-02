@@ -1587,5 +1587,139 @@
       "apps/api/src/servers-executor.integration.test.ts",
       "docs/changes/2026-11-26-dev-face/design-06a-servers.md"
     ]
+  },
+  {
+    "id": "T-0072",
+    "title": "规格：工程的克隆与推送——同事从自己电脑经 HTTPS 克隆和推送到平台上的工程仓库，用每人自己管的访问令牌认证。2026-12-02 产品负责人说「先把待办结束」后立卡；工程规格原先把「走 SSH 还是 HTTP」列为未确定，这里定为 HTTPS 上的 Git 智能协议加访问令牌。来源几乎都是新决定，规格要把编排者给的十项裁决逐条落成要求",
+    "domain": "projects",
+    "depends_on": [],
+    "scope": [
+      "docs/spec/git-access.md",
+      "docs/spec/projects.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "规格里每条要求都有来源和验收方式；来源写清是新决定，还是承接哪一条（谁能拉谁能推承接 P-10、P-12 的可见性；令牌不进正文承接 I-21）",
+      "全文不含内部名称与真实账号名；地址一律写成占位符",
+      "编排者给的十项裁决（地址形状、认证方式、谁能拉谁能推、来源校验、体积与时长上限、协议、审计、页面、实现方式、与已有规格的衔接）每一项要么落成要求、要么写明为什么不落",
+      "工程规格「未确定」一节里「仓库从外面怎么克隆」那条改成已定，指向新规格"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/charter.md",
+      "docs/spec/projects.md",
+      "docs/spec/identity.md",
+      "docs/spec/people.md",
+      "docs/adr/0002-模块解剖与契约管线.md",
+      "docs/adr/0003-工具链约定与质量闸.md",
+      "docs/changes/2026-11-26-dev-face/proposal.md"
+    ]
+  },
+  {
+    "id": "T-0073",
+    "title": "设计：克隆与推送——访问令牌的表与路由、Git 智能协议的端点（经 git http-backend）、访问闸怎么认 Authorization 头里的令牌、推送事件、边缘 nginx 模板的 /git/ 段",
+    "domain": "projects",
+    "depends_on": ["T-0072"],
+    "scope": [
+      "docs/changes/2026-11-26-dev-face/design-07-git-access.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "契约（路由、请求与响应形状、错误码）、表、事件写定，前后端可以照它并行",
+      "写明访问闸怎么认 Authorization 头里的令牌，以及为什么这类请求不过来源校验",
+      "写明请求体和响应都是流式、体积与时长上限各在哪一层",
+      "写明在 Windows 上起子进程的注意事项（标准输入要在请求体读完后结束；2026-12-02 有一回 ssh 因输入管道不关而不退出的实弹）"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/charter.md",
+      "docs/spec/projects.md",
+      "docs/spec/identity.md",
+      "docs/spec/people.md",
+      "docs/adr/0002-模块解剖与契约管线.md",
+      "docs/adr/0003-工具链约定与质量闸.md",
+      "docs/spec/git-access.md",
+      "apps/api/src/http/access-guard.ts",
+      "modules/projects/git.ts",
+      "modules/projects/module.md",
+      "modules/identity/module.md",
+      "modules/event-log/module.md",
+      "infra/nginx/edge.conf.example"
+    ]
+  },
+  {
+    "id": "T-0074",
+    "title": "实现：克隆与推送（后端）——访问令牌（建、列、吊销，只在建的那一次回原文）、Git 智能协议的端点（经 git http-backend，流式）、访问闸认令牌、推送事件、边缘 nginx 模板的 /git/ 段与说明",
+    "domain": "projects",
+    "depends_on": ["T-0073"],
+    "scope": [
+      "modules/access/**",
+      "modules/projects/**",
+      "modules/identity/**",
+      "modules/event-log/**",
+      "apps/api/**",
+      "packages/api-client/**",
+      "packages/contracts/**",
+      "packages/http-kit/**",
+      "packages/db/**",
+      "infra/**",
+      "**/package.json",
+      "pnpm-workspace.yaml",
+      "turbo.json",
+      "docs/changes/2026-11-26-dev-face/design-07-git-access.md",
+      "README.md",
+      "AGENTS.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "真的 git 客户端经接口完成一次克隆和一次推送（集成测试起真 git）；推送之后工程详情的 head 跟着变",
+      "没有令牌、令牌已吊销、账号已停用：拉和推都被拒；看不见的工程按不存在回，不泄露它在不在",
+      "看得见的人才能拉和推",
+      "令牌只在创建那一次回原文；之后任何响应、日志、事件里都没有它",
+      "请求体与响应流式，不整份读进内存；超限或超时收掉子进程，不留永生进程",
+      "pnpm gate:l0 绿；相关集成测试绿；契约重新生成并与实现一致",
+      "真机：部署后从一台电脑用真 git 克隆并推送成功（编排者做）"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/charter.md",
+      "docs/spec/projects.md",
+      "docs/spec/identity.md",
+      "docs/spec/people.md",
+      "docs/adr/0002-模块解剖与契约管线.md",
+      "docs/adr/0003-工具链约定与质量闸.md",
+      "docs/spec/git-access.md",
+      "docs/changes/2026-11-26-dev-face/design-07-git-access.md",
+      "apps/api/src/http/access-guard.ts",
+      "modules/projects/git.ts",
+      "infra/nginx/edge.conf.example"
+    ]
+  },
+  {
+    "id": "T-0075",
+    "title": "实现：克隆与推送（页面）——设置里加「访问令牌」一页（建、只显示一次、吊销）；工程页显示克隆地址，带一句怎么用",
+    "domain": "web",
+    "depends_on": ["T-0073"],
+    "scope": [
+      "apps/web/**",
+      "packages/ui-kit/**",
+      "packages/api-client/**",
+      "docs/changes/2026-11-26-dev-face/design-07-git-access.md",
+      "apps/web/e2e/**",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "设置里的「访问令牌」页：能建（起个名字）、建成的这一次显示原文并说明只显示这一次、能吊销；列表里只有名字、建的时间、上次用的时间",
+      "工程页显示克隆地址，一键复制；旁边一句说明：口令处填访问令牌",
+      "页面上没有浏览器原生弹窗；错误行内常显",
+      "pnpm --filter @nexus/web test 绿、typecheck 绿；端到端用例覆盖建令牌与复制地址"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/adr/0004-视觉语言.md",
+      "docs/changes/2026-11-26-dev-face/design-07-git-access.md",
+      "docs/changes/2026-11-26-dev-face/design-06a-servers.md",
+      "docs/changes/2026-11-26-dev-face/design-06b-deploy.md"
+    ]
   }
 ]
