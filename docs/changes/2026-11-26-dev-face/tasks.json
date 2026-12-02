@@ -1480,7 +1480,9 @@
       "README.md",
       "docs/试用指引.md",
       "docs/changes/2026-11-26-dev-face/design-04b-assistants.md",
-      "docs/changes/2026-11-26-dev-face/tasks.json"
+      "docs/changes/2026-11-26-dev-face/tasks.json",
+      "packages/api-client/**",
+      "packages/contracts/**"
     ],
     "acceptance": [
       "录好的输出样本到期望的事件序列，逐项相等（A-27 的做法）：样本照设计 04b「实测记录」的行——握手回应、init、思考块、正文块、工具调用、字符串的和块数组的两种工具结果、被拒的那行、打断的合成行与结果、认证失败的合成行与结果、续接找不到的结果、几千行 thinking_tokens、不认识的类型",
