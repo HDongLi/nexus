@@ -1859,5 +1859,41 @@
       "docs/changes/2026-11-26-dev-face/design-08-project-deletion.md",
       "docs/changes/2026-11-26-dev-face/design-02-projects.md"
     ]
+  },
+  {
+    "id": "T-0080",
+    "title": "修复：开机后隧道不一定自己起来（2026-12-03 实弹：开发服务器被 Windows 更新在 00:18 重启，后端任务靠开机触发器 43 秒后回来了，隧道任务——两条任务计划除启动命令外一字不差——却没有被拉起，站点接口 502 约 40 分钟，直到有人上去手动拉起）——① tunnel.ts 加单实例锁：同一个 --home 目录同一时间只跑一个，锁是操作系统对象（Windows 命名管道、POSIX 本机套接字），持有者死了锁自动消失，第二个实例立刻以专用退出码退出；② serve.ts 顺手盯着隧道：server.json 有 tunnel 段时每 30 秒探一次锁，没人持有就把 tunnel.ts 拉起来、等它退出再看，任务计划里那一条留着不冲突（谁先拿到锁谁跑，没拿到的退出，守护进程等前一个退了下一拍接过去）；③ server-tasks.ts status 探同一把锁报隧道在不在",
+    "domain": "infra",
+    "depends_on": ["T-0076"],
+    "scope": [
+      "tools/tunnel.ts",
+      "tools/tunnel-lock.ts",
+      "tools/tunnel-lock.test.ts",
+      "tools/tunnel-run.test.ts",
+      "tools/serve.ts",
+      "tools/serve-tunnel.ts",
+      "tools/serve-tunnel.test.ts",
+      "tools/server-tasks.ts",
+      "tools/server-tasks.test.ts",
+      "README.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "同一个 --home 目录下同一时间只跑一个 tunnel.ts：锁在一把操作系统对象上（Windows 命名管道、POSIX 本机套接字），持有者死了锁自动消失、不留要人清的残件（POSIX 上残留的套接字文件认得出、删得掉）；第二个实例不等、立刻以退出码 3 退出并说一句「隧道已经在跑」；--print 和没有 tunnel 段时不取锁、行为一字不差",
+      "serve.ts 在 server.json 有 tunnel 段时盯着隧道：每 30 秒探一次锁，没人持有就拉起 tunnel.ts（标准输出忽略、标准错误进 serve.log）、等它退出；它以 3 退出（别人先拿到了）不当失败、同一状态只记一行日志；它自己退了按退避（5 秒起翻倍、60 秒封顶、跑满 30 秒复位）再拉；收到停止信号时连它一起收；没有 tunnel 段时 serve 的行为一字不差",
+      "server-tasks.ts status 探同一把锁，报「隧道：在跑」或「隧道：没在跑」，不管隧道是任务计划起的还是守护进程拉的都看得出来；没在跑时 status 的退出码不是 0",
+      "单元测试（node --test）钉住：锁的互斥（第二个拿不到）、放手后拿得到、持有者被强杀后锁自动消失、探测；真起两个 tunnel.ts 第二个以 3 退出；守护进程的循环用假的 tunnel 脚本验（锁被占时不拉且只记一行、空出来后一拍内拉起、脚本退出后再拉、stop 连它一起收）",
+      "pnpm gate:l0 绿；pnpm run typecheck:root 绿；node --test 下 tools 的测试全绿（本机 Windows 和持续集成 Linux 各一轮）",
+      "README「放到服务器上」补这一条：隧道任务计划可以留着当兜底，开机后不管它起没起，后端的守护进程都会把隧道拉起来；全文用占位符"
+    ],
+    "context": [
+      "AGENTS.md",
+      "README.md",
+      "tools/serve.ts",
+      "tools/tunnel.ts",
+      "tools/server-supervisor.ts",
+      "tools/server-tasks.ts",
+      "tools/server-log.ts"
+    ]
   }
 ]
