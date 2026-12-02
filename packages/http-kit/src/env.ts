@@ -12,5 +12,10 @@ export interface AppEnv {
      * 对外的 `me` 不带它。公开路由上没有。
      */
     groupIds?: string[];
+    /**
+     * 这次请求用的访问令牌的编号。只在 Git 端点上有：Git 闸验过 `Authorization` 里的令牌之后放进来的
+     * （设计 07「访问闸怎么改」，2026-12-02）；推送事件要带它（规格 GA-21）。cookie 会话的路由上没有。
+     */
+    accessTokenId?: string;
   };
 }

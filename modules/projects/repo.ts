@@ -1,6 +1,7 @@
 import type { Executor, Tx } from "@nexus/db";
 import { and, asc, desc, eq, inArray, or, type SQL } from "drizzle-orm";
 import { projectGroups, projects } from "./schema.ts";
+import { SLUG_PATTERN } from "./slug.ts";
 
 /**
  * 可见性的「范围」：仓储照它在库里过滤（设计 03「工程模块这一侧」，规格 G-32）。
@@ -47,6 +48,12 @@ export interface ProjectRepo {
   listVisible(ex: Executor, scope: VisibilityScope): Promise<ProjectRecord[]>;
   /** 一条记录，且调用者的范围看得见它；看不见或不存在都回 undefined（规格 P-11、G-32）。 */
   visibleById(ex: Executor, id: string, scope: VisibilityScope): Promise<ProjectRecord | undefined>;
+  /** 同 visibleById，按短名找：Git 端点用（规格 GA-01、GA-13）。 */
+  visibleBySlug(
+    ex: Executor,
+    slug: string,
+    scope: VisibilityScope,
+  ): Promise<ProjectRecord | undefined>;
   insert(ex: Executor, row: NewProject): Promise<ProjectRecord>;
   /** 改显示名和头像字，顺手把更新时间挪到 at。 */
   updateProfile(
@@ -102,6 +109,15 @@ export function createProjectsRepo(): ProjectRepo {
       const condition = scopeCondition(ex, scope);
       const where =
         condition === undefined ? eq(projects.id, id) : and(eq(projects.id, id), condition);
+      const rows = await ex.select().from(projects).where(where);
+      return rows[0];
+    },
+    async visibleBySlug(ex, slug, scope) {
+      // 短名不合规则的不来查库：处理函数在形状那一步就拦了（规格 GA-02、GA-13）。
+      if (!SLUG_PATTERN.test(slug)) return undefined;
+      const condition = scopeCondition(ex, scope);
+      const where =
+        condition === undefined ? eq(projects.slug, slug) : and(eq(projects.slug, slug), condition);
       const rows = await ex.select().from(projects).where(where);
       return rows[0];
     },

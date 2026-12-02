@@ -1,6 +1,7 @@
 import type { Executor } from "@nexus/db";
 import { and, asc, eq, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { FAILURE_WINDOW_MS, type FailureRecord } from "./lockout.ts";
+import { accessTokenRepo, type AccessTokenRepo } from "./repo-tokens.ts";
 import {
   identityGroupMembers,
   identityGroups,
@@ -111,6 +112,8 @@ export interface IdentityRepo {
   sessions: SessionRepo;
   failures: LockoutRepo;
   groups: GroupRepo;
+  /** 访问令牌的那一半，SQL 在 repo-tokens.ts（设计 07「表」，2026-12-02）。 */
+  accessTokens: AccessTokenRepo;
 }
 
 function toFailure(row: FailureRow): FailureRecord {
@@ -373,5 +376,5 @@ const failures: LockoutRepo = {
 };
 
 export function createIdentityRepo(): IdentityRepo {
-  return { users, sessions, failures, groups };
+  return { users, sessions, failures, groups, accessTokens: accessTokenRepo };
 }

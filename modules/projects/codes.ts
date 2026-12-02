@@ -1,5 +1,6 @@
 /**
- * 工程这件事会回的四个失败码（规格的错误码表，2026-11-27；第四个是 2026-12-02 随删除加的，P-40）。
+ * 工程这件事会回的五个失败码（规格的错误码表，2026-11-27；第四个是 2026-12-02 随删除加的，P-40；
+ * 第五个随 Git 端点加，规格 GA-16，2026-12-02）。
  * 模块的处理函数从这里拿，免得同一个码在两处各写一份字面量、日后改漏一处。
  * `invalid_request`、`not_found`、`internal_error`、`auth_required` 是全平台已有的，不在这张表里。
  */
@@ -12,6 +13,8 @@ export const projectsErrorCodes = {
   creationFailed: "projects_creation_failed",
   /** 删除时有挡着的情形（409，规格 P-40）；`details.reasons` 说清是哪几种。 */
   deleteBlocked: "projects_delete_blocked",
+  /** Git 请求的请求体超过上限；已停止读、结束 Git 服务程序（413，规格 GA-16）。 */
+  gitBodyTooLarge: "projects_git_body_too_large",
 } as const;
 
 /**

@@ -8,11 +8,15 @@ import {
   LOGIN_SUCCEEDED,
   LOGOUT,
   PASSWORD_CHANGED,
+  TOKEN_CREATED,
+  TOKEN_REVOKED,
   USER_CREATED,
   loginFailedPayload,
   loginSucceededPayload,
   logoutPayload,
   passwordChangedPayload,
+  tokenCreatedPayload,
+  tokenRevokedPayload,
 } from "./events.ts";
 import { authErrorCodes } from "./codes.ts";
 import { identityContract } from "./routes.ts";
@@ -128,6 +132,33 @@ describe("事件的 payload", () => {
       loginFailedPayload.safeParse({ ip, reason: "invalid_credentials", userId: ALICE_ID }).success,
     ).toBe(false);
   });
+
+  it("访问令牌的两个事件（规格 GA-23、GA-24）：名字过 eventName，payload 恰好是 userId、actorId、name", () => {
+    for (const name of [TOKEN_CREATED, TOKEN_REVOKED]) {
+      expect(eventName.safeParse(name).success, name).toBe(true);
+      expect(
+        eventEnvelope.safeParse({
+          type: name,
+          source: "identity",
+          subject: "40000000-0000-4000-8000-000000000001",
+          payload: { userId: ALICE_ID, actorId: ALICE_ID, name: "laptop" },
+          occurredAt: "2026-11-27T00:00:00.000Z",
+        }).success,
+        name,
+      ).toBe(true);
+    }
+    expect(TOKEN_CREATED).toBe("identity.token.created");
+    expect(TOKEN_REVOKED).toBe("identity.token.revoked");
+    const good = { userId: ALICE_ID, actorId: ALICE_ID, name: "laptop" };
+    for (const schema of [tokenCreatedPayload, tokenRevokedPayload]) {
+      expect(schema.safeParse(good).success).toBe(true);
+      // 多一个键（原文、散列）、少 actorId、编号不是 UUID，都过不了（规格 GA-24）
+      expect(schema.safeParse({ ...good, secret: "nexus_x" }).success).toBe(false);
+      expect(schema.safeParse({ ...good, tokenHash: "ab" }).success).toBe(false);
+      expect(schema.safeParse({ userId: ALICE_ID, name: "laptop" }).success).toBe(false);
+      expect(schema.safeParse({ ...good, actorId: "alice" }).success).toBe(false);
+    }
+  });
 });
 
 describe("失败码", () => {
@@ -241,6 +272,26 @@ describe("路由声明", () => {
       "renameUserGroup",
       "replaceGroupMembers",
       "deleteUserGroup",
+      "listAccessTokens",
+      "createAccessToken",
+      "revokeAccessToken",
+    ]);
+  });
+
+  it("访问令牌三条，都是 user（规格 GA-25）：管理员在这里也是普通人", () => {
+    const tokens = identityContract.routes.filter((declared) =>
+      declared.route.path.startsWith("/api/v1/access-tokens"),
+    );
+    expect(
+      tokens.map((declared) => [
+        declared.access,
+        declared.route.method.toUpperCase(),
+        declared.route.path,
+      ]),
+    ).toEqual([
+      ["user", "GET", "/api/v1/access-tokens"],
+      ["user", "POST", "/api/v1/access-tokens"],
+      ["user", "DELETE", "/api/v1/access-tokens/{tokenId}"],
     ]);
   });
 });

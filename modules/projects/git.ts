@@ -113,7 +113,10 @@ export function buildEnv(
  */
 let configFile: Promise<string> | undefined;
 
-function getConfigFile(): Promise<string> {
+/**
+ * 空的全局配置文件在哪。2026-12-02 随 Git 端点从模块内部放开导出：`git http-backend` 也经 buildEnv 隔离，同一个文件（设计 07）。
+ */
+export function gitConfigFile(): Promise<string> {
   configFile ??= (async () => {
     const dir = await mkdtemp(join(tmpdir(), "nexus-git-"));
     const file = join(dir, "gitconfig");
@@ -134,7 +137,7 @@ export function createGitRunner(options: GitRunnerOptions = {}): GitRunner {
 
   return {
     async run(args, cwd) {
-      const env = buildEnv(await getConfigFile(), options.env);
+      const env = buildEnv(await gitConfigFile(), options.env);
       const command = [...preArgs, ...args];
       return new Promise<GitOutput>((resolve, reject) => {
         const child = execFile(

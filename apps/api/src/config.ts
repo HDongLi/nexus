@@ -59,6 +59,17 @@ const schema = z.object({
    * 只给端到端和手工走查用——它对任何主机都演「通」，所以 NODE_ENV=production 时取它起不来（设计 06a 裁决第 4 题）。
    */
   SERVERS_EXECUTOR: z.enum(["ssh", "fake"]).default("ssh"),
+  /**
+   * 单次 Git 请求（克隆、拉取、推送）的请求体上限，MiB（规格 GA-16、GA-19，2026-12-02 随 Git 端点进内核）。
+   * 缺省 512 是初值，没有量过：上线后拿 projects.git.pushed 和请求日志量一次再调，改的是这里，不是代码。
+   * 边缘模板 /git/ 一段的 client_max_body_size 要盖住它（infra/nginx/edge.conf.example）。
+   */
+  GIT_MAX_BODY_MIB: z.coerce.number().int().min(1).max(65536).default(512),
+  /**
+   * 单次 Git 请求的时长上限，秒：从起进程那一刻到响应发完（规格 GA-17、GA-19）。缺省 600 是初值。
+   * 边缘模板 /git/ 一段的 proxy_read_timeout、proxy_send_timeout 不低于它。
+   */
+  GIT_TIMEOUT_SECONDS: z.coerce.number().int().min(1).max(3600).default(600),
 });
 
 /** 工程仓库根目录的缺省值：数据目录下的 projects（规格 P-23）。 */
@@ -90,6 +101,17 @@ export function assistantsSeedProblem(raw: string | undefined): string | undefin
     return "不是合法的 JSON，当成空的";
   }
   return Array.isArray(parsed) ? undefined : "不是 JSON 数组，当成空的";
+}
+
+/** 两个上限换算成工程模块的形状（字节和毫秒）。配置在启动时已经校验过，这里只做乘法。 */
+export function gitLimitsOf(config: Pick<Config, "GIT_MAX_BODY_MIB" | "GIT_TIMEOUT_SECONDS">): {
+  maxBodyBytes: number;
+  timeoutMs: number;
+} {
+  return {
+    maxBodyBytes: config.GIT_MAX_BODY_MIB * 1024 * 1024,
+    timeoutMs: config.GIT_TIMEOUT_SECONDS * 1000,
+  };
 }
 
 export type Config = z.output<typeof schema> & { PROJECTS_ROOT: string };

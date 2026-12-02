@@ -1,17 +1,21 @@
 import type { CurrentUser } from "@nexus/contracts";
 import type { Db, Tx } from "@nexus/db";
 import type { EventLog, EventRecord } from "@nexus/event-log";
+import type { Timers } from "@nexus/timers";
 import type { ZodType } from "zod";
 import {
+  GIT_PUSHED,
   PROJECT_CREATED,
   PROJECT_DELETED,
   PROJECT_UPDATED,
   VISIBILITY_CHANGED,
+  gitPushedPayload,
   projectCreatedPayload,
   projectDeletedPayload,
   projectUpdatedPayload,
   visibilityChangedPayload,
 } from "./events.ts";
+import type { GitBackend } from "./git-backend.ts";
 import type { GitRunner } from "./git.ts";
 import type { ProjectRecord, ProjectRepo, VisibilityScope } from "./repo.ts";
 import {
@@ -83,6 +87,22 @@ export interface ProjectsLog {
   error(info: Record<string, unknown>, message: string): void;
 }
 
+/**
+ * Git 端点的两个上限（规格 GA-19，2026-12-02）。配置项 GIT_MAX_BODY_MIB、GIT_TIMEOUT_SECONDS 由应用读进来；
+ * 缺省 512 MiB 和 600 秒是初值，量过之后调的是配置的缺省值，不改这里的代码。
+ */
+export interface GitLimits {
+  /** 单次 Git 请求的请求体上限，字节。 */
+  maxBodyBytes: number;
+  /** 单次 Git 请求的时长上限，毫秒：从起进程那一刻到响应发完。 */
+  timeoutMs: number;
+}
+
+export const DEFAULT_GIT_LIMITS: GitLimits = {
+  maxBodyBytes: 512 * 1024 * 1024,
+  timeoutMs: 600 * 1000,
+};
+
 export interface ProjectsServiceDeps {
   db: Db;
   repo: ProjectRepo;
@@ -102,6 +122,12 @@ export interface ProjectsServiceDeps {
   log?: ProjectsLog;
   /** 当前时间。由应用或测试传入，模块不直接读系统时钟。 */
   now?: () => Date;
+  /** Git 端点起进程的执行器。不给就是真的 `git http-backend`；测试换成起 node 的桩（设计 07「测试缝」）。 */
+  backend?: GitBackend;
+  /** Git 端点时长上限的那只定时器。不给就是真件。 */
+  timers?: Timers;
+  /** Git 端点的两个上限。不给就是缺省值。 */
+  gitLimits?: GitLimits;
 }
 
 export interface CreateProjectInput {
@@ -145,8 +171,9 @@ export interface ProjectsContext {
   deps: ProjectsServiceDeps;
   now(): Date;
   /** 发一条事件，和同一个事务里的业务写入一起成、一起败（规格 P-24、P-33）。 */
+  /** 发一条事件，和同一个事务里的业务写入一起成、一起败（规格 P-24、P-33）；推送事件没有写入，不开事务（规格 GA-21）。 */
   emit(
-    tx: Tx,
+    tx: Tx | undefined,
     type: string,
     subject: string,
     payload: unknown,
@@ -172,6 +199,7 @@ const PAYLOAD_SCHEMAS: Record<string, ZodType> = {
   [PROJECT_UPDATED]: projectUpdatedPayload,
   [PROJECT_DELETED]: projectDeletedPayload,
   [VISIBILITY_CHANGED]: visibilityChangedPayload,
+  [GIT_PUSHED]: gitPushedPayload,
 };
 
 export function createProjectsContext(deps: ProjectsServiceDeps): ProjectsContext {

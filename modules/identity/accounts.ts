@@ -146,8 +146,9 @@ export async function createUser(
 }
 
 /**
- * 置停用位（规格 I-29）。停用的时候在同一个事务里删光这个账号的会话；
- * 重新启用不会让旧 cookie 复活，因为那些会话行已经不在了（旧系统重新启用会复活未过期的旧票）。
+ * 置停用位（规格 I-29）。停用的时候在同一个事务里删光这个账号的会话和访问令牌；
+ * 重新启用不会让旧 cookie、旧令牌复活，因为那些行已经不在了（旧系统重新启用会复活未过期的旧票）。
+ * 照它对会话的做法，不发令牌的事件（2026-12-02，设计 07「凭据被收回的三个入口」）。
  */
 export async function setDisabled(
   ctx: IdentityContext,
@@ -159,6 +160,7 @@ export async function setDisabled(
   await deps.db.transaction(async (tx) => {
     await deps.repo.users.setDisabledAt(tx, userId, disabled ? at : null, at);
     await deps.repo.sessions.deleteAllForUser(tx, userId);
+    await deps.repo.accessTokens.deleteAllForUser(tx, userId);
   });
 }
 

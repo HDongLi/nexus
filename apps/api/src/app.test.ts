@@ -159,6 +159,91 @@ describe("应用装配与访问闸", () => {
   });
 });
 
+describe("Git 端点的挂载（设计 07「访问闸怎么改」，2026-12-02 T-0074）", () => {
+  /** 一个假的 Git 闸：带了 Authorization 就放行，没带回 401；处理函数回它看到的路径。 */
+  function gitApp() {
+    const seen: string[] = [];
+    const { log, lines } = memoryLogger();
+    const { app } = createApp({
+      log,
+      modules: [fakeModule()],
+      verify: allowAll,
+      git: {
+        verify: async (c, next) => {
+          if (c.req.header("authorization") === undefined) {
+            return fail(c, 401, "auth_required", "要访问令牌");
+          }
+          c.set("user", {
+            id: "10000000-0000-4000-8000-000000000001",
+            username: "alice",
+            displayName: "alice",
+            isAdmin: false,
+          });
+          return next();
+        },
+        handle: async (c) => {
+          seen.push(`${c.req.method} ${c.req.path}`);
+          return c.json({ ok: true }, 200);
+        },
+      },
+    });
+    return { app, seen, lines };
+  }
+
+  it("不挂 Git 的时候 /git 下什么都没有；挂了之后 /git 本身和 /git/* 都先过 Git 闸", async () => {
+    expect((await makeApp().app.request("/git/x.git/info/refs")).status).toBe(404);
+    const { app, seen } = gitApp();
+    // 先查凭据，再谈形状和可见性（规格 GA-13）：没有 Authorization 不论路径在不在都是 401
+    for (const path of ["/git", "/git/", "/git/x.git/info/refs", "/git/nope/anything"]) {
+      const res = await app.request(path, {
+        headers: { origin: "https://evil.example", cookie: "nexus_session=whatever" },
+      });
+      expect(res.status, path).toBe(401);
+    }
+    expect(seen).toEqual([]);
+    // 带了令牌：外域 Origin 照常受理（规格 GA-09，/git 不过来源校验），cookie 不认
+    for (const path of ["/git", "/git/", "/git/x.git/info/refs"]) {
+      const res = await app.request(path, {
+        headers: { origin: "https://evil.example", authorization: "Bearer nexus_x" },
+      });
+      expect(res.status, path).toBe(200);
+    }
+    expect(seen).toEqual(["GET /git", "GET /git/", "GET /git/x.git/info/refs"]);
+    // Git 闸只管 /git：外域 Origin 打别的写接口照旧 403（同一次装配里 /api/v1 的来源校验没动）
+    const forged = await app.request(`${API_PREFIX}/echo/ha?times=1`, {
+      method: "POST",
+      headers: { origin: "https://evil.example", authorization: "Bearer nexus_x" },
+    });
+    expect(forged.status).toBe(403);
+  });
+
+  it("请求日志照旧只记方法、路径、状态、耗时，不记请求头（规格 GA-24）", async () => {
+    const { app, lines } = gitApp();
+    await app.request("/git/x.git/info/refs", {
+      headers: { authorization: "Basic dXNlcjpuZXh1c19zZWNyZXQ=", cookie: "nexus_session=abc" },
+    });
+    const text = lines.join("\n");
+    expect(text).not.toContain("dXNlcjpuZXh1c19zZWNyZXQ");
+    expect(text).not.toContain("nexus_session");
+    const record = lines
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .find((entry) => entry.msg === "request");
+    // 请求那一行只有方法、路径、状态、耗时、请求号，加上 pino 自己的几个键；没有任何请求头的键
+    expect(Object.keys(record ?? {}).sort()).toEqual([
+      "durationMs",
+      "hostname",
+      "level",
+      "method",
+      "msg",
+      "path",
+      "pid",
+      "requestId",
+      "status",
+      "time",
+    ]);
+  });
+});
+
 describe("契约文档", () => {
   const doc = buildOpenApiDocument(contractSources(), API_INFO);
 

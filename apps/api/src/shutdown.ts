@@ -2,14 +2,16 @@ import type { DatabaseHandle } from "@nexus/db";
 import type { Composed } from "./compose.ts";
 
 /**
- * 平台关停：按次序收四个模块，最后关库。进程收到信号时 main.ts 调它（信号处理、强退的宽限留在那边）。
+ * 平台关停：按次序收 Git 端点和四个模块，最后关库。进程收到信号时 main.ts 调它（信号处理、强退的宽限留在那边）。
  * 2026-11-30 T-0055 审查 D-08 第 1 件从 main.ts 的信号处理里挪出来：留在那里只有真进程收到信号才走得到，
  * 删掉哪一步都没有用例会红；成了函数，集成测试直接调（shutdown.integration.test.ts）。
  * 放成自由函数、不挂成 Composed 上的方法：Composed 手里只有连接（Db），没有能关的库句柄（DatabaseHandle），
  * 挂方法就得给组合根的形状加字段；compose.ts 也已经贴着 400 行的上限。
  *
  * 次序有讲究，别调：
- * - 发布模块排最前（设计 06b 的平台关停）：先停探测、再停在途的发布（在跑的命令可能正连着服务器），
+ * - Git 端点排最先（设计 07 的平台关停，2026-12-02）：收在途的子进程（都是本机的 `git http-backend`），至多等 2 秒。
+ *   main.ts 的 `server.closeAllConnections()` 本来也会让在途的请求走「客户端断开」那一路，这一步是兜底。
+ * - 发布模块排下一个（设计 06b 的平台关停）：先停探测、再停在途的发布（在跑的命令可能正连着服务器），
  *   清定时器、中止命令、至多等 2 秒，不改任何发布记录的状态——线上是哪一版留给启动对账（规格 RL-51）。
  * - 服务器模块排下一个（设计 06a 的平台关停）：清验活的定时器、中止在跑的那一轮，至多等 2 秒，不改任何服务器的状态。
  * - 队列排在会话模块前（设计 05「派发器」）：在跑的那一拍可能正在调会话模块合入，先等它收手
@@ -20,6 +22,7 @@ export async function shutdownApp(
   /** 只用到关：真进程给 openDatabase 的句柄，测试可以给记数的。 */
   database: Pick<DatabaseHandle, "close">,
 ): Promise<void> {
+  await composed.projects.git.shutdown();
   await composed.deploy.service.shutdown();
   await composed.servers.service.shutdown();
   await composed.queue.service.shutdown();

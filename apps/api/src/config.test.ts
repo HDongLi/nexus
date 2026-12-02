@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { assistantsSeedProblem, loadConfig, parsePublicOrigin } from "./config.ts";
+import { assistantsSeedProblem, gitLimitsOf, loadConfig, parsePublicOrigin } from "./config.ts";
 
 describe("工程仓库的根目录（规格 P-23）", () => {
   it("不配就是 <DATA_DIR>/projects；数据目录挪了它跟着挪", () => {
@@ -175,6 +175,39 @@ describe("部署钥匙与执行器（规格 RL-14；设计 06a「配置」，202
     expect(loadConfig({ NODE_ENV: "production" }).SERVERS_EXECUTOR).toBe("ssh");
     for (const env of ["development", "test"]) {
       expect(loadConfig({ NODE_ENV: env, SERVERS_EXECUTOR: "fake" }).SERVERS_EXECUTOR).toBe("fake");
+    }
+  });
+});
+
+describe("Git 端点的两个上限（规格 GA-19；设计 07「配置」，2026-12-02 T-0074）", () => {
+  it("缺省 512 MiB 和 600 秒；配了就照配的来", () => {
+    const config = loadConfig({});
+    expect(config.GIT_MAX_BODY_MIB).toBe(512);
+    expect(config.GIT_TIMEOUT_SECONDS).toBe(600);
+    const given = loadConfig({ GIT_MAX_BODY_MIB: "1", GIT_TIMEOUT_SECONDS: "2" });
+    expect(given.GIT_MAX_BODY_MIB).toBe(1);
+    expect(given.GIT_TIMEOUT_SECONDS).toBe(2);
+    // 换算成工程模块的两个上限：字节和毫秒
+    expect(gitLimitsOf(config)).toEqual({ maxBodyBytes: 512 * 1024 * 1024, timeoutMs: 600_000 });
+    expect(gitLimitsOf(given)).toEqual({ maxBodyBytes: 1024 * 1024, timeoutMs: 2_000 });
+  });
+
+  it("取值范围 1 到 65536 MiB、1 到 3600 秒；越界、不是整数、不是数字：启动即失败，并点名是哪一项", () => {
+    for (const value of ["1", "65536"]) {
+      expect(loadConfig({ GIT_MAX_BODY_MIB: value }).GIT_MAX_BODY_MIB, value).toBe(Number(value));
+    }
+    for (const value of ["1", "3600"]) {
+      expect(loadConfig({ GIT_TIMEOUT_SECONDS: value }).GIT_TIMEOUT_SECONDS, value).toBe(
+        Number(value),
+      );
+    }
+    for (const value of ["0", "65537", "1.5", "abc"]) {
+      expect(() => loadConfig({ GIT_MAX_BODY_MIB: value }), value).toThrow(/GIT_MAX_BODY_MIB/);
+    }
+    for (const value of ["0", "3601", "2.5", "abc"]) {
+      expect(() => loadConfig({ GIT_TIMEOUT_SECONDS: value }), value).toThrow(
+        /GIT_TIMEOUT_SECONDS/,
+      );
     }
   });
 });

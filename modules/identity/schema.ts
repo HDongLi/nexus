@@ -12,7 +12,7 @@ import {
 } from "drizzle-orm/pg-core";
 
 /**
- * 身份模块的五张表（设计 01、设计 03「表」）。只声明表，不依赖本模块的任何别的文件。
+ * 身份模块的六张表（设计 01、设计 03「表」、设计 07「表」）。只声明表，不依赖本模块的任何别的文件。
  */
 
 export const identityUsers = pgTable(
@@ -110,5 +110,32 @@ export const identityGroupMembers = pgTable(
     primaryKey({ columns: [table.groupId, table.userId] }),
     // 每个请求认证时要按人取组（设计 03「认证结果带上用户组」），停用不摘组，行一直在（规格 G-17）。
     index("identity_group_members_user_id_idx").on(table.userId),
+  ],
+);
+
+/**
+ * 访问令牌（设计 07「表」，规格 GA-28，2026-12-02）：Git 客户端拿它当口令，只在 Git 端点上是凭据。
+ * 库里只存原文的 SHA-256（同会话表）；原文只在建的那一次的响应里出现（规格 GA-29）。
+ * 吊销就是删行，不留标记；删号时随外键没，不靠应用层一个个去吊销（规格 GA-11，同 G-22 对会话的做法）。
+ * 没有有效期、没有作用域列（规格「明确不做的」）。
+ */
+export const identityAccessTokens = pgTable(
+  "identity_access_tokens",
+  {
+    id: uuid("id").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => identityUsers.id, { onDelete: "cascade" }),
+    /** 去掉首尾空白后的名字（规格 GA-27）。同一个账号里可以重名：分得出令牌靠的是行，不是名字。 */
+    name: text("name").notNull(),
+    /** 原文的 SHA-256，六十四位十六进制（规格 GA-28）。 */
+    tokenHash: text("token_hash").notNull().unique(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+    /** 上一次在 Git 端点上通过认证的时间；从没用过为空（规格 GA-32）。 */
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+  },
+  (table) => [
+    // 清单按人读、新的在前（规格 GA-30）。
+    index("identity_access_tokens_user_id_created_at_idx").on(table.userId, table.createdAt),
   ],
 );

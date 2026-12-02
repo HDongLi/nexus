@@ -5,7 +5,8 @@
 #   <隧道落点端口>       反向隧道在边缘的落点 = server.json 里 tunnel.remotePort
 #
 # 形态：浏览器 ──https──▶ 这里的 443 ──┬─ /      出页面的静态文件
-#                                     └─ /api/  转到 127.0.0.1:<隧道落点端口>，那是 Windows 上的后端经 ssh -R 落下来的地方
+#                                     ├─ /api/  转到 127.0.0.1:<隧道落点端口>，那是 Windows 上的后端经 ssh -R 落下来的地方
+#                                     └─ /git/  转到同一个上游：同事在自己电脑上用 Git 克隆、推送（/git/<短名>.git）
 # 真实的地址、域名一律不写进仓里。
 
 server {
@@ -63,6 +64,34 @@ server {
         # 这里取 24m（nginx 的 m 是 1048576 字节）：盖住后端的线，再留一点 multipart 的头。超线的请求由后端回 413，
         # 错误的形状才和别处统一；这里的数字只管别在 nginx 这一层先掐掉合法的请求。
         client_max_body_size 24m;
+    }
+
+    # /git/ 是 Git 智能协议的入口（克隆与推送）：地址是 /git/<短名>.git，Git 客户端自己拼下面的 info/refs 等三条。
+    # 转给和 /api/ 同一个上游。两个上限的数值要跟着后端的配置走（apps/api/src/config.ts 的 GIT_MAX_BODY_MIB、GIT_TIMEOUT_SECONDS）。
+    location /git/ {
+        proxy_pass http://127.0.0.1:<隧道落点端口>;
+
+        # 后端说的是 HTTP/1.1（分块传输）；nginx 缺省用 1.0 连上游，会把流打断。
+        proxy_http_version 1.1;
+
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        # 访问令牌在 Authorization 里（Basic 或 Bearer）：写明透传。Git-Protocol（第 2 版的协商）nginx 缺省就透传。
+        proxy_set_header Authorization $http_authorization;
+
+        # 请求体不缓冲：推送的打包数据边到边转给后端。响应也不缓冲：克隆的数据边到边回。
+        proxy_request_buffering off;
+        proxy_buffering off;
+        proxy_cache off;
+
+        # 两个超时不低于后端的时长上限（GIT_TIMEOUT_SECONDS，缺省 600 秒），留一分钟的余量。
+        proxy_read_timeout 660s;
+        proxy_send_timeout 660s;
+
+        # 盖住后端的请求体上限（GIT_MAX_BODY_MIB，缺省 512）再留一点余量（nginx 的 m 是 1048576 字节）。
+        # 超线的请求由后端回 413，错误的形状才和别处统一；这里的数字只管别在这一层先掐掉合法的请求。
+        client_max_body_size 520m;
     }
 }
 

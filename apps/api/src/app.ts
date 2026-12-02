@@ -1,5 +1,6 @@
 import { API_PREFIX, bind, type AnyRouteBinding, type AppEnv } from "@nexus/http-kit";
 import { OpenAPIHono, type RouteConfig, type RouteHandler } from "@hono/zod-openapi";
+import type { Context, MiddlewareHandler } from "hono";
 import type { Logger } from "pino";
 import { API_INFO, contractSources } from "./contract-sources.ts";
 import { buildOpenApiDocument } from "./contract.ts";
@@ -16,12 +17,23 @@ export interface AppModule {
   bindings: readonly AnyRouteBinding[];
 }
 
+/**
+ * Git 端点这一段（`/git` 和 `/git/*`，设计 07「访问闸怎么改」，2026-12-02）：不走 route()、不进接口文档。
+ * `verify` 是 Git 闸（只认 `Authorization` 里的访问令牌）；`handle` 是工程模块的 Git 端点，形状不对由它回 404。
+ */
+export interface GitMount {
+  verify: MiddlewareHandler<AppEnv>;
+  handle: (c: Context<AppEnv>) => Promise<Response>;
+}
+
 export interface AppDeps {
   log: Logger;
   modules: readonly AppModule[];
   verify: AccessVerifier;
   /** 对外地址（配置项 PUBLIC_ORIGIN，启动时已校验）。没配就按请求自己的地址比对来源。 */
   publicOrigin?: string | undefined;
+  /** Git 端点这一段。不给就什么都不挂：只装配不挂 Git 的用法（app.test.ts）不受影响。 */
+  git?: GitMount | undefined;
 }
 
 /** 探活这类高频请求的日志降到 debug。 */
@@ -49,9 +61,18 @@ export function createApp(deps: AppDeps) {
   api.use(requestLogger(deps.log, QUIET_PATHS));
   // 顺序有讲究：先查来源（只管写请求，在访问闸之前，不分访问级别），
   // 再过访问闸（没登录的不读正文），最后才看请求体是不是合法的 JSON（规格 I-35）。
+  // 这三道只挂在 /api/v1/* 上：/git/* 没有访问级别可查、正文是 Git 的打包数据不是 JSON，不过来源校验（规格 GA-09）。
   api.use(`${API_PREFIX}/*`, originGuard({ publicOrigin: deps.publicOrigin, log: deps.log }));
   api.use(`${API_PREFIX}/*`, accessGuard(bindings, deps.verify));
   api.use(`${API_PREFIX}/*`, jsonBodyGuard(bindings));
+  if (deps.git !== undefined) {
+    // 先查凭据再查形状和可见性（规格 GA-13）：闸挂在整段前缀上，/git 本身也要过它，所以两条路径各挂一次。
+    const git = deps.git;
+    for (const path of ["/git", "/git/*"]) {
+      api.use(path, git.verify);
+      api.all(path, (c) => git.handle(c));
+    }
+  }
   for (const binding of bindings) {
     api.openapi(binding.route, binding.handler as RouteHandler<RouteConfig, AppEnv>);
   }

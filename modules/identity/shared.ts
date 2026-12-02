@@ -7,6 +7,8 @@ import {
   LOGIN_SUCCEEDED,
   LOGOUT,
   PASSWORD_CHANGED,
+  TOKEN_CREATED,
+  TOKEN_REVOKED,
   USER_CREATED,
   USER_DELETED,
   USER_DISABLED,
@@ -17,6 +19,8 @@ import {
   loginSucceededPayload,
   logoutPayload,
   passwordChangedPayload,
+  tokenCreatedPayload,
+  tokenRevokedPayload,
   userCreatedPayload,
   userDeletedPayload,
   userDisabledPayload,
@@ -101,6 +105,34 @@ export type CreateUserResult =
   | { kind: "ok"; user: CurrentUser }
   | { kind: "rejected"; reason: CreateUserRejection };
 
+/**
+ * 一条通过了认证的访问令牌（Git 闸用，设计 07「访问令牌的用例」）：令牌换成的人、他所属的组、是哪个令牌。
+ * 推送事件要带令牌编号（规格 GA-21）；可见性要组（G-32）。
+ */
+export interface AuthenticatedAccessToken {
+  user: CurrentUser;
+  groupIds: string[];
+  tokenId: string;
+}
+
+/** 访问令牌怎么回给调用方：恰好四个键，时间是带时区的 ISO 8601，上次用的时间从没用过是 null（规格「路由与总则」）。 */
+export interface AccessTokenView {
+  id: string;
+  name: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
+/** 建令牌：成功时原文只在这里出现一次（规格 GA-29）；名字不合规回 invalid_name。 */
+export type CreateAccessTokenResult =
+  | { kind: "ok"; accessToken: AccessTokenView; secret: string }
+  | { kind: "invalid_name" };
+
+export type RevokeAccessTokenResult = { kind: "ok" } | { kind: "not_found" };
+
+export type CreateAccessTokenInput = RequestTrace & { userId: string; name: string };
+export type RevokeAccessTokenInput = RequestTrace & { userId: string; tokenId: string };
+
 export interface IdentityContext {
   deps: IdentityServiceDeps;
   now(): Date;
@@ -143,6 +175,8 @@ const PAYLOAD_SCHEMAS: Record<string, ZodType> = {
   [GROUP_RENAMED]: groupRenamedPayload,
   [GROUP_MEMBERS_CHANGED]: groupMembersChangedPayload,
   [GROUP_DELETED]: groupDeletedPayload,
+  [TOKEN_CREATED]: tokenCreatedPayload,
+  [TOKEN_REVOKED]: tokenRevokedPayload,
 };
 
 export function toUser(record: UserRecord): CurrentUser {

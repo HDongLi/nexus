@@ -15,6 +15,7 @@ import {
   projectsContract,
   type EraseRepository,
   type GitRunner,
+  type GitLimits,
   type GroupExists,
   type ProjectDeletionChecks,
   type ProjectRepo,
@@ -55,8 +56,10 @@ import type { Logger } from "pino";
 import { createApp } from "./app.ts";
 import { wireDeploy, type DeployOptions as DeployWiringOptions } from "./deploy-module.ts";
 import { wireSessions, type SessionsOptions as SessionsWiringOptions } from "./sessions-module.ts";
+import { gitDeps, type GitOptions } from "./git-module.ts";
 import { clientIp } from "./http/client-ip.ts";
 import { sshKnownHostsFile } from "./deploy-key.ts";
+import { createGitTokenVerifier } from "./http/git-token-verifier.ts";
 import { createIdentityVerifier } from "./http/identity-verifier.ts";
 
 /** 工程模块的可替换件。不给就是真的；集成测试换进来（规格 P-10、P-20、P-22、P-43、G-31）。 */
@@ -73,6 +76,8 @@ export interface ProjectsOptions {
   deletionChecks?: ProjectDeletionChecks;
   /** 删仓库目录那一步：换成记调用的桩、失败的桩（规格 P-43）。 */
   erase?: EraseRepository;
+  /** Git 端点的可替换件：执行器、定时器、两个上限（规格 GA-15 到 GA-20）。形状和接线在 git-module.ts。 */
+  gitEndpoint?: GitOptions;
 }
 
 /** 会话模块的可替换件（规格 A-27、A-30 的验收缝）：形状和接线都在 sessions-module.ts。 */
@@ -122,6 +127,8 @@ export interface ComposeInput {
   passwordMinLength: number;
   /** 配置项 PROJECTS_ROOT。启动时已经建好；集成测试指到临时目录。 */
   projectsRoot: string;
+  /** Git 端点的两个上限（配置项 GIT_MAX_BODY_MIB、GIT_TIMEOUT_SECONDS 换算来的，规格 GA-19）。不给就是缺省值。 */
+  gitLimits?: GitLimits;
   /** 配置项 DATA_DIR：附件文件落在它下面的 attachments/（规格 A-39）。 */
   dataDir: string;
   /**
@@ -223,6 +230,8 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
     // 建仓失败时模块要把底层原因连同请求号写进日志（规格 P-05）。
     log: input.log,
     ...clock,
+    // Git 端点（克隆与推送）的三样依赖：执行器、定时器、两个上限（设计 07「文件怎么分」）。
+    ...gitDeps(input.projects?.gitEndpoint, input.gitLimits),
   });
 
   // 会话模块的接线在 sessions-module.ts（2026-12-02 T-0067 搬出：这个文件超了 400 行）。
@@ -347,6 +356,8 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
     ],
     verify: createIdentityVerifier(identity),
     publicOrigin: input.publicOrigin,
+    // Git 端点挂在 /git 下：Git 闸只认访问令牌，处理函数是工程模块的（设计 07「访问闸怎么改」）。
+    git: { verify: createGitTokenVerifier(identity), handle: (c) => projects.git.handle(c) },
   });
 
   return {

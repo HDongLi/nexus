@@ -15,6 +15,7 @@ import { sessionCookie, type SessionCookie } from "./cookies.ts";
 import { loginRoute, logoutRoute, meRoute, passwordRoute } from "./routes.ts";
 import { createIdentityService, type IdentityService } from "./service.ts";
 import type { IdentityServiceDeps, RequestTrace } from "./shared.ts";
+import { accessTokenBindings } from "./token-bindings.ts";
 
 /** 来源地址怎么从一个 HTTP 请求里取。应用层知道请求经过哪台代理，模块不知道，所以由应用传进来。 */
 export type ClientIp = (c: Context<AppEnv>) => string;
@@ -34,7 +35,8 @@ export interface IdentityModule {
 /**
  * 本模块唯一出口（任务书 §5.3）。别的模块和应用只准 import 这一个文件，
  * 依赖方向检查会拦下伸进来的手。处理函数只做三件事：解析入参、调用用例、把结果交回去。
- * 登录会话的绑定在这里，管账号的绑定在 admin-bindings.ts，用户组的在 group-bindings.ts（设计 03「文件怎么分」）。
+ * 登录会话的绑定在这里，管账号的绑定在 admin-bindings.ts，用户组的在 group-bindings.ts（设计 03「文件怎么分」），
+ * 访问令牌的在 token-bindings.ts（设计 07）。
  */
 export function createIdentityModule(deps: IdentityModuleDeps): IdentityModule {
   const service = createIdentityService(deps);
@@ -99,6 +101,7 @@ export function createIdentityModule(deps: IdentityModuleDeps): IdentityModule {
       }),
       ...adminAccountBindings(service, deps.passwordMinLength, trace),
       ...groupBindings(service, trace),
+      ...accessTokenBindings(service, trace),
     ],
   };
 }
@@ -109,6 +112,8 @@ export {
   LOGIN_SUCCEEDED,
   LOGOUT,
   PASSWORD_CHANGED,
+  TOKEN_CREATED,
+  TOKEN_REVOKED,
   USER_CREATED,
   USER_DELETED,
   USER_DISABLED,
@@ -119,6 +124,8 @@ export {
   loginSucceededPayload,
   logoutPayload,
   passwordChangedPayload,
+  tokenCreatedPayload,
+  tokenRevokedPayload,
   userCreatedPayload,
   userDeletedPayload,
   userDisabledPayload,
@@ -136,7 +143,7 @@ export {
   groupMembersChangedPayload,
   groupRenamedPayload,
 } from "./group-events.ts";
-export { USERNAME_PATTERN } from "./names.ts";
+export { USERNAME_PATTERN, TOKEN_NAME_RULE } from "./names.ts";
 export { SESSION_MAX_AGE_SECONDS } from "./cookies.ts";
 export { identityContract } from "./routes.ts";
 export { argon2PasswordHasher } from "./password.ts";
@@ -145,18 +152,29 @@ export { createIdentityRepo } from "./repo.ts";
 export { createIdentityService } from "./service.ts";
 export type { GroupRejection } from "./groups.ts";
 // 账号表和用户组表的定义随出口导出（2026-11-27 账号、2026-11-28 用户组，开发面重置第 2/3 片）：
-// 只给别的模块建引用约束用，别的模块不在它们上面读写数据。
-export { identityGroups, identityUsers } from "./schema.ts";
+// 只给别的模块建引用约束用，别的模块不在它们上面读写数据。访问令牌表 2026-12-02 随设计 07 一并导出，
+// 集成测试要直读它对账（规格 GA-28）。
+export { identityAccessTokens, identityGroups, identityUsers } from "./schema.ts";
 export type { LoginFailedReason } from "./events.ts";
 export type { UserUpdatedChanges } from "./events.ts";
 export type {
+  AccessTokenView,
+  AuthenticatedAccessToken,
   AuthenticatedSession,
   ChangePasswordResult,
+  CreateAccessTokenResult,
   CreateUserRejection,
   CreateUserResult,
   IdentityServiceDeps,
   LoginResult,
   RequestTrace,
+  RevokeAccessTokenResult,
 } from "./shared.ts";
+export type {
+  AccessTokenRecord,
+  AccessTokenRepo,
+  FoundAccessToken,
+  NewAccessToken,
+} from "./repo-tokens.ts";
 export type { IdentityRepo, NewSession, NewUser, SessionRecord, UserRecord } from "./repo.ts";
 export type { IdentityService };

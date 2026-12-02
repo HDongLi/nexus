@@ -16,6 +16,18 @@ export function newSessionToken(): string {
   return Buffer.from(bytes).toString("base64url");
 }
 
+/**
+ * 访问令牌的原文（规格 GA-28，2026-12-02）：固定前缀 `nexus_` 加 32 个随机字节的 base64url（43 个字符），共 49 个字符。
+ * 熵同会话令牌（I-18）；前缀是为了让人和密钥扫描器一眼认出「这是平台的访问令牌」。
+ * 它只在建令牌那一次的响应里出现（规格 GA-29），库里只存下面的散列。
+ */
+export const ACCESS_TOKEN_PREFIX = "nexus_";
+
+export function newAccessTokenSecret(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(TOKEN_BYTES));
+  return ACCESS_TOKEN_PREFIX + Buffer.from(bytes).toString("base64url");
+}
+
 /** 库里只存这个：令牌的 SHA-256，六十四位十六进制。库泄了也拿不到能用的 cookie（规格 I-18）。 */
 export async function hashToken(token: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));

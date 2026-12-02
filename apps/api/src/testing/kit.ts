@@ -105,8 +105,10 @@ export async function boot(options: {
   sandboxQuota?: number;
   /** 回执要往哪打（NEXUS_API_BASE）。 */
   apiBase?: string;
-  /** 工程模块的可替换件：可见性判定、git 执行器、仓储。 */
+  /** 工程模块的可替换件：可见性判定、git 执行器、仓储、Git 端点的三样（执行器、定时器、两个上限）。 */
   projects?: ProjectsOptions;
+  /** Git 端点的两个上限（配置项换算来的那份；工程模块的可替换件里给了 limits 就以它为准）。 */
+  gitLimits?: ComposeInput["gitLimits"];
   /** 会话模块的可替换件：检查件、拉起器、检出抽取、仓储、定时器（规格 A-27、A-30 的验收缝）。 */
   sessions?: ComposeInput["sessions"];
   /** 队列模块的可替换件：仓储、定时器、时长与上限（规格 Q-45、Q-55 的验收缝）。 */
@@ -140,6 +142,7 @@ export async function boot(options: {
     ...(options.apiBase === undefined ? {} : { apiBase: options.apiBase }),
     ...(options.repo === undefined ? {} : { repo: options.repo }),
     ...(options.projects === undefined ? {} : { projects: options.projects }),
+    ...(options.gitLimits === undefined ? {} : { gitLimits: options.gitLimits }),
     ...(options.sessions === undefined ? {} : { sessions: options.sessions }),
     ...(options.probeTimeoutMs === undefined
       ? {}

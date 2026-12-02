@@ -1,6 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { LOGIN_FAILED, LOGIN_SUCCEEDED, LOGOUT } from "./events.ts";
 import { lockoutKey } from "./lockout.ts";
+import {
+  authenticateAccessToken,
+  createAccessToken,
+  listAccessTokens,
+  revokeAccessToken,
+} from "./access-tokens.ts";
 import { changePassword, createUser, setDisabled } from "./accounts.ts";
 import {
   createAccount,
@@ -34,13 +40,19 @@ import {
 import { hashToken, newSessionToken, SESSION_RENEW_AFTER_MS, SESSION_TTL_MS } from "./tokens.ts";
 import {
   createIdentityContext,
+  type AccessTokenView,
+  type AuthenticatedAccessToken,
   type AuthenticatedSession,
   type ChangePasswordResult,
+  type CreateAccessTokenInput,
+  type CreateAccessTokenResult,
   type CreateUserResult,
   type IdentityContext,
   type IdentityServiceDeps,
   type LoginResult,
   type RequestTrace,
+  type RevokeAccessTokenInput,
+  type RevokeAccessTokenResult,
   toUser,
 } from "./shared.ts";
 import type { UserRecord } from "./repo.ts";
@@ -71,6 +83,12 @@ export interface IdentityService {
   }): Promise<CreateUserResult>;
   /** 置停用位，不发事件。管账号的停用走 setAccountDisabled（规格 G-15）；I-29 的会话吊销两条都做。 */
   setDisabled(userId: string, disabled: boolean): Promise<void>;
+  // 访问令牌（设计 07，2026-12-02）：建、列、吊销只认调用者自己的编号，原文只在建的那一次出现（规格 GA-28 到 GA-31）；
+  // 认证给应用层的 Git 闸调：原文换人和组、令牌编号，顺手记上次使用的时间（规格 GA-32），找不到回 undefined。
+  createAccessToken(input: CreateAccessTokenInput): Promise<CreateAccessTokenResult>;
+  listAccessTokens(userId: string): Promise<AccessTokenView[]>;
+  revokeAccessToken(input: RevokeAccessTokenInput): Promise<RevokeAccessTokenResult>;
+  authenticateAccessToken(secret: string): Promise<AuthenticatedAccessToken | undefined>;
 
   /** 人员清单：全部账号，停用的也在内（规格 G-06）。 */
   listAccounts(): Promise<UserRecord[]>;
@@ -131,6 +149,10 @@ export function createIdentityService(deps: IdentityServiceDeps): IdentityServic
     changePassword: (input) => changePassword(ctx, input),
     createUser: (input) => createUser(ctx, input),
     setDisabled: (userId, disabled) => setDisabled(ctx, userId, disabled),
+    createAccessToken: (input) => createAccessToken(ctx, input),
+    listAccessTokens: (userId) => listAccessTokens(ctx, userId),
+    revokeAccessToken: (input) => revokeAccessToken(ctx, input),
+    authenticateAccessToken: (secret) => authenticateAccessToken(ctx, secret),
     listAccounts: () => listAccounts(ctx),
     listPeople: () => listPeople(ctx),
     getAccount: (userId) => getAccount(ctx, userId),

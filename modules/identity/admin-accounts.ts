@@ -1,5 +1,6 @@
 import { isForeignKeyViolation } from "@nexus/db";
 import { createUser, USERNAME_PATTERN } from "./accounts.ts";
+import { revokeAllTokens } from "./access-tokens.ts";
 import {
   USER_DELETED,
   USER_DISABLED,
@@ -201,8 +202,10 @@ export async function updateAccount(
 }
 
 /**
- * 重置口令（规格 G-14）。给**别的**账号重置：换新的 argon2id 散列，删光这个账号的会话，
+ * 重置口令（规格 G-14）。给**别的**账号重置：换新的 argon2id 散列，删光这个账号的会话和访问令牌，
  * 操作者自己的会话不动。给自己重置按「不动自己」拒绝：本人改口令的正路是 I-30，要验旧口令。
+ * 访问令牌也删光（编排者裁决 3，2026-12-02）：重置口令是「这个账号的凭据作废」，令牌也是它的凭据；
+ * 本人改密不吊销令牌（accounts.ts 的 changePassword），那是赶走自己的 Git 客户端，不是本人的意思。
  */
 export async function resetAccountPassword(
   ctx: IdentityContext,
@@ -221,6 +224,11 @@ export async function resetAccountPassword(
     if (!account) return { kind: "not_found" };
     await deps.repo.users.updatePasswordHash(tx, account.id, passwordHash, ctx.now());
     const count = await deps.repo.sessions.deleteAllForUser(tx, account.id);
+    await revokeAllTokens(ctx, tx, {
+      userId: account.id,
+      actorId: input.operatorId,
+      traceId: input.traceId,
+    });
     await ctx.emit(
       tx,
       USER_PASSWORD_RESET,
@@ -233,8 +241,9 @@ export async function resetAccountPassword(
 }
 
 /**
- * 停用（规格 G-15）与启用（规格 G-16）。停用在同一个事务里删光这个账号的会话（同 I-29 的用例），
- * 加上事件；启用只清停用位，不恢复任何会话。停用不摘组（规格 G-17）：成员关系原样留着。
+ * 停用（规格 G-15）与启用（规格 G-16）。停用在同一个事务里删光这个账号的会话和访问令牌（同 I-29 的用例），
+ * 加上事件；启用只清停用位，不恢复任何会话，也不恢复令牌（编排者裁决 2，2026-12-02：停用是收回一切凭据的事，
+ * 想用就重新建）。停用不摘组（规格 G-17）：成员关系原样留着。
  * 护栏的先后同 updateAccount：数量那道闸先说（见那边的注释，2026-11-28）。
  */
 export async function setAccountDisabled(
@@ -255,6 +264,12 @@ export async function setAccountDisabled(
       if (isSelf(input.operatorId, input.userId)) return { kind: "self_change" };
       await deps.repo.users.setDisabledAt(tx, account.id, at, at);
       await deps.repo.sessions.deleteAllForUser(tx, account.id);
+      // 令牌随停用一并吊销，再启用不恢复（规格 GA-10、编排者裁决 2）。
+      await revokeAllTokens(ctx, tx, {
+        userId: account.id,
+        actorId: input.operatorId,
+        traceId: input.traceId,
+      });
       await ctx.emit(
         tx,
         USER_DISABLED,

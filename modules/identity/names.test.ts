@@ -4,6 +4,8 @@ import {
   groupNameAccepted,
   normalizeDisplayName,
   normalizeGroupName,
+  normalizeTokenName,
+  tokenNameAccepted,
 } from "./names.ts";
 
 /**
@@ -48,5 +50,21 @@ describe("组名的规则（规格 G-25）", () => {
   it("存下去的是去掉首尾空白之后的值；大小写按原样留", () => {
     expect(normalizeGroupName("  DevOps  ")).toBe("DevOps");
     expect(normalizeGroupName("dev")).toBe("dev");
+  });
+});
+
+describe("访问令牌的名字（规格 GA-27，宽度同组名 G-25）", () => {
+  it("一个汉字、64 个字符：收；空串、一串空白、65 个字符、含换行：不收", () => {
+    for (const name of ["汉", "a".repeat(64), "汉".repeat(64), "  work laptop  "]) {
+      expect(tokenNameAccepted(name), name.slice(0, 8)).toBe(true);
+    }
+    for (const name of ["", "   ", "a".repeat(65), "汉".repeat(65), "带\n换行的名字"]) {
+      expect(tokenNameAccepted(name), JSON.stringify(name).slice(0, 12)).toBe(false);
+    }
+  });
+
+  it("存下去的是去掉首尾空白之后的值", () => {
+    expect(normalizeTokenName("  work laptop  ")).toBe("work laptop");
+    expect(normalizeTokenName("台式机")).toBe("台式机");
   });
 });

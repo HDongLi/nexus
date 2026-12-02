@@ -75,6 +75,10 @@ export function createFakeRepo(seed: ProjectRecord[] = []): FakeRepo {
       const project = find(id);
       return project !== undefined && visible(project, scope) ? { ...project } : undefined;
     },
+    async visibleBySlug(_ex, slug, scope) {
+      const project = state.projects.find((p) => p.slug === slug);
+      return project !== undefined && visible(project, scope) ? { ...project } : undefined;
+    },
     async insert(_ex, row: NewProject) {
       if (state.projects.some((p) => p.slug === row.slug)) {
         // 照真库的形状抛：drizzle 把数据库的错误包在它自己的 DrizzleQueryError 的 cause 上

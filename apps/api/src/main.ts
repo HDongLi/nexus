@@ -2,7 +2,7 @@ import { pino, type Logger } from "pino";
 import { composeApp } from "./compose.ts";
 import { openDatabase } from "./database.ts";
 import { checkDeployKey } from "./deploy-key.ts";
-import { assistantsSeedProblem, loadConfig } from "./config.ts";
+import { assistantsSeedProblem, gitLimitsOf, loadConfig } from "./config.ts";
 import { listenWithFallback, type Listening } from "./listen.ts";
 import { ensureProjectsRoot } from "./projects-root.ts";
 import { shutdownApp } from "./shutdown.ts";
@@ -55,6 +55,8 @@ async function main(): Promise<void> {
     projectsRoot: config.PROJECTS_ROOT,
     dataDir: config.DATA_DIR,
     seedAssistants: config.ASSISTANTS,
+    // Git 端点的两个上限（规格 GA-19）：配置项换算成字节和毫秒交给工程模块。
+    gitLimits: gitLimitsOf(config),
     chatQuota: config.CHAT_QUOTA,
     sandboxQuota: config.SANDBOX_QUOTA,
     // 代理进程交回执要往哪打：优先对外地址；没配就是本机端口（端口有回落时以实际为准的误差可容忍，

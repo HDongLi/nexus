@@ -219,3 +219,91 @@ describe("骨架期「明说没接」的痕迹已经收走（规格 I-05）", ()
     expect(JSON.stringify(doc)).not.toContain("auth_not_wired");
   });
 });
+
+describe("访问令牌的三条路由（规格 GA-25、GA-26、GA-29；设计 07「契约」，2026-12-02 T-0074）", () => {
+  const BASE = "/api/v1/access-tokens";
+  const ONE = `${BASE}/{tokenId}`;
+  const methods = ["get", "post", "put", "patch", "delete"] as const;
+  /** 一条路径上某个方法的那个操作（上面的 operation() 取的是路径下的第一个，一个路径有两条时不够用）。 */
+  const op = (path: string, method: (typeof methods)[number]): Operation => {
+    const item = doc.paths?.[path] as Record<string, Operation | undefined> | undefined;
+    const found = item?.[method];
+    if (found === undefined) throw new Error(`契约里没有 ${method.toUpperCase()} ${path}`);
+    return found;
+  };
+  const namesOf = (operation: Operation, status: string): string[] => {
+    const body = operation.responses[status]?.content?.["application/json"]?.schema ?? {};
+    const names: string[] = [];
+    fieldNames(body, names);
+    return names;
+  };
+
+  it("x-auth 都是 user，路径参数名是 tokenId，/api/v1/access-tokens 下没有第四条操作", () => {
+    expect(
+      Object.keys(doc.paths ?? {})
+        .filter((path) => path.startsWith(BASE))
+        .sort(),
+    ).toEqual([BASE, ONE].sort());
+    const present = (path: string): string[] =>
+      methods.filter((m) => (doc.paths?.[path] as Record<string, unknown>)?.[m] !== undefined);
+    expect(present(BASE)).toEqual(["get", "post"]);
+    expect(present(ONE)).toEqual(["delete"]);
+    const three = [op(BASE, "get"), op(BASE, "post"), op(ONE, "delete")];
+    expect(three.map((o) => o["x-auth"])).toEqual(["user", "user", "user"]);
+    expect(three.map((o) => o.operationId)).toEqual([
+      "listAccessTokens",
+      "createAccessToken",
+      "revokeAccessToken",
+    ]);
+    const params = (op(ONE, "delete") as { parameters?: Array<{ name: string; in: string }> })
+      .parameters;
+    expect(params?.map((p) => [p.name, p.in])).toEqual([["tokenId", "path"]]);
+  });
+
+  it("鉴权方式仍是 cookie（规格 GA-08 的契约一半）：三条的 security 都是 cookieSession，全文档没有第二种鉴权方式", () => {
+    for (const o of [op(BASE, "get"), op(BASE, "post"), op(ONE, "delete")]) {
+      expect(o.security).toEqual([{ cookieSession: [] }]);
+    }
+    expect(Object.keys(doc.components?.securitySchemes as object)).toEqual(["cookieSession"]);
+  });
+
+  it("建请求体是严格的 { name }，多一个 userId 算不合（GA-26）", () => {
+    const body = op(BASE, "post").requestBody;
+    expect(body?.required).toBe(true);
+    expect(Object.keys(body?.content ?? {})).toEqual(["application/json"]);
+    const request = body?.content["application/json"]?.schema as Schema;
+    expect(request.additionalProperties).toBe(false);
+    expect(Object.keys(request.properties as object)).toEqual(["name"]);
+    expect(request.required).toEqual(["name"]);
+    expect(op(BASE, "get").requestBody).toBeUndefined();
+    expect(op(ONE, "delete").requestBody).toBeUndefined();
+  });
+
+  it("建成的响应恰好多一个 secret，清单和吊销的响应里没有 secret、token、password、hash、salt（GA-29）；清单每条恰好四个键", () => {
+    const forbidden = /^(secret|token|password|hash|salt)$/i;
+    const created = namesOf(op(BASE, "post"), "201");
+    expect(created.filter((name) => forbidden.test(name))).toEqual(["secret"]);
+    expect(created).toEqual(["accessToken", "id", "name", "createdAt", "lastUsedAt", "secret"]);
+    for (const o of [op(BASE, "get"), op(ONE, "delete")]) {
+      expect(namesOf(o, "200").filter((name) => forbidden.test(name))).toEqual([]);
+      expect(namesOf(o, "200")).not.toContain("accessToken");
+    }
+    const list = op(BASE, "get").responses["200"]?.content?.["application/json"]?.schema as Schema;
+    const item = ((list.properties as Record<string, Schema>).accessTokens as Schema)
+      .items as Schema;
+    expect(item.additionalProperties).toBe(false);
+    expect(Object.keys(item.properties as object).sort()).toEqual([
+      "createdAt",
+      "id",
+      "lastUsedAt",
+      "name",
+    ]);
+    expect(namesOf(op(ONE, "delete"), "200")).toEqual(["ok"]);
+  });
+
+  it("状态码声明：清单 200/401/500，建 201/400/401/403/500，吊销 200/401/403/404/500", () => {
+    expect(Object.keys(op(BASE, "get").responses)).toEqual(["200", "401", "500"]);
+    expect(Object.keys(op(BASE, "post").responses)).toEqual(["201", "400", "401", "403", "500"]);
+    expect(Object.keys(op(ONE, "delete").responses)).toEqual(["200", "401", "403", "404", "500"]);
+  });
+});

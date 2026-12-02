@@ -17,6 +17,12 @@ export const PROJECT_UPDATED = "projects.project.updated" as const;
  */
 export const PROJECT_DELETED = "projects.project.deleted" as const;
 /**
+ * 一次推送正常完成：`git-receive-pack` 那次请求以成功收场（规格 GA-21，2026-12-02）。
+ * 拉取、克隆不发；没完成的推送（超时、超限、客户端断开、Git 那一侧失败）不发（规格 GA-22）。
+ * `tokenId` 是经哪个访问令牌推进来的：令牌泄了，查得出（规格 GA-21 的来源）。
+ */
+export const GIT_PUSHED = "projects.git.pushed" as const;
+/**
  * 一个组看得见的工程真的变了：管理员整体替换，或建工程自动挂上（人员规格的事件表，2026-11-28）。
  * subject 是组编号。删组时关系表的行随外键没了，这条不发（规格 G-39）。
  */
@@ -24,6 +30,7 @@ export const VISIBILITY_CHANGED = "projects.visibility.changed" as const;
 
 const id = z.string().uuid();
 const slug = z.string().regex(SLUG_PATTERN);
+const oid = z.string().regex(/^[0-9a-f]{40}$/u);
 
 /**
  * actorId 是调用者的账号编号。事件的主体是工程，不带操作者，事后就查不出是谁改的，
@@ -60,6 +67,33 @@ export const visibilityChangedPayload = z.strictObject({
   cause: z.enum(["admin", "project_created"]),
 });
 
+/**
+ * 推送事件的目标引用（规格 GA-21 的勘误，编排者裁决 6）：每项 `{ ref, before, after }`，四十位十六进制，删除是四十个 0。
+ * 落定了的在 `applied`，没落定的在 `rejected`，不写原因。两个键要么都有、要么都没有（命令表读不出来时都不带）。
+ */
+export interface PushTarget {
+  ref: string;
+  before: string;
+  after: string;
+}
+
+const pushTarget = z.strictObject({ ref: z.string().min(1), before: oid, after: oid });
+
+export const gitPushedPayload = z
+  .strictObject({
+    projectId: id,
+    slug,
+    /** 令牌所属账号的编号。 */
+    actorId: id,
+    tokenId: id,
+    applied: z.array(pushTarget).optional(),
+    rejected: z.array(pushTarget).optional(),
+  })
+  .refine(
+    (payload) => (payload.applied === undefined) === (payload.rejected === undefined),
+    "applied 和 rejected 要么都有、要么都没有",
+  );
+
 export type ProjectUpdatedChanges = {
   displayName?: { from: string; to: string };
   avatar?: { from: string; to: string };
@@ -69,3 +103,4 @@ export type ProjectCreatedPayload = z.output<typeof projectCreatedPayload>;
 export type ProjectUpdatedPayload = z.output<typeof projectUpdatedPayload>;
 export type ProjectDeletedPayload = z.output<typeof projectDeletedPayload>;
 export type VisibilityChangedPayload = z.output<typeof visibilityChangedPayload>;
+export type GitPushedPayload = z.output<typeof gitPushedPayload>;

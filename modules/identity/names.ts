@@ -13,6 +13,8 @@ export const NAME_MAX_CODE_POINTS = 64;
 
 export const DISPLAY_NAME_RULE = "显示名最长 64 个字符，不能有控制字符；留空表示不设";
 export const GROUP_NAME_RULE = "组名要有一个字以上、64 个字符以下，不能有控制字符";
+/** 访问令牌的名字：宽度同组名（规格 GA-27 承接 G-25，2026-12-02）。 */
+export const TOKEN_NAME_RULE = "令牌名字要有一个字以上、64 个字符以下，不能有控制字符";
 
 /**
  * 用户名的规则：字母、数字、下划线、连字符，1 到 64 个字符（规格 I-34）。
@@ -42,4 +44,12 @@ export function displayNameAccepted(raw: string): boolean {
 export function groupNameAccepted(raw: string): boolean {
   const value = normalizeGroupName(raw);
   return value.length > 0 && !CONTROL.test(value) && codePoints(value) <= NAME_MAX_CODE_POINTS;
+}
+
+/** 访问令牌的名字收不收：和组名同一条规则（规格 GA-27 的宽度承接 G-25，2026-12-02）。不要求唯一。 */
+export const tokenNameAccepted = groupNameAccepted;
+
+/** 访问令牌的名字存去掉首尾空白后的值（同显示名、组名）。 */
+export function normalizeTokenName(raw: string): string {
+  return raw.trim();
 }

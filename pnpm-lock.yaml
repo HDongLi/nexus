@@ -439,6 +439,9 @@ importers:
       '@nexus/identity':
         specifier: workspace:*
         version: link:../identity
+      '@nexus/timers':
+        specifier: workspace:*
+        version: link:../../packages/timers
       drizzle-orm:
         specifier: ^0.45.4
         version: 0.45.4(@electric-sql/pglite@0.6.0)(@types/pg@8.23.1)(pg@8.23.1)

@@ -1,6 +1,7 @@
 import { bind, fail, requireUser, type AnyRouteBinding, type AppEnv } from "@nexus/http-kit";
 import type { Context } from "hono";
 import { deleteBlockedMessage, projectsErrorCodes } from "./codes.ts";
+import { createGitEndpoint, type GitEndpoint } from "./git-endpoint.ts";
 import type { ProjectRecord } from "./repo.ts";
 import {
   createRoute,
@@ -14,10 +15,12 @@ import {
 import { createProjectsService, type ProjectsService } from "./service.ts";
 import type { Caller, ProjectsServiceDeps } from "./shared.ts";
 
-/** 模块交给应用挂载的东西：绑好处理函数的路由，加用例。 */
+/** 模块交给应用挂载的东西：绑好处理函数的路由，加用例，加 Git 端点自己的一套（设计 07「模块边界」）。 */
 export interface ProjectsModule {
   bindings: readonly AnyRouteBinding[];
   service: ProjectsService;
+  /** 克隆与推送的端点：不走 route()、不进接口文档，由应用挂在 /git 下（规格 GA-02）。 */
+  git: GitEndpoint;
 }
 
 /**
@@ -54,6 +57,7 @@ export function createProjectsModule(deps: ProjectsServiceDeps): ProjectsModule 
 
   return {
     service,
+    git: createGitEndpoint(deps),
     bindings: [
       bind(listRoute, async (c) => {
         const projects = await service.list(caller(c));
@@ -158,10 +162,12 @@ export type { NewProject, ProjectRecord, ProjectRepo } from "./repo.ts";
 export type { ProjectsService } from "./service.ts";
 export type { GroupProjectsResult } from "./group-visibility.ts";
 export {
+  GIT_PUSHED,
   PROJECT_CREATED,
   PROJECT_DELETED,
   PROJECT_UPDATED,
   VISIBILITY_CHANGED,
+  gitPushedPayload,
   projectCreatedPayload,
   projectDeletedPayload,
   projectUpdatedPayload,
@@ -174,6 +180,7 @@ export type {
   CreateProjectInput,
   CreateProjectResult,
   DeleteCounts,
+  GitLimits,
   ProjectDeletionChecks,
   ProjectDetail,
   ProjectsLog,
@@ -182,3 +189,9 @@ export type {
   UpdateProjectInput,
   UpdateProjectResult,
 } from "./shared.ts";
+export { DEFAULT_GIT_LIMITS } from "./shared.ts";
+// Git 端点（2026-12-02 随设计 07 加）：执行器随出口导出，组合根缺省用真件；集成测试换成起 node 的桩（规格 GA-15 到 GA-20）。
+export { createGitBackend } from "./git-backend.ts";
+export type { GitBackend, GitBackendOptions, GitBackendProcess } from "./git-backend.ts";
+export type { GitEndpoint } from "./git-endpoint.ts";
+export type { PushCommand } from "./pkt-line.ts";

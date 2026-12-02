@@ -12,6 +12,11 @@ import {
   updateUserRoute,
 } from "./account-routes.ts";
 import {
+  createAccessTokenRoute,
+  listAccessTokensRoute,
+  revokeAccessTokenRoute,
+} from "./access-token-routes.ts";
+import {
   createGroupRoute,
   deleteGroupRoute,
   getGroupRoute,
@@ -25,7 +30,8 @@ import {
  *
  * 登录会话四条，访问级别照规格 I-01。登录是公开的：谁都得先能走到门口。其余三条要登录。
  * 旧的 /api/auth/* 路径不保留，打到那儿一律 404（规格 I-03）。
- * 管账号的八条加同事名录在 account-routes.ts，用户组六条在 group-routes.ts（人员规格 G-01）。
+ * 管账号的八条加同事名录在 account-routes.ts，用户组六条在 group-routes.ts（人员规格 G-01），
+ * 访问令牌三条在 access-token-routes.ts（设计 07，2026-12-02）。
  */
 
 /** 用户名 1 到 64 个字符，口令 1 到 128 个字符。多出来的键也算不合形状。 */
@@ -174,5 +180,8 @@ export const identityContract = {
     renameGroupRoute,
     replaceMembersRoute,
     deleteGroupRoute,
+    listAccessTokensRoute,
+    createAccessTokenRoute,
+    revokeAccessTokenRoute,
   ],
 } as const;

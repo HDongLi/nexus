@@ -26,6 +26,12 @@ export const USER_DISABLED = "identity.user.disabled" as const;
 export const USER_ENABLED = "identity.user.enabled" as const;
 /** 删号（规格 G-22）。 */
 export const USER_DELETED = "identity.user.deleted" as const;
+/**
+ * 访问令牌建成 / 吊销（设计 07「事件」，2026-12-02）。subject 是令牌编号，不是名字：名字可以重。
+ * 吊销的三条路都发它：本人吊销、管理员重置口令、停用账号（编排者裁决 2、3）；删号不发，行随外键没（规格 GA-11）。
+ */
+export const TOKEN_CREATED = "identity.token.created" as const;
+export const TOKEN_REVOKED = "identity.token.revoked" as const;
 
 export const loginFailedReasons = [
   "invalid_credentials",
@@ -110,6 +116,14 @@ export const userDeletedPayload = z.strictObject({
   groupIds: z.array(z.string().uuid()),
 });
 
+/**
+ * 访问令牌的两个事件（规格的事件表，GA-23）：actorId 是操作者——本人建、本人吊销就是他自己的编号，
+ * 管理员重置口令、停用账号时顺带吊销的是管理员。只有编号和名字：原文、散列都不许进来（规格 GA-24）。
+ */
+const tokenPayload = z.strictObject({ userId, actorId, name: z.string().min(1) });
+export const tokenCreatedPayload = tokenPayload;
+export const tokenRevokedPayload = tokenPayload;
+
 export type LoginSucceededPayload = z.output<typeof loginSucceededPayload>;
 export type LoginFailedPayload = z.output<typeof loginFailedPayload>;
 export type LogoutPayload = z.output<typeof logoutPayload>;
@@ -120,3 +134,5 @@ export type UserPasswordResetPayload = z.output<typeof userPasswordResetPayload>
 export type UserDisabledPayload = z.output<typeof userDisabledPayload>;
 export type UserEnabledPayload = z.output<typeof userEnabledPayload>;
 export type UserDeletedPayload = z.output<typeof userDeletedPayload>;
+export type TokenCreatedPayload = z.output<typeof tokenCreatedPayload>;
+export type TokenRevokedPayload = z.output<typeof tokenRevokedPayload>;

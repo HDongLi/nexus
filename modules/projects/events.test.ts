@@ -2,9 +2,11 @@ import { eventEnvelope, eventName } from "@nexus/contracts";
 import { describe, expect, it } from "vitest";
 import { DELETE_BLOCKERS, projectsErrorCodes } from "./codes.ts";
 import {
+  GIT_PUSHED,
   PROJECT_CREATED,
   PROJECT_DELETED,
   PROJECT_UPDATED,
+  gitPushedPayload,
   projectCreatedPayload,
   projectDeletedPayload,
   projectUpdatedPayload,
@@ -15,13 +17,14 @@ const ID = "30000000-0000-4000-8000-000000000001";
 const ACTOR = "10000000-0000-4000-8000-000000000001";
 
 describe("事件名（规格 P-36、事件表）", () => {
-  it("三个事件名和规格的事件表逐字一致，都过契约的事件名正则", () => {
-    expect([PROJECT_CREATED, PROJECT_UPDATED, PROJECT_DELETED]).toEqual([
+  it("四个事件名和规格的事件表逐字一致，都过契约的事件名正则", () => {
+    expect([PROJECT_CREATED, PROJECT_UPDATED, PROJECT_DELETED, GIT_PUSHED]).toEqual([
       "projects.project.created",
       "projects.project.updated",
       "projects.project.deleted",
+      "projects.git.pushed",
     ]);
-    for (const name of [PROJECT_CREATED, PROJECT_UPDATED, PROJECT_DELETED]) {
+    for (const name of [PROJECT_CREATED, PROJECT_UPDATED, PROJECT_DELETED, GIT_PUSHED]) {
       expect(eventName.safeParse(name).success, name).toBe(true);
       // 进得了信封：subject 是工程编号，source 是模块名
       expect(
@@ -79,15 +82,43 @@ describe("事件的 payload（规格 P-34、P-35、P-44）", () => {
       projectUpdatedPayload.safeParse({ ...base, changes: { displayName: { from: "" } } }).success,
     ).toBe(false);
   });
+
+  it("推送（规格 GA-21 的事件表、勘误）：projectId、slug、actorId、tokenId 必有；applied、rejected 同有同无", () => {
+    const base = { projectId: ID, slug: "alpha", actorId: ACTOR, tokenId: ACTOR };
+    const target = { ref: "refs/heads/main", before: "a".repeat(40), after: "b".repeat(40) };
+    expect(gitPushedPayload.safeParse(base).success).toBe(true);
+    expect(gitPushedPayload.safeParse({ ...base, applied: [target], rejected: [] }).success).toBe(
+      true,
+    );
+    expect(
+      gitPushedPayload.safeParse({
+        ...base,
+        applied: [],
+        rejected: [target, { ...target, ref: "refs/heads/x", after: "0".repeat(40) }],
+      }).success,
+    ).toBe(true);
+    // 只带其中一个不过；提交号不是四十位十六进制不过；多一个键（服务器路径、令牌）不过
+    expect(gitPushedPayload.safeParse({ ...base, applied: [target] }).success).toBe(false);
+    expect(gitPushedPayload.safeParse({ ...base, rejected: [target] }).success).toBe(false);
+    expect(
+      gitPushedPayload.safeParse({ ...base, applied: [{ ...target, after: "abc" }], rejected: [] })
+        .success,
+    ).toBe(false);
+    expect(
+      gitPushedPayload.safeParse({ ...base, applied: [], rejected: [], root: "/srv" }).success,
+    ).toBe(false);
+    expect(gitPushedPayload.safeParse({ ...base, secret: "nexus_x" }).success).toBe(false);
+  });
 });
 
-describe("失败码（规格 P-04、P-41）", () => {
-  it("对外的那张表恰好是规格的四个码，一个不多一个不少", () => {
-    // 四个码各自由哪条真路由打出来，在 apps/api 的 projects-*.integration.test.ts 里逐个走了一遍
+describe("失败码（规格 P-04、P-41，加 GA-16 的一个）", () => {
+  it("对外的那张表恰好是规格的五个码，一个不多一个不少", () => {
+    // 五个码各自由哪条真路由打出来，在 apps/api 的 projects-*.integration.test.ts、git-*.integration.test.ts 里逐个走了一遍
     expect(Object.values(projectsErrorCodes).sort()).toEqual([
       "projects_creation_failed",
       "projects_delete_blocked",
       "projects_forbidden",
+      "projects_git_body_too_large",
       "projects_slug_taken",
     ]);
   });
