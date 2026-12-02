@@ -1653,7 +1653,6 @@
     "domain": "projects",
     "depends_on": ["T-0073"],
     "scope": [
-      "modules/access/**",
       "modules/projects/**",
       "modules/identity/**",
       "modules/event-log/**",
@@ -1697,9 +1696,9 @@
   },
   {
     "id": "T-0075",
-    "title": "实现：克隆与推送（页面）——设置里加「访问令牌」一页（建、只显示一次、吊销）；工程页显示克隆地址，带一句怎么用",
+    "title": "实现：克隆与推送（页面）——账号菜单里加独立的「访问令牌」一页（建、只显示一次、吊销）；工程页显示克隆地址，带一句怎么用",
     "domain": "web",
-    "depends_on": ["T-0073"],
+    "depends_on": ["T-0074"],
     "scope": [
       "apps/web/**",
       "packages/ui-kit/**",
