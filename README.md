@@ -156,7 +156,7 @@ node tools\server-tasks.ts deps --home C:\nexus2
 - 只监听本机回环地址，这台 Windows 上的别的机器连不进来；账号、主机、端口、钥匙、指纹文件和反向隧道用同一份，`StrictHostKeyChecking=yes` 那一套也一字不差。
 - 每条转发自己一个常驻的 `ssh`，自己的退避重连（和反向隧道一样 5 秒起翻倍、60 秒封顶、跑满 30 秒复位）；一条断了不影响反向隧道和别的转发。`tunnel.log` 里每行前面带「转发 `<listenPort>`：」的就是它的话。
 - 不写 `forwards` 就没有本地转发，行为和以前一字不差；写了空数组 `[]` 也一样（一条都不开）。
-- **边缘那边要允许这个方向的转发**（**未实测**，照 OpenSSH 的 `authorized_keys` 选项写的）：`<服务账号>` 的 `authorized_keys` 要是限制了转发（第 8 步那一行 `restrict,port-forwarding,permitlisten=…`），本地转发还要再加 `permitopen="<targetHost>:<targetPort>"`——每条转发一个，几条就写几个，主机和端口要和 `forwards` 里写的**一字不差**。没加的话 ssh 会连上但转发建不起来：`ExitOnForwardFailure=yes` 让它退出、按退避重连，`tunnel.log` 里那一条转发反复出现「ssh 退出」。要确认是不是这里被拒：拿 `--print` 打出来的那一行，去掉开头的 `-N`、在 `ssh` 后面加 `-v`，手动跑一次，调试输出里会写是哪一条转发没获准。
+- **边缘那边要允许这个方向的转发**（2026-12-02 真机实测可用：那一行加了 `permitopen` 之后，本地转发照常建立、别的目标连不出去）：`<服务账号>` 的 `authorized_keys` 要是限制了转发（第 8 步那一行 `restrict,port-forwarding,permitlisten=…`），本地转发还要再加 `permitopen="<targetHost>:<targetPort>"`——每条转发一个，几条就写几个，主机和端口要和 `forwards` 里写的**一字不差**。没加的话 ssh 会连上但转发建不起来：`ExitOnForwardFailure=yes` 让它退出、按退避重连，`tunnel.log` 里那一条转发反复出现「ssh 退出」。要确认是不是这里被拒：拿 `--print` 打出来的那一行，去掉开头的 `-N`、在 `ssh` 后面加 `-v`，手动跑一次，调试输出里会写是哪一条转发没获准。
 
 ### 4. 隧道的钥匙和指纹
 
