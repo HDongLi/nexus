@@ -1721,5 +1721,42 @@
       "docs/changes/2026-11-26-dev-face/design-06a-servers.md",
       "docs/changes/2026-11-26-dev-face/design-06b-deploy.md"
     ]
+  },
+  {
+    "id": "T-0076",
+    "title": "实现：隧道工具加本地转发——server.json 的 tunnel 段可以带一个 forwards 清单，每一条在本机回环地址的一个端口上监听、经同一台边缘转到边缘回环地址上的一个端口（ssh -N -L），每条自己一个常驻的 ssh、各自的退避重连，和反向隧道互不影响。给「经边缘连到另一台内网里的机器」这种场景用：平台的服务器登记只认「账号、主机、端口」，把它指向本机的这个端口就连过去了。2026-12-02 立卡：有一台内网机器只能经边缘的回环端口到达，实弹验证过整条链路（本机转发 → 边缘回环端口 → 那台机器的 sshd）",
+    "domain": "infra",
+    "depends_on": ["T-0070"],
+    "scope": [
+      "tools/server-tunnel.ts",
+      "tools/server-tunnel.test.ts",
+      "tools/server-config.ts",
+      "tools/server-config.test.ts",
+      "tools/tunnel.ts",
+      "tools/tunnel.test.ts",
+      "tools/server-supervisor.ts",
+      "tools/server-supervisor.test.ts",
+      "README.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "server.json 的 tunnel 段多一个可省的 forwards：数组，每项 { listenPort, targetHost, targetPort }；listenPort 是 1–65535 的整数、清单里不重复；targetHost 不含空白和冒号；形状不对时 server.json 判不合法并说清哪一项",
+      "每条转发拼成一条独立的 ssh -N -L 127.0.0.1:<listenPort>:<targetHost>:<targetPort>：只监听本机回环地址；账号、主机、端口、钥匙、known_hosts 和反向隧道用同一份；ExitOnForwardFailure、ServerAliveInterval、ServerAliveCountMax、BatchMode、StrictHostKeyChecking=yes 这几样和反向隧道一字不差；--print 时把每条命令都打出来（钥匙只打路径）",
+      "每条转发自己一个常驻的 ssh，用现成的常驻模块（同样的退避：5 秒起翻倍、60 秒封顶、连上跑满 30 秒复位）；某一条断了不影响反向隧道和别的转发；日志写进同一个 tunnel.log，每行带是哪一条（端口号）",
+      "没有 forwards 段时行为和现在一字不差（命令行、日志、退出码）；收到停止信号时全部一起停",
+      "起 ssh 时标准输入不给管道（沿用现在的写法）；进程退出后不留子进程",
+      "单元测试钉住：forwards 的校验（缺省、合法、端口重复、形状不对各一种）、-L 命令行逐个参数、--print 的输出；node --test 下 tools 的测试全绿；pnpm run typecheck:root 绿；pnpm gate:l0 绿",
+      "README「放到服务器上」一节补 forwards 怎么写、什么场景用；全文用占位符"
+    ],
+    "context": [
+      "AGENTS.md",
+      "README.md",
+      "tools/tunnel.ts",
+      "tools/server-tunnel.ts",
+      "tools/server-config.ts",
+      "tools/server-supervisor.ts",
+      "tools/server-tasks.ts",
+      "infra/windows/tunnel-task.xml"
+    ]
   }
 ]
