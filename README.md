@@ -50,6 +50,201 @@ Windows 的 PowerShell 里，把第二行换成 `'<口令>' | node src/scripts/c
 - **服务器上跑的是用户级的 systemd 服务，零提权**：服务归连接档案里的那个账号，平台不注入任何环境变量。那个账号要有常驻会话服务才起得来——在服务器上以 root 执行 `loginctl enable-linger <账号>`。没有它，发布的「重启」那一步会失败并照实说这一句，线上没动。每个工程在应用根目录（服务器的连接设置里配，比如 `/srv/apps`）下有一个目录：`releases/<发布编号>` 一版一个，`current` 是指过去的符号链接；切换就是一次改名，任何时刻它指的都是一个完整的发布目录。平台只留最近两个发布目录。
 - **自动发布不装钩子、没有接口**：某条绑定的自动发布开关打开后，合入成功那一刻和每 60 秒一轮的探测顺带看「待发布」，要发就走和人点「发布」同一条路。同一个提交在同一条绑定上至多自动发一次：发失败了等人点，或者等下一次合入；因部署声明缺失或不合形被拦的，发一条 `deploy.auto.blocked` 之后这个提交不再看。一键回退成功会顺手关掉这条绑定的自动发布（不关的话，默认分支上更新的那个提交立刻又被发回去）。
 
+## 放到服务器上
+
+试用启动器（`pnpm dev`、`start.bat`）是给人试的；给团队用是另一种形态，后端代码一行不改（2026-12-02 T-0070）：
+
+```
+浏览器 ──https──▶ 边缘 nginx（另一台 Linux 机器，TLS 在这里终结）
+                   ├─ /        出页面的静态文件（apps/web/dist，构建好拷过去）
+                   └─ /api/    反代到 127.0.0.1:<隧道落点端口> ──反向隧道（ssh -R）──▶ Windows 服务器上的后端（127.0.0.1:<端口>）
+```
+
+Windows 服务器上要有：Node 24 LTS（机器级，`C:\Program Files\nodejs\node.exe`）、pnpm 12、Git for Windows；OpenSSH 客户端系统自带。平台以一个**非管理员的普通账户**运行（下称服务账户）；装软件、装依赖、注册任务计划走管理员渠道，服务账户只负责运行。目录约定（下称 home，默认 `C:\nexus2`）：
+
+| 路径 | 放什么 |
+|---|---|
+| `home\app\` | 代码检出（本仓的 main） |
+| `home\server.json` | 这台服务器的配置（**不入仓**） |
+| `home\data\` | 后端的数据目录（`DATA_DIR`） |
+| `home\projects\` | 工程裸仓库的根（`PROJECTS_ROOT`） |
+| `home\logs\` | 日志：`api.log`（后端）、`serve.log`、`tunnel.log` |
+| `home\tunnel\` | 隧道用的钥匙 `id_ed25519` 和 `known_hosts` |
+| `home\secrets\` | 部署钥匙（可省）；服务账户的口令文件（`--logon password` 时） |
+| `home\tasks\` | 生成的任务计划 XML |
+
+下面的命令是给 cmd 的（管理员那几步要「以管理员身份运行」的终端）；尖括号的都是占位符，真实的地址、账号、口令不进仓。标了**未实测**的地方是照文档和系统的权限模型写的，真机上照着做、报错了先回到那一步。
+
+### 1. 摆目录，给服务账户权限（管理员）
+
+```bat
+mkdir C:\nexus2
+git clone <仓库地址> C:\nexus2\app
+icacls C:\nexus2 /grant "<服务账户>:(OI)(CI)M" /T
+```
+
+服务进程以服务账户的身份读写自己的数据目录，不借管理员写盘（任务书实弹条款 7）。管理员在 `C:\` 下建的目录，普通账户默认未必写得进去，所以把 home 整棵树的修改权明确给服务账户。**未实测**：以服务账户跑到哪一步报「拒绝访问」，先回到这一条。
+
+### 2. 装依赖（管理员）
+
+```bat
+cd C:\nexus2\app
+pnpm install --frozen-lockfile
+```
+
+依赖**由管理员账户装**，不改 `pnpm-workspace.yaml`：pnpm 默认用目录联接组织依赖，这台 Windows 上普通账户自己建的联接它自己读不了（错误 448「不受信任的挂载点」），管理员建的联接普通账户能读。服务账户只负责运行。（2026-12-02 真机实测）
+
+### 3. 写 server.json
+
+`C:\nexus2\server.json`，相对路径按这个文件所在的目录算。只有 `tunnel` 可省（这一台不对外就不写）：
+
+```json
+{
+  "port": 4260,
+  "publicOrigin": "https://<域名>",
+  "dataDir": "data",
+  "projectsRoot": "projects",
+  "logDir": "logs",
+  "tunnel": {
+    "user": "<服务账号>",
+    "host": "<公网门地址>",
+    "port": 22,
+    "remotePort": 18210,
+    "keyFile": "tunnel/id_ed25519",
+    "knownHostsFile": "tunnel/known_hosts"
+  }
+}
+```
+
+| 键 | 必填 | 给后端的 | 说明 |
+|---|---|---|---|
+| `port` | 是 | `PORT` | 后端只听 `127.0.0.1` 的这个端口，**不回落**到别的端口（隧道和边缘都指死了它；被占了就起失败，等它空出来） |
+| `publicOrigin` | 是 | `PUBLIC_ORIGIN` | 浏览器打开的地址，协议加主机（有端口带端口），不带路径 |
+| `dataDir` | 是 | `DATA_DIR` | |
+| `projectsRoot` | 是 | `PROJECTS_ROOT` | |
+| `logDir` | 是 | — | 三个日志文件都放这里 |
+| `deployKeyFile` | 可省 | `DEPLOY_KEY_FILE` | 不给就是平台没有部署钥匙（见上面「第一次用」） |
+| `databaseUrl` | 可省 | `DATABASE_URL` | 不给用进程内的库。带着库的口令，所以这个文件不入仓 |
+| `assistants` | 可省 | `ASSISTANTS` | 数组，每一项的形状见[《试用指引》](docs/试用指引.md)的「换成真的助手」；不给就是空清单 |
+| `tunnel` | 可省 | — | 六项都要：`user`、`host`、`port`、`remotePort`、`keyFile`、`knownHostsFile` |
+
+多一个不认识的键就不起（拼错的 `tunel` 不会悄悄变成「不建隧道」）。校验不过时起不来，标准错误里逐项说清哪里不对，不回显值。后端其余的环境变量（`PASSWORD_MIN_LENGTH`、两项配额）从服务账户的环境继承。
+
+### 4. 隧道的钥匙和指纹
+
+- `home\tunnel\id_ed25519`：私钥，**不带口令**（没有人回答 ssh 的提问）。公钥放进边缘上 `<服务账号>` 的 `authorized_keys`。
+- `home\tunnel\known_hosts`：边缘的主机指纹。取法：`ssh-keyscan -p <端口> <公网门地址> >> C:\nexus2\tunnel\known_hosts`，再 `ssh-keygen -lf C:\nexus2\tunnel\known_hosts` 打出指纹，和边缘上 `/etc/ssh/ssh_host_ed25519_key.pub` 的指纹（同一条 `ssh-keygen -lf` 命令）**当面核对**。隧道开着 `StrictHostKeyChecking=yes`：指纹不在文件里就拒绝连，不「第一次连上就信」。
+- 私钥只许服务账户读（管理员终端）。OpenSSH 见到别人也能读的私钥会拒用（`UNPROTECTED PRIVATE KEY FILE`），部署钥匙同理：
+
+  ```bat
+  icacls C:\nexus2\tunnel C:\nexus2\secrets /inheritance:r /grant:r "<服务账户>:(OI)(CI)F" "SYSTEM:(OI)(CI)F" "Administrators:(OI)(CI)F" /T
+  ```
+
+  没有 `secrets` 目录就把那一段去掉。
+
+  **未实测**：隧道日志或 api.log 里出现上面那句，回到这一条。
+
+### 5. 建第一个管理员（服务停着的时候）
+
+```bat
+cd C:\nexus2\app\apps\api
+set "DATA_DIR=C:\nexus2\data"
+echo <口令>| node src\scripts\create-user.ts --username <用户名> --admin --password-stdin
+```
+
+`DATA_DIR` 要和 `server.json` 的 `dataDir` 是同一个地方；连真库的（`databaseUrl`）再 `set "DATABASE_URL=…"`。建号的规矩见上面「第一次用」。任务计划装好后服务是常驻的，库被它占着时建不了号：要建号先 `stop`。
+
+### 6. 装任务计划（管理员）
+
+先给服务账户「作为批处理作业登录」的权利。任务以它的身份、没人登录时运行靠的就是这一条，没有它带口令的任务也登不上（2026-12-02 真机实测）。家庭版没有「本地安全策略」那张管理单元，用 secedit：
+
+```bat
+secedit /export /cfg C:\nexus2\tasks\secpol.cfg
+powershell -NoProfile -Command "(New-Object System.Security.Principal.NTAccount('<服务账户>')).Translate([System.Security.Principal.SecurityIdentifier]).Value"
+```
+
+第二条打出服务账户的 SID（`S-1-5-21-…`）。用记事本打开 `secpol.cfg`（它是 UTF-16，别改了编码），在 `[Privilege Rights]` 下找到 `SeBatchLogonRight = *S-1-5-32-544,…` 这一行，在行尾追加 `,*<刚才的SID>`，保存后导回去：
+
+```bat
+secedit /configure /db C:\nexus2\tasks\secedit.sdb /cfg C:\nexus2\tasks\secpol.cfg /areas USER_RIGHTS
+```
+
+（2026-12-02 真机实测用的就是这一条：数据库给一个新的空文件路径，系统按整份文件重设这一块权利。它会回一句「完成，但有错误」——只要报的错是认不出某个系统自带的名字，就无碍，权利已经进去了；不放心就再导出一次，看服务账户在不在 `SeBatchLogonRight` 那一行。）
+
+然后放服务账户的口令文件，再注册。登录方式两种：缺省 `s4u`（不存口令）和 `password`（存口令）。**这台 Windows 上普通账户的 s4u 注册一律被拒，用 `password`**（2026-12-02 真机实测，别的版本上 s4u 可能行；被拒时工具会提示）。
+
+```bat
+mkdir C:\nexus2\secrets
+:: 把服务账户的口令写进 C:\nexus2\secrets\<服务账户>.password，只有这一行；记事本存成 UTF-8
+icacls C:\nexus2\secrets /inheritance:r /grant:r "<服务账户>:(OI)(CI)F" "SYSTEM:(OI)(CI)F" "Administrators:(OI)(CI)F" /T
+cd C:\nexus2\app
+node tools\server-tasks.ts install --home C:\nexus2 --user <服务账户> --logon password
+```
+
+口令文件的第一行就是服务账户的口令（`--user` 写 `WIN\acct` 还是 `acct` 都读 `secrets\acct.password`）。工具读它的第一行，经标准输入交给任务计划的接口登记：口令不进命令行参数、日志和输出；口令文件本身只许服务账户和管理员读。第 4 步已经收紧过 `secrets` 的话，中间那条 `icacls` 不用再做。
+
+填好的两个文件在 `C:\nexus2\tasks\`，注册成两条任务：`nexus2-api`（`node tools\serve.ts --home C:\nexus2`）和 `nexus2-tunnel`（`tunnel.ts`）。任务用运行 install 的这一个 node，所以要在代码检出里跑。模板在 `infra/windows/`，每一项的值和为什么：
+
+| 设置 | 值 | 为什么 |
+|---|---|---|
+| 触发器 | 系统启动时，延迟 30 秒 | 开机没人登录也起；等网络和服务起来 |
+| 以谁运行 | 服务账户；登录类型 `Password`（存口令，`--logon password`）或缺省的 `S4U`（不存口令） | 没人登录也起。以口令类型运行的任务，出站的网络照常可用，隧道任务靠这一点（2026-12-02 真机实测） |
+| 权限 | 最小权限 | 不提权 |
+| 运行时长 | 不限 | 常驻；缺省 72 小时会被掐断 |
+| 并行 | 已经在跑就不再起第二份 | `start` 两次不会有两个后端 |
+| 失败后 | 每 1 分钟重启，最多 3 次 | 守护脚本自己倒了才轮到它；后端、ssh 倒了由守护脚本按退避拉回 |
+| 电池 | 用电池照起、切到电池不停 | 缺省是「用电池不起、切到电池就停」，服务器不该这样 |
+
+**未实测**（写成时还没在真机上验证过，注册上了却起不来先看这一条）：开机后 30 秒真的起了没有。手动 `start`、存口令的登记、停止后不残留，都在真机上过了（2026-12-02）。
+
+### 7. 启停、看状态、看日志
+
+都在管理员的终端里跑（`stop` 要管理员，下面说）：
+
+```bat
+cd C:\nexus2\app
+node tools\server-tasks.ts start  --home C:\nexus2
+node tools\server-tasks.ts status --home C:\nexus2
+node tools\server-tasks.ts stop   --home C:\nexus2
+```
+
+- `status` 列两条任务的状态和上一次的结果，再探 `http://127.0.0.1:<端口>/api/v1/system/health`；有任务不在或后端不通，退出码不是 0。健康探测走 HTTP，谁跑都行。
+- `stop` 是硬停（等同于一次断电）：先叫任务计划结束，等几秒，还剩着后端或 ssh 的进程就按进程树结束。后端启动时会对账，在跑的会话标成「平台重启时停的」。后半段要管理员：它靠查别的进程的命令行找残留，普通账户在这台机器上查不了（2026-12-02 真机实测）；不是管理员时它只做「结束任务」，并明说没有核对残留。
+- 看日志（PowerShell）：`Get-Content C:\nexus2\logs\api.log -Wait -Tail 50`。`api.log` 一行一条 JSON；`serve.log` 记每次起后端、每次退出和几秒后再拉；`tunnel.log` 是 ssh 自己的话。`api.log` 过 50MB，在下一次起后端时转成 `api.log.1`（留到 `.3`）。
+- 后端自己退了，`serve.ts` 5 秒后拉回，间隔翻倍到 60 秒封顶，跑满 30 秒复位；隧道断了同理。
+- 手跑看一眼：`node tools\serve.ts --home C:\nexus2`，Ctrl+C 连后端一起停；加 `--print-env` 只打环境变量的名字（带 `*` 的是 server.json 设的）。`node tools\tunnel.ts --home C:\nexus2 --print` 打出将要执行的 ssh 命令，什么都不连。
+
+### 8. 边缘 nginx
+
+`infra/nginx/edge.conf.example` 换掉尖括号的占位符，放到边缘的 `conf.d` 下，`nginx -t` 过了再 `systemctl reload nginx`。每一行为什么在，注释里写着。边缘上还有两件事：
+
+- `<服务账号>` 的 `authorized_keys` 放上隧道公钥。只许它做这一条转发的话，行首加 `restrict,port-forwarding,permitlisten="127.0.0.1:<隧道落点端口>"`（2026-12-02 真机实测：带着这一串，隧道照常建起来）。
+- 隧道只绑在边缘的回环上（`-R 127.0.0.1:…`），sshd 不用为它改 `GatewayPorts`。
+
+### 9. 发页面
+
+在有代码检出的机器上（服务器本身就行）：
+
+```bat
+cd C:\nexus2\app
+pnpm --filter @nexus/web build
+scp -r apps\web\dist <用户>@<公网门地址>:<页面静态目录的上一级>
+```
+
+拷过去的是 `dist` 这个目录，边缘上 `root` 指到它。页面按同源调 `/api/`，构建不需要任何地址配置。`scp` 是逐个文件覆盖、不删旧的：传的几秒里新旧混着，旧标签页引用的旧资源也还在，不会 404。
+
+### 10. 更新后端（管理员）
+
+```bat
+cd C:\nexus2\app
+git pull
+pnpm install --frozen-lockfile
+node tools\server-tasks.ts stop --home C:\nexus2
+node tools\server-tasks.ts start --home C:\nexus2
+```
+
+依赖由管理员装（第 2 步）。拉了代码就再装一次依赖：锁文件没变它什么都不做，变了就装上新的。数据库的迁移在后端启动时自动跑，不用另外操作。
+
 ## 检查
 
 ```sh
@@ -76,7 +271,8 @@ pnpm gate:perf   # 要记数字时跑：量测不当验收，数字抄进模块�
 | `apps/web` | 前端单页应用：路由与页面装配 |
 | `modules/` | 领域模块，业务唯一的住处 |
 | `packages/` | 不含业务的可复用件：生成的契约客户端、共享 schema、数据库接入、界面件、工程配置 |
-| `tools/` | 质量闸、模块脚手架、开发启动器 |
+| `tools/` | 质量闸、模块脚手架、开发启动器、服务器起法（`serve.ts`、`tunnel.ts`、`server-tasks.ts`） |
+| `infra/` | 边缘 nginx 的配置模板、Windows 任务计划的模板（放到服务器上时用，见上面那一节） |
 | `docs/charter.md` | 任务书 |
 | `docs/adr/` | 架构决策记录：编号、背景、决定、后果 |
 | `docs/changes/` | 变更提案：提案、设计、任务卡 |

@@ -1,0 +1,74 @@
+# nexus2 边缘的 vhost 模板（T-0070，2026-12-02）。放到边缘 nginx 的 conf.d 下，把尖括号的占位符换掉：
+#   <域名>              浏览器里打开的主机名，要和 server.json 里 publicOrigin 的主机名一致
+#   <证书路径>、<私钥路径>   TLS 证书和私钥
+#   <页面静态目录>       apps/web/dist 拷过来的那个目录（README「放到服务器上」的「发页面」）
+#   <隧道落点端口>       反向隧道在边缘的落点 = server.json 里 tunnel.remotePort
+#
+# 形态：浏览器 ──https──▶ 这里的 443 ──┬─ /      出页面的静态文件
+#                                     └─ /api/  转到 127.0.0.1:<隧道落点端口>，那是 Windows 上的后端经 ssh -R 落下来的地方
+# 真实的地址、域名一律不写进仓里。
+
+server {
+    listen 443 ssl;
+    server_name <域名>;
+
+    ssl_certificate     <证书路径>;
+    ssl_certificate_key <私钥路径>;
+    # 只留这两个协议：更老的浏览器内核已经不被支持，更老的协议版本有已知的毛病。
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    root <页面静态目录>;
+    index index.html;
+
+    # 单页应用：路由在前端，服务器上没有这些路径。文件在就出文件，不在就回落到入口页。
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+
+    # 入口页不缓存：发了新版，浏览器下一次打开就拿到新入口。它引用的 /assets/ 文件名带哈希，新旧不打架。
+    location = /index.html {
+        add_header Cache-Control "no-cache";
+    }
+
+    # 文件名带内容哈希，内容不会再变：长缓存一年。这里找不到的就是 404，不回落到入口页（免得把 HTML 当成脚本）。
+    location /assets/ {
+        add_header Cache-Control "public, max-age=31536000, immutable";
+    }
+
+    # /api/ 转到隧道的落点。proxy_pass 后面不带斜杠：请求的路径原样带过去（/api/v1/…）。
+    # 带了斜杠 nginx 会把 /api/ 前缀吃掉，后端就找不到路由。
+    location /api/ {
+        proxy_pass http://127.0.0.1:<隧道落点端口>;
+
+        # 后端说的是 HTTP/1.1（流式响应靠分块传输）；nginx 缺省用 1.0 连上游，会把流打断。
+        proxy_http_version 1.1;
+
+        # 透传浏览器请求的主机名：后端记日志、按请求自己的地址比来源时要它。
+        proxy_set_header Host $host;
+        # 浏览器的地址，接着前面代理追加的。
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        # 协议只认这个头（后端取最后一跳）：https 的来路上，会话 cookie 才加上 Secure。
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        # 会话的实时流是 SSE（text/event-stream）：nginx 一缓冲，事件就攒在它那里不往下走；缓存更不能有。
+        proxy_buffering off;
+        proxy_cache off;
+
+        # 读、写超时放长到一小时。实时流有 15 秒一次的心跳，本来不会超时；放长是为了发布、导出这类慢请求
+        # 不被默认的 60 秒切断。
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+
+        # 附件上限对上后端的线：图片 10 MB、其他 20 MB，读的时候另给 64 KiB 的封包余量（modules/sessions/shared.ts）。
+        # 这里取 24m（nginx 的 m 是 1048576 字节）：盖住后端的线，再留一点 multipart 的头。超线的请求由后端回 413，
+        # 错误的形状才和别处统一；这里的数字只管别在 nginx 这一层先掐掉合法的请求。
+        client_max_body_size 24m;
+    }
+}
+
+# 80 端口只做一件事：跳到 https。
+server {
+    listen 80;
+    server_name <域名>;
+    return 301 https://$host$request_uri;
+}

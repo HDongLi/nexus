@@ -1534,6 +1534,7 @@
       "tools/server*.test.ts",
       "tools/serve.test.ts",
       "tools/tunnel.test.ts",
+      "tools/gates/l1.ts",
       "infra/**",
       "README.md",
       "AGENTS.md",

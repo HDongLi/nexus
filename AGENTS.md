@@ -30,7 +30,8 @@ nexus 是一个 Web 平台内核：前后端完全分离，靠生成的契约对
 | `apps/web` | 路由与页面装配 | `packages/api-client`、`packages/contracts`、`packages/ui-kit` |
 | `modules/<名字>` | 业务唯一的住处：路由声明、用例、仓储、表、事件、测试 | 别的模块的出口、基础包 |
 | `packages/*` | 不含业务的可复用件 | 更靠下的基础包 |
-| `tools/` | 质量闸、脚手架、开发启动器 | 不被任何应用依赖 |
+| `tools/` | 质量闸、脚手架、开发启动器、服务器起法（`serve.ts` 常驻后端、`tunnel.ts` 反向隧道、`server-tasks.ts` 任务计划） | 不被任何应用依赖 |
+| `infra/` | 边缘 nginx 的配置模板、Windows 任务计划的模板 | — |
 | `docs/changes/` | 一次变更的提案、设计、任务卡 | — |
 | `docs/parity/` | 旧系统的清点与裁决 | — |
 
