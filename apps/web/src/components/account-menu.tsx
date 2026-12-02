@@ -1,6 +1,7 @@
 import { Menu, MenuItem, buttonClass, type ToastItem } from "@nexus/ui-kit";
+import { useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
-import { ChevronDown, KeyRound, LogOut, ShieldCheck } from "lucide-react";
+import { ChevronDown, KeyRound, KeySquare, LogOut, ShieldCheck } from "lucide-react";
 import { ChangePasswordDialog } from "./change-password-dialog.tsx";
 import { useExpireSession, useSignOut, type CurrentUser } from "../lib/session.ts";
 
@@ -19,7 +20,7 @@ export function avatarLetter(name: string): string {
   return letters.length > 1 && last !== undefined && isIdeograph(last) ? last : first.toUpperCase();
 }
 
-/** 侧栏底部的当前用户：点开是「改密」「退出登录」。 */
+/** 侧栏底部的当前用户：点开是「改密」「访问令牌」「退出登录」。 */
 export function AccountMenu({
   user,
   onNotice,
@@ -31,6 +32,7 @@ export function AccountMenu({
   const [passwordOpen, setPasswordOpen] = useState(false);
   const signOut = useSignOut();
   const expire = useExpireSession();
+  const navigate = useNavigate();
   const name = user.displayName.trim() === "" ? user.username : user.displayName;
   const hasHandle = name !== user.username;
 
@@ -81,6 +83,11 @@ export function AccountMenu({
         {/* 不写菜单抬头：按钮上已经是这个人和他的标记，抬头只会把同样的话再说一遍。 */}
         <MenuItem icon={<KeyRound />} onSelect={() => setPasswordOpen(true)}>
           修改口令
+        </MenuItem>
+        {/* 访问令牌是每个人的事，和「修改口令」并列（设计 07「页面」，2026-12-03 T-0075）：进独立的一页，
+            不做成对话框——建成后要把只显示一次的原文摆给人看、便于复制，对话框一关就没了。 */}
+        <MenuItem icon={<KeySquare />} onSelect={() => void navigate({ to: "/access-tokens" })}>
+          访问令牌
         </MenuItem>
         <MenuItem icon={<LogOut />} onSelect={() => void leave()}>
           退出登录

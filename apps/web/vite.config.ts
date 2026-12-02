@@ -20,7 +20,13 @@ export default defineConfig({
     host: "127.0.0.1",
     port: Number(process.env.WEB_PORT ?? 4261),
     strictPort: false,
-    proxy: { "/api": { target: apiProxy, changeOrigin: false } },
+    proxy: {
+      "/api": { target: apiProxy, changeOrigin: false },
+      // /git 是 Git 智能协议的入口（克隆与推送，设计 07「页面」，2026-12-03 T-0075）：工程页显示的克隆地址是
+      // 页面自己的源加 /git/<短名>.git，开发时页面的源是这台页面服务器，所以也要转给后端。
+      // 访问令牌在 Authorization 头里，代理原样透传；请求体和响应都是打包数据，不缓冲。
+      "/git": { target: apiProxy, changeOrigin: false },
+    },
   },
   build: {
     // 国企桌面的浏览器内核往往比 Chrome 旧。先按较旧的内核打包，等「麒麟加国产浏览器」的

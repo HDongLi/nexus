@@ -16,6 +16,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { Pencil } from "lucide-react";
 import { useState } from "react";
+import { ClonePanel } from "../../components/projects/clone-panel.tsx";
 import {
   DeleteProjectDialog,
   type DeleteProjectOutcome,
@@ -302,6 +303,8 @@ function ProjectDetailPage() {
                 </DescriptionList>
               ) : null}
             </Panel>
+            {/* 克隆地址在最新提交下面（规格 GA-34）；单做成一块，这个文件不超 400 行（铁律 8）。 */}
+            <ClonePanel slug={detail.data.data.project.slug} />
             {/* 入口在页面最底下，单独一块（设计 08「页面」）。 */}
             <DeleteProjectPanel
               project={detail.data.data.project}

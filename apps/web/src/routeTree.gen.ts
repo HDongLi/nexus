@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AccessTokensRouteImport } from './routes/access-tokens'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as PeopleRouteImport } from './routes/people'
 import { Route as SettingsRouteImport } from './routes/settings'
@@ -25,6 +26,11 @@ import { Route as ProjectsProjectIdQueueRouteImport } from './routes/projects/$p
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AccessTokensRoute = AccessTokensRouteImport.update({
+  id: '/access-tokens',
+  path: '/access-tokens',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LoginRoute = LoginRouteImport.update({
@@ -85,6 +91,7 @@ const ProjectsProjectIdQueueRoute = ProjectsProjectIdQueueRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/access-tokens': typeof AccessTokensRoute
   '/login': typeof LoginRoute
   '/people': typeof PeopleRoute
   '/settings': typeof SettingsRoute
@@ -99,6 +106,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/access-tokens': typeof AccessTokensRoute
   '/login': typeof LoginRoute
   '/people': typeof PeopleRoute
   '/settings': typeof SettingsRoute
@@ -114,6 +122,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/access-tokens': typeof AccessTokensRoute
   '/login': typeof LoginRoute
   '/people': typeof PeopleRoute
   '/settings': typeof SettingsRoute
@@ -130,6 +139,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/access-tokens'
     | '/login'
     | '/people'
     | '/settings'
@@ -144,6 +154,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/access-tokens'
     | '/login'
     | '/people'
     | '/settings'
@@ -158,6 +169,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/access-tokens'
     | '/login'
     | '/people'
     | '/settings'
@@ -173,6 +185,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AccessTokensRoute: typeof AccessTokensRoute
   LoginRoute: typeof LoginRoute
   PeopleRoute: typeof PeopleRoute
   SettingsRoute: typeof SettingsRoute
@@ -193,6 +206,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/access-tokens': {
+      id: '/access-tokens'
+      path: '/access-tokens'
+      fullPath: '/access-tokens'
+      preLoaderRoute: typeof AccessTokensRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/login': {
@@ -277,6 +297,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AccessTokensRoute: AccessTokensRoute,
   LoginRoute: LoginRoute,
   PeopleRoute: PeopleRoute,
   SettingsRoute: SettingsRoute,
