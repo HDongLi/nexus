@@ -1756,5 +1756,98 @@
       "tools/server-tasks.ts",
       "infra/windows/tunnel-task.xml"
     ]
+  },
+  {
+    "id": "T-0077",
+    "title": "规格与设计：删除工程——工程规格里补「删除」这一组要求（做工程那一版把删除划在了范围外；2026-12-02 产品负责人要删一个迁入的工程，平台没有这个功能，立卡补上），并出设计（契约、事务与收尾的次序、事件、页面要素）。规格和设计写在同一张卡里：这一组要求小、口径都已由编排者定好",
+    "domain": "projects",
+    "depends_on": [],
+    "scope": [
+      "docs/spec/projects.md",
+      "docs/changes/2026-11-26-dev-face/design-08-project-deletion.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "规格：工程规格的要求表里补一组带编号的要求（从 P-39 起），每条有来源和验收方式；「明确不做的」里把「删除」摘出来、改成指向这一组；「归档」仍留在不做",
+      "口径照编排者的七条裁决：谁能删（管理员或创建人）；三种情况拒绝并说清是哪一种（没收起的沙盒或没结束的会话、启用中的发布绑定；看不见的按 P-11 回 404）；删的次序（同一个事务里删可见性关系和工程记录、记事件；提交后把仓库目录先改名再整个删掉；删不掉只记错误日志不重试）；短名释放后可以被新工程重用；页面的两步确认；不做的几种",
+      "设计：契约（方法、路径、请求与响应形状、错误码）、用例的次序、事件 payload 的键、页面的要素与状态、每条要求由哪种测试守；前后端可以照它并行",
+      "全文不含内部名称与真实账号名；pnpm gate:l0 绿"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/charter.md",
+      "docs/spec/projects.md",
+      "docs/spec/identity.md",
+      "docs/spec/people.md",
+      "docs/adr/0002-模块解剖与契约管线.md",
+      "docs/parity/routes.csv",
+      "docs/changes/2026-11-26-dev-face/design-02-projects.md",
+      "docs/changes/2026-11-26-dev-face/design-06b-deploy.md",
+      "modules/projects/module.md",
+      "modules/deploy/module.md"
+    ]
+  },
+  {
+    "id": "T-0078",
+    "title": "实现：删除工程（后端）——DELETE /api/v1/projects/{编号}：谁能删、三种拒绝、事务与收尾的次序、事件",
+    "domain": "projects",
+    "depends_on": ["T-0077"],
+    "scope": [
+      "modules/projects/**",
+      "modules/deploy/**",
+      "modules/sessions/**",
+      "modules/event-log/**",
+      "apps/api/**",
+      "packages/api-client/**",
+      "packages/contracts/**",
+      "packages/http-kit/**",
+      "docs/changes/2026-11-26-dev-face/design-08-project-deletion.md",
+      "README.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "契约重新生成并与实现一致；访问级别、错误码与设计一致",
+      "集成测试：管理员和创建人能删；看得见但不是这两种的 403；看不见的 404；三种拒绝各一条，回应里说清是哪一种",
+      "集成测试：删成之后清单和详情都没有它、可见性关系没了、事件有一条；仓库目录被先改名再删掉（用临时目录里的真仓库验）；把目录做成删不掉的样子时，记录照样删掉、日志里有一条错误、接口仍回成功",
+      "短名被新工程重用得起来（目录按编号）",
+      "pnpm gate:l0 绿；相关集成测试绿"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/charter.md",
+      "docs/spec/projects.md",
+      "docs/spec/identity.md",
+      "docs/spec/people.md",
+      "docs/adr/0002-模块解剖与契约管线.md",
+      "docs/changes/2026-11-26-dev-face/design-08-project-deletion.md",
+      "modules/projects/module.md",
+      "modules/projects/create.ts",
+      "modules/deploy/module.md",
+      "modules/event-log/module.md"
+    ]
+  },
+  {
+    "id": "T-0079",
+    "title": "实现：删除工程（页面）——工程详情页底部的「删除工程」，两步确认（自绘对话框里输入工程短名），成了回工程清单并说明",
+    "domain": "web",
+    "depends_on": ["T-0077"],
+    "scope": [
+      "apps/web/**",
+      "packages/ui-kit/**",
+      "packages/api-client/**",
+      "docs/changes/2026-11-26-dev-face/design-08-project-deletion.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "详情页里有「删除工程」入口，点了先出自绘的确认对话框（不用浏览器原生弹窗），要输入工程短名才能确认；取消不留痕",
+      "成了回工程清单，有一句「已删除 <短名>」；被拒绝时把接口说的那一种原因行内常显",
+      "用生成的客户端取数；pnpm --filter @nexus/web test 绿、typecheck 绿；端到端用例覆盖两步确认里「短名输错不能确认」和「删成回清单」"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/adr/0004-视觉语言.md",
+      "docs/changes/2026-11-26-dev-face/design-08-project-deletion.md",
+      "docs/changes/2026-11-26-dev-face/design-02-projects.md"
+    ]
   }
 ]
