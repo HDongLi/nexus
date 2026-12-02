@@ -29,6 +29,13 @@ export const ACCOUNTS = {
    * For the projects spec: a colleague who has created nothing and belongs to no group, so the
    * projects the main account creates stay invisible to him (spec P-38, the empty list). Has his
    * own account rather than sharing the password one, whose password changes mid-run.
+   *
+   * Never put this account into a group or hand it a project in a test. Spec files run in parallel,
+   * so the tests that rely on his empty list (the end of projects.spec.ts, the overview case in
+   * sessions.spec.ts) go red whenever they happen to run after yours: run #86 on 2026-12-02, green
+   * when the one file was run alone. A test that needs a colleague who can see something creates
+   * its own account through the API instead (POST /api/v1/users, as groups.spec.ts and the
+   * "sees it but cannot delete it" case do).
    */
   other: { username: "e2e_other", password: "other-password-1", admin: false },
 } as const;

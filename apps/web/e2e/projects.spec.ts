@@ -290,14 +290,16 @@ test("看得见但不是创建人的账号打开详情：没有「删除工程�
   });
   expect(madeProject.status()).toBe(201);
   const projectId = ((await madeProject.json()) as { project: { id: string } }).project.id;
-  const listedUsers = await page.request.get("/api/v1/users");
-  const accounts = (await listedUsers.json()) as {
-    accounts: { id: string; username: string }[];
-  };
-  const otherId = accounts.accounts.find(
-    (account) => account.username === ACCOUNTS.other.username,
-  )?.id;
-  expect(otherId).toBeDefined();
+  // 乙用一个只属于这条用例的账号（真接口建），不用公共的「另一个账号」：整套端到端是并行跑的，
+  // 把他拉进组，「他什么都看不见」的那两条用例（本文件末尾那条、sessions.spec 的总览那条）只要排在这条后面就红
+  // （2026-12-02 持续集成第 86 轮实弹：本机单跑这一个文件恰好顺序在前，是绿的）。
+  const memberName = `e2e_del_member_${suffix}`;
+  const memberPassword = "member-password-1";
+  const madeMember = await page.request.post("/api/v1/users", {
+    data: { username: memberName, password: memberPassword },
+  });
+  expect(madeMember.status()).toBe(201);
+  const otherId = ((await madeMember.json()) as { account: { id: string } }).account.id;
   const madeGroup = await page.request.post("/api/v1/groups", {
     data: { name: `删除走查组${suffix}`, memberIds: [otherId] },
   });
@@ -312,7 +314,7 @@ test("看得见但不是创建人的账号打开详情：没有「删除工程�
   const otherContext = await browser.newContext({ baseURL: base });
   const otherPage = await otherContext.newPage();
   const cleanOther = watchForMistakes(otherPage);
-  await signIn(otherPage, ACCOUNTS.other);
+  await signIn(otherPage, { username: memberName, password: memberPassword });
   await otherPage.goto(`/projects/${projectId}`);
   await expect(otherPage.getByRole("heading", { level: 1, name: "组内共享工程" })).toBeVisible({
     timeout: 15_000,
