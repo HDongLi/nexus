@@ -147,7 +147,9 @@ test("写出的文件是 UTF-16LE 带 BOM，和声明里的 UTF-16 对得上", (
 // ---- 命令行 ----
 
 test("命令行：五个动作；--home 必给；install 还要 --user；--x=v 和 --x v 两种写法都认", () => {
-  const home = join("C:\\", "nexus2");
+  // --home 的值会被 resolve 成绝对路径：拿一个在哪个系统上都是绝对路径的目录来比。
+  // 写死 `C:\nexus2` 的话，Linux 上它是个相对路径，解析出来多一截当前目录（2026-12-02 持续集成 #68 实弹）。
+  const home = join(tmpdir(), "nexus2");
   const parsed = parseTasksArgs(["status", "--home", home]);
   assert.ok(parsed.ok);
   assert.equal(parsed.command, "status");
