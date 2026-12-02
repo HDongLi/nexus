@@ -2,7 +2,7 @@ import { pino, type Logger } from "pino";
 import { composeApp } from "./compose.ts";
 import { openDatabase } from "./database.ts";
 import { checkDeployKey } from "./deploy-key.ts";
-import { loadConfig } from "./config.ts";
+import { assistantsSeedProblem, loadConfig } from "./config.ts";
 import { listenWithFallback, type Listening } from "./listen.ts";
 import { ensureProjectsRoot } from "./projects-root.ts";
 import { shutdownApp } from "./shutdown.ts";
@@ -22,6 +22,9 @@ const SHUTDOWN_GRACE_MS = 30_000;
 async function main(): Promise<void> {
   const config = loadConfig(process.env);
   const log = pino({ level: config.LOG_LEVEL, base: { service: "api", version: VERSION } });
+  // 启动配置里的助手种子不是 JSON 数组：不挡启动，记一行警告（2026-12-02 T-0067，设计 04b 待裁点 9）。
+  const seedProblem = assistantsSeedProblem(process.env.ASSISTANTS);
+  if (seedProblem !== undefined) log.warn({ problem: seedProblem }, "ASSISTANTS 不合法，当成空的");
 
   // 工程仓库的根目录不在就建出来；建不出来就不往下走，原因由下面 main().catch 写到标准错误（规格 P-23）。
   await ensureProjectsRoot(config.PROJECTS_ROOT);
@@ -51,7 +54,7 @@ async function main(): Promise<void> {
     passwordMinLength: config.PASSWORD_MIN_LENGTH,
     projectsRoot: config.PROJECTS_ROOT,
     dataDir: config.DATA_DIR,
-    assistants: config.ASSISTANTS,
+    seedAssistants: config.ASSISTANTS,
     chatQuota: config.CHAT_QUOTA,
     sandboxQuota: config.SANDBOX_QUOTA,
     // 代理进程交回执要往哪打：优先对外地址；没配就是本机端口（端口有回落时以实际为准的误差可容忍，

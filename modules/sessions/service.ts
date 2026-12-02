@@ -44,6 +44,7 @@ import { sandboxSnapshot, sessionReceipts } from "./snapshot.ts";
 import type { SandboxSnapshot } from "./snapshot.ts";
 import type { ReceiptRow } from "./repo.ts";
 import type { Actor } from "./actor.ts";
+import { createAssistantService, type AssistantService } from "./assistant-store.ts";
 import {
   ATTACHMENT_CLEANUP_INTERVAL_MS,
   createProjectLocks,
@@ -67,7 +68,7 @@ import type { SandboxView } from "./views.ts";
  * （建沙盒、发消息、停会话、合入、废弃、清单）第一个参数放宽成 Actor——人照旧，平台自己（没有账号）也认；
  * 另加两条只读查询（沙盒快照、会话回执）。都是只增不改：传 Caller 的调用方不用动。
  */
-export interface SessionsService {
+export interface SessionsService extends AssistantService {
   listAssistants(): Promise<Array<{ id: string; name: string; available: boolean }>>;
   overview(caller: Caller): Promise<Awaited<ReturnType<typeof overview>>>;
   getSession(caller: Caller, projectId: string, sessionId: string): Promise<SessionRow | undefined>;
@@ -216,6 +217,8 @@ export function createSessionsService(deps: ResolvedDeps, supervisor: Supervisor
 
   const service: SessionsService = {
     listAssistants: () => listAssistants(deps),
+    // 助手管理的六个方法在 assistant-store.ts（2026-12-02 T-0067；只因为这里的行数上限）。
+    ...createAssistantService(deps, ctx),
     overview: (caller) => overview(ctx, caller),
     getSession: (caller, projectId, sessionId) => getSession(ctx, caller, projectId, sessionId),
     listSessions: (caller, projectId) => listSessions(ctx, caller, projectId),

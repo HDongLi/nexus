@@ -93,8 +93,13 @@ export async function boot(options: {
   projectsRoot?: string;
   /** 附件文件的数据目录（DATA_DIR）。会话的用例指一个临时目录进来。 */
   dataDir?: string;
-  /** 助手清单（ASSISTANTS）。会话的用例给假助手的配置。 */
-  assistants?: ComposeInput["assistants"];
+  /**
+   * 助手的种子（ASSISTANTS）。会话的用例给假助手的配置。语义是「换成这一份」（2026-12-02 T-0067，设计 04b）：
+   * 给了就先清空助手表、再当种子灌进去——产品代码里种子只在表空时灌，测试现场自己先清，产品代码不动。
+   */
+  assistants?: readonly unknown[];
+  /** 试一下的单次上界（设计 04b「预算」）。缺省 30 秒；测试拨小。 */
+  probeTimeoutMs?: number;
   chatQuota?: number;
   /** 配置项 SANDBOX_QUOTA（规格 A-45）。缺省 2。 */
   sandboxQuota?: number;
@@ -117,6 +122,8 @@ export async function boot(options: {
 }): Promise<TestApp> {
   const time = options.clock ?? clock();
   const memory = options.log ?? memoryLog();
+  // 「换成这一份」：给了清单就先清后灌（2026-12-02 T-0067）。没给的不动表：别的用例各自种各自的。
+  if (options.assistants !== undefined) await options.db.execute(sql`delete from assistants`);
   const composed = await composeApp({
     db: options.db,
     log: memory.log,
@@ -127,13 +134,16 @@ export async function boot(options: {
     now: time.now,
     projectsRoot: options.projectsRoot ?? unusedProjectsRoot,
     dataDir: options.dataDir ?? unusedProjectsRoot,
-    ...(options.assistants === undefined ? {} : { assistants: options.assistants }),
+    ...(options.assistants === undefined ? {} : { seedAssistants: options.assistants }),
     ...(options.chatQuota === undefined ? {} : { chatQuota: options.chatQuota }),
     ...(options.sandboxQuota === undefined ? {} : { sandboxQuota: options.sandboxQuota }),
     ...(options.apiBase === undefined ? {} : { apiBase: options.apiBase }),
     ...(options.repo === undefined ? {} : { repo: options.repo }),
     ...(options.projects === undefined ? {} : { projects: options.projects }),
     ...(options.sessions === undefined ? {} : { sessions: options.sessions }),
+    ...(options.probeTimeoutMs === undefined
+      ? {}
+      : { sessions: { ...options.sessions, probeTimeoutMs: options.probeTimeoutMs } }),
     ...(options.queue === undefined ? {} : { queue: options.queue }),
     ...(options.deployKeyFile === undefined ? {} : { deployKeyFile: options.deployKeyFile }),
     ...(options.serversExecutor === undefined ? {} : { serversExecutor: options.serversExecutor }),

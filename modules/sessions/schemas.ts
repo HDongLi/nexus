@@ -119,6 +119,92 @@ export const assistantSchema = z.strictObject({
   available: z.boolean(),
 });
 
+// ---- 助手管理（设计 04b「契约」，2026-12-02 T-0067）----
+
+/** 适配器的两种；规则表在 assistant-rules.ts，这里只放形状给契约（铁律 5：路由声明不依赖用例文件）。 */
+export const assistantAdapterSchema = z.enum(["ndjson", "claude-code"]);
+
+/** 环境变量的名字：^[A-Z_][A-Z0-9_]*$，不以 NEXUS_ 开头（平台给的三样不许盖）。 */
+const ENV_NAME_RULE = /^[A-Z_][A-Z0-9_]*$/;
+const envName = z
+  .string()
+  .regex(ENV_NAME_RULE, "环境变量的名字要像大写标识符")
+  .refine((name) => !name.startsWith("NEXUS_"), "环境变量的名字不许以 NEXUS_ 开头");
+
+/**
+ * 控制字符：U+0000 到 U+001F 和 U+007F（设计 04b「规则」）：助手的每个字符串字段都不许含——命令的参数要经 cmd.exe
+ * 走，换行会截断（实测记录 L）。规则表（assistant-rules.ts）从这里拿，不抄第二遍。
+ */
+// eslint-disable-next-line no-control-regex -- 这里就是要匹配控制字符（设计 04b「规则」）
+export const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+const singleLine = (rule: string) => z.string().refine((text) => !CONTROL_CHARS.test(text), rule);
+
+/**
+ * AssistantConfig 恰好十三个键（管理员；设计 04b「形状」）。available 此刻算（可执行文件在不在 PATH 上），不存库；
+ * model、effort 留空是空串。生成的契约包是唯一出处：契约测试按这十三个键盯。
+ */
+export const assistantConfigSchema = z.strictObject({
+  id: z.string().regex(TASK_NAME_PATTERN, TASK_NAME_RULE),
+  name: z.string().min(1),
+  adapter: assistantAdapterSchema,
+  command: z.array(singleLine("命令的每个参数是单行、没有控制字符")).min(1),
+  env: z.record(z.string(), z.string()),
+  envNames: z.array(z.string()),
+  /** 空串是留空（用它的缺省）；只对 claude-code 有意义。 */
+  model: z.string(),
+  effort: z.string(),
+  resume: z.boolean(),
+  isDefault: z.boolean(),
+  available: z.boolean(),
+  createdAt: datetime,
+  updatedAt: datetime,
+});
+
+/** 新建：编号可省（省了平台铸一个）；其余都可省，缺省见规则表。多一个键 400。 */
+export const createAssistantRequest = z.strictObject({
+  id: z.string().regex(TASK_NAME_PATTERN, TASK_NAME_RULE).optional(),
+  name: z.string().optional(),
+  adapter: assistantAdapterSchema.optional(),
+  command: z.array(singleLine("命令的每个参数是单行、没有控制字符")).optional(),
+  env: z.record(envName, singleLine("环境变量的值不许含控制字符")).optional(),
+  envNames: z.array(envName).optional(),
+  model: singleLine("模型不含控制字符").optional(),
+  effort: z.string().optional(),
+  resume: z.boolean().optional(),
+  isDefault: z.boolean().optional(),
+});
+
+/** 改：上面那些可改的键，至少带一个；没带的保持原值。逐字段的规则在用例里对合并后的整体判（规则表）。 */
+export const updateAssistantRequest = z
+  .strictObject({
+    name: z.string().optional(),
+    adapter: assistantAdapterSchema.optional(),
+    command: z.array(singleLine("命令的每个参数是单行、没有控制字符")).optional(),
+    env: z.record(envName, singleLine("环境变量的值不许含控制字符")).optional(),
+    envNames: z.array(envName).optional(),
+    model: singleLine("模型不含控制字符").optional(),
+    effort: z.string().optional(),
+    resume: z.boolean().optional(),
+    isDefault: z.boolean().optional(),
+  })
+  .refine((body) => Object.values(body).some((value) => value !== undefined), {
+    message: "至少带一个要改的键",
+  });
+
+/** 路径里的 assistantId 是短名，不是 UUID（设计 04b「表」：编号为什么不是 UUID）。 */
+export const assistantIdParam = z.strictObject({ assistantId: z.string().min(1) });
+
+/** 试一下：200 加 ok。通带用了多少毫秒和回话；不通带一句人话（不走错误码，同验证服务器）。 */
+export const probeResultSchema = z.union([
+  z.strictObject({ ok: z.literal(true), latencyMs: z.number().int().min(0), reply: z.string() }),
+  z.strictObject({ ok: z.literal(false), reason: z.string().min(1) }),
+]);
+
+/** 管理员的清单：按创建时间升序。 */
+export const assistantConfigListSchema = z.strictObject({
+  assistants: z.array(assistantConfigSchema),
+});
+
 /** 沙盒的九个状态（A-48 的次序判出来的，设计 04「沙盒与合入」）。 */
 export const sandboxStateSchema = z.enum([
   "idle",

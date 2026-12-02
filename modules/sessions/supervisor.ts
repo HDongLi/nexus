@@ -4,7 +4,7 @@ import { LineBuffer, formatCommand, parseAgentLine } from "./adapter.ts";
 import { buildAgentEnv } from "./process.ts";
 import { createAgentStore, type AgentHandle } from "./agent-store.ts";
 import { applyAgentEvent } from "./agent-events.ts";
-import type { SessionRow } from "./repo.ts";
+import type { AssistantRecord, SessionRow } from "./repo.ts";
 import { reconcileSessionsAtBoot } from "./reconcile.ts";
 import { SESSION_STOPPED } from "./events.ts";
 import {
@@ -12,7 +12,6 @@ import {
   CREDENTIAL_BYTES,
   START_TIMEOUT_MS,
   STOP_GRACE_MS,
-  type AssistantConfig,
   type LaunchCause,
   type LaunchedProcess,
   type ResolvedDeps,
@@ -109,7 +108,7 @@ export function createSupervisor(deps: ResolvedDeps): Supervisor {
 
   async function launchInner(input: {
     session: SessionRow;
-    assistant: AssistantConfig;
+    assistant: AssistantRecord;
     /** 2026-11-29 第 5 片加盖：动因加 queue，操作者可以没有（平台自己带起的）——形状同 Supervisor.launch。 */
     cause: LaunchCause;
     actorId: string | undefined;
@@ -150,12 +149,13 @@ export function createSupervisor(deps: ResolvedDeps): Supervisor {
     let proc: LaunchedProcess;
     try {
       proc = deps.launcher({
-        command: assistant.command,
+        command: assistant.command as string[],
         env: buildAgentEnv({
           sessionId: session.id,
           credential,
           apiBase: deps.apiBase ?? "",
           assistant,
+          warn: (info, message) => deps.log.warn(info, message),
         }),
         // 说会话站在自己的检出里；沙盒会话站在任务工作树里（只有 cwd，进程退出不摘树）。
         cwd: workspaceDir ?? cwd,

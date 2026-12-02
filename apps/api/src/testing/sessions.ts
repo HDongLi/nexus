@@ -1,6 +1,6 @@
 import type { Db } from "@nexus/db";
 import type { GitRunner } from "@nexus/projects";
-import type { AssistantConfig, Inspection, ProcessLauncher, SessionsRepo } from "@nexus/sessions";
+import type { AssistantInput, Inspection, ProcessLauncher, SessionsRepo } from "@nexus/sessions";
 import type { Timers } from "@nexus/timers";
 import { createSessionsRepo, createSpawnLauncher } from "@nexus/sessions";
 import { PassThrough } from "node:stream";
@@ -21,7 +21,7 @@ export const FAKE_ASSISTANT = join(
 );
 
 /** 可用的助手指向假助手；不可用的指向一个不存在的命令（A-07 的验收）。 */
-export const TEST_ASSISTANTS: readonly AssistantConfig[] = [
+export const TEST_ASSISTANTS: readonly AssistantInput[] = [
   { id: "fake", name: "假助手", command: [process.execPath, FAKE_ASSISTANT] },
   { id: "missing", name: "装丢了", command: ["nexus-assistant-not-installed-xyz"] },
 ];
@@ -190,7 +190,8 @@ export const SESSIONS = {
 } as const;
 
 export interface StageOptions {
-  assistants?: readonly AssistantConfig[];
+  /** 助手的种子（ASSISTANTS）。语义是「换成这一份」：boot 先清后灌（2026-12-02 T-0067）。 */
+  assistants?: readonly unknown[];
   chatQuota?: number;
   /** 每工程在役沙盒的上限（A-45，缺省 2）。 */
   sandboxQuota?: number;
@@ -204,6 +205,8 @@ export interface StageOptions {
   dataDir?: string;
   now?: () => Date;
   git?: Parameters<typeof boot>[0]["projects"];
+  /** 试一下的单次上界（设计 04b）。缺省 30 秒；测试拨小。 */
+  probeTimeoutMs?: number;
 }
 
 /** 装一个带会话模块的应用：仓库根和数据目录都是临时目录；甲、乙（普通）和管理员都带着登录。 */
@@ -221,6 +224,7 @@ export async function stageSessions(
     ...(options.sandboxQuota === undefined ? {} : { sandboxQuota: options.sandboxQuota }),
     ...(options.apiBase === undefined ? {} : { apiBase: options.apiBase }),
     ...(options.now === undefined ? {} : { now: options.now }),
+    ...(options.probeTimeoutMs === undefined ? {} : { probeTimeoutMs: options.probeTimeoutMs }),
     ...(options.launcher === undefined &&
     options.inspect === undefined &&
     options.repo === undefined &&

@@ -17,7 +17,7 @@ import {
 } from "./schemas.ts";
 
 /**
- * 会话与消息那十三条路由的声明（设计 04「契约」）。只有形状，没有行为：生成契约文档时只读声明，
+ * 会话与消息那十三条路由的声明（设计 04「契约」）；助手管理的五条在 routes-assistants.ts（设计 04b）。只有形状，没有行为：生成契约文档时只读声明，
  * 不起数据库（铁律 5）。这条文件只依赖 @nexus/http-kit、zod 和 schemas.ts（纯形状）。
  *
  * 访问级别全部 user（规格 A-01 的表）；回执的两条在 routes-receipts.ts。
@@ -31,10 +31,11 @@ export const listAssistantsRoute = route("user", {
   path: `${API_PREFIX}/assistants`,
   operationId: "listAssistants",
   summary: "助手清单",
-  description: "配置里登记的助手，各带此刻能不能用。清单来自配置，代码里不写死任何一家。",
+  description:
+    "库里的助手，各带此刻能不能用：恰好三个键，所有登录的人都看得到（2026-12-02 T-0067 起清单来自库，启动配置只是首启的种子）。代码里不写死任何一家。",
   tags: ["sessions"],
   responses: {
-    200: json(z.strictObject({ assistants: z.array(assistantSchema) }), "配置里的助手"),
+    200: json(z.strictObject({ assistants: z.array(assistantSchema) }), "库里的助手，三个键"),
     ...errors(401, 500),
   },
 });

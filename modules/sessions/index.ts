@@ -3,6 +3,7 @@ import type { Context } from "hono";
 import { createSessionsRepo } from "./repo.ts";
 import { archiveBindings } from "./bind-archive.ts";
 import { sandboxBindings } from "./bind-sandboxes.ts";
+import { assistantBindings } from "./bind-assistants.ts";
 import { toAttachment, toEntry, toReceipt, toSession } from "./views.ts";
 import { sessionStreamResponse } from "./stream.ts";
 import { createArchiveExtractor } from "./workspace.ts";
@@ -47,7 +48,7 @@ export function createSessionsModule(input: SessionsDeps): SessionsModule {
   const deps: ResolvedDeps = {
     ...input,
     repo: input.repo ?? createSessionsRepo(),
-    assistants: input.assistants ?? [],
+    // 助手清单 2026-12-02 T-0067 起从库读（规格 A-07 勘误）：环境变量那份只是种子（seedAssistantsAtBoot）。
     chatQuota: input.chatQuota ?? 3,
     sandboxQuota: input.sandboxQuota ?? 2,
     inspect: input.inspect ?? ruleInspection,
@@ -251,9 +252,10 @@ export function createSessionsModule(input: SessionsDeps): SessionsModule {
           signal: c.req.raw.signal,
         });
       }),
-      // 沙盒四条、收起一条的绑定在各自的文件里（铁律 8 拆文件）：结果翻话在那里，装配在这里。
+      // 沙盒四条、收起一条、助手管理五条的绑定在各自的文件里（铁律 8 拆文件）：结果翻话在那里，装配在这里。
       ...sandboxBindings({ ...io, quota: deps.sandboxQuota }),
       ...archiveBindings(io),
+      ...assistantBindings(io),
       bind(createReceiptRoute, async (c) => {
         const result = await service.createReceipt(
           { authorization: c.req.header("authorization"), body: c.req.valid("json") },
@@ -283,111 +285,5 @@ export function createSessionsModule(input: SessionsDeps): SessionsModule {
   };
 }
 
-export { sessionsContract } from "./routes-contract.ts";
-export { sessionsErrorCodes } from "./codes.ts";
-export {
-  MESSAGE_REDACTED,
-  MESSAGE_SENT,
-  RECEIPT_RECORDED,
-  SANDBOX_CONFLICTED,
-  SANDBOX_CREATED,
-  SANDBOX_DISCARDED,
-  SANDBOX_MERGED,
-  SESSION_ARCHIVED,
-  SESSION_CREATED,
-  SESSION_STARTED,
-  SESSION_STOPPED,
-  payloadSchemas,
-} from "./events.ts";
-export { ruleInspection, SECRET_RULES, mergeHits } from "./inspection.ts";
-export type { Inspection, InspectionHit, InspectionVerdict } from "./inspection.ts";
-export { createSessionsRepo } from "./repo.ts";
-export type {
-  AttachmentRow,
-  EntryRow,
-  NewEntry,
-  NewSandbox,
-  ReceiptRow,
-  SandboxPatch,
-  SandboxRow,
-  SessionRow,
-  SessionsRepo,
-} from "./repo.ts";
-export {
-  createSandbox,
-  discardSandbox,
-  reconcileSandboxes,
-  type CreateSandboxResult,
-  type DiscardResult,
-} from "./sandboxes.ts";
-export {
-  computeSandboxState,
-  describeSandbox,
-  listSandboxes,
-  sandboxBranch,
-  type SandboxObservation,
-} from "./sandbox-state.ts";
-export {
-  CONFLICT_INSTRUCTION,
-  mergeCommitMessage,
-  mergeSandbox,
-  type MergeResult,
-} from "./merge.ts";
-export { toSandbox, type SandboxView } from "./views.ts";
-export { createSessionsService } from "./service.ts";
-export type { SessionsService } from "./service.ts";
-// 2026-11-29 第 5 片加盖（规格 Q-51、ADR 0006 决定 1；设计 05 第 1、6、8 条）：队列模块要的三样——
-// 没有账号的调用方、两条只读查询、sandboxes 的表定义（队列的外键引用它，不伸进 schema.ts）。
-export { PLATFORM, isPlatform, platformCaller } from "./actor.ts";
-export type { Actor, PlatformCaller } from "./actor.ts";
-export { sandboxSnapshot, sessionReceipts } from "./snapshot.ts";
-export type { SandboxSnapshot } from "./snapshot.ts";
-export { sandboxes } from "./schema.ts";
-export { createSupervisor } from "./supervisor.ts";
-export { buildAgentEnv, createSpawnLauncher } from "./process.ts";
-// 定时器的三样（TimerHandle、Timers、createRealTimers）2026-11-30 起从 @nexus/timers 拿，这里不再转出口（设计 06b）。
-// 停止 2026-12-01（T-0065）起住在 stop.ts（收起要和它共用那一段，lifecycle.ts 贴着行数上限）；出口不变。
-export { interruptSession, startSession, createSession } from "./lifecycle.ts";
-export { stopSession } from "./stop.ts";
-export { createArchiveExtractor } from "./workspace.ts";
-export { STOP_GRACE_MS, createSessionsContext, findAssistant, truncateForEntry } from "./shared.ts";
-export type {
-  AssistantConfig,
-  Caller,
-  DeliveryItem,
-  ExitReason,
-  LaunchCause,
-  LaunchedProcess,
-  ProcessLauncher,
-  SessionsDeps,
-  SessionsLog,
-  StreamMessage,
-  Supervisor,
-  WorkspaceExtractor,
-} from "./shared.ts";
-export {
-  TASK_NAME_PATTERN,
-  TASK_NAME_RULE,
-  codepoints,
-  sessionSchema,
-  entrySchema,
-  attachmentSchema,
-  receiptSchema,
-  assistantSchema,
-  projectStateSchema,
-  inspectionSchema,
-  sandboxSchema,
-  sandboxStateSchema,
-  createSandboxRequest,
-  discardSandboxRequest,
-} from "./schemas.ts";
-export type { SandboxState } from "./schemas.ts";
-export { parseAgentLine, formatCommand, LineBuffer } from "./adapter.ts";
-export type { AgentEvent, PlatformCommand } from "./adapter.ts";
-export {
-  createProjectLocks,
-  mergeTempDir,
-  sandboxWorktreeDir,
-  SANDBOX_BRANCH_PREFIX,
-} from "./shared.ts";
-export type { ProjectLocks } from "./shared.ts";
+// 出口的转手清单在 exports.ts（行数上限，见那边的头注）；模块仍只从本文件出门。
+export * from "./exports.ts";

@@ -11,6 +11,7 @@
 | 2026-11-30 | 随 T-0042 改两处（第 5 片审查 [D-05、移交项 3](../../docs/changes/2026-11-26-dev-face/review-05-queue.md)）：废弃的次序改成「先判闸、再强杀、杀完再数一遍」，被强制闸拦下的废弃不留副作用（队列那头的后果一并记着）；假助手的 `FAKE_COMMIT` 没东西可提交时退一步交空提交。逐条见「规格没写到、实现时定下的」和文末第 9 条 |
 | 2026-11-30 | 第二波（T-0052）只增一处：`SessionsDeps` 多一个可省的 `onMerged`（合入的记账事务提交之后调用，带工程编号和合并提交；组合根把它接给发布模块的自动发布，回调抛错只记日志）；定时器的形状与真实现挪进基础包 `@nexus/timers`，自带的 `testing/timers.ts` 删了 |
 | 2026-12-01 | 随 T-0065 加一样：会话可以从清单里**收起**（规格 A-75 到 A-78，产品负责人试用反馈「新建的聊天位、沙盒删不掉」）——第十八条路由 `DELETE …/sessions/{sessionId}`、`sessions` 加一列 `archived_at`（迁移 `0013`，聊天位不重名的索引只管没收起的）、第十一个事件 `sessions.session.archived`；废弃沙盒时连带收起它的会话（A-57 勘误），启动对账补账。只收起、不删记录。停止从 `lifecycle.ts` 搬到 `stop.ts`（只因为行数）。定下的几处见「规格没写到、实现时定下的」里收起那一条，落点见 [设计 04「收起会话」](../../docs/changes/2026-11-26-dev-face/design-04-ai-sessions.md) |
+| 2026-12-02 | 随 T-0067 加：**助手存库与管理**（规格 A-07 勘误，[设计 04b](../../docs/changes/2026-11-26-dev-face/design-04b-assistants.md)）——第七张表 `assistants`（主键是短名，迁移 `0015`）、助手管理五条路由（三键清单不变）、规则表 `assistant-rules.ts`、启动配置 `ASSISTANTS` 退成种子、`AssistantConfig` 十三个键、环境变量按名字透传、两个错误码、三个事件、试一下（通用线协议这条路）。清单从此从库读，库是唯一来路。两节见下「助手」「种子」。真助手（Claude Code）的适配器归 T-0068 |
 | 2026-12-02 | 随 T-0078（删除工程，工程规格 P-40）只增一样：`service.projectDeletionCheck(工程编号)`——一句只读查询「这个工程有几个没结束的会话、几个在役的沙盒」，组合根接给工程模块；不跑 git、不起子进程、不挂路由、不判可见性。会话的记录、轨迹、附件的记录、回执、沙盒的记录不随工程删（裁决没让删；第 8 片事件投递接上之后由本模块订阅 `projects.project.deleted` 自己清，待定）。见 [设计 08](../../docs/changes/2026-11-26-dev-face/design-08-project-deletion.md) |
 
 ## 职责
@@ -28,7 +29,11 @@
 
   | 用例 | 做什么 |
   |---|---|
-  | `listAssistants()` | 配置里有哪些助手、在不在 PATH 上（60 秒缓存，核不起子进程） |
+  | `listAssistants()` | 库里有哪些助手、在不在 PATH 上（60 秒缓存，核不起子进程）。2026-12-02 T-0067 起从库读 |
+  | `listAssistantConfigs` | 管理员的清单：十三键，按创建时间升序（T-0067） |
+  | `createAssistant` / `updateAssistant` / `deleteAssistant` | 登记、改（真变了才写）、删（还有没收起的会话在用 409）；落行与发事件同一个事务（T-0067） |
+  | `probeAssistant` | 试一下：拉起、等就绪、发一句、等本轮结束；上界 30 秒；不写库、不发事件（T-0067） |
+  | `seedAssistantsAtBoot` | 启动时灌种子：表空才灌、坏的跳过、不抛错（T-0067） |
   | `overview(caller)` | 每个看得见的工程一条：在役的主会话、聊天位数、在役沙盒数、冲突记录数 |
   | `listSessions/createSession/getSession` | 会话的清单、建（主会话并发只成一个、聊天位撞名 409）、一条 |
   | `startSession` | 启动：幂等；抽检出、铸凭据、踢进程；重置为真时先收掉旧进程、换上下文标识 |
@@ -47,11 +52,16 @@
 
 - **调用方的两种**（2026-11-29 第 5 片加盖）：人（`Caller`）走路由；平台自己（`PlatformCaller`）没有账号，由队列模块用出口上的 `platformCaller(behalfOf?)` 造出来直接调用例。带符号键的对象类型，只有进程内的代码 import 得到那个符号才造得出来——请求体是 JSON，符号进不来；本模块的路由处理函数没有任何一条会造它（规格 Q-51 编排者加的安全约束，旧系统「回环地址当管理员」的口子 B-013 不让它换个样子回来）。`createSandbox`、`sendMessage`、`stopSession`、`mergeSandbox`、`discardSandbox`、`listSandboxes` 六个用例的第一个参数都是 `Actor`（人或平台）：平台时不判可见性（规格裁决 5），记法见文末第 3 条。`behalfOf` 是「替谁做的」。
 
-- 路由（声明在 `routes-core.ts`、`routes-receipts.ts`，纯数据）：
+- 路由（声明在 `routes-core.ts`、`routes-assistants.ts`、`routes-receipts.ts`，纯数据）：
 
   | 方法与路径 | 访问级别 | 作用 |
   |---|---|---|
-  | `GET /api/v1/assistants` | user | 助手清单 |
+  | `GET /api/v1/assistants` | user | 助手清单（三键，不变） |
+  | `GET /api/v1/assistants/config` | admin | 助手的配置清单（十三键，按创建时间升序；2026-12-02 T-0067） |
+  | `POST /api/v1/assistants` | admin | 登记助手（编号可省；编号被占用 409 `sessions_assistant_taken`；T-0067） |
+  | `PATCH /api/v1/assistants/{assistantId}` | admin | 改助手（至少带一个键；真变了才写；T-0067） |
+  | `DELETE /api/v1/assistants/{assistantId}` | admin | 移除助手（在用 409 `sessions_assistant_in_use`；T-0067） |
+  | `POST /api/v1/assistants/{assistantId}/probe` | admin | 试一下（200 加 `ok` 真假；上界 30 秒；T-0067） |
   | `GET /api/v1/overview` | user | 每个工程的会话一条 |
   | `GET /api/v1/projects/{projectId}/sessions` | user | 清单 |
   | `POST /api/v1/projects/{projectId}/sessions` | user | 建（kind 是 main 或 chat） |
@@ -75,10 +85,16 @@
 
 | 文件 | 放什么 |
 |---|---|
-| `index.ts` | 唯一出口：装配、路由绑定、错误码翻译、导出；沙盒四条与收起一条的绑定住在各自的文件里，装配共用同一份 |
-| `routes-core.ts`、`routes-sandbox.ts`、`routes-receipts.ts`、`routes-contract.ts` | 路由声明，纯数据（十九条：规格表的十八条加 SSE 流） |
+| `index.ts` | 唯一出口：装配、路由绑定、导出；沙盒四条、收起一条、助手管理五条的绑定住在各自的文件里，装配共用同一份。出口的转手清单 2026-12-02 挪到 `exports.ts`（只因为行数：index.ts 423 行），index.ts 用 `export *` 原样再转出去 |
+| `exports.ts` | 出口的转手清单（2026-12-02 T-0067 从 index.ts 挪出）：不导出 `createSessionsModule`，装配仍在 index.ts |
+| `routes-core.ts`、`routes-assistants.ts`、`routes-sandbox.ts`、`routes-receipts.ts`、`routes-contract.ts` | 路由声明，纯数据（二十四条：规格表的十八条加 SSE 流，加助手管理五条——设计 04b） |
 | `bind-sandboxes.ts` | 沙盒四条路由的绑定（结果翻话；拆出来是铁律 8 的行数上限） |
 | `bind-archive.ts` | 收起那条路由的绑定（2026-12-01 T-0065；拆出来同上） |
+| `bind-assistants.ts` | 助手管理五条的绑定（2026-12-02 T-0067；拆出来同上） |
+| `assistant-store.ts` | 助手的登记、改、删、清单（设计 04b「用例」；真变了才写、设默认先清后立、在用拦删） |
+| `assistant-rules.ts` | 助手的规则表（设计 04b「规则」）：纯函数，路由声明、用例、种子三方共用；固定值的环境变量过安检规则层 |
+| `assistant-probe.ts` | 试一下：拉起、握手、发一句、等本轮结束；上界 30 秒；只有通用线协议这条路（claude-code 等 T-0068） |
+| `assistant-seed.ts` | 启动种子：表空才灌、逐条过规则、坏的跳过不抛错、第一条合格的设成默认 |
 | `archive.ts` | 收起（规格 A-75 到 A-77，2026-12-01 T-0065）：第十八条路由的用例，和事务里「写收起时刻、发事件」那一段（废弃沙盒的记账事务也调它） |
 | `stop.ts` | 停止（A-17）：读会话与「会话已在手上」两段，收起与停止路由共用后一段。2026-12-01 从 `lifecycle.ts` 原样搬出，只因为行数上限，行为没变 |
 | `actor.ts` | 调用方的两种（2026-11-29 第 5 片加盖）：没有账号的调用方（符号键、`behalfOf`）、`isPlatform`、可见性判定（平台不判）、事件与拉起链上的操作者怎么记、停会话的三种请法。不住在 shared.ts 只因为那边贴着行数上限 |
@@ -100,15 +116,15 @@
 | `process.ts` | 缺省拉起器（Windows 强杀走 `taskkill /T /F`）、子进程环境白名单。缺省定时器 2026-11-30 原样搬去了基础包 `@nexus/timers` |
 | `workspace.ts` | 说会话的检出：`git archive` 成 tar、`tar -x` 解包 |
 | `overview.ts` | 助手可用性、清单、总览、单条 |
-| `schemas.ts`、`views.ts`、`codes.ts`、`events.ts` | 请求/回应形状、视图、失败码、事件 payload 形状 |
+| `views.ts`、`schemas.ts`、`codes.ts`、`events.ts` | 视图（含 `AssistantConfig` 十三键的映射）、请求/回应形状、失败码、事件 payload 形状 |
 | `shared.ts` | 依赖与结果的形状、上下文（`emit`、独立系统条目）、目录规则、工程级互斥锁 |
-| `repo.ts`、`repo-sandboxes.ts`、`schema.ts` | 这个模块唯一写 SQL 的地方；六张表。会话五张表的读写在 `repo.ts`，沙盒面的九个读写 2026-11-29 挪到 `repo-sandboxes.ts`（第 5 片加盖：`repo.ts` 394 行贴线，队列的三条只读读加不进去）；接口上仍是一个 `SessionsRepo`（前者继承后者），架构闸的字面相应放宽到 `repo-*.ts`（设计 05「编排者裁决」第 6 条） |
-| `testing/fake-assistant.ts` | 假助手（规格 A-27）：行为用环境变量拨，`node` 直接跑；`FAKE_TASK_MODE=1` 开任务模式（2026-11-29 第 5 片加盖：带暗号才照办、照平台的说明交回执） |
-| `*.test.ts` | 规则层、适配器、事件名、请求形状、状态现算九态的单元测试 |
+| `repo.ts`、`repo-sandboxes.ts`、`repo-assistants.ts`、`schema.ts` | 这个模块唯一写 SQL 的地方；七张表。会话五张表的读写在 `repo.ts`，沙盒面的九个读写 2026-11-29 挪到 `repo-sandboxes.ts`（第 5 片加盖：`repo.ts` 394 行贴线，队列的三条只读读加不进去），助手表 2026-12-02 住在 `repo-assistants.ts`；接口上仍是一个 `SessionsRepo`（继承另两个），架构闸的字面放宽到 `repo-*.ts`（设计 05「编排者裁决」第 6 条） |
+| `testing/fake-assistant.ts` | 假助手（规格 A-27）：行为用环境变量拨，`node` 直接跑；`FAKE_TASK_MODE=1` 开任务模式（2026-11-29 第 5 片加盖：带暗号才照办、照平台的说明交回执）；`FAKE_REPORT_ENV_NAME=<变量名>` 就绪后只报这一个环境变量在不在（2026-12-02，给「试一下」验按名字透传） |
+| `*.test.ts` | 规则层、适配器、事件名、请求形状、状态现算九态、助手规则表的单元测试 |
 
 ## 事件
 
-都走事件日志，`source` 是 `sessions`，subject 是会话编号（沙盒四件的 subject 是沙盒编号），请求里发的带 `traceId`（等于该请求的请求号；对账与关停发的不带）。要写库的事件和写入在同一个事务里。发出去之前先过 `events.ts` 里的形状，多一个键当场抛——A-68（事件不带正文、路径、凭据）靠这道闸保住。
+都走事件日志，`source` 是 `sessions`，subject 是会话编号（沙盒四件的 subject 是沙盒编号，助手三件的 subject 是助手的短名），请求里发的带 `traceId`（等于该请求的请求号；对账与关停发的不带）。要写库的事件和写入在同一个事务里。发出去之前先过 `events.ts` 里的形状，多一个键当场抛——A-68（事件不带正文、路径、凭据）靠这道闸保住。
 
 **七个事件的 `actorId` 自 2026-11-29（第 5 片加盖）起可省**：队列模块以平台自己的身份调本模块的用例，平台自己做的事没有操作者，事件里就不带这个键（缺键，不是空串——空串过不了 uuid）；平台替人做的带上那个人。人触发的路径永远带，已有事件的键集合一个字节不变。`stopped`、`message.redacted` 两件本来就可省；`receipt.recorded` 没有这个键。`session.archived`（2026-12-01 加的第十一个）的 `actorId` 自出生起就可省：队列以平台自己的身份废弃沙盒时连带收起，没有操作者。`started` 的 `cause` 多一个 `queue`（队列带起的）。第 8 片第一个订阅事件的模块要认缺键。
 
@@ -125,6 +141,9 @@
 | `sessions.sandbox.conflicted` | 冲突记账的事务里（派单在前，结果进 `resolveDispatched`） | `sandboxId`、`projectId`、`task`、`commits`、`actorId`（平台合的不带）、`resolveDispatched` |
 | `sessions.sandbox.discarded` | 废弃记账的事务里（git 摘树在前） | `sandboxId`、`projectId`、`task`、`unmergedCommits`（以强杀之后那一遍清点为准，2026-11-30）、`forced`、`actorId`（平台废弃的不带） |
 | `sessions.receipt.recorded` | 回执落库（与写入同事务） | `receiptSeq`、`sessionId`、`projectId`、`sandboxId`、`audience`、`status`、`asksCount`、`emitsCount` |
+| `sessions.assistant.created` | 助手登记（2026-12-02 T-0067，设计 04b「事件」）。种子灌进去的不发 | `assistantId`（短名）、`name`、`adapter`、`actorId`（管理员，必有） |
+| `sessions.assistant.updated` | 改了、设了默认（真变了才发） | `assistantId`、`actorId`、`changes`：`name`、`isDefault` 记 `{ from, to }`；`command`、`env`、`envNames`、`model`、`effort`、`resume`、`adapter` 只记 `{ changed: true }`（命令里可能带路径、环境变量里可能带值，A-68） |
+| `sessions.assistant.deleted` | 助手移除 | `assistantId`、`name`、`actorId` |
 
 订阅：无（SSE 流是模块内的订阅，不是事件日志的）。
 
@@ -138,8 +157,9 @@
 | `session_attachments` | 附件的编号、基本名、大小、kind、存盘扩展名；过期清扫按 `created_at` |
 | `receipts` | 完工回执。`seq` 是 bigserial 全平台连续递增，就是读接口的游标 |
 | `sandboxes` | 任务沙盒：任务名、分支、基线与合并提交、合入的人（`merged_by_id`，2026-11-29 迁移 `0006`：人合的是本人，平台合的是空）、三个时间戳（合入/废弃/撞冲突）。部分唯一索引 `(project_id, task) WHERE discarded_at IS NULL`：在役不重名、废弃后名字可再用。`ahead`、`behind`、`dirty`、`state` 不存库（A-48 现算） |
+| `assistants` | 助手配置（2026-12-02 T-0067 迁移 `0015`，设计 04b「表」）：主键是**短名**（不是 UUID：会话行上的 `assistant` 列、路由路径、试用指引都按它认），`adapter` 上有检查约束只许 `ndjson`、`claude-code`；`command`、`env`、`env_names` 是 jsonb；`created_by_id` 只存编号不建外键。「至多一个默认」不建库级约束（设默认是事务里先清后立）。不存任何密钥：`env` 的值过安检规则层，凭据样式的进不来；按名字透传的只存名字 |
 
-迁移：`apps/api/drizzle/0004_sessions.sql`、`0005_sandboxes.sql`、`0006_sandboxes_merged_by.sql`、`0013_sessions_archived_at.sql`（drizzle-kit 生成，`--name` 按卡命名，`migrate:check` 过）。`sandboxes` 的表定义从出口导出（ADR 0006 决定 1：队列的外键引用它，不伸进 `schema.ts`）。
+迁移：`apps/api/drizzle/0004_sessions.sql`、`0005_sandboxes.sql`、`0006_sandboxes_merged_by.sql`、`0013_sessions_archived_at.sql`、`0015_assistants.sql`（drizzle-kit 生成，`--name` 按卡命名，`migrate:check` 过）。`sandboxes` 的表定义从出口导出（ADR 0006 决定 1：队列的外键引用它，不伸进 `schema.ts`）。
 
 ## 进程的一生（怎么监管）
 
@@ -150,13 +170,38 @@
 - **关停**：应用的进程生命周期钩子调 `service.shutdown()`：逐个请退、等全部落定（封顶宽限×2+1 秒，坏桩不吊死关停）。
 - **启动对账**：库里 starting/running 一律置 stopped/`platform_restart`、系统条目、删光凭据、`delivered=false` 的各补一条「未送达」（不自动重投）；对话一条不少。再发消息自动续上（A-23 同一条路）。之后把「沙盒已废弃、会话还没收起」的补记成收起，不发事件（A-78，2026-12-01）。
 
+## 助手（2026-12-02 T-0067，设计 04b）
+
+**库是唯一来路**（规格 A-07 勘误）。清单从 `assistants` 表读；启动配置 `ASSISTANTS` 退成首启的种子（见下「种子」）。管理员在设置页增改、存库（页面归 T-0069）。
+
+- **谁能用、谁能看**：所有登录的人看得到三键清单（`GET /assistants`，恰好三个键不变），建会话、启动会话时谁都可能点名任何一个助手（不分用户组）；只有管理员看得到配置、能增改删和试（五条 admin 路由，访问闸拦在处理函数之前）。
+- **解出助手的次序**：启动请求点名的 > 会话行上记的 > 默认的那条（`is_default`）。一条默认都没有时退回创建时间最早的一条。
+- **规则**（`assistant-rules.ts`，纯函数；路由声明、用例、种子三方共用）：编号 `^[A-Za-z0-9_-]{1,40}$`；名字去首尾空白 1 到 64 个码点；`adapter` 二选一（省略按 `ndjson`）；命令 1 到 64 个参数、每个 1 到 4096 字符，**每个参数是单行、没有控制字符**（U+0000 到 U+001F、U+007F——命令要经 `cmd.exe` 走，换行会截断）；`claude-code` 的命令恰好一项（旗标平台自己拼）；固定值的环境变量至多 64 项、名字 `^[A-Z_][A-Z0-9_]*$`、不以 `NEXUS_` 开头（平台给的三样不许盖）、值不含控制字符、**值过安检规则层（九类凭据模式）——命中回 400**，话是「这里不存密钥：把它放进运行平台那个账号的环境变量，名字填到『按名字透传』」；按名字透传至多 32 个、不重复、同式子；模型可省或空串、不含空白、至多 120 字符；用力程度五档之一或空串；`resume` 缺省真，`claude-code` 明写 false 是 400。**这个适配器用不上的键带了就 400**：`ndjson` 带 `model`、`effort`（空串不算带了——换适配器之后清掉原来的值要给空串）。
+- **平台不存任何密钥**（设计 04b 待裁点 1）：按名字透传的变量，拉起时从平台进程自己的环境里取值（`buildAgentEnv`），取不到的记一行警告（只有名字）后跳过。值不进库、不进接口、不进事件、不进日志——集成测试配一个已知串走完登记、读、改、试一下、删，全部响应正文、事件表、内存日志都不含那个串（`sessions-assistants.integration.test.ts`）。
+- **真变了才写**：改助手照服务器模块的做法，比较并交换（`UPDATE … WHERE 列 IS DISTINCT FROM 新值 … RETURNING`），没变回 200、不写、不发事件；`updated_at` 跟同一条语句走。`envNames` 存的时候排序（次序不讲究）。
+- **默认**：新建时 `isDefault` 省略为假；**表里一条默认都没有时，第一条新建的自动是默认**。设某一条为默认是一条事务里先清后立；并发两个请求的输家重读后回 200。取消默认（`isDefault: false`）之后表里可以一条默认都没有——这时「没点名」退回创建时间最早的那条。
+- **删除的闸**：还有没收起的会话在用它（`sessions.assistant` 等于它、且 `archived_at` 为空）回 409 `sessions_assistant_in_use`。不建外键（已有的会话行里 `assistant` 可以是空串）。
+- **编号被占用** 409 `sessions_assistant_taken`（撞主键，应用层不先查后写）。新建时编号省了平台铸一个（`a-` 加十二位十六进制）。
+- **试一下**（`assistant-probe.ts`，设计 04b 待裁点 10）：`POST /assistants/{id}/probe`，管理员专用，同步。照和生产一样的路走：拼环境（`buildAgentEnv`，不铸凭据、不给会话编号）、拉起器、等就绪、发一句「只回复一个字：好」、等本轮结束——但不写库、不发事件、不登记进监管器。通了回 `{ ok: true, latencyMs, reply }`（回话至多留 200 个码点）；不通回 `{ ok: false, reason }`，三句人话：「30 秒内没有就绪：找不到命令，或者起不来」「等模型的回话超时」「这种助手还没接进来，试一下」。`reason` 里不带服务器路径和底层报错原文，原文连同请求号写日志。**单次上界 30 秒**（ADR 0007 式的预算例外：低频、同步语义值得保），到点 `forceKill` 收进程；`SessionsDeps.probeTimeoutMs` 可拨。**本卡只接通用线协议这条路**：`claude-code` 的握手在 T-0068 的适配器里，那之前回「还没接进来」。
+- **拉起器接住 `error` 事件**（`process.ts`，2026-12-02）：`spawn` 拉不起来（可执行文件不在）回的是异步的 `error`、没有 `exit`，原先是未捕获异常、后端整个挂掉。现在按「进程退出了、退出码 null」处理，`LaunchedProcess.onExit` 的回调多一个可选的底层原因。这是设计 04b 待裁点 13 的第 ① 处，T-0067 为了「试一下指向不存在命令的助手」先落了它；第 ② 处（Windows 的 `.cmd` 垫片经 `cmd.exe /d /c`）仍归 T-0068。
+
+## 种子（2026-12-02 T-0067，设计 04b「和启动配置的关系」、待裁点 9）
+
+- **启动配置 `ASSISTANTS` 退成初始种子**：平台启动时（组合根，排在迁移之后、对账之前）助手表是空的、配置非空，就灌一次；之后库是唯一来路，配置不再被读。产品负责人的话是「不要靠环境变量」：种子灌完环境变量就退场，界面上每一条都能改能删，没有「只读的幽灵条目」。
+- **灌法**（`assistant-seed.ts`）：逐条过「助手」一节的规则，**一条一个事务**（坏的那一条不许连累别的——Postgres 里一条语句失败整个事务就废了，2026-12-02 集成测试实弹）；不合格的跳过并记一行警告（带编号和原因；命令、环境变量的值不进日志），其余照灌，**不抛错**。同一份配置里编号重复的第二条按不合格跳过。**第一条合格的设成默认**；创建人是空；种子灌进去的**不发事件**（没有操作者，启动时也没有请求号）。
+- **表不空**：配置不读，记一行信息「助手表已有记录，忽略启动配置里的助手种子」——只在真有种子要忽略时才记。
+- **`config.ts` 只查「是合法的 JSON 数组」**：不是就当空、不抛（`loadConfig` 不再有「不合法就抛」的断言）。要给人看的那句警告由 `main.ts` 记（`assistantsSeedProblem`）。
+- **代价只有一条边**：管理员把助手**全删了**再重启，环境变量里那份会回来。一个助手都没有的平台本来开不了会话，删到空是罕见状态；要它不回来就把环境变量也去掉。
+- **三处用法怎么跟**：试用启动器（`tools/trial-mode.ts`）不用改——每次新的数据目录第一次启动都灌一遍，用户自己设的那份赢；端到端（`playwright.config.ts`）不用改——每轮新数据目录；集成测试（`boot({ assistants })`）语义是「换成这一份」：测试现场先清后灌（`apps/api/src/testing/kit.ts`：给了清单就先 `delete from assistants`，产品代码不动）。
+- **种子的形状沿用旧的**：`{ id, name, command, resume?, env? }`，没有 `adapter` 的按 `ndjson`；多写的键忽略。
+
 ## 安检（A-30…A-32、A-60）
 
 两条路各一次：发消息进方向（先于写轨迹）、交回执出方向（先于落库，逐个文本字段）。三态：放行（原样进）、脱敏（命中处换 `[REDACTED:类型]`，只有脱敏版进轨迹、事件、投递、回应——原文哪里都不留）、拦截（422，什么都不落）。规则九类：anthropic/openai 的钥匙、AWS、GitHub、Slack、Google、JWT、私钥块、命名秘密；防误报一对：`sk-proj-` 的长钥匙不误伤普通词、命名秘密只认显式的 `名字: 值` 形状。
 
 ## 规格没写到、实现时定下的
 
-- **助手的解出次序**：启动请求点名的 > 会话行上记的 > 配置里的第一个。启动时点了名就记住（写会话行）；「按工程存会话配置」没有（规格「明确不做的」）。
+- **助手的解出次序**：启动请求点名的 > 会话行上记的 > 默认的那条（2026-12-02 T-0067 起，原先是「配置里的第一个」；种子的第一条是默认，首启的语义不变）。一条默认都没有时退回创建时间最早的一条。启动时点了名就记住（写会话行）；「按工程存会话配置」没有（规格「明确不做的」）。
 - **建会话就验助手的编号，可用性到启动那天再核**：选错号码当场 400 说不合；在不在 PATH 上是启动的事，核不起子进程（A-07 的启动器调用数是 0）。
 - **聊天位配额数 starting + running**，沙盒配额按在役数（没合入、没废弃）：已合入的不占位（A-45）。
 - **回执的 `sandboxId` 对主会话和聊天位是 null**：从凭据的会话行推出来，请求自报的一律 400（A-60）。
@@ -169,7 +214,7 @@
 - **附件投给代理的命令带结构化字段**（path、name、id；2026-11-29 随审查 D-01 修订，原「正文加路径行」会经任何回显正文的助手把路径带回轨迹），条目里只有编号、名字、大小（A-42）；路径进代理的 stdin 的独立字段，不进正文、不进轨迹。
 - **回执入口 public 但验证不靠访问闸**：处理函数自己验 Bearer；凭据开不了别的门（user 级路由照样 401）。
 - **凭据只存散列、行随进程结束删**：重启对账也删（A-25 在重启后成立）；查无此散列就是 401。
-- **子进程的环境是逐键白名单**：操作系统的八样 + 平台三样（`NEXUS_SESSION_CREDENTIAL/ID/API_BASE`）+ 助手自己声明的 `env`；`process.env` 不整包传（A-26 的验收钉死）。
+- **子进程的环境是逐键白名单**：操作系统的八样 + 平台三样（`NEXUS_SESSION_CREDENTIAL/ID/API_BASE`）+ 助手自己声明的 `env` + 按名字透传的 `envNames`（2026-12-02 T-0067：从平台进程自己的环境里取值，取不到的记警告后跳过）；以 `NEXUS_` 开头的名字规则层拒、拉起时再拒一次；`process.env` 不整包传（A-26 的验收钉死）。
 - **`NEXUS_API_BASE` 的缺省是 `PUBLIC_ORIGIN`，没配则 `http://127.0.0.1:<PORT>`**：回执要往哪打的近似，部署上公网时必须配 `PUBLIC_ORIGIN`。
 - **附件清扫每 6 小时一轮**（启动先跑一遍 + `unref` 定时器），保 14 天，到期连库行带文件一起清；被拒的上传不落文件（A-40）。
 - **SSE 每 15 秒发一拍心跳**，带 `x-accel-buffering: no`；订阅先于重放（补发 `after` 之后的），按条目序号去重。
@@ -249,7 +294,9 @@ T-0065 收起（2026-12-01，同一台开发机，集成测试按 `--no-file-par
 - 不做沙盒的 OS 级隔离（B-017 另立片）：这一片靠环境白名单、会话凭据、不按地址放行三样收紧。
 - 不做回执的收件箱页面、已读位置、分流（第 8 片）；这里只做数据面：入库加带游标的读。
 - 不做检查件的模型层（第 8 片换构造参数）；本片只带规则层。
-- 不做真助手的适配器：通用 NDJSON 适配器 + 仓里的假助手；真的一种一个文件进来，各配录好的输出样本一致性测试。
+- 不做真助手的适配器：通用 NDJSON 适配器 + 仓里的假助手；真的一种一个文件进来（Claude Code 归 T-0068），各配录好的输出样本一致性测试。
+- 不存任何密钥（设计 04b 待裁点 1）：固定值的环境变量里凭据样式的值 400；按名字透传的只存名字。
+- 不做助手的可见性按用户组分（规格「明确不做的」）、每工程每会话选模型、令牌统计、助手的版本表（设计 04b「不做什么」）。
 - 不做会话记录的删除、导出、搜索（2026-12-01 起可以从清单里**收起**，记录和轨迹留着；真删记录、「查看已收起的会话」、恢复收起都不做）；轨迹不设总量上限（条目本身有 32000 码点的截断）。
 - 不给代理进程设全局并发上限（规格「未确定」明说没有）：并发只受两条配额管（聊天位 3、沙盒 2，都可在配置换）。
 - 不读助手的私有文件来续上下文：续接只传上下文标识（A-19、A-20）。
@@ -286,3 +333,12 @@ T-0065 收起（2026-12-01，同一台开发机，集成测试按 `--no-file-par
 行数的处置（设计 05「遗留」第 2 条）：`index.ts` 加了八行到 386，没超，没有拆 `bind-core.ts`；`repo.ts` 拆出沙盒面（见「文件」表）；`shared.ts` 398、`supervisor.ts` 400、`lifecycle.ts` 399、`merge.ts` 399 都贴着 400 的上限，下一张动它们的卡要先想拆哪里。
 
 T-0065（2026-12-01）就是那下一张：`lifecycle.ts` 把停止搬出去成 `stop.ts`（388），`sandboxes.ts` 391，`index.ts` 393（沙盒四条与收起一条的绑定共用一份装配件，收起那条在 `bind-archive.ts`）。`shared.ts` 399、`supervisor.ts` 399、`merge.ts` 400 没动，还是贴着线；`apps/api` 里 `sessions-reboot.integration.test.ts` 正好 400，契约测试的增量拆到了 `sessions-archive-contract.test.ts`。再往后的卡动这几张，要先想拆哪里。
+
+T-0067（2026-12-02）动的是：`index.ts` 的出口转手清单整体挪到 `exports.ts`（index.ts 加了助手那一段后 423 行；现在 index.ts 289、`export *` 原样转出去，装配仍在 index.ts），`service.ts` 的助手六个方法挪成 `assistant-store.ts` 里的 `AssistantService` 工厂（service.ts 贴着 300 的上限，现在 265），`supervisor.ts` 的 `launchInner` 只多了一行 `warn`（399），`shared.ts` 400（`AssistantConfig` 挪到 `views.ts`、`deps.assistants` 换成 `seedAssistants`、`findAssistant` 认默认）。新文件里最长的 `assistant-store.ts` 270。`apps/api` 里助手管理的集成测试拆成四个文件（管理的一生 363、事件 381、试一下与透传 207、种子 179），公用件在 `testing/assistants.ts`。再往后的卡（T-0068 的适配器要动 `supervisor.ts` 的拉起那一段、`shared.ts` 的 `AssistantAdapter` 接缝）要先想拆哪里——设计 04b 已经点了 `launch.ts`。
+
+T-0067 实测（2026-12-02，同一台开发机，集成测试按 `--no-file-parallelism` 跑）：
+
+- 助手管理四个文件 **28 条**全绿：管理的一生 12 条（访问级别 401/403、请求体严格、规则表 13 种 400、凭据样式的值 400、适配器用不上的键 400、新建/清单/改/删、两个新错误码、默认助手先清后立、在用拦删与收起后可删）；事件 8 条（三个事件逐场景对表、`changes` 不带值、试一下与种子不发、同事务四处回滚、没变的写不发）；试一下与透传 5 条（假助手通、不存在命令不通、不就绪到点收进程、claude-code 的人话、已知串不泄漏）；种子 3 条（空表灌、表不空不读、库是唯一来路）。
+- **试一下的耗时**：假助手（node 直接跑 .ts、只回声）通的一次 `latencyMs` 在 1 到 2 秒之间（起一个 node 进程的成本；设计 04b 写的「本机 1.5 到 12 秒」是走模型的真助手）；不就绪的那条按现场拨的 5 秒上界到点收进程。
+- 既有集成测试：会话模块 **20 个文件 105 条**逐条绿（含 `sessions-reboot` 8 次换清单重起应用、`testing/` 下平台调用方三文件）。**两处要改，同一个根因**：在同一个库里再起第二个应用、清单和第一个应用的不同——库是唯一来路之后两个应用看的是同一份表，测试现场「给了清单就先清后灌」会把第一个应用的助手清掉，之后第一个应用的默认就错了。设计 04b「既有集成测试不用改就绿」没算到这种并存。① `sessions-sandbox-merge.integration.test.ts` 的「前置三查」（第二个应用清单是 `SLOW_ASSISTANTS`）：改成 `[...TEST_ASSISTANTS, ...SLOW_ASSISTANTS]` 并给忙的那个沙盒点名 `slow`（会话建沙盒能点名）。② `queue-settle.integration.test.ts` 的「交 done 的同时会话还在长回合里」（第二个应用清单只有 `long`）：队列建沙盒**不点名**、只用默认那条，所以改成 `[LONG_ASSISTANT, ...taskAssistants()]`——long 排前面当默认，停掉之后 `finally` 里把默认换回 `task`。两处都单跑稳定复现（不是负载假红）。
+- 单元：本模块 9 个文件 **101 条**（加 `assistant-rules.test.ts` 17 条、`events.test.ts` 加 3 条、`index.test.ts` 的假仓储多一个 `listAll`）；`apps/api` 单元 15 个文件 150 条（加 `sessions-assistants-contract.test.ts` 12 条：六条的访问级别与 operationId、`AssistantConfig` 十三个键、`Assistant` 三个键、请求体严格、试一下的两种回应、operationId 全局唯一；`config.test.ts` 的「不合法就抛」两条改成「不抛、当空」）。

@@ -3,8 +3,9 @@ import { eventName } from "@nexus/contracts";
 import { payloadSchemas } from "./events.ts";
 
 /**
- * 事件表（规格 A-67 的表）的形状闸：十一个名字都过 eventName（A-67 的单元验收），
+ * 事件表（规格 A-67 的表）的形状闸：十四个名字都过 eventName（A-67 的单元验收），
  * payload 都是 strictObject——多一个键当场抛，A-68（事件不带正文、不带路径、不带凭据）靠这道闸保住。
+ * 十二到十四个是助手管理的三个（2026-12-02 T-0067，设计 04b「事件」）。
  */
 
 const ELEVEN_EVENTS = [
@@ -22,12 +23,21 @@ const ELEVEN_EVENTS = [
   "sessions.receipt.recorded",
 ];
 
-describe("十一个事件的名字都过 eventName（A-67）", () => {
+/** 助手管理的三个（2026-12-02 T-0067，设计 04b「事件」）：subject 是助手的短名，不是 UUID。 */
+const ASSISTANT_EVENTS = [
+  "sessions.assistant.created",
+  "sessions.assistant.updated",
+  "sessions.assistant.deleted",
+];
+
+const ALL_EVENTS = [...ELEVEN_EVENTS, ...ASSISTANT_EVENTS];
+
+describe("十四个事件的名字都过 eventName（A-67）", () => {
   it("全是三段，模块名是 sessions", () => {
-    for (const name of ELEVEN_EVENTS) {
+    for (const name of ALL_EVENTS) {
       expect(eventName.safeParse(name).success, name).toBe(true);
     }
-    expect(Object.keys(payloadSchemas).sort()).toEqual([...ELEVEN_EVENTS].sort());
+    expect(Object.keys(payloadSchemas).sort()).toEqual([...ALL_EVENTS].sort());
   });
 });
 
@@ -247,5 +257,87 @@ describe("sessions.session.archived 的形状（规格 A-75、A-77）", () => {
     expect(check?.safeParse({ ...base, kind: "task" }).success).toBe(false);
     // 少一个键也不过：name 是表里有的。
     expect(check?.safeParse({ sessionId: U1, projectId: U2, kind: "chat" }).success).toBe(false);
+  });
+});
+
+/**
+ * 助手管理的三个事件（2026-12-02 T-0067，设计 04b「事件」）：subject 是助手的短名，payload 里的 assistantId 也是；
+ * actorId 是管理员、必有（管理路由是 admin 级）；changes 只列真变了的键、至少一处，命令和环境变量只记「变了」不记值（A-68）。
+ */
+describe("助手管理的三个事件的形状（设计 04b「事件」）", () => {
+  const base = { assistantId: "fake", actorId: U3 };
+
+  it("created、deleted：四个键，actorId 必有；多一个键（命令、环境变量）不过；assistantId 是短名不是 UUID", () => {
+    for (const name of ["sessions.assistant.created", "sessions.assistant.deleted"]) {
+      const check = payloadSchemas[name];
+      // created 比 deleted 多一个键：种类。
+      const good = name.endsWith("created")
+        ? { ...base, name: "假助手", adapter: "ndjson" }
+        : { ...base, name: "假助手" };
+      expect(check?.safeParse(good).success, `${name} 合格`).toBe(true);
+      // created 的键恰好四个。
+      if (name.endsWith("created"))
+        expect(Object.keys(check?.parse(good) ?? {}).sort()).toEqual([
+          "actorId",
+          "adapter",
+          "assistantId",
+          "name",
+        ]);
+      // 管理路由是 admin 级，操作者一定有：缺 actorId 不过（同服务器的三个事件）。
+      expect(
+        check?.safeParse({ assistantId: "fake", name: "假助手" }).success,
+        `${name} 缺 actorId`,
+      ).toBe(false);
+      expect(
+        check?.safeParse({ ...base, name: "假助手", actorId: "" }).success,
+        `${name} 空串`,
+      ).toBe(false);
+      // A-68：命令和环境变量的值不许进事件。
+      expect(
+        check?.safeParse({ ...base, name: "假助手", command: ["node", "x.ts"] }).success,
+        `${name} 多一个键`,
+      ).toBe(false);
+      expect(
+        check?.safeParse({ ...base, name: "假助手", env: { K: "V" } }).success,
+        `${name} 多 env`,
+      ).toBe(false);
+      // 少一个键也不过。
+      expect(check?.safeParse(base).success, `${name} 少 name`).toBe(false);
+    }
+  });
+
+  it("updated：三个键；changes 至少一处；name 与 isDefault 记前后值，其余七样只记 changed: true", () => {
+    const check = payloadSchemas["sessions.assistant.updated"];
+    expect(check?.safeParse({ ...base, changes: { name: { from: "甲", to: "乙" } } }).success).toBe(
+      true,
+    );
+    expect(
+      check?.safeParse({ ...base, changes: { isDefault: { from: false, to: true } } }).success,
+    ).toBe(true);
+    for (const key of ["command", "env", "envNames", "model", "effort", "resume", "adapter"]) {
+      expect(
+        check?.safeParse({ ...base, changes: { [key]: { changed: true } } }).success,
+        key,
+      ).toBe(true);
+      // 带值的写法不过：命令里可能带路径，环境变量里可能带值（A-68）。
+      expect(
+        check?.safeParse({ ...base, changes: { [key]: { from: "a", to: "b" } } }).success,
+        `${key} 带值`,
+      ).toBe(false);
+      expect(
+        check?.safeParse({ ...base, changes: { [key]: { changed: false } } }).success,
+        key,
+      ).toBe(false);
+    }
+    // 一处都没有不过：没变的写不发，发了就必须有内容。
+    expect(check?.safeParse({ ...base, changes: {} }).success).toBe(false);
+    // 多一个键不过。
+    expect(
+      check?.safeParse({ ...base, changes: { name: { from: "甲", to: "乙" } }, extra: 1 }).success,
+    ).toBe(false);
+    expect(
+      check?.safeParse({ assistantId: "fake", changes: { name: { from: "甲", to: "乙" } } })
+        .success,
+    ).toBe(false);
   });
 });

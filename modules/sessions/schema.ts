@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   bigserial,
+  check,
   boolean,
   index,
   integer,
@@ -14,8 +15,9 @@ import {
 } from "drizzle-orm/pg-core";
 
 /**
- * 会话模块的六张表（设计 04「表」）。只声明表，不依赖本模块的任何别的文件。
- * 五张跟迁移 0004（T-0028），sandboxes 跟迁移 0005（T-0029）；sessions.archived_at 是迁移 0013（T-0065）。
+ * 会话模块的七张表（设计 04「表」）。只声明表，不依赖本模块的任何别的文件。
+ * 五张跟迁移 0004（T-0028），sandboxes 跟迁移 0005（T-0029），assistants 跟迁移 0015（T-0067）；
+ * sessions.archived_at 是迁移 0013（T-0065）。
  */
 
 /**
@@ -215,5 +217,46 @@ export const sandboxes = pgTable(
       .where(sql`discarded_at is null`),
     // 清单、配额、总览按工程读沙盒。
     index("sandboxes_project_id_idx").on(table.projectId),
+  ],
+);
+
+/**
+ * 助手配置（设计 04b「表」，2026-12-02 T-0067，规格 A-07 勘误）：管理员在设置页增改、存库，库是唯一来路；
+ * 启动配置 ASSISTANTS 只在表空时灌一次种子。
+ *
+ * 主键是短名、不是 UUID（别处的编号都是 UUID，这里破例）：会话行上的 assistant 列、路由路径、
+ * 试用指引里的「演示助手」都按它认；换成 UUID，种子每次灌出不同的编号，这些全断。
+ * adapter 上加检查约束，只许 ndjson、claude-code 两种。
+ * 「至多一个默认」不建库级约束：设默认是一条事务里的「先清后立」，并发两个请求的输家重读后回 200。
+ * 不建指向账号表的外键（同会话、沙盒：建过东西的账号照样能删）。
+ */
+export const assistants = pgTable(
+  "assistants",
+  {
+    /** 短名（^[A-Za-z0-9_-]{1,40}$，规则在 assistant-rules.ts）。 */
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    /** ndjson（通用线协议）或 claude-code；检查约束只许这两个值。 */
+    adapter: text("adapter").notNull(),
+    /** 可执行文件加固定参数（参数数组）。 */
+    command: jsonb("command").notNull(),
+    /** 固定值的环境变量（对象）。值过安检规则层，凭据样式的值进不来（设计 04b 待裁点 1）。 */
+    env: jsonb("env").notNull(),
+    /** 按名字从平台自己的环境里透传的变量名（数组）。值不进库。 */
+    envNames: jsonb("env_names").notNull(),
+    /** 留空是空串；只对 claude-code 有意义。 */
+    model: text("model").notNull(),
+    effort: text("effort").notNull(),
+    /** 支不支持续接；claude-code 恒为真。 */
+    resume: boolean("resume").notNull(),
+    isDefault: boolean("is_default").notNull(),
+    /** 只存编号，不建指向账号表的外键；种子灌进来的、平台铸的没有创建人，是空。 */
+    createdById: uuid("created_by_id"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+    /** 跟同一条 UPDATE 走（比较并交换，真变了才写）。 */
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    check("assistants_adapter_check", sql`${table.adapter} in ('ndjson', 'claude-code')`),
   ],
 );

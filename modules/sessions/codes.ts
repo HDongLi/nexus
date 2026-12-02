@@ -1,8 +1,9 @@
 /**
- * 会话模块的失败码（规格 A-04 的表，十六条）。找不到和看不见用已有的 not_found（A-05），
+ * 会话模块的失败码（规格 A-04 的表，十六条；加助手管理的两个）。找不到和看不见用已有的 not_found（A-05），
  * 形状不合用 invalid_request（A-02），没登录用 auth_required。
  * 键名用 camelCase 的常量名（别的模块同款），值是接口上出现的码本身。
- * 末尾三个是 2026-12-01 T-0065 加的（规格「收起会话」一节）；处理函数里写的是字面码，这里只做登记与查阅。
+ * 末尾三个是 2026-12-01 T-0065 加的（规格「收起会话」一节）；assistantTaken、assistantInUse 是 2026-12-02 T-0067
+ * 加的（设计 04b「错误码」）；处理函数里写的是字面码，这里只做登记与查阅。
  */
 export const sessionsErrorCodes = {
   /** 聊天位或沙盒的名字已被占用（409）。 */
@@ -11,6 +12,10 @@ export const sessionsErrorCodes = {
   quotaExceeded: "sessions_quota_exceeded",
   /** 要用的助手此刻不能用（409）。 */
   assistantUnavailable: "sessions_assistant_unavailable",
+  /** 新建助手时编号已被占用（409；设计 04b「错误码」）。 */
+  assistantTaken: "sessions_assistant_taken",
+  /** 删除助手时还有没收起的会话在用它（409；设计 04b「错误码」）。 */
+  assistantInUse: "sessions_assistant_in_use",
   /** 合入时代理正在处理（409）。 */
   sandboxBusy: "sessions_sandbox_busy",
   /** 沙盒没有未合入的提交，或者已经合入、废弃（409）。 */

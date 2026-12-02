@@ -16,15 +16,17 @@ const availabilityCache = new Map<string, { at: number; available: boolean }>();
  * 一个助手此刻能不能用：按 PATH 逐目录找它的可执行文件（Windows 认 PATHEXT），纯文件系统检查，
  * 结果缓存 60 秒——一个子进程都不为它起（设计 04「配置」）。命令找得到就算可用：装了但坏是运行时的事，
  * 启动超时会如实记 start_timeout。命令自带路径分隔符的按字面找。
+ * 缓存按助手编号：改了命令之后 60 秒内清单可能还是旧的可用性（设计 04b「形状」：不变）。
  */
 export async function isAssistantAvailable(
   deps: ResolvedDeps,
-  assistant: { readonly id: string; readonly command: readonly string[] },
+  assistant: { readonly id: string; readonly command: readonly string[] | unknown },
 ): Promise<boolean> {
+  const command = assistant.command as readonly string[];
   const now = deps.now().getTime();
   const cached = availabilityCache.get(assistant.id);
   if (cached !== undefined && now - cached.at < AVAILABILITY_TTL_MS) return cached.available;
-  const available = await locateExecutable(assistant.command[0] ?? "");
+  const available = await locateExecutable(command[0] ?? "");
   availabilityCache.set(assistant.id, { at: now, available });
   return available;
 }
@@ -56,16 +58,17 @@ async function locateExecutable(executable: string): Promise<boolean> {
   return false;
 }
 
-/** 助手清单（A-07）：恰好三个键，代码里不写死任何一家的名字、位置、旗标。 */
+/** 助手清单（A-07）：恰好三个键，代码里不写死任何一家的名字、位置、旗标。2026-12-02 T-0067 起从库读（规格 A-07 勘误）。 */
 export async function listAssistants(
   deps: ResolvedDeps,
 ): Promise<Array<{ id: string; name: string; available: boolean }>> {
+  const rows = await deps.repo.listAll(deps.db);
   const assistants: Array<{ id: string; name: string; available: boolean }> = [];
-  for (const assistant of deps.assistants) {
+  for (const row of rows) {
     assistants.push({
-      id: assistant.id,
-      name: assistant.name,
-      available: await isAssistantAvailable(deps, assistant),
+      id: row.id,
+      name: row.name,
+      available: await isAssistantAvailable(deps, row),
     });
   }
   return assistants;

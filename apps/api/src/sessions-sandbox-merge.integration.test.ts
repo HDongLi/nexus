@@ -25,7 +25,7 @@ import {
   type Harness,
   type Project,
 } from "./testing/sandboxes.ts";
-import { SESSIONS, sessionsEvents, stageSessions } from "./testing/sessions.ts";
+import { SESSIONS, sessionsEvents, stageSessions, TEST_ASSISTANTS } from "./testing/sessions.ts";
 import { createTestDatabase } from "./testing/kit.ts";
 import { projectRoots } from "./testing/projects.ts";
 
@@ -83,9 +83,11 @@ describe("合入（A-49…A-50）", () => {
     expect(await bareMain(h, p.projectId)).toBe(headAfterMerge);
 
     // 在忙：长回合的代理正在处理（另一个应用，助手是慢的）。
+    // 2026-12-02 T-0067：助手清单从库读、库是唯一来路，同一个库上并存的两个应用看到的是同一份——测试现场
+    // 「给了清单就先清后灌」，所以这个应用要把 h 还在用的那两条也带上，否则 h 的冲突派单找不到助手。
     const busyApp = await stageSessions(database.db, h.root, {
       sandboxQuota: 3,
-      assistants: SLOW_ASSISTANTS,
+      assistants: [...TEST_ASSISTANTS, ...SLOW_ASSISTANTS],
       git: { git: mutable.runner },
     });
     try {
@@ -93,7 +95,10 @@ describe("合入（A-49…A-50）", () => {
       const { cookie, projectId } = await projectFor(database.db, busyApp, "sbx-busy-x");
       const busyProject = { cookie, projectId, slug: "busy" };
       const busyHead = await bareMain(busyHarness(busyApp), projectId);
-      const busy = sandboxOf(await createSandbox(busyHarness(busyApp), busyProject, "busy-task"));
+      // 点名 slow（2026-12-02 T-0067）：清单在库里、两个应用看同一份，默认的那条是 h 的 fake——不点名就用不到慢的。
+      const busy = sandboxOf(
+        await createSandbox(busyHarness(busyApp), busyProject, "busy-task", { assistant: "slow" }),
+      );
       const sent = await busyApp.app.request(SESSIONS.messages(projectId, busy.sessionId), {
         method: "POST",
         headers: { cookie, host: "127.0.0.1:4261", "content-type": "application/json" },

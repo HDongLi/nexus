@@ -7,7 +7,13 @@ import type { ZodType } from "zod";
 import { join } from "node:path";
 import type { Inspection } from "./inspection.ts";
 import { payloadSchemas } from "./events.ts";
-import type { AppendEntryInput, EntryRow, SessionRow, SessionsRepo } from "./repo.ts";
+import type {
+  AppendEntryInput,
+  AssistantRecord,
+  EntryRow,
+  SessionRow,
+  SessionsRepo,
+} from "./repo.ts";
 import { ENTRY_MAX_CODEPOINTS, TASK_NAME_PATTERN, codepoints } from "./schemas.ts";
 
 /**
@@ -20,18 +26,6 @@ import { ENTRY_MAX_CODEPOINTS, TASK_NAME_PATTERN, codepoints } from "./schemas.t
  * （G-34 的同一条接法），处理函数组装给模块；会话模块对身份模块零运行时调用。
  */
 export type Caller = Pick<CurrentUser, "id" | "isAdmin"> & { groupIds: string[] };
-
-/** 助手配置的一条（环境变量 ASSISTANTS 的元素，设计 04「配置」）。 */
-export interface AssistantConfig {
-  readonly id: string;
-  readonly name: string;
-  /** 怎么拉起：可执行文件加参数。代码里不写死任何一家的名字、位置、旗标（规格 A-07）。 */
-  readonly command: readonly string[];
-  /** 不支持续接的助手，每次启动记一条系统条目（规格 A-20）。 */
-  readonly resume?: boolean | undefined;
-  /** 助手自己声明的环境变量，并进代理进程的环境（设计 04「进程」，白名单之外唯一的来路）。 */
-  readonly env?: Readonly<Record<string, string>> | undefined;
-}
 
 // 规则与上限（任务名的式子、码点的数法、各处上限）住 schemas.ts：路由声明、契约测试、用例三方共用，
 // 不抄第二遍。这里按需转出口给用例文件。
@@ -139,8 +133,8 @@ export interface LaunchedProcess {
   readonly stdout: NodeJS.ReadableStream | null;
   /** 代理的标准错误：监管器只把它消费掉（不消费，话多的代理会把自己堵死在管道缓冲上）。 */
   readonly stderr: NodeJS.ReadableStream | null;
-  /** 进程退出了（正常与被杀都算），回调带着退出码，只调一次。 */
-  onExit(callback: (code: number | null) => void): void;
+  /** 进程退出了（正常与被杀都算），回调带着退出码，只调一次。拉不起来的也算退出：退出码是 null，第二个参数是底层的原因（2026-12-02 T-0067 加，试一下要把它翻成人话）。 */
+  onExit(callback: (code: number | null, error?: Error) => void): void;
   /** 请代理退出：POSIX 是 SIGTERM；Windows 的终止无从商量，直接落（宽限只对商量得动的进程有意义）。 */
   requestExit(): void;
   /** 强杀整棵进程树（A-64；助手的命令行常带子进程，只杀直系会留孙子，Windows 用 taskkill /T /F）。 */
@@ -188,7 +182,7 @@ export interface Supervisor {
    */
   launch(input: {
     session: SessionRow;
-    assistant: AssistantConfig;
+    assistant: AssistantRecord;
     /**
      * 启动的动因与操作者：就绪时发 sessions.session.started 用（A-67）。
      * actorId 自 2026-11-29（第 5 片加盖）起可以没有：平台自己带起的没有操作者，started 里就不带 actorId。
@@ -266,8 +260,14 @@ export interface SessionsDeps {
   slugOf(projectId: string): Promise<string | undefined>;
   /** 裸仓库的目录规则（P-19）。工程模块的 projectRepoPath 接进来，规则只写一处。 */
   projectRepoPath(projectId: string): string;
-  /** 助手清单，来自配置（规格 A-07）。缺省空：一个助手都没有时启动一律 409。 */
-  assistants?: readonly AssistantConfig[];
+  /**
+   * 助手的种子（配置项 ASSISTANTS，规格 A-07 勘误；2026-12-02 T-0067 起环境变量退成种子）：助手表是空的
+   * 时候灌一次，逐条过规则、坏的跳过，之后库是唯一来路。每项是没校验过的 JSON（config.ts 只查是合法的 JSON
+   * 数组）。不给就是没有种子。
+   */
+  seedAssistants?: readonly unknown[];
+  /** 试一下的单次上界（设计 04b「预算」：30 秒，ADR 0007 式的例外），测试拨小；为什么在 assistant-probe.ts。 */
+  probeTimeoutMs?: number;
   /**
    * 回执要往哪打（环境变量 NEXUS_API_BASE，设计 04「进程」）。应用按 PUBLIC_ORIGIN 或本机端口拼；
    * 没给就是空串——代理往哪儿交回执是它自己的配置问题，平台不猜。
@@ -296,7 +296,6 @@ export interface SessionsDeps {
 /** 拨好缺省值的依赖：各用例文件从这里拿，不各自写 `deps.x ?? 常量`。 */
 export interface ResolvedDeps extends SessionsDeps {
   repo: SessionsRepo;
-  assistants: readonly AssistantConfig[];
   chatQuota: number;
   sandboxQuota: number;
   inspect: Inspection;
@@ -379,14 +378,16 @@ export function createSessionsContext(deps: ResolvedDeps): SessionsContext {
   };
 }
 
-/** 按 ASSISTANTS 的配置找一个助手；找不到回 undefined（调用方决定回 400 还是 409）。 */
+/**
+ * 在库里的助手里找一个（2026-12-02 T-0067 起清单来自库）；找不到回 undefined（调用方决定回 400 还是 409）。
+ * 没点名用默认的那条；一条默认都没有时退回创建时间最早的一条（种子的第一条是默认，首启语义不变）。
+ */
 export function findAssistant(
-  assistants: readonly AssistantConfig[],
+  assistants: readonly AssistantRecord[],
   id: string | undefined,
-): AssistantConfig | undefined {
-  if (id !== undefined) return assistants.find((assistant) => assistant.id === id);
-  // 没点名就用配置里的第一个：清单的次序就是配置的次序（设计 04「配置」）。
-  return assistants[0];
+): AssistantRecord | undefined {
+  if (id !== undefined && id !== "") return assistants.find((assistant) => assistant.id === id);
+  return assistants.find((assistant) => assistant.isDefault) ?? assistants[0];
 }
 
 /**

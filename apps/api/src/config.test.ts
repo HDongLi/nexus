@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { loadConfig, parsePublicOrigin } from "./config.ts";
+import { assistantsSeedProblem, loadConfig, parsePublicOrigin } from "./config.ts";
 
 describe("工程仓库的根目录（规格 P-23）", () => {
   it("不配就是 <DATA_DIR>/projects；数据目录挪了它跟着挪", () => {
@@ -102,7 +102,7 @@ describe("助手清单与配额的缺省（规格 A-07、A-24、A-45；2026-11-2
     expect(given.SANDBOX_QUOTA).toBe(0);
   });
 
-  it("合法的清单原样收下：编号、名字、命令，可选的 resume 与 env", () => {
+  it("合法的清单原样收下：编号、名字、命令，可选的 resume 与 env；多写的键也原样带着（灌种子时逐条过规则）", () => {
     const raw = JSON.stringify([
       { id: "a", name: "甲", command: ["node", "a.ts"] },
       { id: "b", name: "乙", command: ["b.exe"], resume: false, env: { K: "V" } },
@@ -113,27 +113,28 @@ describe("助手清单与配额的缺省（规格 A-07、A-24、A-45；2026-11-2
     ]);
   });
 
-  it("不合法的清单启动即失败，并点名是哪一项（表驱动）", () => {
-    const cases: Array<[string, string]> = [
-      ["不是合法的 JSON", "{不是"],
-      ["不是数组", '{"id":"a"}'],
-      ["缺 command", JSON.stringify([{ id: "a", name: "甲" }])],
-      ["command 是空的", JSON.stringify([{ id: "a", name: "甲", command: [] }])],
-      ["缺名字", JSON.stringify([{ id: "a", command: ["x"] }])],
-      ["编号是空串", JSON.stringify([{ id: "", name: "甲", command: ["x"] }])],
-      ["多一个不认识的键", JSON.stringify([{ id: "a", name: "甲", command: ["x"], yolo: true }])],
-    ];
-    for (const [label, raw] of cases) {
-      expect(() => loadConfig({ ASSISTANTS: raw }), label).toThrow(/ASSISTANTS/);
+  it("2026-12-02 T-0067 起只认「是合法的 JSON 数组」：不是 JSON、不是数组都不抛，当空（设计 04b 待裁点 9）", () => {
+    for (const raw of ["{不是", "", '{"id":"a"}', "null", '"x"', "42"]) {
+      const config = loadConfig({ ASSISTANTS: raw });
+      expect(config.ASSISTANTS, JSON.stringify(raw)).toEqual([]);
     }
-  });
-
-  it("编号重复启动即失败，重复的编号写在问题清单里", () => {
-    const raw = JSON.stringify([
-      { id: "a", name: "甲", command: ["x"] },
+    // 数组里的每一项不在这里校验：缺 command、空 command、编号重复都原样带着，灌种子时逐条跳过。
+    const rough = JSON.stringify([
+      { id: "a", name: "甲" },
       { id: "a", name: "乙", command: ["y"] },
     ]);
-    expect(() => loadConfig({ ASSISTANTS: raw })).toThrow(/ASSISTANTS.*助手编号重复：a/s);
+    expect(loadConfig({ ASSISTANTS: rough }).ASSISTANTS).toEqual([
+      { id: "a", name: "甲" },
+      { id: "a", name: "乙", command: ["y"] },
+    ]);
+  });
+
+  it("给日志的那句话：不是 JSON、不是数组各一句；空串、[]、合法的都回 undefined", () => {
+    expect(assistantsSeedProblem("{不是")).toContain("不是合法的 JSON");
+    expect(assistantsSeedProblem('{"id":"a"}')).toContain("不是 JSON 数组");
+    for (const raw of [undefined, "", "[]", "  [ ]  ", '[{"id":"a"}]']) {
+      expect(assistantsSeedProblem(raw), String(raw)).toBeUndefined();
+    }
   });
 
   it("配额越界、不是整数、不是数字：启动即失败并点名是哪一项", () => {

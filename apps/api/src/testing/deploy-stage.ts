@@ -145,7 +145,7 @@ export interface DeployStageOptions {
   /** 服务器模块的可替换件（可见性桩）。发布模块的执行器缺省套在它的执行器外面。 */
   servers?: ComposeInput["servers"];
   /** 会话模块要用的助手（走真合入那条路的用例给假助手）。 */
-  assistants?: ComposeInput["assistants"];
+  assistants?: ComposeInput["seedAssistants"];
   /** 给了就把队列的定时器也接到现场的假队列上、时长换成给的：走真派发的用例要它（deploy-queue）。 */
   queueTuning?: NonNullable<ComposeInput["queue"]>["tuning"];
 }

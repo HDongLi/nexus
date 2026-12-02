@@ -123,13 +123,12 @@ export async function createSession(
 ): Promise<CreateSessionResult> {
   if (!(await ctx.deps.canSeeProject(caller, projectId))) return { kind: "not_found" };
   // 助手编号要认得：建会话还不用它，选错了号码到启动那天才炸，不如现在就说不合（设计：选的只有助手编号）。
-  if (
-    input.assistant !== undefined &&
-    !ctx.deps.assistants.some((assistant) => assistant.id === input.assistant)
-  ) {
+  // 清单 2026-12-02 T-0067 起从库读（规格 A-07 勘误）；没点名用默认那条。
+  const assistants = await ctx.deps.repo.listAll(ctx.deps.db);
+  if (input.assistant !== undefined && !assistants.some((a) => a.id === input.assistant)) {
     return { kind: "assistant_unknown" };
   }
-  const assistantId = input.assistant ?? ctx.deps.assistants[0]?.id ?? "";
+  const assistantId = input.assistant ?? findAssistant(assistants, undefined)?.id ?? "";
 
   if (input.kind === "main") {
     const existing = await ctx.deps.repo.findMainSession(ctx.deps.db, projectId);
@@ -221,7 +220,7 @@ export async function launchPreparedSession(
     if (box === undefined || box.mergedAt !== null || box.discardedAt !== null) return "closed";
   }
   if (supervisor.isLive(session.id)) return "already";
-  const assistant = findAssistant(ctx.deps.assistants, session.assistant);
+  const assistant = findAssistant(await ctx.deps.repo.listAll(ctx.deps.db), session.assistant);
   if (assistant === undefined) return "unavailable";
   // 可用性的核不起子进程（A-07）：命令在 PATH 上找不到就不踢，启动器的调用数是 0。
   if (!(await isAssistantAvailable(ctx.deps, assistant))) return "unavailable";
@@ -300,7 +299,7 @@ export async function startSession(
     return { kind: "ok", session };
   }
 
-  // 能选的只有助手编号（A-02）；没点名按会话上记的，会话上没有按配置里的第一个。
+  // 能选的只有助手编号（A-02）；没点名按会话上记的，会话上没有按默认那条。
   if (
     input.assistant !== undefined &&
     input.assistant !== "" &&
@@ -310,7 +309,10 @@ export async function startSession(
     await ctx.deps.repo.updateSession(ctx.deps.db, session.id, { assistant: input.assistant });
     session = (await ctx.deps.repo.findSessionById(ctx.deps.db, session.id)) ?? session;
   }
-  const preAssistant = findAssistant(ctx.deps.assistants, input.assistant ?? session.assistant);
+  const preAssistant = findAssistant(
+    await ctx.deps.repo.listAll(ctx.deps.db),
+    input.assistant ?? session.assistant,
+  );
   if (preAssistant === undefined) return { kind: "assistant_unavailable" };
   // 可用性的核对不起子进程（A-07）：命令在 PATH 上找不到就 409，启动器的调用数是 0。
   if (!(await isAssistantAvailable(ctx.deps, preAssistant)))

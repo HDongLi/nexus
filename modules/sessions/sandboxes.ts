@@ -82,16 +82,12 @@ export async function createSandbox(
   traceId: string | undefined,
 ): Promise<CreateSandboxResult> {
   if (!(await actorCanSee(ctx, actor, projectId))) return { kind: "not_found" };
-  if (
-    input.assistant !== undefined &&
-    !ctx.deps.assistants.some((assistant) => assistant.id === input.assistant)
-  ) {
+  // 清单 2026-12-02 T-0067 起从库读（规格 A-07 勘误）；没点名用默认那条。
+  const assistants = await ctx.deps.repo.listAll(ctx.deps.db);
+  if (input.assistant !== undefined && !assistants.some((a) => a.id === input.assistant)) {
     return { kind: "assistant_unknown" };
   }
-  const assistant = findAssistant(
-    ctx.deps.assistants,
-    input.assistant ?? ctx.deps.assistants[0]?.id ?? "",
-  );
+  const assistant = findAssistant(assistants, input.assistant);
   // 可用性的核不起子进程（A-07）；不可用 409，git 都不跑（设计 04「沙盒与合入」）。
   if (assistant === undefined || !(await isAssistantAvailable(ctx.deps, assistant))) {
     return { kind: "assistant_unavailable" };

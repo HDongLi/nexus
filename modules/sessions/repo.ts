@@ -9,12 +9,14 @@ import {
   sessions,
 } from "./schema.ts";
 import { createSandboxRepo, type SandboxRepo } from "./repo-sandboxes.ts";
+import { createAssistantRepo, type AssistantRepo } from "./repo-assistants.ts";
 
 /**
  * 本模块唯一写 SQL 的地方（铁律 4）。接口形状是为了换假的测用例、写入后故意抛错验回滚（A-69）；
  * 每个方法都收一个执行者：连接池，或调用方打开的事务。面按迁移拆（0004 会话五张表、0005 沙盒）。
  * 沙盒面 2026-11-29（第 5 片加盖）挪到了 repo-sandboxes.ts，只因为行数上限；接口上仍是一个 SessionsRepo
- * （本文件的接口继承那边的 SandboxRepo），类型从这里照旧转出口。
+ * （本文件的接口继承那边的 SandboxRepo），类型从这里照旧转出口。助手表的 SQL 2026-12-02（T-0067）同款住在
+ * repo-assistants.ts（接口继承 AssistantRepo）。
  */
 
 export type SessionRow = typeof sessions.$inferSelect;
@@ -26,6 +28,7 @@ export type NewAttachment = typeof sessionAttachments.$inferInsert;
 export type ReceiptRow = typeof receipts.$inferSelect;
 export type NewReceipt = typeof receipts.$inferInsert;
 export type { NewSandbox, SandboxPatch, SandboxRow } from "./repo-sandboxes.ts";
+export type { AssistantPatch, AssistantRecord, NewAssistant } from "./repo-assistants.ts";
 
 /** appendEntry 的输入：序号和会话编号由方法自己管（seq 原子生成，sessionId 是参数）。 */
 export type AppendEntryInput = Omit<NewEntry, "seq" | "sessionId">;
@@ -43,7 +46,7 @@ export interface SessionPatch {
   archivedAt?: Date | null;
 }
 
-export interface SessionsRepo extends SandboxRepo {
+export interface SessionsRepo extends SandboxRepo, AssistantRepo {
   /** 建会话行。撞上「主会话恰一」「聊天位不重名」的唯一索引时按唯一约束的错失败（调用方认它）。 */
   insertSession(ex: Executor, row: NewSession): Promise<SessionRow>;
   findSessionById(ex: Executor, id: string): Promise<SessionRow | undefined>;
@@ -134,6 +137,7 @@ export interface SessionsRepo extends SandboxRepo {
 export function createSessionsRepo(): SessionsRepo {
   return {
     ...createSandboxRepo(),
+    ...createAssistantRepo(),
     // ---- 会话与轨迹（0004）----
     async insertSession(ex, row) {
       const rows = await ex.insert(sessions).values(row).returning();

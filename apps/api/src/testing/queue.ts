@@ -1,11 +1,6 @@
 import type { Db } from "@nexus/db";
 import type { Visibility } from "@nexus/projects";
-import {
-  platformCaller,
-  type AssistantConfig,
-  type Caller,
-  type SandboxRow,
-} from "@nexus/sessions";
+import { platformCaller, type AssistantInput, type Caller, type SandboxRow } from "@nexus/sessions";
 import { createServer, type Server } from "node:http";
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
@@ -280,7 +275,15 @@ export async function startReceiptBridge(target: () => TestApp["app"]): Promise<
  * 假助手的任务模式（设计 05「会话模块要加的几样」第 9 条）：带暗号的消息才照办、照平台的说明交回执；
  * 不带的照旧回声。extra 接在后面，比如再配一个没开任务模式的同款助手当对照。
  */
-export function taskAssistants(extra: readonly AssistantConfig[] = []): readonly AssistantConfig[] {
+/** 长回合的任务假助手（A-49 的在忙、Q-24 的「交了 done 还在长回合里」）。要和 taskAssistants 一起给：队列建沙盒不点名。 */
+export const LONG_ASSISTANT: AssistantInput = {
+  id: "long",
+  name: "长回合的任务助手",
+  command: [process.execPath, FAKE_ASSISTANT],
+  env: { FAKE_MODE: "long_turn", FAKE_TASK_MODE: "1" },
+};
+
+export function taskAssistants(extra: readonly AssistantInput[] = []): readonly AssistantInput[] {
   return [
     {
       id: "task",

@@ -30,44 +30,15 @@ const schema = z.object({
    */
   PROJECTS_ROOT: z.string().min(1).optional(),
   /**
-   * 助手清单是配置，不是注册表（规格 A-07，2026-11-29 随第 4 片进内核）：JSON 数组，每条是编号、名字、
-   * 怎么拉起，可选声明支不支持续接（resume）、要给代理进程的环境变量（env）。
-   * 代码里不写死任何一家助手的名字、位置、旗标。启动时校验形状，不合法起不来。
+   * 助手的种子（规格 A-07 勘误，2026-12-02 T-0067；设计 04b 待裁点 9）：JSON 数组，每条的形状由会话模块在
+   * 灌种子时逐条校验（规则表在 modules/sessions/assistant-rules.ts）。这里只查「是合法的 JSON 数组」——
+   * 不是就当空、不抛（启动后助手表空着，一个助手都没有）：环境变量那份只是首启的方便，不该拖垮整个平台。
+   * 要给人看的那句警告由 main.ts 记（loadConfig 没有日志器；assistantsSeedProblem 给它那句话）。
    */
   ASSISTANTS: z
     .string()
     .default("[]")
-    .transform((raw, ctx) => {
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(raw) as unknown;
-      } catch {
-        ctx.addIssue({ code: "custom", message: "不是合法的 JSON" });
-        return [];
-      }
-      const entry = z.strictObject({
-        id: z.string().min(1),
-        name: z.string().min(1),
-        command: z.array(z.string().min(1)).min(1),
-        resume: z.boolean().optional(),
-        env: z.record(z.string(), z.string()).optional(),
-      });
-      const check = z.array(entry).safeParse(parsed);
-      if (!check.success) {
-        const lines = check.error.issues.map((issue) => issue.path.join(".")).join("、");
-        ctx.addIssue({ code: "custom", message: `不是合法的助手清单（${lines}）` });
-        return [];
-      }
-      const ids = new Set<string>();
-      for (const assistant of check.data) {
-        if (ids.has(assistant.id)) {
-          ctx.addIssue({ code: "custom", message: `助手编号重复：${assistant.id}` });
-          return [];
-        }
-        ids.add(assistant.id);
-      }
-      return check.data;
-    }),
+    .transform((raw) => parseAssistantsSeed(raw)),
   /** 每工程在跑聊天位的上限（规格 A-24，沿用旧值 3）。 */
   CHAT_QUOTA: z.coerce.number().int().min(0).max(1000).default(3),
   /** 每工程在役沙盒的上限（规格 A-45，沿用旧值 2）。 */
@@ -93,6 +64,32 @@ const schema = z.object({
 /** 工程仓库根目录的缺省值：数据目录下的 projects（规格 P-23）。 */
 export function defaultProjectsRoot(dataDir: string): string {
   return join(dataDir, "projects");
+}
+
+/**
+ * ASSISTANTS 只认到「是合法的 JSON 数组」：是就原样交出去（每项是没校验的 JSON，灌种子时逐条过规则）；
+ * 不是就当空数组、不抛（2026-12-02 T-0067，设计 04b 待裁点 9：坏配置不挡启动）。
+ */
+export function parseAssistantsSeed(raw: string): readonly unknown[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw) as unknown;
+  } catch {
+    return [];
+  }
+  return Array.isArray(parsed) ? parsed : [];
+}
+
+/** 启动配置里的助手种子哪里不对（给日志的那句话）；没错回 undefined。没设、空串、`[]` 都算没错（空值意思是「不设」，同 PUBLIC_ORIGIN）。 */
+export function assistantsSeedProblem(raw: string | undefined): string | undefined {
+  if (raw === undefined || raw.trim() === "") return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw) as unknown;
+  } catch {
+    return "不是合法的 JSON，当成空的";
+  }
+  return Array.isArray(parsed) ? undefined : "不是 JSON 数组，当成空的";
 }
 
 export type Config = z.output<typeof schema> & { PROJECTS_ROOT: string };

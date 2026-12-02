@@ -60,7 +60,7 @@ export function queueTimers(clock: Clock): QueueTimers {
 export const FAST_READY = { readyWaitMs: 6_000, readyPollMs: 40 } as const;
 
 export interface QueueStageOptions {
-  assistants?: ComposeInput["assistants"];
+  assistants?: ComposeInput["seedAssistants"];
   /** 回执要往哪打（NEXUS_API_BASE）：任务模式的假助手照它交回执，集成测试里是一座回环桥。 */
   apiBase?: string;
   sandboxQuota?: number;

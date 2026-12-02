@@ -25,10 +25,13 @@ import {
   type QueueStage,
 } from "./testing/queue-stage.ts";
 import { call, createTestDatabase, dumpWarnings } from "./testing/kit.ts";
+import { sql } from "drizzle-orm";
 import {
   receiptRowsOf,
   sandboxRowOf,
+  LONG_ASSISTANT,
   startReceiptBridge,
+  taskAssistants,
   type ReceiptBridge,
 } from "./testing/queue.ts";
 import { projectRoots } from "./testing/projects.ts";
@@ -41,7 +44,7 @@ import {
   newProject,
   recordingGit,
 } from "./testing/sandboxes.ts";
-import { capturingLauncher, FAKE_ASSISTANT, SESSIONS } from "./testing/sessions.ts";
+import { capturingLauncher, SESSIONS } from "./testing/sessions.ts";
 
 /**
  * 收尾（规格 Q-23 到 Q-26、Q-32）：完成检测只认 done 回执；合入的四种结果；代理要人裁决、人回话后回到在跑；
@@ -127,17 +130,11 @@ describe("只认回执（Q-23）", () => {
   }, 90_000);
 
   it("交 done 的同时会话还在长回合里：不合入；等它报结束本轮，下一拍才合", async () => {
-    // 同一个库、同一个仓库根：换一个根的话启动对账会去新根下找旧工程的裸仓（找不到，记一条警告）。
+    // 同一个库、同一个仓库根（换根会对账找不到旧裸仓）。2026-12-02 T-0067：清单在库里、两个应用看同一份、测试现场
+    // 先清后灌——task 带上、long 排前面当默认（队列不点名）；停掉后默认换回 task（finally）。
     const long = await stageQueue(database.db, stage.h.root, {
       apiBase: bridge.base,
-      assistants: [
-        {
-          id: "long",
-          name: "长回合的任务助手",
-          command: [process.execPath, FAKE_ASSISTANT],
-          env: { FAKE_MODE: "long_turn", FAKE_TASK_MODE: "1" },
-        },
-      ],
+      assistants: [LONG_ASSISTANT, ...taskAssistants()],
       sessions: { launcher: capturingLauncher(captured) },
       git: recordingGit(gitCalls, swaps.runner),
     });
@@ -172,6 +169,7 @@ describe("只认回执（Q-23）", () => {
       expect(await bareMain(long.h, p.projectId)).not.toBe(head);
     } finally {
       await long.stop();
+      await db().execute(sql`update assistants set is_default = (id = 'task')`);
     }
   }, 90_000);
 });

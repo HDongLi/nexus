@@ -12,7 +12,6 @@ import {
   createGitRunner,
   createProjectsModule,
   createProjectsRepo,
-  projectRepoPath,
   projectsContract,
   type EraseRepository,
   type GitRunner,
@@ -30,20 +29,7 @@ import {
   type QueueSessions,
   type QueueTuning,
 } from "@nexus/queue";
-import {
-  createSessionsModule,
-  sessionsContract,
-  ruleInspection,
-  createSpawnLauncher,
-  createArchiveExtractor,
-  type Inspection,
-  type SessionsModule,
-  type SessionsRepo,
-  type AssistantConfig,
-  type ProcessLauncher,
-  type SessionsDeps,
-  type WorkspaceExtractor,
-} from "@nexus/sessions";
+import { sessionsContract, ruleInspection, type SessionsModule } from "@nexus/sessions";
 import { createRealTimers, type Timers } from "@nexus/timers";
 import {
   createFakeExecutor,
@@ -57,7 +43,6 @@ import {
   type TuningOverride,
   type Visibility as ServersVisibility,
 } from "@nexus/servers";
-import { join } from "node:path";
 import {
   createSystemModule,
   createSystemRepo,
@@ -69,6 +54,7 @@ import { deployContract, type DeployModule } from "@nexus/deploy";
 import type { Logger } from "pino";
 import { createApp } from "./app.ts";
 import { wireDeploy, type DeployOptions as DeployWiringOptions } from "./deploy-module.ts";
+import { wireSessions, type SessionsOptions as SessionsWiringOptions } from "./sessions-module.ts";
 import { clientIp } from "./http/client-ip.ts";
 import { sshKnownHostsFile } from "./deploy-key.ts";
 import { createIdentityVerifier } from "./http/identity-verifier.ts";
@@ -89,24 +75,8 @@ export interface ProjectsOptions {
   erase?: EraseRepository;
 }
 
-/** 会话模块的可替换件（规格 A-27、A-30 的验收缝）。不给就是真的；集成测试换桩。 */
-export interface SessionsOptions {
-  /** 检查件：换成恒拦、恒放行的桩验 422 与原文（规格 A-30、A-31）。 */
-  inspect?: Inspection;
-  /** 代理进程怎么拉起：换成挂起不就绪、当场抛错的桩（规格 A-14、A-28）。 */
-  launcher?: ProcessLauncher;
-  /** 说会话的检出怎么抽：测试换成把几个文件抄进目录的桩（规格 A-15）。 */
-  extractWorkspace?: WorkspaceExtractor;
-  /** 仓储：换成写入之后故意抛错的，验事件跟着回滚（规格 A-69）。 */
-  repo?: SessionsRepo;
-  /** 定时器：测试换成拨表就着的假队列，启动超时和没响应提醒不真等（规格 A-14、A-22）。 */
-  timers?: Timers;
-  /**
-   * 合入成功那一刻的回调（2026-11-30 第 6 片第二波，设计 06b「自动发布」）：组合根把发布模块的 onMerged 接进来；
-   * 集成测试换成记数的桩。不给就是不接：探测的每一轮顺带看待发布，慢路照走。
-   */
-  onMerged?: SessionsDeps["onMerged"];
-}
+/** 会话模块的可替换件（规格 A-27、A-30 的验收缝）：形状和接线都在 sessions-module.ts。 */
+export type SessionsOptions = SessionsWiringOptions;
 
 /** 队列模块的可替换件（规格 Q-45、Q-55 的验收缝）。不给就是真的；集成测试换桩。 */
 export interface QueueOptions {
@@ -154,8 +124,11 @@ export interface ComposeInput {
   projectsRoot: string;
   /** 配置项 DATA_DIR：附件文件落在它下面的 attachments/（规格 A-39）。 */
   dataDir: string;
-  /** 助手清单（配置项 ASSISTANTS，规格 A-07）。缺省空：一个助手都没有时启动一律 409。 */
-  assistants?: readonly AssistantConfig[];
+  /**
+   * 助手的种子（配置项 ASSISTANTS，规格 A-07 勘误；2026-12-02 T-0067 起退成种子）：只在助手表是空的时候灌一次，
+   * 逐条过规则、坏的跳过并记警告，之后库是唯一来路。每项是没校验过的 JSON。缺省就是没有种子。
+   */
+  seedAssistants?: readonly unknown[];
   /** 配置项 CHAT_QUOTA（规格 A-24）。缺省 3。 */
   chatQuota?: number;
   /** 配置项 SANDBOX_QUOTA（规格 A-45）。缺省 2。 */
@@ -252,41 +225,30 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
     ...clock,
   });
 
-  // 会话模块与工程模块是 ADR 0006 的第一种关系（sessions → projects 单向）：
-  // 运行时只调三个只读出口——canSee / slugOf / projectRepoPath（设计 04「模块边界」，T-0028 接线）。
-  // 合入成功那一刻的回调接到发布模块（设计 06b「自动发布」的快路）：两个模块互不 import，接线只在这里。
-  const sessions = createSessionsModule({
-    db: input.db,
-    eventLog,
-    projectsRoot: input.projectsRoot,
-    dataDir: input.dataDir,
-    git: input.projects?.git ?? createGitRunner(),
-    canSeeProject: (caller, projectId) => projects.service.canSee(caller, projectId),
-    listVisibleProjects: (caller) =>
-      projects.service.list(caller).then((rows) => rows.map((row) => row.id)),
-    slugOf: (projectId) => projects.service.slugOf(projectId),
-    projectRepoPath: (projectId) => projectRepoPath(input.projectsRoot, projectId),
-    ...(input.assistants === undefined ? {} : { assistants: input.assistants }),
-    ...(input.chatQuota === undefined ? {} : { chatQuota: input.chatQuota }),
-    ...(input.sandboxQuota === undefined ? {} : { sandboxQuota: input.sandboxQuota }),
-    ...(input.apiBase === undefined ? {} : { apiBase: input.apiBase }),
-    ...(input.sessions?.repo === undefined ? {} : { repo: input.sessions.repo }),
-    ...(input.sessions?.timers === undefined ? {} : { timers: input.sessions.timers }),
-    // 回调是「叫醒」：发布模块重算待发布、查自动发布，不等待。测试换成记数的桩；给了 deploy 就一定要接到它。
-    onMerged:
-      input.sessions?.onMerged ??
-      ((merged) => void deploy?.service.onMerged(merged.projectId, merged.commit)),
-    inspect: input.sessions?.inspect ?? ruleInspection,
-    launcher: input.sessions?.launcher ?? createSpawnLauncher(),
-    extractWorkspace:
-      input.sessions?.extractWorkspace ??
-      createArchiveExtractor({
-        git: input.projects?.git ?? createGitRunner(),
-        scratchDir: join(input.projectsRoot, ".tmp"),
-      }),
-    log: input.log,
-    ...clock,
-  });
+  // 会话模块的接线在 sessions-module.ts（2026-12-02 T-0067 搬出：这个文件超了 400 行）。
+  // 合入成功那一刻的回调接到发布模块（设计 06b「自动发布」的快路）：两个模块互不 import，接线只在这里——
+  // 发布模块在下面才建，所以是一个稍后才装好的闭包（同上面删除前那三句里对 deploy 的接法）。
+  const sessions = wireSessions(
+    {
+      db: input.db,
+      log: input.log,
+      projectsRoot: input.projectsRoot,
+      dataDir: input.dataDir,
+      git: input.projects?.git ?? createGitRunner(),
+      ...clock,
+      seedAssistants: input.seedAssistants,
+      chatQuota: input.chatQuota,
+      sandboxQuota: input.sandboxQuota,
+      apiBase: input.apiBase,
+      sessions: input.sessions,
+    },
+    {
+      projects,
+      eventLog,
+      // 回调是「叫醒」：发布模块重算待发布、查自动发布，不等待。测试换了桩就不走这一条。
+      onMerged: (merged) => void deploy?.service.onMerged(merged.projectId, merged.commit),
+    },
+  );
 
   // 队列模块与会话模块是 ADR 0006 的第一种关系（queue → sessions 单向，设计 05「模块边界」）：
   // 运行时只调会话出口上的用例和两条只读查询，全以「平台自己」这个没有账号的调用方走（规格 Q-51）。
@@ -307,6 +269,10 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
     log: input.log,
     ...clock,
   });
+
+  // 助手的种子排在迁移之后、对账之前（设计 04b「和启动配置的关系」）：表空且配置非空就灌一次，坏的跳过、不挡启动。
+  // 集成测试经 boot({ assistants }) 传进来的那一份，测试现场先清后灌（testing/kit.ts），产品代码这里只有这一句。
+  await sessions.service.seedAssistantsAtBoot();
 
   // 启动对账在迁移之后、听端口之前（设计 04「文件怎么分」）：把 starting/running 的会话收场、
   // 沙盒残枝对一遍账（worktree prune、空目录、.merge 残留），附件自净一遍，然后起后台定时器。

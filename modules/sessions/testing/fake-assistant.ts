@@ -9,6 +9,7 @@
  *   FAKE_MODE          echo（缺省：每条消息回一段原话）| long_turn（回合挂 30 秒，收到 interrupt 才收尾）
  *                      | self_exit（第一条消息处理到一半自己退出，退出码 7）| silent（收了消息不吭声）
  *   FAKE_REPORT_ENV    设了就在就绪后交一段环境变量「名字」的清单（A-26 的验收）
+ *   FAKE_REPORT_ENV_NAME  <变量名>：就绪后只报这一个环境变量在不在（一行短的；给「试一下」验按名字透传用，2026-12-02）
  *   FAKE_RESUME_ECHO   设了就把收到的续接标识原样交回一段（A-20 的验收）
  *   FAKE_IGNORE_TERM   设了就不理会退出请求（POSIX；Windows 的终止无从商量）
  *   FAKE_TASK_MODE     =1 开任务模式（2026-11-29 第 5 片加盖，设计 05「会话模块要加的几样」第 9 条），见下
@@ -230,6 +231,15 @@ function becomeReady(): void {
     // 只报名字，不报值：这段会进轨迹，值里面有凭据（A-26 的验收只认名字）。
     const names = Object.keys(process.env).sort();
     send({ type: "text", text: `环境变量名：\n${names.join("\n")}` });
+  }
+  // FAKE_REPORT_ENV_NAME=<变量名>（2026-12-02 T-0067，给「试一下」用）：只报这一个在不在，一行短的。
+  // 试一下的回话至多留 200 个码点，整张名单放不下；按名字透传的验收要的是「那个名字到了子进程」。
+  const probeName = process.env.FAKE_REPORT_ENV_NAME;
+  if (probeName !== undefined && probeName !== "") {
+    send({
+      type: "text",
+      text: `环境变量 ${probeName}：${process.env[probeName] === undefined ? "无" : "有"}`,
+    });
   }
 }
 

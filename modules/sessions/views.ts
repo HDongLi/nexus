@@ -1,4 +1,12 @@
-import type { AttachmentRow, EntryRow, ReceiptRow, SandboxRow, SessionRow } from "./repo.ts";
+import type {
+  AssistantRecord,
+  AttachmentRow,
+  EntryRow,
+  ReceiptRow,
+  SandboxRow,
+  SessionRow,
+} from "./repo.ts";
+import type { AssistantAdapter } from "./assistant-rules.ts";
 import type { SandboxState } from "./schemas.ts";
 
 /**
@@ -113,5 +121,48 @@ export function toSandbox(view: SandboxView) {
     createdAt: row.createdAt.toISOString(),
     mergedAt: row.mergedAt === null ? null : row.mergedAt.toISOString(),
     lastConflictAt: row.lastConflictAt === null ? null : row.lastConflictAt.toISOString(),
+  };
+}
+
+/**
+ * AssistantConfig 恰好十三个键（管理员；设计 04b「形状」，2026-12-02 T-0067）：库里的十二列加此刻算出来的 available。
+ * 生成的契约包是唯一出处，这里的类型给处理函数按声明回正文时对类型用。
+ */
+export interface AssistantConfig {
+  readonly id: string;
+  readonly name: string;
+  readonly adapter: AssistantAdapter;
+  /** 可执行文件加固定参数。 */
+  readonly command: readonly string[];
+  /** 固定值的环境变量（凭据样式的值进不来，规则在 assistant-rules.ts）。 */
+  readonly env: Readonly<Record<string, string>>;
+  /** 按名字从平台自己的环境里透传的变量名；值不进库、不进接口。 */
+  readonly envNames: readonly string[];
+  /** 空串是留空（用它的缺省）；只对 claude-code 有意义。 */
+  readonly model: string;
+  readonly effort: string;
+  readonly resume: boolean;
+  readonly isDefault: boolean;
+  readonly available: boolean;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+/** 库里的一行加可用性翻成接口上的十三个键。available 由调用方算好交进来（纯文件系统检查，60 秒缓存）。 */
+export function toAssistantConfig(row: AssistantRecord, available: boolean): AssistantConfig {
+  return {
+    id: row.id,
+    name: row.name,
+    adapter: row.adapter as AssistantAdapter,
+    command: row.command as string[],
+    env: row.env as Record<string, string>,
+    envNames: row.envNames as string[],
+    model: row.model,
+    effort: row.effort,
+    resume: row.resume,
+    isDefault: row.isDefault,
+    available,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
   };
 }

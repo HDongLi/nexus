@@ -58,6 +58,24 @@ function repoWith(running: { chats: number; sandboxes: number }): SessionsRepo {
     // 幂等查按任务名找：被测的任务名「t-1」没人占，占位只走计数这条线。
     findActiveByTask: async () => undefined,
     countRunningSandboxes: async () => running.sandboxes,
+    // 助手清单 2026-12-02 T-0067 起从库读（规格 A-07 勘误）：这里给一条指向 node 的，可用性那一步过得了。
+    listAll: async () => [
+      {
+        id: "node",
+        name: "node",
+        adapter: "ndjson",
+        command: [process.execPath],
+        env: {},
+        envNames: [],
+        model: "",
+        effort: "",
+        resume: true,
+        isDefault: true,
+        createdById: null,
+        createdAt: new Date(0),
+        updatedAt: new Date(0),
+      },
+    ],
     insertCredential: async () => undefined,
     deleteCredentialsOfSession: async () => undefined,
     updateSession: async (_ex: unknown, _id: unknown, _patch: SessionPatch) => undefined,
@@ -95,7 +113,6 @@ function stubDeps(repo: SessionsRepo, projectsRoot: string): SessionsDeps {
     listVisibleProjects: async () => [],
     slugOf: async () => "s",
     projectRepoPath: () => join(projectsRoot, "bare.git"),
-    assistants: [{ id: "node", name: "node", command: [process.execPath] }],
     launcher: throwingLauncher,
     extractWorkspace: async () => undefined,
     log: quietLog,

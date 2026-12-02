@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * 会话模块发出的十一个事件（规格 A-67 的表）。名字全是三段，现有 eventName 放行；source 都是 sessions。
+ * 会话模块发出的十四个事件（规格 A-67 的表；助手管理的三个是设计 04b「事件」，2026-12-02 T-0067）。名字全是三段，现有 eventName 放行；source 都是 sessions。
  * payload 的形状全部 strictObject：发出去之前先过形状（shared.ts 的上下文），多一个键当场抛——
  * A-68（事件不带正文、不带路径、不带凭据）靠这道闸保住，不靠自觉。
  *
@@ -158,6 +158,67 @@ const receiptRecordedPayload = z.strictObject({
   emitsCount: z.number().int().min(0),
 });
 
+/**
+ * 助手管理的三个事件（2026-12-02 T-0067，设计 04b「事件」）。subject 和 payload 里的 assistantId 都是助手的短名，
+ * 不是 UUID（表的主键就是短名）。管理路由是 admin 级，操作者一定有：actorId 必有，不可省——同服务器的三个事件。
+ * 种子灌进去的不发（没有操作者，启动时也没有请求号）。「试一下」不发：它什么都不改。
+ */
+export const ASSISTANT_CREATED = "sessions.assistant.created" as const;
+export const ASSISTANT_UPDATED = "sessions.assistant.updated" as const;
+export const ASSISTANT_DELETED = "sessions.assistant.deleted" as const;
+
+/** 助手的短名（表的主键；同任务名的式子，这里只钉非空与非空白）。 */
+const shortName = z.string().min(1).max(40);
+
+export const assistantCreatedPayload = z.strictObject({
+  assistantId: shortName,
+  name: z.string().max(64),
+  adapter: z.enum(["ndjson", "claude-code"]),
+  actorId: id,
+});
+
+export const assistantDeletedPayload = z.strictObject({
+  assistantId: shortName,
+  name: z.string().max(64),
+  actorId: id,
+});
+
+/**
+ * changes 只列真变了的键，至少一处（形状上保证）。name、isDefault 记前后值；其余七样只记「变了」——
+ * 命令里可能带路径，环境变量里可能带值（A-68；同 06a 对连接档案的做法）。
+ */
+export const assistantUpdatedPayload = z.strictObject({
+  assistantId: shortName,
+  actorId: id,
+  changes: z
+    .strictObject({
+      name: z.strictObject({ from: z.string().max(64), to: z.string().max(64) }).optional(),
+      isDefault: z.strictObject({ from: z.boolean(), to: z.boolean() }).optional(),
+      adapter: z.strictObject({ changed: z.literal(true) }).optional(),
+      command: z.strictObject({ changed: z.literal(true) }).optional(),
+      env: z.strictObject({ changed: z.literal(true) }).optional(),
+      envNames: z.strictObject({ changed: z.literal(true) }).optional(),
+      model: z.strictObject({ changed: z.literal(true) }).optional(),
+      effort: z.strictObject({ changed: z.literal(true) }).optional(),
+      resume: z.strictObject({ changed: z.literal(true) }).optional(),
+    })
+    .refine(
+      (changes) =>
+        changes.name !== undefined ||
+        changes.isDefault !== undefined ||
+        changes.adapter !== undefined ||
+        changes.command !== undefined ||
+        changes.env !== undefined ||
+        changes.envNames !== undefined ||
+        changes.model !== undefined ||
+        changes.effort !== undefined ||
+        changes.resume !== undefined,
+      { message: "changes 至少一处" },
+    ),
+});
+
+export type AssistantUpdatedChanges = z.output<typeof assistantUpdatedPayload>["changes"];
+
 /** 事件类型到 payload 形状的登记。shared.ts 的 emit 按它查，多一个键当场抛。 */
 export const payloadSchemas: Record<string, z.ZodType> = {
   [SESSION_CREATED]: sessionCreatedPayload,
@@ -171,6 +232,9 @@ export const payloadSchemas: Record<string, z.ZodType> = {
   [SANDBOX_CONFLICTED]: sandboxConflictedPayload,
   [SANDBOX_DISCARDED]: sandboxDiscardedPayload,
   [RECEIPT_RECORDED]: receiptRecordedPayload,
+  [ASSISTANT_CREATED]: assistantCreatedPayload,
+  [ASSISTANT_UPDATED]: assistantUpdatedPayload,
+  [ASSISTANT_DELETED]: assistantDeletedPayload,
 };
 
 export type SessionCreatedPayload = z.output<typeof sessionCreatedPayload>;

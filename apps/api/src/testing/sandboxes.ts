@@ -1,7 +1,7 @@
 import type { Db } from "@nexus/db";
 import type { GitRunner } from "@nexus/projects";
 import { createGitRunner } from "@nexus/projects";
-import type { AssistantConfig } from "@nexus/sessions";
+import type { AssistantInput } from "@nexus/sessions";
 import { mkdtemp, rm, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -114,7 +114,7 @@ export function failingForSandboxGit(
 }
 
 /** 长回合的假助手（A-49 的在忙、A-57 的强杀对象）。 */
-export const SLOW_ASSISTANTS: readonly AssistantConfig[] = [
+export const SLOW_ASSISTANTS: readonly AssistantInput[] = [
   {
     id: "slow",
     name: "长回合助手",
