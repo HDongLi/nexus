@@ -120,6 +120,20 @@ export function sandboxBranch(task: string): string {
   return `${SANDBOX_BRANCH_PREFIX}${task}`;
 }
 
+/**
+ * 清任务分支的那一条 git 命令（2026-12-04 T-0107 定下）：`update-ref -d refs/heads/<分支>`，不用 `branch -D`。
+ * 为什么：`branch -D` 清 `branch.<名字>.*` 配置段时改写裸仓的 config（写 config.lock、再改名盖掉），哪怕根本没有
+ * 这一段——平台次序里唯一动 config 的就是它。改写的那一瞬，恰好起步的 `git log`（工程详情的 readHead）读不了
+ * config、退 128，页面回 500（审查者取证在 review-11b「范围外的发现」：约 8000 次并发读里 1 次，git 原话是
+ * `unable to access '<裸仓>/config': Permission denied`）。`update-ref -d` 只删引用：分支照样删得掉（连 reflog）、
+ * config 一个字节不动；工作树登记没清掉时也删得掉（`branch -D` 会拒删，2026-11-29 那次分支漏删的源头）。
+ * 工程模块的 readHead 不动、不加重试（编排者裁决）：平台里还有别的写 config 的路（人手动、别的工具），留给真有人踩到再议。
+ * 合入收场、废弃、建沙盒的事务失败退场三处都从这里拿命令，别再各写各的。
+ */
+export function deleteBranchArgs(branch: string): string[] {
+  return ["update-ref", "-d", `refs/heads/${branch}`];
+}
+
 /** 目录在不在盘上（异步；闸不许请求路径上有同步文件调用）。废弃与合入的收场也用它。 */
 export async function dirExists(path: string): Promise<boolean> {
   return access(path).then(

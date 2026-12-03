@@ -15,7 +15,7 @@ import {
   type SessionsContext,
   type Supervisor,
 } from "./shared.ts";
-import { describeSandbox, sandboxBranch } from "./sandbox-state.ts";
+import { deleteBranchArgs, describeSandbox, sandboxBranch } from "./sandbox-state.ts";
 import type { SandboxView } from "./views.ts";
 
 /**
@@ -381,12 +381,12 @@ async function reclaim(
     try {
       await ctx.deps.git.run(["worktree", "remove", "--force", taskDir], repoPath);
     } catch {
-      // remove 拒了（脏登记挡路）：目录端掉之后 prune 清登记，分支才删得掉（2026-11-29 实弹：
-      // prune 在 rm 之前跑，git 觉得工作树还在，branch -D 拒删，分支漏删）。
+      // remove 拒了（脏登记挡路）：目录端掉之后 prune 清登记（2026-11-29 实弹：prune 在 rm 之前跑，登记没清，
+      // 当时的 branch -D 拒删，分支漏删）。删分支 2026-12-04 起是 update-ref -d（T-0107），不再看登记；理由见 deleteBranchArgs。
     }
     await rm(taskDir, { recursive: true, force: true }).catch(() => undefined);
     await ctx.deps.git.run(["worktree", "prune"], repoPath).catch(() => undefined);
-    await ctx.deps.git.run(["branch", "-D", row.branch], repoPath).catch(() => undefined);
+    await ctx.deps.git.run(deleteBranchArgs(row.branch), repoPath).catch(() => undefined);
   } else {
     // 没摘树就摘不了登记里的引用：prune 不跑，等废弃（A-58）时再走 cleanupBranchAndWorktree 同款序列。
     ctx.deps.log.info?.(

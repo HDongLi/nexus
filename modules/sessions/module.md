@@ -16,6 +16,7 @@
 | 2026-12-02 | 随 T-0078（删除工程，工程规格 P-40）只增一样：`service.projectDeletionCheck(工程编号)`——一句只读查询「这个工程有几个没结束的会话、几个在役的沙盒」，组合根接给工程模块；不跑 git、不起子进程、不挂路由、不判可见性。会话的记录、轨迹、附件的记录、回执、沙盒的记录不随工程删（裁决没让删；第 8 片事件投递接上之后由本模块订阅 `projects.project.deleted` 自己清，待定）。见 [设计 08](../../docs/changes/2026-11-26-dev-face/design-08-project-deletion.md) |
 | 2026-12-03 | 随第 8 片安检（T-0095）只增三样：用例 `appendSystemEntry`（给一个会话追加一条系统条目，只收平台自己）、可省的回调 `onMessageInspected`（一条消息落了轨迹之后叫一声）、出口多一个类型 `MessageRedactedPayload`；另按规格 IN-21 收紧命名秘密（报错不是凭据）。**会话模块和队列模块不 import 安检**：检查件照旧是构造参数，由组合根把安检模块的检查件（闸包着规则层）接进来。工程级互斥锁原样搬到 `locks.ts`，只因为行数。既有用例一条断言没改。见 [设计 12](../../docs/changes/2026-11-26-dev-face/design-12-inspection.md)，逐条在文末「第 8 片为安检加的几样」 |
 | 2026-12-03 | 随 T-0108 改一处：停一个还没就绪的会话时，代理迟到的 `ready` 不再把状态写回在跑——已请退出（`exitReason` 已置）的句柄上 `applyAgentEvent` 的 `ready`、`turn_start` 不再执行，和「已收尾」对这两种事件一个口径；`turn_end` 和轨迹条目照旧。用例 `apps/api/src/sessions-late-ready.integration.test.ts`（脚本桩拉起器）。见「进程的一生」的「停」、「规格没写到、实现时定下的」；勘误在设计 04 文末 |
+| 2026-12-04 | 随 T-0107 改一处：清任务分支不用 `branch -D`，换成 `update-ref -d refs/heads/<分支>`（命令只在 `sandbox-state.ts` 的 `deleteBranchArgs` 一处拼；合入收场、废弃、建沙盒的事务失败退场三处共用）——`branch -D` 删分支之外还改写裸仓的 config，改写那一瞬恰好起步的 `git log`（工程详情的 readHead）读不了 config、退 128、页面 500（接受意见后立刻打开队列页偶发撞上）。`update-ref -d` 只删引用，不碰 config；规格 P-25、P-26 和本模块 A-54、A-57、A-58 的字面都不破。用例 `apps/api/src/sessions-sandbox-branch-cleanup.integration.test.ts`（命令账，三条路各钉）。见「规格没写到、实现时定下的」里「清任务分支」那一条；勘误在设计 04 文末 |
 
 ## 职责
 
@@ -115,7 +116,7 @@
 | `snapshot.ts` | 队列要的两条只读查询（2026-11-29 第 5 片加盖）：沙盒快照的拼装、按会话读回执 |
 | `overview.ts`（加一段） | 工程模块删除前要的那一句只读查询 `projectDeletionCheck`（2026-12-02）：两句计数并行问；SQL 在 `repo-sandboxes.ts`（`countSessionsInStatuses`，住在沙盒面只因为 `repo.ts` 贴着行数上限） |
 | `sandboxes.ts` | 建沙盒、废弃、清残对账（A-44…A-46、A-56…A-59） |
-| `sandbox-state.ts` | 沙盒的现场观察与状态现算九态（A-47、A-48；纯函数表驱动可测） |
+| `sandbox-state.ts` | 沙盒的现场观察与状态现算九态（A-47、A-48；纯函数表驱动可测）；清任务分支的那条命令 `deleteBranchArgs`（2026-12-04 T-0107，紧挨 `sandboxBranch`，三处清理共用） |
 | `merge.ts` | 合入协议七步、冲突派单指令、临时树（A-49…A-55） |
 | `inspection.ts` | 九类凭据的规则与单遍跨度消解；2026-12-03 按规格 IN-21 收紧命名秘密（见「安检」一节） |
 | `adapter.ts` | 线协议本身：进来的事件（2026-12-02 T-0068 加 `notice`、`resume_failed`、`tool_call` 的摘要）、出去的命令、通用线协议的解析（`parseAgentLine`、`formatCommand`、`LineBuffer`）、适配器的接口 `Adapter`（设计里叫 AssistantAdapter，那个名字 T-0067 给了助手表上的编号） |
@@ -267,7 +268,8 @@ Windows 上 npm 装的命令行工具是一组垫片（`claude`、`claude.cmd`�
 - **沙盒的整个备料（幂等查、配额、git、事务）在工程锁里**：锁是进程内按工程排队（`createProjectLocks`），建沙盒也吃锁——同任务并发的第二个只会看到已有的回 200；踢进程在锁外。合入与废弃吃同一把锁（设计 04 第 1 步）；多实例那天的第二道保险是落锤的 update-ref CAS。
 - **在役的定义**：没合入、没废弃。配额（A-45）和总览的在役数数的是同一批，一个 SQL 两个名字；已合入未废弃的还占着名字（A-46 的 409），但不再占配额。
 - **建沙盒的幂等回 200 不重踢进程**：A-46 只要「回已有的 + 目录不在就挂回去」；续挂是尽力而为，挂不上记警告——清单会显成 missing，合入废弃照样从裸仓走。
-- **建沙盒的事务失败，盘上的枝叶跟着退场**（worktree remove + branch -D）：要么成、要么没发生；并发同任务的输家撞部分唯一索引，认出来转 200 回已有的。
+- **建沙盒的事务失败，盘上的枝叶跟着退场**（worktree remove + update-ref -d；2026-12-04 起是 update-ref -d，原先是 branch -D，见下面「清任务分支」那一条）：要么成、要么没发生；并发同任务的输家撞部分唯一索引，认出来转 200 回已有的。
+- **清任务分支用 `update-ref -d refs/heads/<分支>`，不用 `branch -D`**（2026-12-04 T-0107）。设计 04「沙盒与合入」第 7 步的收回序列和「废弃」一节写的是 `branch -D`，这里偏离它；A-54、A-57、A-58 的字面（收回树和分支）不破——分支照样删掉，只是换了一条不碰别的东西的命令。为什么：`branch -D` 删分支之外还清 `branch.<名字>.*` 配置段，哪怕 config 里根本没有这一段也走「写 config.lock → 改名盖掉」，也就是改写裸仓的 config——平台次序里唯一动 config 的就是它。改写的那一瞬，恰好起步的 `git log`（工程详情的 readHead，`modules/projects/repository.ts`）读不了 config、退 128，规格 P-26 照旧回 500，队列页整页停在「服务器内部错误」（接受意见后立刻打开队列页偶发撞上，T-0107）。取证在 [review-11b](../../docs/changes/2026-11-26-dev-face/review-11b-feedback-page.md)「范围外的发现」：git 层约 8000 次并发读里抓到 1 次、带 git 的原话，时点在收尾的清理段；逐步 `stat` 定到 `branch -D`。`update-ref -d` 只删引用：分支照样删得掉（reflog 跟着删，打包引用也删得掉；分支不在时退 0，和原先「尽力而为」一个口径——本机 git 2.52 实测），config 一个字节不动；工作树登记没清掉时也删得掉——`branch -D` 那时拒删，2026-11-29「prune 在 rm 之前跑、分支漏删」的补丁从此只是次序上的习惯（次序没动，失败面按序号钉次序的用例一条断言没改）。命令只在一处拼（`sandbox-state.ts` 的 `deleteBranchArgs`），合入收场（`merge.ts` 的 `reclaim`）、废弃与建沙盒的事务失败退场（`sandboxes.ts` 的 `cleanupBranchAndWorktree`）都从那里拿。工程模块的 readHead 不动、不加重试（编排者裁决）：平台里还有别的写 config 的路（人手动、别的工具），那一条留给真有人踩到再议。用例 `apps/api/src/sessions-sandbox-branch-cleanup.integration.test.ts`：三条路各抄一遍命令账——整趟没有 `branch`、恰有一条 `update-ref -d`、排在摘树之后、裸仓 `refs/heads` 里只剩默认分支；改坏（任一处换回 `branch -D`）对应用例打红。
 - **清单的 missing 按目录在不在盘上判**（fs access，A-48 第一判），不跑 `git worktree list`：比设计的「至多 4 次 git + 一次工作树清单」更省（实现是每沙盒至多 3 条：领先、落后、脏树；已合入的不再数提交）。残登记由启动对账的 `worktree prune` 清（A-59）。
 - **已合入的清单不再数 ahead/behind**（分支已删，数了必失败）：字段留空，状态 merged；脏树照样数（status 一条）——merged 判在 dirty 之前，带 dirty 标记（A-54）。
 - **合入的冲突判据是 `ls-files --unmerged` 非空**，不猜 merge 的退出码：退出码各版本有出入，未解路径是白纸黑字。

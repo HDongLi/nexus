@@ -8,7 +8,7 @@ import { archiveSessionInTx } from "./archive.ts";
 import { SANDBOX_CREATED, SANDBOX_DISCARDED } from "./events.ts";
 import { insertSessionInTx, launchPreparedSession } from "./lifecycle.ts";
 import { isAssistantAvailable } from "./overview.ts";
-import { describeSandbox, dirExists, sandboxBranch } from "./sandbox-state.ts";
+import { deleteBranchArgs, describeSandbox, dirExists, sandboxBranch } from "./sandbox-state.ts";
 import type { SandboxRow } from "./repo.ts";
 import type { SandboxView } from "./views.ts";
 import {
@@ -220,7 +220,9 @@ async function cleanupBranchAndWorktree(
     .run(["worktree", "remove", "--force", dir], repoPath)
     .catch(() => ctx.deps.git.run(["worktree", "prune"], repoPath).then(() => undefined));
   await rm(dir, { recursive: true, force: true }).catch(() => undefined);
-  await ctx.deps.git.run(["branch", "-D", branch], repoPath).catch(() => undefined);
+  // 删分支走 update-ref -d（T-0107，2026-12-04）：branch -D 会改写裸仓的 config，改写那一瞬并发读工程详情的 git log
+  // 退 128、页面 500；审查者取证在 review-11b「范围外的发现」，理由全文见 deleteBranchArgs。
+  await ctx.deps.git.run(deleteBranchArgs(branch), repoPath).catch(() => undefined);
 }
 
 /**

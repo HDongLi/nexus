@@ -406,3 +406,17 @@
 - 「续不上重起」（`launch.ts` 的 `restartAfterResumeFailure`）原本就先看 `exitReason`、已请退出的只记说明不重起，没动。
 
 复现怎么造（任务卡验收第 1 条给的两种取了后一种）：真拉起器的请退在 Windows 上是直接落（`LaunchedProcess.requestExit`），假助手没有机会「收到退出请求再写就绪」，那一档 `FAKE_MODE` 在本机永远演不出来，所以没加。集成测试 `sessions-late-ready.integration.test.ts` 用一个脚本桩拉起器（`testing/sessions.ts` 的 `hangingLauncher` 同一款，多了「往标准输出写一行」「哪一刻退出」两下手柄），「停止已回 200、进程还没退出」的窗口要多长有多长：第一条演就绪迟到（修之前状态五次读全是 running、多一条 started、第二个聊天位 409），第二条演就绪之后停、`turn_start` 迟到把工作态翻真（修之前红），`turn_end` 迟到照旧放行。配额那条既有用例（`sessions-autostart`）一条断言没改，修后在本机（Windows、Node 24）单条连跑 10 次全绿。
+
+## 实现后的勘误（2026-12-04，T-0107 实现时记下）
+
+**清任务分支用 `update-ref -d refs/heads/<分支>`，不用 `branch -D`。**「沙盒与合入」第 7 步的收回序列和「废弃」一节写的是摘树之后 `branch -D <任务分支>`，这里偏离它；规格 A-54（收回树和分支）、A-57、A-58 的字面不破——分支照样删掉，只是换了一条不碰别的东西的命令。
+
+为什么换：`branch -D` 删分支之外还清 `branch.<名字>.*` 配置段，哪怕 config 里根本没有这一段也走「写 `config.lock` → 改名盖掉」，也就是改写裸仓的 `config`。改写的那一瞬，恰好起步的另一个 git 进程读不了 config——工程详情的 `readHead`（`modules/projects/repository.ts`，`git log -1 … main`）正是这样的一条：退 128，标准错误两行 `warning: unable to access '<裸仓>/config': Permission denied` / `fatal: unknown error occurred while reading the configuration files`，规格 P-26 照旧回 500。产品现场是接受意见后立刻打开队列页，工程详情偶发整页停在「服务器内部错误」（T-0094 的实现者报的，T-0107 接手）。取证在 [review-11b](review-11b-feedback-page.md)「范围外的发现」：git 层探针照平台的次序写、三路并发跑仓里真的 `readHead`，约 8000 次读里抓到 1 次、带 git 的原话，时点在收尾的清理段；逐步给裸仓顶层每个文件做 `stat`，定到平台次序里唯一改写 `config` 的就是 `branch -D`（`worktree add/remove/prune`、`add`、`commit`、`merge`、`rev-parse`、`update-ref` 都不碰它）；`update-ref -d` 删分支实测 `config` 一个字节没动、文件编号没变。
+
+实现时定下（命令只在 `sandbox-state.ts` 的 `deleteBranchArgs` 一处拼；合入收场 `merge.ts` 的 `reclaim`、废弃与建沙盒的事务失败退场共用的 `sandboxes.ts` 的 `cleanupBranchAndWorktree` 都从那里拿）：
+
+- 三条清分支的路全换，不只出事的合入收场那一条：它们清的是同一种分支，留一处就是留同一个窗口。
+- `update-ref -d` 不看工作树登记：登记没清掉时也删得掉（`branch -D` 那时拒删——2026-11-29 实弹「prune 在 rm 之前跑、分支漏删」的根源）。收回序列的次序（摘树、`rm`、`worktree prune`、删分支）没动，失败面那条按序号钉次序的用例一条断言没改。分支不在时它退 0，和原先 `.catch(() => undefined)` 的「尽力而为」一个口径；reflog 跟着删，不留残（本机 git 2.52 实测）。
+- **工程模块的 `readHead` 不动、不加重试**（编排者裁决）：治标那一条（对「退 128 且标准错误提到 config」隔几十毫秒重读）不做——平台里还有别的写 config 的路（人手动、别的工具），那一条留给真有人踩到再议。规格 P-25、P-26 一字不变，设计 02 不动。
+
+复现怎么造：没造进仓。命中率是约 8000 次并发读里 1 次（毫秒级窗口），审查者的四个小实验都没能把它做成确定性的，进仓的用例等不来红。进仓的是**命令账**：`apps/api/src/sessions-sandbox-branch-cleanup.integration.test.ts` 用 `testing/sandboxes.ts` 的 `recordingGit` 把三条路各跑一趟、抄下每条 git——整趟没有 `branch`、删分支恰有一条 `update-ref -d refs/heads/<任务分支>`、排在摘树之后、裸仓 `refs/heads` 里只剩默认分支。改坏（任一处换回 `branch -D`）对应用例打红，复原绿；走清分支的既有集成（合入正路与失败面、废弃与强制闸、沙盒的建与清单、队列收场）和工程详情的既有用例一条断言没改、照绿。
