@@ -2055,7 +2055,7 @@
   },
   {
     "id": "T-0085",
-    "title": "设计：工程文档（第 7 片，模块 docs）——分片上传家族（开、探测、追加、收口、放弃）与下载、文件管理的各动作（浏览、新建、改名、复制、移动、删除、读写文本、按文件名搜索）、上传记录表、平台管的文档根目录（配置项给总目录、每个工程一个子目录）、路径墙、权限、事件与审计、页面（工程详情里的「文档」一页）",
+    "title": "设计：工程文档（第 7 片，模块 project-docs）——分片上传家族（开、探测、追加、收口、放弃）与下载、文件管理的各动作（浏览、新建、改名、复制、移动、删除、读写文本、按文件名搜索）、上传记录表、平台管的文档根目录（配置项给总目录、每个工程一个子目录）、路径墙、权限、事件与审计、页面（工程详情里的「文档」一页）",
     "domain": "docs",
     "depends_on": ["T-0081"],
     "scope": [
@@ -2066,11 +2066,11 @@
     "acceptance": [
       "契约（路由、请求与响应形状、错误码）、表、事件写定，前后端可以照它并行",
       "文档根目录的布局、配置项的名字与缺省、工程删除后目录的去向写定；路径墙的规则（不许越出、文件名清洗、撞名）写成可测的条款",
-      "分片上传的实现：片的追加与偏移核对、断点探测、收口核对尺寸、过期会话与半截文件的清扫（定时器登记进监管、不留永生线程）",
+      "分片上传的实现：片的追加与偏移核对、断点探测、收口核对尺寸、过期会话与收场记录的清扫（盘上的半截文件留着，重传时交人选；定时器登记进监管、不留永生线程）",
       "和工程模块的边界：可见性只问工程模块的只读出口（组合根接线）；和会话模块（代理的检出）不发生读写",
-      "页面：工程详情里「文档」一页的落点与交互（上传进度、拖拽、重名三选、两步确认自绘、失败常显）",
-      "待裁点各带题面、证据、选项、推荐；编排者裁决定稿",
-      "实现卡登记好两张（T-0091 后端、T-0092 页面），范围不相交；pnpm gate:l0 绿；全文不含内部名称与真实账号名"
+      "页面：工程下的「文档」一页（独立路由，入口在工程详情）的落点与交互（上传进度、拖拽、重名三选、删除两步确认自绘、其余点一下、失败常显）",
+      "九道待裁点各带题面、证据、选项、推荐；编排者 2026-12-03 裁决九题全按推荐，正文按裁决写定（定稿）",
+      "实现卡登记好两张（T-0091 后端、T-0092 页面），范围不相交；规格的八处勘误带日期落进 docs/spec/project-docs.md；pnpm gate:l0 绿；全文不含内部名称与真实账号名"
     ],
     "context": [
       "AGENTS.md",
@@ -2384,6 +2384,107 @@
       "apps/web/e2e/run.ts",
       "apps/web/playwright.config.ts",
       "apps/web/e2e/accounts.ts"
+    ]
+  },
+  {
+    "id": "T-0091",
+    "title": "实现：工程文档（后端）——模块 project-docs：十八条路由（浏览与管理十三条在 /api/v1/projects/{projectId}/docs 下：列目录、子文件夹、新建目录、新建文件、改名、复制、移动、删除、下载、读文本、写文本、按文件名搜索、给出位置；上传五条：探测、开传、追加一片、收口、放弃）、上传记录表与迁移、分片上传的会话状态机（一条记录一次只收一片、按偏移流式落盘不把一片读进内存、带长度就超的一片一个字节不读、不带的超限截回）、路径墙三个纯函数加符号链接解析后再比、撞名的两类处置、清扫（12 小时没动静置失败、收场满 24 小时删行；60 分钟一轮走 @nexus/timers，启动跑一次，关停收干净）、三个事件（source 是 project-docs）、位置只从一条路由出、配置项 PROJECT_DOCS_ROOT、组合根接线与测试缝、契约产物重生成、集成与契约测试、模块卡。设计 10 已定稿（编排者 2026-12-03 裁决九题全按推荐）",
+    "domain": "project-docs",
+    "depends_on": ["T-0085"],
+    "scope": [
+      "modules/project-docs/**",
+      "apps/api/**",
+      "packages/api-client/**",
+      "README.md",
+      "docs/spec/project-docs.md",
+      "docs/changes/2026-11-26-dev-face/design-10-project-docs.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "十八条路由按设计 10 的契约落地（方法、路径、访问级别都是 user、请求与响应形状、七个错误码与状态码）；`pnpm contracts` 重生成后 `pnpm contracts -- --check` 绿；契约测试 `project-docs-contract` 钉住十八条的 x-auth、路径参数名、Entry 七键、UploadRecord 十键、十七条的请求体和回应里没有名字含 root、dir、absolute 的字段（location 只在给出位置的那条）、追加一片的请求体是 application/octet-stream",
+      "上传记录表与迁移（序号接届时最大的往下，不写死；一条路径至多一条上传中的部分唯一索引；工程编号不建外键）；`pnpm --filter @nexus/api migrate:check` 绿（空库可重放、重放幂等）",
+      "分片上传：开传三分流（新建 201、续传和冲突 200）、追加一片按偏移流式落盘（内存里只有当前一块；带 Content-Length 就超的 413 一个字节不读，不带的超限截回原长）、一条记录一次只收一片（并发两片同偏移一成一拒、字节不交错）、收口核对长度、放弃如实标失败且盘上字节留着；父目录不在一并建出来、覆盖的第一片截断；工程目录第一次往里写时才建",
+      "路径墙：三个纯函数表驱动（相对路径、名字、撞名后的新名字，样本收齐规格验收列）；符号链接解析后再比——指向外面的目录联接在 Windows 和 Linux 上都回 400，文件符号链接建不了的机器跳过并写明原因；大小写按平台文件系统的语义不做归一",
+      "清扫（60 分钟一轮、启动跑一次、不在请求的路上）走 @nexus/timers 并登记在模块里：12 小时没动静的上传置失败、盘上不动；收场满 24 小时的记录删行；关停后定时器队列空、在跑的那一轮 2 秒内收、进程 10 秒内退出（任务书 §11 条款 15）",
+      "三个事件（project-docs.file.uploaded、entry.deleted、entry.changed）带 actorId 和 traceId，payload 严格形状、不含服务器上的位置和文件内容；收口的记录和事件同事务；读、搜索、下载、探测、开传、追加、放弃、清扫不发事件",
+      "十八条路由：看不见和不存在去掉请求号后逐字相等；未登录一律 401（回环来源、X-Forwarded-For 也是）；不跑 git、不碰裸仓（git 执行器调用数是 0，默认分支提交号不变，队列和发布的事件数不变）；删一个传过文件的工程后上传记录的行数不变、文档目录还在",
+      "位置不外漏：每个场景的响应正文、事件、下载的头都不含文档根的值；把文件系统那一层换成在改名时报带路径的错的桩：message 是一句人话，日志里有同一请求号的报错行",
+      "配置项 PROJECT_DOCS_ROOT（不给就是数据目录下的 project-docs，启动时建出来，留空算配错）；README 配置清单加一行；边缘模板不改，edge-nginx.test.ts 加一条 `/api/` 段的 client_max_body_size 不低于一片上限的缺省值",
+      "设计 10「验证」一节里归后端的落点（单元、集成、契约测试）每条都有且绿，连同迁移可重放和关停那一条；归页面和端到端的落点在 T-0092；实现照带了八处勘误的规格做（勘误由 T-0085 定稿时带日期落进 docs/spec/project-docs.md，这张卡不重落）；`pnpm run arch`、`pnpm gate:l0`、各包 typecheck 绿；模块卡照模板填实；实现和设计、规格不一样的地方记进设计 10 的「实现后的勘误」"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/charter.md",
+      "docs/adr/0002-模块解剖与契约管线.md",
+      "docs/adr/0006-模块之间的三种关系.md",
+      "docs/spec/project-docs.md",
+      "docs/spec/projects.md",
+      "docs/changes/2026-11-26-dev-face/design-10-project-docs.md",
+      "docs/changes/2026-11-26-dev-face/design-09-data-jobs.md",
+      "docs/changes/2026-11-26-dev-face/design-06b-deploy.md",
+      "modules/projects/module.md",
+      "modules/projects/routes.ts",
+      "modules/projects/names.ts",
+      "modules/sessions/attachments.ts",
+      "modules/sessions/routes-core.ts",
+      "modules/deploy/prober.ts",
+      "modules/deploy/shared.ts",
+      "modules/servers/keepalive.ts",
+      "modules/event-log/service.ts",
+      "apps/api/src/compose.ts",
+      "apps/api/src/deploy-module.ts",
+      "apps/api/src/config.ts",
+      "apps/api/src/main.ts",
+      "apps/api/src/shutdown.ts",
+      "apps/api/src/contract-sources.ts",
+      "apps/api/src/projects-root.ts",
+      "apps/api/src/deploy-contract.test.ts",
+      "apps/api/src/testing/kit.ts",
+      "apps/api/src/testing/raw-http.ts",
+      "packages/http-kit/src/index.ts",
+      "packages/timers/src/index.ts",
+      "README.md"
+    ]
+  },
+  {
+    "id": "T-0092",
+    "title": "页面：工程文档——工程下的「文档」一页（/projects/$projectId/docs，入口在工程详情抬头的动作位）：左边文件夹的树、右边当前目录的条目（文件夹在前，路径面包屑回得到上面任何一层）、标题旁文档目录在服务器上的位置（一键复制和一句「给代理说文档在这里时填它」）、整个面板都是投放区（拖文件或文件夹进来就传；面板内把条目拖进左边的文件夹是移动）、上传清单（一片 8 MiB、一次只传一个文件、单片失败退避重试四次、409 回探续传、四次都败走放弃、进度常显）、重名三选（覆盖、保留两者、跳过；多行待选时给全部三钮）、新建文件夹与新建文件、行内改名、复制与移动（选目标文件夹的对话框）、删除（ui-kit 的 ConfirmButton，8 秒复原）、文本文件点开看和改、按文件名搜索、下载是直链（中文文件名）、失败常显、七句失败翻译、空态如实说、端到端十二步走查",
+    "domain": "web",
+    "depends_on": ["T-0085"],
+    "scope": ["apps/web/**", "packages/ui-kit/**"],
+    "acceptance": [
+      "工程下「文档」一页（`/projects/$projectId/docs`，入口在工程详情抬头的动作位）：文件夹的树、条目区、投放区、上传清单、标题旁的位置照设计 10「页面」；抬头「回工程详情」是这一页的关闭钮，页内没有对话框开着时 Esc 同样回工程详情；工程目录还没建出来时列目录的 404 按空态处理；看不见的工程是 404 那张卡；truncated 真时说只显示前 5000 项（搜索是 200 条）",
+      "整个面板都是投放区：拖文件或文件夹到面板任何位置都开始上传，不用再点开始，落在当前打开的目录（拖到左边的某个文件夹身上就落在它里面）；面板内把条目拖进左边的文件夹是移动不是上传；拖文件夹按相对路径递归收齐、保持目录结构；「从电脑上选」（选文件、选文件夹两个入口）和拖放走同一个收集函数",
+      "上传清单：一片 8 MiB、一个页面同一时刻只传一个文件；单片失败间隔 1.5、3、4.5、6 秒各重试一次、409 回探后续传、404 重新开传、四次都败走放弃；进度（已确认的百分比和已传/共）常显在那一行；失败常显、不消失",
+      "重名三选：没点之前原文件一个字节没变；覆盖是纯的新内容（第一片 replace=1）；保留两者逐个探测找空名（串行、不并发）、原文件不动、999 个都占着留在待选；跳过标「已存在，跳过」；待选多于一行时清单顶上有「全部覆盖、全部保留两者、全部跳过」",
+      "删除两步确认：第一下变成确认的字样并常显后果（文件带字节数，文件夹说连同里面的全部内容），8 秒内不点第二下复原，第二下才删，删完用回应里的两个数说结果、上层空了的文件夹一并没了；改名、移动、新建点一下；新建文件夹之后树和条目区立刻出现它；全程没有浏览器原生弹窗",
+      "文本文件点开看和改（对话框里 TextArea，保存整体覆盖，换行和 BOM 原样）；不是 UTF-8 的 422 在对话框里说清；保存后那一行的大小和时间跟着变",
+      "取数走生成的客户端；下载是直链：地址字面量收在 lib/project-docs.ts 一处并用生成的 paths 类型钉住，中文名留得住；追加一片用 bodySerializer 原样交出 File.slice 的片段；一个文件收口后 2 秒内条目区出现它",
+      "失败翻译七句照设计 10，放在 lib/project-docs-failure.ts（failure.ts 只加一句转问、不超 400 行）并有单元测试；offset_mismatch、size_mismatch 两句由上传队列内部处理、不显示",
+      "lib/project-docs.ts（直链地址、哪些类型算文本）、lib/project-docs-names.ts（保留两者的候选名）、lib/project-docs-upload.ts（队列、切片、重试、回探）的纯函数表驱动测试；`pnpm --filter @nexus/web test`、`pnpm --filter @nexus/web typecheck`、`pnpm run arch` 绿；窄窗口（768 像素以下）树收进开关、表格折成一列；页面里不写数值（ADR 0004）",
+      "端到端 `project-docs.spec.ts`（加 `project-docs-kit.ts`）照设计 10「端到端」的十二步走查（文档根指到本轮数据目录；拖文件夹一步经同一个收集函数的文件选择框走），全程没有浏览器原生弹窗",
+      "页面这一侧实现时定下的、和设计 10 不一样的地方写进回执，由编排者落到设计 10「实现后的勘误（页面这一侧）」"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/adr/0004-视觉语言.md",
+      "docs/spec/project-docs.md",
+      "docs/changes/2026-11-26-dev-face/design-10-project-docs.md",
+      "apps/web/src/routes/projects/$projectId_.queue.tsx",
+      "apps/web/src/routes/projects/$projectId.tsx",
+      "apps/web/src/components/projects/clone-panel.tsx",
+      "apps/web/src/lib/failure.ts",
+      "apps/web/src/lib/api.ts",
+      "apps/web/src/lib/use-endpoint.ts",
+      "apps/web/src/lib/sessions.ts",
+      "apps/web/e2e/run.ts",
+      "apps/web/playwright.config.ts",
+      "apps/web/e2e/accounts.ts",
+      "apps/web/e2e/watch.ts",
+      "packages/ui-kit/src/confirm-button.tsx",
+      "packages/ui-kit/src/dialog.tsx",
+      "packages/ui-kit/src/copy-button.tsx",
+      "packages/api-client/src/index.ts"
     ]
   },
   {
