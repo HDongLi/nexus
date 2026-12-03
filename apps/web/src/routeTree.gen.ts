@@ -22,6 +22,7 @@ import { Route as ProjectsProjectIdRouteImport } from './routes/projects/$projec
 import { Route as ServersIndexRouteImport } from './routes/servers/index'
 import { Route as SessionsIndexRouteImport } from './routes/sessions/index'
 import { Route as SessionsProjectIdRouteImport } from './routes/sessions/$projectId'
+import { Route as ProjectsProjectIdDocsRouteImport } from './routes/projects/$projectId_.docs'
 import { Route as ProjectsProjectIdQueueRouteImport } from './routes/projects/$projectId_.queue'
 
 const IndexRoute = IndexRouteImport.update({
@@ -89,6 +90,11 @@ const SessionsProjectIdRoute = SessionsProjectIdRouteImport.update({
   path: '/sessions/$projectId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ProjectsProjectIdDocsRoute = ProjectsProjectIdDocsRouteImport.update({
+  id: '/projects/$projectId_/docs',
+  path: '/projects/$projectId/docs',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ProjectsProjectIdQueueRoute = ProjectsProjectIdQueueRouteImport.update({
   id: '/projects/$projectId_/queue',
   path: '/projects/$projectId/queue',
@@ -109,6 +115,7 @@ export interface FileRoutesByFullPath {
   '/projects/': typeof ProjectsIndexRoute
   '/servers/': typeof ServersIndexRoute
   '/sessions/': typeof SessionsIndexRoute
+  '/projects/$projectId/docs': typeof ProjectsProjectIdDocsRoute
   '/projects/$projectId/queue': typeof ProjectsProjectIdQueueRoute
 }
 export interface FileRoutesByTo {
@@ -125,6 +132,7 @@ export interface FileRoutesByTo {
   '/projects': typeof ProjectsIndexRoute
   '/servers': typeof ServersIndexRoute
   '/sessions': typeof SessionsIndexRoute
+  '/projects/$projectId/docs': typeof ProjectsProjectIdDocsRoute
   '/projects/$projectId/queue': typeof ProjectsProjectIdQueueRoute
 }
 export interface FileRoutesById {
@@ -142,6 +150,7 @@ export interface FileRoutesById {
   '/projects/': typeof ProjectsIndexRoute
   '/servers/': typeof ServersIndexRoute
   '/sessions/': typeof SessionsIndexRoute
+  '/projects/$projectId_/docs': typeof ProjectsProjectIdDocsRoute
   '/projects/$projectId_/queue': typeof ProjectsProjectIdQueueRoute
 }
 export interface FileRouteTypes {
@@ -160,6 +169,7 @@ export interface FileRouteTypes {
     | '/projects/'
     | '/servers/'
     | '/sessions/'
+    | '/projects/$projectId/docs'
     | '/projects/$projectId/queue'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -176,6 +186,7 @@ export interface FileRouteTypes {
     | '/projects'
     | '/servers'
     | '/sessions'
+    | '/projects/$projectId/docs'
     | '/projects/$projectId/queue'
   id:
     | '__root__'
@@ -192,6 +203,7 @@ export interface FileRouteTypes {
     | '/projects/'
     | '/servers/'
     | '/sessions/'
+    | '/projects/$projectId_/docs'
     | '/projects/$projectId_/queue'
   fileRoutesById: FileRoutesById
 }
@@ -209,6 +221,7 @@ export interface RootRouteChildren {
   ProjectsIndexRoute: typeof ProjectsIndexRoute
   ServersIndexRoute: typeof ServersIndexRoute
   SessionsIndexRoute: typeof SessionsIndexRoute
+  ProjectsProjectIdDocsRoute: typeof ProjectsProjectIdDocsRoute
   ProjectsProjectIdQueueRoute: typeof ProjectsProjectIdQueueRoute
 }
 
@@ -305,6 +318,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SessionsProjectIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/projects/$projectId_/docs': {
+      id: '/projects/$projectId_/docs'
+      path: '/projects/$projectId/docs'
+      fullPath: '/projects/$projectId/docs'
+      preLoaderRoute: typeof ProjectsProjectIdDocsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/projects/$projectId_/queue': {
       id: '/projects/$projectId_/queue'
       path: '/projects/$projectId/queue'
@@ -329,6 +349,7 @@ const rootRouteChildren: RootRouteChildren = {
   ProjectsIndexRoute: ProjectsIndexRoute,
   ServersIndexRoute: ServersIndexRoute,
   SessionsIndexRoute: SessionsIndexRoute,
+  ProjectsProjectIdDocsRoute: ProjectsProjectIdDocsRoute,
   ProjectsProjectIdQueueRoute: ProjectsProjectIdQueueRoute,
 }
 export const routeTree = rootRouteImport

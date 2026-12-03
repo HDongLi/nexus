@@ -14,13 +14,13 @@ import {
 } from "@nexus/ui-kit";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
-import { Pencil } from "lucide-react";
 import { useState } from "react";
 import { ClonePanel } from "../../components/projects/clone-panel.tsx";
 import {
   DeleteProjectDialog,
   type DeleteProjectOutcome,
 } from "../../components/projects/delete-project-dialog.tsx";
+import { ProjectDetailActions } from "../../components/projects/project-detail-actions.tsx";
 import { UpdateProjectDialog } from "../../components/projects/update-project-dialog.tsx";
 import { api, type Outcome } from "../../lib/api.ts";
 import { explainFailure, type Explanation } from "../../lib/failure.ts";
@@ -238,12 +238,12 @@ function ProjectDetailPage() {
         <PageHeader
           title={displayNameOf(detail.data.data.project)}
           actions={
-            canEdit ? (
-              <Button onClick={() => setUpdateOpen(true)}>
-                <Pencil />
-                改显示名
-              </Button>
-            ) : null
+            // 动作位单做成组件（2026-12-03 T-0092 加「文档」入口时拆的，这个路由文件不超 400 行）。
+            <ProjectDetailActions
+              projectId={projectId}
+              canEdit={canEdit}
+              onEdit={() => setUpdateOpen(true)}
+            />
           }
         />
       ) : (

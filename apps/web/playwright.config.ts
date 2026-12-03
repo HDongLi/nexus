@@ -118,6 +118,9 @@ export default defineConfig({
         // 裸仓的根从同一个数据目录派生，和配置的缺省值（<DATA_DIR>/projects）相同——写明是为了 e2e/deploy-kit.ts
         // 推算裸仓位置时有据可依，不靠「缺省恰好是这样」。
         PROJECTS_ROOT: join(dataDir, "projects"),
+        // 工程文档的走查（设计 10「端到端」，2026-12-03 T-0092）：文档根也写明在本轮的数据目录下，和 PROJECTS_ROOT 同一个写法——
+        // 缺省本来就在数据目录下，写明是为了 project-docs-kit.ts 往里直接放文件时有据可依。
+        PROJECT_DOCS_ROOT: join(dataDir, "project-docs"),
       },
     },
     {
