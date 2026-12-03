@@ -42,10 +42,15 @@ import {
 } from "@nexus/system";
 import { randomUUID } from "node:crypto";
 import { deployContract, type DeployModule } from "@nexus/deploy";
+import { projectDocsContract, type ProjectDocsModule } from "@nexus/project-docs";
 import type { Logger } from "pino";
 import { createApp } from "./app.ts";
 import { wireDeploy, type DeployOptions as DeployWiringOptions } from "./deploy-module.ts";
 import { onTaskSettledFor, wireFeedback, type FeedbackOptions } from "./feedback-module.ts";
+import {
+  wireProjectDocs,
+  type ProjectDocsOptions as ProjectDocsWiringOptions,
+} from "./project-docs-module.ts";
 import { wireSessions, type SessionsOptions as SessionsWiringOptions } from "./sessions-module.ts";
 import { gitDeps, type GitOptions } from "./git-module.ts";
 import { clientIp } from "./http/client-ip.ts";
@@ -86,6 +91,8 @@ export type { QueueOptions, ServersOptions };
 export type DeployOptions = DeployWiringOptions;
 /** 安检模块的可替换件（规格 IN-12、IN-16、IN-27 的验收缝）：形状和接线都在 inspection-module.ts。 */
 export type InspectionOptions = InspectionWiringOptions;
+/** 工程文档模块的可替换件（规格 PD-42、PD-45 的验收缝）：形状和接线都在 project-docs-module.ts。 */
+export type ProjectDocsOptions = ProjectDocsWiringOptions;
 
 export interface ComposeInput {
   db: Db;
@@ -101,6 +108,10 @@ export interface ComposeInput {
   gitLimits?: GitLimits;
   /** 配置项 DATA_DIR：附件文件落在它下面的 attachments/（规格 A-39）。 */
   dataDir: string;
+  /** 配置项 PROJECT_DOCS_ROOT。启动时已经建好；集成测试指到临时目录。 */
+  projectDocsRoot: string;
+  /** 工程文档模块的可替换件。不给就是真的。 */
+  projectDocs?: ProjectDocsOptions;
   /**
    * 助手的种子（配置项 ASSISTANTS，规格 A-07 勘误；2026-12-02 T-0067 起退成种子）：只在助手表是空的时候灌一次，
    * 逐条过规则、坏的跳过并记警告，之后库是唯一来路。每项是没校验过的 JSON。缺省就是没有种子。
@@ -153,6 +164,7 @@ export interface Composed {
   deploy: DeployModule;
   inspection: InspectionModule;
   feedback: FeedbackModule;
+  projectDocs: ProjectDocsModule;
   /** 这一轮启动的编号，把这一轮的日志和事件串起来。 */
   bootId: string;
 }
@@ -360,6 +372,12 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
   await built.service.reconcileAtBoot();
   await built.service.start();
 
+  // 工程文档（2026-12-03 T-0091 接线，设计 10「组合根怎么接」）：对工程模块只问 canSee（规格 PD-42）。
+  // 启动时跑一轮清扫再约下一轮（规格 PD-39），排在发布模块之后、听端口之前。
+  const projectDocs = wireProjectDocs(input, { projects, eventLog });
+  await projectDocs.service.sweeper.sweepNow();
+  projectDocs.service.sweeper.start();
+
   const { app } = createApp({
     log: input.log,
     modules: [
@@ -372,6 +390,7 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
       { name: deployContract.name, bindings: built.bindings },
       { name: inspectionContract.name, bindings: inspection.bindings },
       { name: feedbackContract.name, bindings: feedback.bindings },
+      { name: projectDocsContract.name, bindings: projectDocs.bindings },
     ],
     verify: createIdentityVerifier(identity),
     publicOrigin: input.publicOrigin,
@@ -391,6 +410,7 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
     deploy: built,
     inspection,
     feedback,
+    projectDocs,
     bootId,
   };
 }

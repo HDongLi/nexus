@@ -30,6 +30,11 @@ const schema = z.object({
    */
   PROJECTS_ROOT: z.string().min(1).optional(),
   /**
+   * 工程文档的总目录（规格 PD-06，2026-12-03 T-0091）。不给就是 `<DATA_DIR>/project-docs`；留空算配错、起不来（同 PROJECTS_ROOT）。
+   * 每个工程的文档目录是它下面以工程编号命名的一个子目录，第一次有人往里写时才建。
+   */
+  PROJECT_DOCS_ROOT: z.string().min(1).optional(),
+  /**
    * 助手的种子（规格 A-07 勘误，2026-12-02 T-0067；设计 04b 待裁点 9）：JSON 数组，每条的形状由会话模块在
    * 灌种子时逐条校验（规则表在 modules/sessions/assistant-rules.ts）。这里只查「是合法的 JSON 数组」——
    * 不是就当空、不抛（启动后助手表空着，一个助手都没有）：环境变量那份只是首启的方便，不该拖垮整个平台。
@@ -87,6 +92,11 @@ export function defaultProjectsRoot(dataDir: string): string {
   return join(dataDir, "projects");
 }
 
+/** 工程文档总目录的缺省值：数据目录下的 project-docs（规格 PD-06）。 */
+export function defaultProjectDocsRoot(dataDir: string): string {
+  return join(dataDir, "project-docs");
+}
+
 /**
  * ASSISTANTS 只认到「是合法的 JSON 数组」：是就原样交出去（每项是没校验的 JSON，灌种子时逐条过规则）；
  * 不是就当空数组、不抛（2026-12-02 T-0067，设计 04b 待裁点 9：坏配置不挡启动）。
@@ -124,7 +134,7 @@ export function gitLimitsOf(config: Pick<Config, "GIT_MAX_BODY_MIB" | "GIT_TIMEO
   };
 }
 
-export type Config = z.output<typeof schema> & { PROJECTS_ROOT: string };
+export type Config = z.output<typeof schema> & { PROJECTS_ROOT: string; PROJECT_DOCS_ROOT: string };
 
 /**
  * 校验对外地址：http 或 https、有主机名、不带路径、查询串、片段和账号（规格 I-38）。
@@ -170,5 +180,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     ...parsed.data,
     PUBLIC_ORIGIN: publicOrigin,
     PROJECTS_ROOT: parsed.data.PROJECTS_ROOT ?? defaultProjectsRoot(parsed.data.DATA_DIR),
+    PROJECT_DOCS_ROOT:
+      parsed.data.PROJECT_DOCS_ROOT ?? defaultProjectDocsRoot(parsed.data.DATA_DIR),
   };
 }

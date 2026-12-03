@@ -27,6 +27,8 @@ export async function shutdownApp(
   await composed.projects.git.shutdown();
   await composed.deploy.service.shutdown();
   await composed.inspection.service.shutdown();
+  // 工程文档排在发布之后（设计 10 的平台关停，2026-12-03 T-0091）：清清扫的定时器、等在跑的那一轮至多 2 秒，不改任何记录。
+  await composed.projectDocs.service.shutdown();
   await composed.servers.service.shutdown();
   await composed.queue.service.shutdown();
   await composed.sessions.service.shutdown();

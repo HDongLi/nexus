@@ -1,6 +1,12 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { assistantsSeedProblem, gitLimitsOf, loadConfig, parsePublicOrigin } from "./config.ts";
+import {
+  assistantsSeedProblem,
+  defaultProjectDocsRoot,
+  gitLimitsOf,
+  loadConfig,
+  parsePublicOrigin,
+} from "./config.ts";
 
 describe("工程仓库的根目录（规格 P-23）", () => {
   it("不配就是 <DATA_DIR>/projects；数据目录挪了它跟着挪", () => {
@@ -19,6 +25,24 @@ describe("工程仓库的根目录（规格 P-23）", () => {
 
   it("留空算配错：启动即失败，并点名是哪一项", () => {
     expect(() => loadConfig({ PROJECTS_ROOT: "" })).toThrow(/PROJECTS_ROOT/);
+  });
+});
+
+describe("工程文档的总目录（规格 PD-06，2026-12-03 T-0091）", () => {
+  it("不配就是 <DATA_DIR>/project-docs；数据目录挪了它跟着挪", () => {
+    expect(defaultProjectDocsRoot("/srv/nexus")).toBe(join("/srv/nexus", "project-docs"));
+    expect(loadConfig({}).PROJECT_DOCS_ROOT).toBe(join(".data", "project-docs"));
+    expect(loadConfig({ DATA_DIR: "/srv/nexus" }).PROJECT_DOCS_ROOT).toBe(
+      join("/srv/nexus", "project-docs"),
+    );
+  });
+
+  it("配了就用配的，不看数据目录；留空算配错，启动即失败并点名是哪一项", () => {
+    expect(loadConfig({ PROJECT_DOCS_ROOT: "/srv/docs" }).PROJECT_DOCS_ROOT).toBe("/srv/docs");
+    expect(
+      loadConfig({ PROJECT_DOCS_ROOT: "/srv/docs", DATA_DIR: "/elsewhere" }).PROJECT_DOCS_ROOT,
+    ).toBe("/srv/docs");
+    expect(() => loadConfig({ PROJECT_DOCS_ROOT: "" })).toThrow(/PROJECT_DOCS_ROOT/);
   });
 });
 

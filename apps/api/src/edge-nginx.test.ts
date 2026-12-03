@@ -1,9 +1,11 @@
+import { DEFAULT_TUNING } from "@nexus/project-docs";
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { loadConfig } from "./config.ts";
 
 /**
- * 边缘 nginx 模板的 `/git/` 一段（规格 GA-36，设计 07「边缘模板的 /git/ 一段」，2026-12-02）。
+ * 边缘 nginx 模板的 `/git/` 一段（规格 GA-36，设计 07「边缘模板的 /git/ 一段」，2026-12-02），
+ * 和 `/api/` 一段的请求体上限对工程文档一片的上限（规格 PD-18，设计 10「配置」，2026-12-03 T-0091）。
  * 只读仓里的模板文件，不碰数据库、不起 nginx：真机上经边缘的一次大推送、一次超时留到发布前。
  */
 
@@ -71,6 +73,16 @@ describe("边缘模板的 /git/ 一段（规格 GA-36）", () => {
     );
     expect(bytes(directive(git, "client_max_body_size") ?? "0")).toBeGreaterThanOrEqual(
       config.GIT_MAX_BODY_MIB * 1024 * 1024,
+    );
+  });
+});
+
+describe("边缘模板的 /api/ 一段（规格 PD-18；设计 10「配置」）", () => {
+  it("请求体上限不低于工程文档一片的上限的缺省值：调大 chunkMaxBytes 的人会在这里红一次，想起来改模板", async () => {
+    const text = await readFile(TEMPLATE, "utf8");
+    const api = locationBlock(text, "/api/");
+    expect(bytes(directive(api, "client_max_body_size") ?? "0")).toBeGreaterThanOrEqual(
+      DEFAULT_TUNING.chunkMaxBytes,
     );
   });
 });

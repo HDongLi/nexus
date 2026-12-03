@@ -30,6 +30,12 @@ export const T0 = new Date("2026-11-27T00:00:00.000Z");
  * 要建工程的用例自己指一个临时目录进来（testing/projects.ts）。
  */
 const unusedProjectsRoot = join(tmpdir(), `nexus-api-tests-${String(process.pid)}`, "projects");
+/** 工程文档总目录的落点（2026-12-03 T-0091）：同样不建出来，往里写的用例才由模块自己建。 */
+const unusedProjectDocsRoot = join(
+  tmpdir(),
+  `nexus-api-tests-${String(process.pid)}`,
+  "project-docs",
+);
 
 export interface Clock {
   now(): Date;
@@ -132,6 +138,10 @@ export async function boot(options: {
   inspection?: ComposeInput["inspection"];
   /** 意见模块的可替换件：仓储、点赞的仓储、事实查询的桩、限频窗口（规格 FB-24、FB-25、FB-37 的验收缝）。 */
   feedback?: ComposeInput["feedback"];
+  /** 配置项 PROJECT_DOCS_ROOT。缺省本进程临时目录下的 project-docs，不建出来；工程文档的用例指一个临时目录进来。 */
+  projectDocsRoot?: string;
+  /** 工程文档模块的可替换件：仓储、定时器、调参、可见性判定、文件系统那一层（规格 PD-42、PD-45 的验收缝）。 */
+  projectDocs?: ComposeInput["projectDocs"];
 }): Promise<TestApp> {
   const time = options.clock ?? clock();
   const memory = options.log ?? memoryLog();
@@ -147,6 +157,8 @@ export async function boot(options: {
     now: time.now,
     projectsRoot: options.projectsRoot ?? unusedProjectsRoot,
     dataDir: options.dataDir ?? unusedProjectsRoot,
+    projectDocsRoot: options.projectDocsRoot ?? unusedProjectDocsRoot,
+    ...(options.projectDocs === undefined ? {} : { projectDocs: options.projectDocs }),
     ...(options.assistants === undefined ? {} : { seedAssistants: options.assistants }),
     ...(options.chatQuota === undefined ? {} : { chatQuota: options.chatQuota }),
     ...(options.sandboxQuota === undefined ? {} : { sandboxQuota: options.sandboxQuota }),

@@ -132,3 +132,38 @@ describe("平台关停", () => {
     }
   }, 60_000);
 });
+
+// 工程文档模块接入组合根之后补的一条（2026-12-03 T-0091，规格 PD-39）：上面那条里它的定时器没接到假队列上，
+// 数不到；这里单独把它接上，验关停那一步把它清了。上面那条的断言一条没动。
+describe("平台关停：工程文档的清扫", () => {
+  it("清扫的定时器接到假队列上：关停之后不挂、没有在跑的一轮，队列是空的", async () => {
+    const own: DatabaseHandle = await createTestDatabase();
+    let closed = false;
+    const time = clock();
+    const timers = queueTimers(time);
+    const app = await boot({
+      db: own.db,
+      clock: time,
+      projects: { git: cannedGit() },
+      projectDocs: { timers },
+    });
+    try {
+      expect(app.projectDocs.service.sweeper.state()).toEqual({ scheduled: true, running: false });
+      expect(timers.pendingCount()).toBe(1);
+      await shutdownApp(app, {
+        close: async () => {
+          await own.close();
+          closed = true;
+        },
+      });
+      expect(app.projectDocs.service.sweeper.state()).toEqual({
+        scheduled: false,
+        running: false,
+      });
+      expect(timers.pendingCount()).toBe(0);
+    } finally {
+      await app.projectDocs.service.shutdown();
+      if (!closed) await own.close();
+    }
+  }, 60_000);
+});
