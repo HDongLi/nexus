@@ -38,11 +38,16 @@ export function isOpenStatus(status: string): boolean {
   return status === "queued" || status === "running" || status === "waiting";
 }
 
-/** 置顶的在前、后置顶的先；其次优先级高的先；再次入队早的先（同刻按编号，定先后）。 */
-export function compareForDispatch(
-  a: Pick<TaskRow, "pinnedAt" | "priority" | "createdAt" | "id">,
-  b: Pick<TaskRow, "pinnedAt" | "priority" | "createdAt" | "id">,
-): number {
+/** 次序比较认的几列。 */
+type OrderKey = Pick<TaskRow, "pinnedAt" | "priority" | "createdAt" | "enqueueSeq" | "id">;
+
+/**
+ * 置顶的在前、后置顶的先；其次优先级高的先；再次入队早的先。
+ * 入队时刻只记到毫秒：同一毫秒里的按库记的入队次序（enqueueSeq）分先后，不按编号——编号是随机的 UUID，
+ * 按它排，同一毫秒里连着入队的几条（平台内的模块批量入队、时钟不动）次序就乱了（2026-12-03 T-0044，审查 D-07）。
+ * 不同毫秒的照旧只看入队时刻。编号只留作最后的兜底：入队时刻和入队次序都相同的两条在库里不会有。
+ */
+export function compareForDispatch(a: OrderKey, b: OrderKey): number {
   const aPinned = a.pinnedAt !== null;
   const bPinned = b.pinnedAt !== null;
   if (aPinned !== bPinned) return aPinned ? -1 : 1;
@@ -54,6 +59,7 @@ export function compareForDispatch(
   if (byPriority !== 0) return byPriority;
   const byAge = a.createdAt.getTime() - b.createdAt.getTime();
   if (byAge !== 0) return byAge;
+  if (a.enqueueSeq !== b.enqueueSeq) return a.enqueueSeq < b.enqueueSeq ? -1 : 1;
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 

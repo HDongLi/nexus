@@ -279,6 +279,7 @@ describe("上下文的改状态入口（规格 Q-13）", () => {
     sandboxId: null,
     mergeCommit: null,
     createdAt: T0,
+    enqueueSeq: 1,
     dispatchedAt: T0,
     finishedAt: T0,
     dispatchStartedAt: T0,

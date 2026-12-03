@@ -84,7 +84,13 @@ export interface QueueRepo {
 }
 
 export function createQueueRepo(): QueueRepo {
-  const byAge = [asc(queueTasks.createdAt), asc(queueTasks.id)] as const;
+  // 「按入队先后」和 order.ts 的比较函数同一档：入队时刻，其次库记的入队次序（同一毫秒里的先后，2026-12-03 T-0044），
+  // 最后编号兜底。SQL 取行的次序和纯函数排的次序一致：派发器按这个次序逐条收尾（设计 05「一拍里步骤的次序」）。
+  const byAge = [
+    asc(queueTasks.createdAt),
+    asc(queueTasks.enqueueSeq),
+    asc(queueTasks.id),
+  ] as const;
   return {
     async insert(ex, row) {
       const rows = await ex.insert(queueTasks).values(row).returning();

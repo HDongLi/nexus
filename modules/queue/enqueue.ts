@@ -79,6 +79,7 @@ export async function enqueueCore(ctx: QueueContext, input: EnqueueCore): Promis
   if (inspection.verdict === "blocked") return { kind: "blocked", hits: [...inspection.hits] };
   const dedupeKey = input.dedupeKey ?? null;
   const createdById = input.createdById ?? null;
+  // 入队次序 enqueueSeq 不在这里给：库在插入那一刻发号（2026-12-03 T-0044，审查 D-07），同一毫秒里的先后靠它。
   const row: NewTask = {
     id: randomUUID(),
     projectId: input.projectId,
