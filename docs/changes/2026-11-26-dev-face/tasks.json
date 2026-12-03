@@ -2717,5 +2717,31 @@
       "modules/inspection/module.md",
       "modules/sessions/module.md"
     ]
+  },
+  {
+    "id": "T-0100",
+    "title": "审查：第 8 片前半（意见）——后端 T-0093，对着规格与设计 11 独立复验",
+    "domain": "docs",
+    "depends_on": ["T-0093"],
+    "scope": [
+      "docs/changes/2026-11-26-dev-face/review-11-feedback.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "规格 FB-01 到 FB-44 里归后端的每一条逐条有结论和证据：十条路由的访问级别与形状、四个新错误码各被断言打到、七条旧路径 404、状态机的十二行与表外全枚举、八个事件不带正文且同事务回滚、接受的两步与写完看一眼、任务收场的三种与对账（含 cause 取 missing）、回调抛错只记日志、限频与时钟注入、看不见和不存在逐字相等",
+      "任务卡 T-0093 的验收逐条核对，含队列模块只增两样、既有十三个队列集成文件与契约测试一条断言不改、迁移可重放、契约产物相对主干只有新增",
+      "对抗性检查：非管理员打分拣六条；看不见工程的人按不存在回，且和真不存在逐字相等；意见记录比工程活得久（删工程后行数不变）；同一账号 60 秒内第二条 429、拨过 60 秒放行；回调里抛错任务照常收场；改坏就红的验证（把关键实现改坏，对应的用例必须红，改完复原）",
+      "每道论断有验证：读码之外，能在本机复现的都复现（断言原文、实测数字）；缺陷按中、低分级，各带修法建议；拿不准的列入「没验的」而不是猜；报告落 review-11-feedback.md",
+      "pnpm gate:l0 绿；全文不含内部名称与真实账号名"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/spec/feedback.md",
+      "docs/spec/queue.md",
+      "docs/changes/2026-11-26-dev-face/design-11-feedback.md",
+      "docs/changes/2026-11-26-dev-face/review-06b-deploy.md",
+      "modules/feedback/module.md",
+      "modules/queue/module.md"
+    ]
   }
 ]
