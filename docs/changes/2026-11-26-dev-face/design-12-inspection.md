@@ -631,3 +631,4 @@ createInspectionModule({
 - **测试件里有一张自签证书和私钥**（`apps/api/src/testing/inspection-proxy-child.ts`，只认回环地址、自签、百年有效）：Node 自己签不了证书；仓里哪天接了密钥扫描，记得给它放行。
 - **真 Postgres 上的并发和真模型层都没验**：进程内的库把事务串行化，「同时各改一键」只盖住串行的情形；`response_format`、`max_tokens` 各家引擎认不认没有实测——两样都记在模块卡。
 - **具名秘密的式子再收两处**（审查复核的 D-06、D-07）：带 `Bearer `、`Basic ` 前缀的值要像令牌——前缀后面至少一个不是字母的字符（否则 `Authorization: Basic authentication is required` 里那个英文单词也被当成值）；方案名的首字母大小写都认。样本表再添三条。
+- **`Basic` 那一支的门槛换成「像 base64 的用户:口令」**（审查复核二的 D-08）：能严格解开（解开后重新编码回到原样）、解开之后有冒号——`user:pass` 的 base64 恰好全是字母，「有非字母的字符」那道门会放过它；Bearer 那一支照旧看「像令牌」。全大写的 `BEARER` 仍不认，记在案。

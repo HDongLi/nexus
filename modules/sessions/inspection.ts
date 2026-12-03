@@ -108,6 +108,22 @@ function containsCjk(value: string): boolean {
   return /[ᄀ-鿿가-힯豈-﫿ｦ-ﾝ]/.test(value);
 }
 
+/**
+ * 带认证方案前缀的值要像凭据（2026-12-03 审查复核的 D-06、D-08）：
+ * - Bearer：像令牌——至少一个不是字母的字符（数字、点、下划线……），否则 `Bearer authentication is required`
+ *   里那个英文单词也被当成值；
+ * - Basic：像 base64 的「用户:口令」——能严格解开（解开后重新编码回到原样）、解开之后有冒号。不给它设
+ *   「有非字母字符」那道门：`user:pass` 的 base64 恰好全是字母，那道门会放过它。
+ */
+function looksLikePrefixedCredential(prefix: string, value: string): boolean {
+  if (/^basic\s+$/i.test(prefix)) {
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(value) || value.length % 4 !== 0) return false;
+    const decoded = Buffer.from(value, "base64");
+    return decoded.toString("base64") === value && decoded.toString("latin1").includes(":");
+  }
+  return /[^A-Za-z]/.test(value);
+}
+
 /** 一处命中：类型和次数。原值与位置不返回——脱敏版之外，原文哪里都不留（规格 A-32）。 */
 export interface InspectionHit {
   readonly type: string;
@@ -167,9 +183,13 @@ export const ruleInspection: Inspection = (text, _direction, _projectId) => {
           rewindToValue();
           continue;
         }
-        // 带方案前缀的值要「像令牌」：前缀后面至少一个不是字母的字符（数字、点、下划线、加号、斜杠……）。
-        // 否则 `Authorization: Basic authentication is required` 里那个英文单词也被当成值（审查复核的 D-06）。
-        if (found[2] !== undefined && found[3] !== undefined && !/[^A-Za-z]/.test(found[3])) {
+        // 带方案前缀的值要像凭据（Bearer 像令牌、Basic 像 base64 的「用户:口令」）：否则
+        // `Authorization: Basic authentication is required` 里那个英文单词也被当成值（审查复核的 D-06、D-08）。
+        if (
+          found[2] !== undefined &&
+          found[3] !== undefined &&
+          !looksLikePrefixedCredential(found[2], found[3])
+        ) {
           rewindToValue();
           continue;
         }

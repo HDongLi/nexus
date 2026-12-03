@@ -229,6 +229,17 @@ describe("报错不是凭据（规格 IN-21，2026-12-03 T-0095 收紧 named-sec
       hit: "named-secret",
       why: "方案名小写也认（复核 D-07）",
     },
+    // Basic 那一支的门槛是「像 base64 的用户:口令」，不是「有非字母的字符」（复核 D-08）。
+    {
+      sample: "Authorization: Basic dXNlcjpwYXNz",
+      hit: "named-secret",
+      why: "user:pass 的 base64 恰好全是字母，照旧认（复核 D-08）",
+    },
+    {
+      sample: "Authorization: Basic YWJjZGVmZ2hpamts",
+      hit: null,
+      why: "解得开、里面却没有冒号，不像用户:口令",
+    },
   ];
   const PROJECT = "00000000-0000-4000-8000-000000000001";
 
