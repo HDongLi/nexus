@@ -2007,5 +2007,205 @@
       "docs/spec/projects.md",
       "docs/spec/people.md"
     ]
+  },
+  {
+    "id": "T-0084",
+    "title": "设计：数据工单（第 7 片，模块 jobs）——契约两族（兼容面留在旧路径、成功体和状态码照旧、失败体用平台统一形状；页面走 /api/v1 的一族）、工单表与分片会话表、状态机与工人（领单、调工程的导入导出接口、超时、重启后的对账）、暂存盘的布局与清扫、工程的数据接口与交接目录由发布绑定推导（文件经执行器传到服务器）、两头的认证（工程调平台带登录会话；平台调工程带两个请求头）、给发布预检的一句只读查询、事件、工程下的任务面板页、边缘模板的同来源前提",
+    "domain": "jobs",
+    "depends_on": ["T-0081"],
+    "scope": [
+      "docs/changes/2026-11-26-dev-face/design-09-data-jobs.md",
+      "docs/spec/data-jobs.md",
+      "docs/spec/release.md",
+      "infra/nginx/edge.conf.example",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "契约（两族路由的请求、响应、错误码）、表、迁移、事件写定，前后端可以照它并行",
+      "兼容面逐条对照旧契约列成表：路径、方法、查询参数、请求头、成功体、状态码一字不差；失败体给机器认的码；契约测试怎么钉住它",
+      "派工那一跳写定：平台怎么把暂存里的文件传到服务器上的交接目录（走发布模块的执行器哪条通道）、怎么打到只在服务器回环上听的数据接口、两头的超时和失败形状",
+      "状态机（每个状态、每次转移、谁来触发）、工人的领单与并发、重启后对账的规则写成表；暂存盘的目录布局、清扫策略、取走窗口写定",
+      "和发布模块、工程模块、身份模块的边界：只读查询与回调经组合根接线，不读不写对方的表",
+      "页面：工程下的任务面板页的落点、一行的内容、取消、重试、取走的交互（两步确认自绘、失败常显）",
+      "待裁点各带题面、证据、选项、推荐；编排者裁决定稿",
+      "实现卡登记好两张（T-0089 后端、T-0090 页面），范围不相交；pnpm gate:l0 绿；全文不含内部名称与真实账号名"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/charter.md",
+      "docs/adr/0002-模块解剖与契约管线.md",
+      "docs/adr/0003-工具链约定与质量闸.md",
+      "docs/changes/2026-11-26-dev-face/proposal.md",
+      "docs/spec/data-jobs.md",
+      "docs/spec/release.md",
+      "docs/spec/projects.md",
+      "docs/spec/people.md",
+      "docs/spec/identity.md",
+      "docs/spec/git-access.md",
+      "docs/changes/2026-11-26-dev-face/design-06b-deploy.md",
+      "docs/changes/2026-11-26-dev-face/design-07-git-access.md",
+      "modules/deploy/module.md",
+      "modules/deploy/remote.ts",
+      "modules/projects/module.md",
+      "apps/api/src/compose.ts",
+      "apps/api/src/deploy-module.ts",
+      "infra/nginx/edge.conf.example",
+      "packages/http-kit/src/index.ts"
+    ]
+  },
+  {
+    "id": "T-0085",
+    "title": "设计：工程文档（第 7 片，模块 docs）——分片上传家族（开、探测、追加、收口、放弃）与下载、文件管理的各动作（浏览、新建、改名、复制、移动、删除、读写文本、按文件名搜索）、上传记录表、平台管的文档根目录（配置项给总目录、每个工程一个子目录）、路径墙、权限、事件与审计、页面（工程详情里的「文档」一页）",
+    "domain": "docs",
+    "depends_on": ["T-0081"],
+    "scope": [
+      "docs/changes/2026-11-26-dev-face/design-10-project-docs.md",
+      "docs/spec/project-docs.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "契约（路由、请求与响应形状、错误码）、表、事件写定，前后端可以照它并行",
+      "文档根目录的布局、配置项的名字与缺省、工程删除后目录的去向写定；路径墙的规则（不许越出、文件名清洗、撞名）写成可测的条款",
+      "分片上传的实现：片的追加与偏移核对、断点探测、收口核对尺寸、过期会话与半截文件的清扫（定时器登记进监管、不留永生线程）",
+      "和工程模块的边界：可见性只问工程模块的只读出口（组合根接线）；和会话模块（代理的检出）不发生读写",
+      "页面：工程详情里「文档」一页的落点与交互（上传进度、拖拽、重名三选、两步确认自绘、失败常显）",
+      "待裁点各带题面、证据、选项、推荐；编排者裁决定稿",
+      "实现卡登记好两张（T-0091 后端、T-0092 页面），范围不相交；pnpm gate:l0 绿；全文不含内部名称与真实账号名"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/charter.md",
+      "docs/adr/0002-模块解剖与契约管线.md",
+      "docs/adr/0003-工具链约定与质量闸.md",
+      "docs/changes/2026-11-26-dev-face/proposal.md",
+      "docs/spec/project-docs.md",
+      "docs/spec/projects.md",
+      "docs/spec/people.md",
+      "docs/changes/2026-11-26-dev-face/design-02-projects.md",
+      "modules/projects/module.md",
+      "modules/sessions/attachments.ts",
+      "apps/api/src/compose.ts",
+      "apps/api/src/config.ts",
+      "packages/http-kit/src/index.ts"
+    ]
+  },
+  {
+    "id": "T-0086",
+    "title": "设计：意见（第 8 片前半，模块 feedback）——十条路由、表（意见、时间线、点赞）、状态机、接受时调队列的入队用例、任务收场时的组合根回调（队列模块出口只增一个可省的 onSettled）与启动对账、事件、管理员的分拣页；用户那一侧的页面归生产面的提案，这里只定接口",
+    "domain": "feedback",
+    "depends_on": ["T-0082"],
+    "scope": [
+      "docs/changes/2026-11-26-dev-face/design-11-feedback.md",
+      "docs/spec/feedback.md",
+      "docs/spec/queue.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "契约（十条路由的请求、响应、错误码）、表、迁移、事件写定，前后端可以照它并行",
+      "状态机的每次转移写成表：谁能做、对提交人可见什么、时间线多哪一条；接受进队列时任务卡上带什么（来源、判重键）、重试时怎么认",
+      "和队列模块的接线写定：入队用例的入参；onSettled 的形状与调用时机（收场的事务提交之后、抛错只记日志）；启动对账怎么扫漏掉的；事件投递接上之后的替换路径",
+      "和工程模块、身份模块的边界：可见性、权限只问它们的只读出口；不建指向工程表的引用约束",
+      "页面：分拣页的落点（管理员）、清单与筛选、四个动作的交互（驳回要写理由、两步确认自绘、失败常显）、顶栏徽章",
+      "待裁点各带题面、证据、选项、推荐；编排者裁决定稿",
+      "实现卡登记好两张（T-0093 后端、T-0094 分拣页），范围不相交；pnpm gate:l0 绿；全文不含内部名称与真实账号名"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/charter.md",
+      "docs/adr/0002-模块解剖与契约管线.md",
+      "docs/adr/0003-工具链约定与质量闸.md",
+      "docs/changes/2026-11-26-dev-face/proposal.md",
+      "docs/spec/feedback.md",
+      "docs/spec/queue.md",
+      "docs/changes/2026-11-26-dev-face/design-05-queue.md",
+      "docs/changes/2026-11-26-dev-face/design-06b-deploy.md",
+      "modules/queue/module.md",
+      "modules/queue/index.ts",
+      "modules/queue/settle.ts",
+      "modules/projects/module.md",
+      "apps/api/src/compose.ts",
+      "apps/api/src/sessions-module.ts",
+      "packages/http-kit/src/index.ts"
+    ]
+  },
+  {
+    "id": "T-0087",
+    "title": "设计：安检（第 8 片前半，模块 inspection）——配置表与迁移、三条路由（状态、配置、自检）、定时探活、模型层的客户端（异步、超时、问答协议可配置、不读系统代理）、事件、会话模块出口多一样「给会话追加系统条目」的用例（只增）、规则表不搬、named-secret 收紧（IN-21）、设置页的一栏",
+    "domain": "inspection",
+    "depends_on": ["T-0082"],
+    "scope": [
+      "docs/changes/2026-11-26-dev-face/design-12-inspection.md",
+      "docs/spec/inspection.md",
+      "docs/changes/2026-11-26-dev-face/design-04b-assistants.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "契约（三条路由的请求、响应、错误码）、配置表、迁移、事件写定，前后端可以照它并行",
+      "模型层的调用写成不占请求路径的后台工作：什么时候问、问什么、超时、并发上限、进程退出时怎么收干净（铁律 15）；没答上时怎么记",
+      "会话模块出口的只增用例（IN-37）的形状与调用方；规则层还是会话模块的构造参数这件事不变",
+      "IN-21 的收紧写成可测的规则：三行报错样本不命中、既有九类的用例一条断言不改",
+      "页面：设置页「安检」一栏的落点与交互（状态行、开关、自检按钮、最近记录；改配置的两步确认自绘、失败常显）",
+      "待裁点各带题面、证据、选项、推荐；编排者裁决定稿",
+      "实现卡登记好两张（T-0095 后端、T-0096 设置页一栏），范围不相交；pnpm gate:l0 绿；全文不含内部名称与真实账号名"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/charter.md",
+      "docs/adr/0002-模块解剖与契约管线.md",
+      "docs/adr/0003-工具链约定与质量闸.md",
+      "docs/changes/2026-11-26-dev-face/proposal.md",
+      "docs/spec/inspection.md",
+      "docs/spec/ai-sessions.md",
+      "docs/changes/2026-11-26-dev-face/design-04-ai-sessions.md",
+      "docs/changes/2026-11-26-dev-face/design-04b-assistants.md",
+      "modules/sessions/inspection.ts",
+      "modules/sessions/agent-store.ts",
+      "modules/sessions/index.ts",
+      "modules/sessions/exports.ts",
+      "apps/api/src/compose.ts",
+      "apps/api/src/sessions-module.ts",
+      "packages/timers/src/index.ts",
+      "apps/web/src/routes/settings.tsx"
+    ]
+  },
+  {
+    "id": "T-0088",
+    "title": "设计：数据地图与回执收件箱（第 8 片后半，模块 data-map 加两处页面）——数据地图的一条只读聚合路由（各工程的数据在哪几处、权威库由发布绑定推导、数据路径清单、未声明大目录的审计；量服务器上的文件走发布模块的执行器）、数据声明在工程里放哪；回执收件箱的页面（按受众读、未读数只在当前浏览器有效、全部已读只拨游标）",
+    "domain": "data-map",
+    "depends_on": ["T-0083"],
+    "scope": [
+      "docs/changes/2026-11-26-dev-face/design-13-data-map.md",
+      "docs/spec/data-map.md",
+      "docs/spec/ai-sessions.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "契约（路由、请求与响应形状、错误码）、表（若有）、事件（若有）写定；回执收件箱这一半不改后端的回执读取接口",
+      "数据声明放哪、怎么从工程的裸仓读（同发布模块读部署声明的做法）；权威库从绑定怎么推写成规则（含推不出来时怎么说）",
+      "量别的服务器上的文件：走发布模块的执行器哪条通道、超时、权限不足时怎么回；聚合结果的缓存与刷新",
+      "回执收件箱页面：游标存浏览器本地的哪里、两个受众各自的入口、未读数的算法、全部已读的交互、实时性",
+      "页面：数据地图页与回执收件箱的落点与交互（失败常显、空态如实）",
+      "待裁点各带题面、证据、选项、推荐；编排者裁决定稿",
+      "实现卡登记好两张（T-0097 后端、T-0098 两处页面），范围不相交；pnpm gate:l0 绿；全文不含内部名称与真实账号名"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/charter.md",
+      "docs/adr/0002-模块解剖与契约管线.md",
+      "docs/adr/0003-工具链约定与质量闸.md",
+      "docs/changes/2026-11-26-dev-face/proposal.md",
+      "docs/spec/data-map.md",
+      "docs/spec/ai-sessions.md",
+      "docs/spec/release.md",
+      "docs/spec/projects.md",
+      "docs/changes/2026-11-26-dev-face/design-06b-deploy.md",
+      "modules/deploy/module.md",
+      "modules/deploy/declaration.ts",
+      "modules/deploy/remote.ts",
+      "modules/sessions/module.md",
+      "apps/api/src/compose.ts",
+      "apps/web/src/routes/projects/$projectId.tsx",
+      "apps/web/src/lib/git-access.ts"
+    ]
   }
 ]
