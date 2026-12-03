@@ -1,7 +1,7 @@
 import { platformCaller } from "@nexus/sessions";
 import type { TaskRow } from "./repo.ts";
-import type { LogThrottle } from "./throttle.ts";
-import { guarded } from "./throttle.ts";
+import type { LogThrottle } from "@nexus/timers";
+import { guarded } from "@nexus/timers";
 import type { QueueContext } from "./shared.ts";
 
 /**

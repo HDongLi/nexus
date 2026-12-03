@@ -26,7 +26,12 @@ const refused = (
 
 function stage(run: Executor["run"]): { ctx: DeployContext; record: ReturnType<typeof vi.fn> } {
   const record = vi.fn(async () => undefined);
-  const executor: Executor = { configured: true, run, upload: async () => undefined };
+  const executor: Executor = {
+    configured: true,
+    run,
+    upload: async () => undefined,
+    download: async () => undefined,
+  };
   const ctx = { deps: { executor }, record } as unknown as DeployContext;
   return { ctx, record };
 }

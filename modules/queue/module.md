@@ -11,6 +11,7 @@
 | 2026-12-03 | 随 T-0044（第 5 片审查 D-07）任务表只增一列 `enqueue_seq`（库发的入队次序，不进接口）：同一毫秒里连着入队的任务按它分先后，不再按随机的编号；不同毫秒的次序不变。迁移 `0017`，接口与事件不变 |
 | 2026-12-03 | 随 T-0093（意见，设计 11「模块边界」）出口只增两样，表、接口、事件都不变：可省的依赖项 `deps.onSettled`（任务收场的事务提交之后调，带 `QueueTaskFacts` 七样；队列**等**它落定，同步抛和异步拒绝都只记一行带任务编号的错误日志；五处收场各一行调用：`settle.ts` 的完成两种与代理报失败、`dispatch.ts` 的连续没派成、`actions.ts` 的取消；不接时行为一字不变）和只读的 `service.taskFactsOf(任务编号)`（`findById` 上包一层，回事实或 `undefined`，不判可见性、不调会话模块）；出口另导出 `toTaskFacts` |
 | 2026-12-03 | 随 T-0093 审查（意见，观察 a、b，编排者定）出口再只增两样，表、路由、事件都不变：只读的 `service.queuedOfSource(来源)`（这个来源还在排队的任务的事实，七样加尝试次数；`listInStatus` 上包一层、不新增 SQL；不判可见性、不调会话模块）和 `service.cancelQueued(任务编号, 原因)`（没有触发人的取消：别的模块发现一条排队任务已经没有来路时调——意见模块用它清「没有意见指着的任务」；操作者记入队的人，原因写进任务；不看可见性；在途的和已收场的不动；入队时没记触发人的回 `no_creator` 不取消，因为 `queue.task.canceled` 要带操作者；收场的回调照叫）。用例在 `apps/api/src/feedback-orphan.integration.test.ts` |
+| 2026-12-03 | 随 T-0089（数据工单，设计 09 裁决 2）派工器三样原样搬进基础包 `@nexus/timers`：`createDispatcher`（定时器、互斥、叫醒、关停）、`createLogThrottle`、`guarded`——数据工单的派工器和队列的是同一件东西，抄一份就是两处同形的拷贝。本模块改从包里拿：`throttle.ts` 删了，`dispatcher.ts` 只留 `runTick`、`projectBeat`（一拍的骨架）；出口的 `createDispatcher`、`Dispatcher` 类型自 `@nexus/timers` 转出口，调用方不变。队列的集成用例一条断言没改 |
 
 ## 职责
 
@@ -55,7 +56,7 @@
 
 - 失败码六个（`codes.ts`）：`queue_text_blocked`（422）、`queue_task_closed`、`queue_not_queued`、`queue_not_waiting`、`queue_not_retryable`、`queue_sandbox_gone`（都 409）。找不到和看不见是已有的 `not_found`，形状不合是 `invalid_request`，没登录是 `auth_required`。
 
-- 出口另导出：`createDispatcher` / `runTick`（派发器的定时器骨架与一拍的骨架）、`createQueueService`、`createQueueRepo`、`queueContract`、`queueErrorCodes`、八个事件常量与 `payloadSchemas`、`PLATFORM_PROMPT` / `RESUME_PROMPT`、排序与迁移表的纯函数、各类型。
+- 出口另导出：`createDispatcher` / `runTick`（前者是派发器的定时器骨架，2026-12-03 起自 `@nexus/timers` 转出口；后者是一拍的骨架）、`createQueueService`、`createQueueRepo`、`queueContract`、`queueErrorCodes`、八个事件常量与 `payloadSchemas`、`PLATFORM_PROMPT` / `RESUME_PROMPT`、排序与迁移表的纯函数、各类型。
 
 ## 文件
 
@@ -67,9 +68,8 @@
 | `codes.ts`、`events.ts` | 六个失败码；八个事件与 payload 形状（严格对象，发出前过形状） |
 | `service.ts` | 门面：两扇门的入队、清单、读单条、四个动作、对账、`tick`、关停。只做分派（147 行） |
 | `enqueue.ts` | 入队的两扇门共用的核：校验、检查件、判重与写入同一个事务 |
-| `actions.ts` | 取消、置顶、继续、重试；哪个状态配哪个拒绝；没有触发人的取消 `cancelQueued`（只对排队中的，2026-12-03） |
-| `dispatcher.ts` | 定时器、互斥、叫醒、关停；一拍的骨架（工程级隔离，⓪①②③ 的次序） |
-| `throttle.ts` | 一条任务的一步包一层：异常隔离与日志限流（拆出来只为了不成环） |
+| `actions.ts` | 取消、置顶、继续、重试；哪个状态配哪个拒绝 |
+| `dispatcher.ts` | 一拍的骨架（工程级隔离，⓪①②③ 的次序）；定时器、互斥、叫醒、关停和异常隔离（`createDispatcher`、`createLogThrottle`、`guarded`）2026-12-03 起在基础包 `@nexus/timers`，原先自带的 `throttle.ts` 删了 |
 | `dispatch.ts` | 派发两段：建沙盒 → 先记账 → 发话 → 拍内等就绪；之后各拍只读快照；不成怎么办（记失败、清在途标记，下一拍重走；见下面「派发不成的重试」） |
 | `settle.ts` | 收尾状态机：回执的游标、done 的四种合入结果、failed、沙盒被人在会话页合了或废弃了 |
 | `waiting.ts` | 收尾的另半边（铁律 8 拆开）：几种转等人的写法、等人怎么回到在跑、没有新回执时看它停了没与空了多久 |

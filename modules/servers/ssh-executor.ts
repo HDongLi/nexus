@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { createReadStream } from "node:fs";
 import type { ChildProcess } from "node:child_process";
+import { createDownloader } from "./ssh-download.ts";
 import {
   classifyFailure,
   ExecutorError,
@@ -25,6 +26,9 @@ import {
  * run 一字不动。
  *
  * 2026-12-02（T-0071）：run 起的子进程一启动就关上标准输入（原因见 ssh 里关输入那一段）；upload 不动。
+ *
+ * 2026-12-03（T-0089，设计 09「模块边界」裁决 9）加 download（只增）：同一条连接上的 `cat`，标准输出经管道落进
+ * 本地文件，实现在 ssh-download.ts（直接起子进程、不整份收进内存，所以不走上面那个 ssh()）。run、upload 一字不动。
  */
 
 export interface SshExecutorOptions {
@@ -262,5 +266,18 @@ export function createSshExecutor(options: SshExecutorOptions): Executor {
         source.pipe(stdin);
       }).then(() => undefined);
     },
+    download: createDownloader({
+      keyFile,
+      executable,
+      preArgs,
+      maxBuffer,
+      buildArgs: (target, command) =>
+        buildSshArgs(
+          { keyFile: keyFile ?? "", knownHostsFile: options.knownHostsFile },
+          target,
+          command,
+        ),
+      onTimeout: options.onTimeout,
+    }),
   };
 }

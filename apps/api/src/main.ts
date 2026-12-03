@@ -2,6 +2,7 @@ import { pino, type Logger } from "pino";
 import { composeApp } from "./compose.ts";
 import { HOLDER_SERVICE, openDatabase } from "./database.ts";
 import { checkDeployKey } from "./deploy-key.ts";
+import { ensureDataJobsRoot } from "./data-jobs-module.ts";
 import { assistantsSeedProblem, gitLimitsOf, loadConfig } from "./config.ts";
 import { logSerializers } from "./http/log-serializers.ts";
 import { listenWithFallback, type Listening } from "./listen.ts";
@@ -38,6 +39,8 @@ async function main(): Promise<void> {
   // 工程文档的总目录同理（规格 PD-06，2026-12-03 T-0091）：建不出来就不往下走。
   // 配成相对路径时它回解析之后的绝对路径（2026-12-03 独立审查 D-06），下面交出去的是它，不是配置里的原样。
   const projectDocsRoot = await ensureProjectDocsRoot(config.PROJECT_DOCS_ROOT);
+  // 数据工单的暂存盘同理（设计 09「配置」，2026-12-03 T-0089）：不在就建出来，建不出来就不往下走。
+  await ensureDataJobsRoot(config.DATA_JOBS_ROOT);
 
   // 配了部署钥匙才查：文件在、读得到、用真执行器时 PATH 上有 ssh（设计 06a「配置」）。
   // 没配不查：验证连接回 409 servers_unconfigured，平台照常起。排在连库之前，同上面那一步。
@@ -66,6 +69,7 @@ async function main(): Promise<void> {
     projectsRoot: config.PROJECTS_ROOT,
     projectDocsRoot,
     dataDir: config.DATA_DIR,
+    dataJobsRoot: config.DATA_JOBS_ROOT,
     seedAssistants: config.ASSISTANTS,
     // Git 端点的两个上限（规格 GA-19）：配置项换算成字节和毫秒交给工程模块。
     gitLimits: gitLimitsOf(config),

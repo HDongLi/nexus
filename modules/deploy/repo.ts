@@ -1,5 +1,5 @@
 import type { Executor, Tx } from "@nexus/db";
-import { and, eq, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, sql, type SQL } from "drizzle-orm";
 import type { Declaration } from "./declaration.ts";
 import { deployBindings, deployReleaseLogs } from "./schema.ts";
 import type {
@@ -24,6 +24,17 @@ import type { Health } from "./schemas.ts";
 export type BindingRow = typeof deployBindings.$inferSelect;
 export type NewBinding = typeof deployBindings.$inferInsert;
 export type LogRow = typeof deployReleaseLogs.$inferSelect;
+
+/**
+ * 工程的数据接口在哪（设计 09「模块边界」，2026-12-03 T-0089 只增）：这个工程最近一次发成的那条启用中的绑定。
+ * 端口取那一版记在绑定上的部署声明；发布记录、绑定都不删，所以绑得出去的数据接口一直认得。
+ */
+export interface DeployedTarget {
+  bindingId: string;
+  serverId: string;
+  /** 发成那一版的部署声明里的端口；声明里没有可用的端口是 0（调用方按「没有可达的数据接口」处置）。 */
+  port: number;
+}
 
 export type { ReleaseFilter, ReleaseRow, RunningReleaseInput, SettleStatus };
 
@@ -72,6 +83,12 @@ export interface BindingRepo {
    * 一个工程启用中的绑定有几条（2026-12-02，删除工程前的一句只读查询，设计 08「模块边界」）。
    * 停用的不数：裁决 2「停用的绑定不挡」。不判可见性——问的人是工程模块。
    */
+  /**
+   * 这个工程最近一次发成的启用中的绑定（设计 09「模块边界」的 deployedTargetOf，2026-12-03 T-0089 只增）：
+   * `WHERE project_id = $1 AND enabled AND deployed_commit <> '' ORDER BY deployed_at DESC LIMIT 1`，端口取那一版
+   * 记在绑定上的部署声明。只读库、不跑 git、不调执行器；没有这样的绑定回 undefined——这不是错。
+   */
+  deployedTargetOf(ex: Executor, projectId: string): Promise<DeployedTarget | undefined>;
   countEnabledBindings(ex: Executor, projectId: string): Promise<number>;
   /**
    * 发成的事实写到绑定上（规格 RL-46）：连同健康、自报的版本、那一版的声明、连续不健康的轮数清零。
@@ -206,6 +223,32 @@ const bindingQueries = (): BindingRepo => ({
     );
     const has = (result.rows as Array<{ has: unknown }>)[0]?.has;
     return has === true || has === "t" || has === 1;
+  },
+  async deployedTargetOf(ex, projectId) {
+    const rows = await ex
+      .select({
+        id: deployBindings.id,
+        serverId: deployBindings.serverId,
+        declaration: deployBindings.deployedDeclaration,
+      })
+      .from(deployBindings)
+      .where(
+        and(
+          eq(deployBindings.projectId, projectId),
+          eq(deployBindings.enabled, true),
+          sql`${deployBindings.deployedCommit} <> ''`,
+        ),
+      )
+      .orderBy(desc(deployBindings.deployedAt))
+      .limit(1);
+    const row = rows[0];
+    if (row === undefined) return undefined;
+    const port = row.declaration?.port;
+    return {
+      bindingId: row.id,
+      serverId: row.serverId,
+      port: typeof port === "number" && Number.isInteger(port) && port > 0 ? port : 0,
+    };
   },
   async countEnabledBindings(ex, projectId) {
     const result = await ex.execute(

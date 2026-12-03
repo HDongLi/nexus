@@ -209,6 +209,8 @@ export {
   DEFAULT_MAX_BUFFER,
   uploadCommand,
 } from "./ssh-executor.ts";
+// downloadCommand（2026-12-03 T-0089 只增）：取文件的远端命令，假件和测试按它认脚本。
+export { downloadCommand } from "./ssh-download.ts";
 export type { SshExecutorOptions } from "./ssh-executor.ts";
 export { DEFAULT_TUNING, callerScope } from "./shared.ts";
 export type {
@@ -263,7 +265,9 @@ export { reachabilitySchema, serverSchema, serverSettingsSchema } from "./schema
 export { createFakeExecutor, FAKE_STDERR, FAKE_STDOUT } from "./testing/fake-executor.ts";
 export type {
   FakeCall,
+  FakeDownload,
   FakeExecutor,
+  FakeExecutorOptions,
   FakeOutcome,
   FakeScriptEntry,
   FakeUpload,

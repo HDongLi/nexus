@@ -7,7 +7,7 @@ import {
   type ActionResult,
   type CancelQueuedResult,
 } from "./actions.ts";
-import type { Dispatcher } from "./dispatcher.ts";
+import type { Dispatcher } from "@nexus/timers";
 import {
   enqueueCore,
   validateEnqueue,

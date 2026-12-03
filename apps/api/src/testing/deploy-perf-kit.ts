@@ -33,6 +33,8 @@ function marked(inner: Executor, mark: TrueMark): Executor {
     },
     upload: (target, localPath, remotePath, options) =>
       inner.upload(target, localPath, remotePath, options),
+    download: (target, remotePath, localPath, options) =>
+      inner.download(target, remotePath, localPath, options),
   };
 }
 

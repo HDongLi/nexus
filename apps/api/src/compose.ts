@@ -20,12 +20,15 @@ import {
 } from "@nexus/servers";
 import { createSystemModule, createSystemRepo, systemContract } from "@nexus/system";
 import { randomUUID } from "node:crypto";
+import { dataJobsContract, type DataJobsModule } from "@nexus/data-jobs";
 import { deployContract, type DeployModule } from "@nexus/deploy";
 import { projectDocsContract } from "@nexus/project-docs";
 import { createApp } from "./app.ts";
 import { wireDeploy } from "./deploy-module.ts";
 import { onTaskSettledFor, wireFeedback } from "./feedback-module.ts";
 import { wireProjectDocs } from "./project-docs-module.ts";
+import { wireDataJobs } from "./data-jobs-module.ts";
+import { wireDeploy } from "./deploy-module.ts";
 import { wireSessions } from "./sessions-module.ts";
 import { gitDeps } from "./git-module.ts";
 import { clientIp } from "./http/client-ip.ts";
@@ -40,6 +43,7 @@ import type { Composed, ComposeInput } from "./compose-types.ts";
 export type {
   Composed,
   ComposeInput,
+  DataJobsOptions,
   DeployOptions,
   InspectionOptions,
   ProjectDocsOptions,
@@ -82,6 +86,8 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
   // 删除前要问的三句（设计 08「模块边界」，2026-12-02 T-0078）：工程模块定形状，这里接会话、发布、队列的只读查询。
   // 那三个模块都在工程模块之后才建，所以写成闭包（删除发生在启动之后，那时都在）；发布模块先留一个位，同下面 onMerged 的接法。
   let deploy: DeployModule | undefined;
+  // 数据工单模块排在发布模块之后建（要用它的出口）；发布模块预检要问它的一句只读查询是稍后才装好的闭包（同 onMerged 的接法）。
+  let dataJobs: DataJobsModule | undefined;
   const projects = createProjectsModule({
     db: input.db,
     repo: input.projects?.repo ?? createProjectsRepo(),
@@ -246,7 +252,7 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
       ...clock,
       ...(input.deploy === undefined ? {} : { deploy: input.deploy }),
     },
-    { servers, projects, eventLog },
+    { servers, projects, eventLog, dataJobsOf: () => dataJobs },
   );
   deploy = built;
   await built.service.reconcileAtBoot();
@@ -257,6 +263,9 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
   const projectDocs = wireProjectDocs(input, { projects, eventLog });
   await projectDocs.service.sweeper.sweepNow();
   projectDocs.service.sweeper.start();
+  // 数据工单模块（2026-12-03 T-0089，设计 09「模块边界」）：排在发布模块之后建（要用它的出口）；启动对账、清扫一轮、叫醒一拍都在 wireDataJobs 里。
+  const jobs = await wireDataJobs(input, { servers, projects, deploy: built, eventLog });
+  dataJobs = jobs;
 
   const { app } = createApp({
     log: input.log,
@@ -271,6 +280,8 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
       { name: inspectionContract.name, bindings: inspection.bindings },
       { name: feedbackContract.name, bindings: feedback.bindings },
       { name: projectDocsContract.name, bindings: projectDocs.bindings },
+      // 两族路由都绑在数据工单模块的 bindings 里：页面一族在 /api/v1 下，兼容面九条在 /api/datajobs 下（三道闸另挂）。
+      { name: dataJobsContract.name, bindings: jobs.bindings },
     ],
     verify: createIdentityVerifier(identity),
     publicOrigin: input.publicOrigin,
@@ -291,6 +302,7 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
     inspection,
     feedback,
     projectDocs,
+    dataJobs: jobs,
     bootId,
   };
 }

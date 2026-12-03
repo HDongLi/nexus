@@ -15,6 +15,8 @@ import type { Composed } from "./compose.ts";
  *   清定时器、中止命令、至多等 2 秒，不改任何发布记录的状态——线上是哪一版留给启动对账（规格 RL-51）。
  * - 安检模块排下一个（设计 12 的平台关停，2026-12-03 T-0095）：它在途的调用是出站的 HTTP，和发布正在连服务器是同一类；
  *   排着的问一次丢掉、在途的中止、探活的定时器清掉，至多等 2 秒，什么都不记。它可能正要写会话模块的轨迹，所以排在会话模块之前。
+ * - 数据工单模块排在发布模块之后（设计 09 的平台关停，2026-12-03 T-0089）：清派工器和清扫的定时器、
+ *   中止在途的调用、至多等 2 秒，不改任何工单的状态——在途那条停在排队或在跑，留给启动对账（规格 DJ-55）。
  * - 服务器模块排下一个（设计 06a 的平台关停）：清验活的定时器、中止在跑的那一轮，至多等 2 秒，不改任何服务器的状态。
  * - 队列排在会话模块前（设计 05「派发器」）：在跑的那一拍可能正在调会话模块合入，先等它收手
  *   （最多 10 秒，规格 Q-47），再收代理进程（请退、宽限、强杀），最后关库；状态和轨迹在库里，不怕（规格 A-64）。
@@ -29,6 +31,7 @@ export async function shutdownApp(
   await composed.inspection.service.shutdown();
   // 工程文档排在发布之后（设计 10 的平台关停，2026-12-03 T-0091）：清清扫的定时器、等在跑的那一轮至多 2 秒，不改任何记录。
   await composed.projectDocs.service.shutdown();
+  await composed.dataJobs.service.shutdown();
   await composed.servers.service.shutdown();
   await composed.queue.service.shutdown();
   await composed.sessions.service.shutdown();

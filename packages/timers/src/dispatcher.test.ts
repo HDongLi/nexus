@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { createDispatcher } from "./dispatcher.ts";
-import type { QueueLog } from "./shared.ts";
-import { createFakeClockTimers } from "@nexus/timers";
+import type { ThrottleLog } from "./throttle.ts";
+import { createFakeClockTimers } from "./fake.ts";
 
 /**
- * 派发器的定时器、互斥、叫醒、关停（规格 Q-22、Q-45、Q-47、Q-49）：假定时器，断言挂着的定时器个数，
+ * 派发器的定时器、互斥、叫醒、关停（规格 Q-22、Q-45、Q-47、Q-49）：假定时器，断言挂着的定时器个数，2026-12-03（T-0089）从队列模块原样搬来，
  * 不睡固定时长。一拍的活和「还有没有活」都是桩，这里不碰数据库、不碰派发的业务。
  */
 
@@ -13,7 +13,7 @@ function harness(options: { busy?: boolean; tick?: () => Promise<void> } = {}) {
   const errors: string[] = [];
   const state = { busy: options.busy ?? false };
   let ticks = 0;
-  const log: QueueLog = {
+  const log: ThrottleLog = {
     warn: () => undefined,
     error: (_info, message) => {
       errors.push(message);

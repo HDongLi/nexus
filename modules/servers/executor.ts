@@ -46,6 +46,17 @@ export interface Executor {
     remotePath: string,
     options: RunOptions,
   ): Promise<void>;
+  /**
+   * 把服务器上的一个文件取回平台（设计 09「模块边界」的 download，2026-12-03 T-0089 只增）：导出的成品从交接目录
+   * 回到平台的暂存。真实实现是同一条连接上的 `cat`，标准输出经管道落进本地文件（二进制安全，不整份进内存）；
+   * 远端父目录由调用方建好，本地文件的父目录也由调用方先建好。失败一律拒绝成 ExecutorError，结局的分类同 run。
+   */
+  download(
+    target: Connection,
+    remotePath: string,
+    localPath: string,
+    options: RunOptions,
+  ): Promise<void>;
 }
 
 /** 平台自己认出来的几种结局（不是 ssh 的原话）。 */

@@ -7,7 +7,9 @@ import type { PreflightReason } from "./schemas.ts";
 
 /**
  * 预检（规格 RL-35；设计 06b「预检」，2026-11-30）：人、自动、回退发起之前都走它，不改任何东西。
- * 原因码七种，按下面的次序判；几个同时在时 reasons 的第一个就是发起要回的那个码。
+ * 原因码八种，按下面的次序判；几个同时在时 reasons 的第一个就是发起要回的那个码。
+ * 第八种 data_job_in_flight（2026-12-03 T-0089，设计 09）：这个工程有在跑的数据工单就不发——发布重启工程进程会打断它；
+ * 只数在跑的，排队和收件中的不拦。问数据工单模块的一句只读查询经组合根接进来，这里不读工单表。
  *
  * 远端只有一条命令：true，10 秒超时（裁决第 1、4 题）。待执行的迁移不在远端问——平台这边用 git 算预告：
  * 目标提交和这台发成的提交之间、声明里迁移目录下新增、改动、改名的文件；第一次发布是目标提交里这个目录下的全部。
@@ -100,7 +102,7 @@ async function commitOf(
 /**
  * 判一遍。traceId 给那一条远端命令的日志用。
  *
- * 次序：绑定停用 → 在途 → 平台没配齐（部署钥匙、连接档案、应用根目录）→ 声明 →（回退时）没有上一版 → 连不上。
+ * 次序：绑定停用 → 在途（发布、数据工单）→ 平台没配齐（部署钥匙、连接档案、应用根目录）→ 声明 →（回退时）没有上一版 → 连不上。
  * 本地就有原因时不再连远端：结果已经是「不能发」，再连一次只为了让 reasons 多一个码，不值一次往返（申报的偏离）。
  */
 export async function evaluate(
@@ -115,6 +117,10 @@ export async function evaluate(
   if (!binding.enabled) reasons.push("binding_disabled");
   if ((await repo.hasRunning(db, { projectId })) || (await repo.hasRunning(db, { serverId }))) {
     reasons.push("release_in_flight");
+  }
+  // 没接这一句（没装数据工单模块的装配）就等于没问；接了、问出来有在跑的才拦（规格 RL-38）。抛了就往上抛，不吞。
+  if (ctx.deps.runningDataJobs !== undefined && (await ctx.deps.runningDataJobs(projectId)) > 0) {
+    reasons.push("data_job_in_flight");
   }
   const connection = await servers.connectionOf(serverId);
   const facts = await servers.factsOf(serverId);

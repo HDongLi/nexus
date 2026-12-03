@@ -19,8 +19,7 @@ import {
 } from "./testing/servers-stage.ts";
 
 /**
- * 形状不合、旧路径、看不见回 404、不出路径不出秘密不出原文、没有免鉴权的机器入口
- * （规格 RL-02、RL-03、RL-05、RL-06、RL-07）。
+ * 形状不合、旧路径、看不见回 404、不出路径不出秘密不出原文、没有免鉴权的机器入口（规格 RL-02、RL-03、RL-05、RL-06、RL-07）。
  */
 
 /** 只在钥匙文件里出现的记号：任何响应、事件、日志里一个都不许有。 */
@@ -309,6 +308,7 @@ describe("不出路径、不出秘密、不出原文（规格 RL-06）", () => {
         configured: true,
         run: () => Promise.reject(new Error("接线错了")),
         upload: () => Promise.reject(new Error("验证连接不传文件")),
+        download: () => Promise.reject(new Error("验证连接不取文件")),
       },
     });
     try {

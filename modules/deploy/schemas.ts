@@ -57,7 +57,10 @@ export type Trigger = z.output<typeof triggerSchema>;
 export const stepNameSchema = z.enum(STEPS);
 export const stepStatusSchema = z.enum(STEP_STATUSES);
 
-/** 预检的七种原因码（规格 RL-35），次序就是判的次序：几个同时在时回第一个。 */
+/**
+ * 预检的八种原因码（规格 RL-35；2026-12-03 随 RL-38 加 data_job_in_flight，七种成八种），次序就是规格表的次序：
+ * 几个同时在时回判的次序里第一个（evaluate 里的次序）。
+ */
 export const preflightReasons = z.enum([
   "binding_disabled",
   "release_in_flight",
@@ -66,6 +69,7 @@ export const preflightReasons = z.enum([
   "declaration_invalid",
   "nothing_to_rollback",
   "server_unreachable",
+  "data_job_in_flight",
 ]);
 export type PreflightReason = z.output<typeof preflightReasons>;
 

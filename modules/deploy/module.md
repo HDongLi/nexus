@@ -7,6 +7,7 @@
 | 2026-11-29 | 由模块模板生成。下面每一节都要填实，填不出来的那一节就是还没想清楚的地方 |
 | 2026-11-30 | 随开发面重置第 6 片第二波（T-0052）填实：十二条路由、三张表、部署声明、七步与两种失败、时限、探测与待发布、自动发布、一键回退、启动对账与关停、十个事件、假服务器。以[规格](../../docs/spec/release.md) RL-22 到 RL-59、RL-60 到 RL-63 里归发布模块的部分为准，落在哪见[设计 06b](../../docs/changes/2026-11-26-dev-face/design-06b-deploy.md) |
 | 2026-12-02 | 随 T-0078（删除工程）改两处约束、只增一个只读查询：`deploy_bindings.project_id` 改成随工程删（`ON DELETE CASCADE`——停用的绑定跟着工程走，启用中的在删除前就被工程模块挡了）；`deploy_releases.project_id` 去掉外键、列照旧（发布历史比工程活得久，规格 RL-59 的勘误）。迁移 `0014_deploy_project_deletion`。`service.projectDeletionCheck(工程编号)`：启用中的绑定几条、没结束的发布几次，组合根接给工程模块（工程规格 P-40）。发布记录的可见性对管理员不再问工程在不在（工程删了之后管理员照旧看得到它的历史，P-46）。见[设计 08](../../docs/changes/2026-11-26-dev-face/design-08-project-deletion.md) |
+| 2026-12-03 | 随 T-0089（数据工单，发布规格 RL-35、RL-38）只增两样：一句只读查询 `service.deployedTargetOf(工程编号)`——最近一次发成的那条启用中的绑定（绑定编号、服务器编号、声明里的端口），组合根接给数据工单模块派工用，本模块不读工单表；预检第八个原因码 `data_job_in_flight`（依赖里接了 `runningDataJobs` 才问，问出来大于 0 就拦；发起回 409 同码）。`toRelease`（接口上 Release 十四键的翻法）从 `service.ts` 挪到 `bindings.ts`（前者贴着 300 行的线），出口不变 |
 
 ## 职责
 
@@ -29,12 +30,13 @@
   | `createBinding(caller, input, traceId?)` | 绑。已绑回已有的那条；回 `created`、`existing`、`invalid`（工程或服务器不存在，库的外键拒绝的）。建完立刻算一次待发布 |
   | `setAutoRelease`、`setEnabled(caller, id, value, traceId?)` | 改开关、停用、恢复。值没变不写、不发；回 `ok`、`not_found`。恢复时健康回 `unknown`、清掉上次探测的时刻（没发成过的回 `not_deployed`） |
   | `removeBinding(caller, id, traceId?)` | 移除。这条绑定上有在途的发布回 `in_flight`（库的引用约束拒绝的）；发布历史不删，历史行的 `bindingId` 随约束置空 |
-  | `preflight(caller, id, mode, traceId?)` | 预检（`release` 或 `rollback`）：七样，原因七种码按次序只回第一个；远端只跑一条 `true`，至多 10 秒 |
+  | `preflight(caller, id, mode, traceId?)` | 预检（`release` 或 `rollback`）：七样，原因八种码按次序只回第一个（第八个 `data_job_in_flight`，2026-12-03：依赖里接了 `runningDataJobs` 才问）；远端只跑一条 `true`，至多 10 秒 |
   | `startRelease(caller, id, traceId?)`、`rollback(caller, id, traceId?)` | 发起：同一个事务里核对现状再落记录、发事件；回 `ok`、`rejected`（带原因码、一句人话、预检实际读到的提交）；看不见回「没有」 |
   | `listReleases(caller, filter)` | 发布记录清单：新的在前，一页 50 条，游标翻页；游标不是已有的编号回 `bad_cursor` |
   | `getRelease(caller, id)`、`readLog(caller, id, after)` | 读一条（带七步）、按游标读日志（一页 200 行） |
   | `onMerged(projectId, commit)` | 合入成功那一刻的组合根接线（会话模块的 `onMerged` 接过来）：重算待发布、查自动发布。关停之后不接 |
   | `projectDeletionCheck(projectId)` | 一句只读查询（2026-12-02 T-0078，工程规格 P-40）：这个工程启用中的绑定几条、没结束的发布（`running`）几次。组合根接给工程模块，删除前问；不跑 git、不调执行器、不判可见性。停用的绑定上有在途的发布也算（RL-24：停用之后发布照常跑完） |
+  | `deployedTargetOf(projectId)` | 一句只读查询（2026-12-03 T-0089）：这个工程最近一次发成的那条启用中的绑定在哪台服务器、声明里的端口是多少；没有回 undefined。组合根接给数据工单模块，本模块不问它任何事 |
   | `reconcileAtBoot()` | 听端口之前：原始输出的日志轮换一遍，再处置每条在途的发布 |
   | `start()`、`shutdown()`、`whenIdle()`、`state()` | 启动后看一眼要不要约第一轮探测；关停先停探测再停在途的发布、不改任何发布记录的状态 |
 
@@ -69,7 +71,7 @@
 | `codes.ts`、`events.ts` | 五个失败码；十个事件与 payload 形状（严格对象，发出前过形状）、七步的常量 |
 | `service.ts` | 门面，只做分派 |
 | `deletion.ts` | 工程模块删除前要的那一句只读查询 `projectDeletionCheck`（2026-12-02）：两句计数并行问 |
-| `bindings.ts` | 建绑定、开关、停用恢复、移除、可见性、翻成接口上的形状 |
+| `bindings.ts` | 建绑定、开关、停用恢复、移除、可见性、翻成接口上的形状；`toRelease`（Release 十四键的翻法，2026-12-03 从 `service.ts` 挪来） |
 | `preflight.ts`、`release.ts` | 预检的七种原因和迁移的预告；发起的事务（核对现状再写） |
 | `auto.ts` | 自动发布：重算待发布、合入那一刻的回调、`autoCheck`、`deploy.auto.blocked` |
 | `steps.ts`、`prepare.ts`、`succeed.ts` | 七步的骨架、一步的开始与结束的留痕、收尾；发起时读好的东西；发成的事务 |

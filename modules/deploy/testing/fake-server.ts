@@ -213,6 +213,9 @@ export function createFakeServerExecutor(options: FakeServerOptions): FakeServer
         return applyScript(world, host, target, name, args, entry, runOptions);
       },
       upload,
+      // 2026-12-03 T-0089：发布模块自己不取文件，这一样原样交给底下的执行器（数据工单的假交接件套在外面时会用到）。
+      download: (target, remotePath, localPath, runOptions) =>
+        base.download(target, remotePath, localPath, runOptions),
     },
   };
 }

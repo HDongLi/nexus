@@ -49,6 +49,7 @@ export const codeOfReason: Record<PreflightReason, string> = {
   declaration_missing: deployErrorCodes.declarationInvalid,
   declaration_invalid: deployErrorCodes.declarationInvalid,
   nothing_to_rollback: deployErrorCodes.nothingToRollback,
+  data_job_in_flight: deployErrorCodes.dataJobInFlight,
 };
 
 /** 回给人的那一句：平台写的人话，不带原始报错、不带路径（规格 RL-06）。 */
@@ -61,6 +62,7 @@ export const messageOfReason: Record<PreflightReason, string> = {
   declaration_invalid:
     "要发的提交里的部署声明不合形：启动命令、端口、健康路径、迁移三样都要按规则写",
   nothing_to_rollback: "这台服务器上没有上一次发成的提交可以退回",
+  data_job_in_flight: "这个工程有在跑的数据工单，等它收场再发布；状态在工程的数据页",
 };
 
 export async function startRelease(

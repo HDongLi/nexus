@@ -69,6 +69,11 @@ export interface ProjectsService {
   canSee(caller: Caller, projectId: string): Promise<boolean>;
   /** 工程的短名；不在回 undefined。只读库（规格 A-50：合并提交的说明带工程短名，短名是这个模块的字段）。 */
   slugOf(projectId: string): Promise<string | undefined>;
+  /**
+   * 短名换工程（2026-12-03 T-0089 只增，设计 09「模块边界」）：兼容面的 `app` 是短名，数据工单模块要问一句
+   * 「这个短名是哪个工程」。只读库、不跑 git、不判可见性（看不看得见另问 canSee）；不在回 undefined。
+   */
+  bySlug(slug: string): Promise<{ id: string } | undefined>;
 }
 
 export function createProjectsService(deps: ProjectsServiceDeps): ProjectsService {
@@ -84,6 +89,10 @@ export function createProjectsService(deps: ProjectsServiceDeps): ProjectsServic
       setGroupProjects(ctx, actorId, groupId, projectIds, traceId),
     canSee: (caller, projectId) => canSee(ctx, caller, projectId),
     slugOf: (projectId) => slugOf(ctx, projectId),
+    bySlug: async (slug) => {
+      const record = await ctx.deps.repo.findBySlug(ctx.deps.db, slug);
+      return record === undefined ? undefined : { id: record.id };
+    },
   };
 }
 

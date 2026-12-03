@@ -104,6 +104,7 @@ export async function boot(options: BootOptions): Promise<TestApp> {
       : { inspectionModelCredential: options.inspectionModelCredential }),
     ...(options.inspection === undefined ? {} : { inspection: options.inspection }),
     ...(options.feedback === undefined ? {} : { feedback: options.feedback }),
+    ...(options.dataJobs === undefined ? {} : { dataJobs: options.dataJobs }),
   });
   return { ...composed, clock: time, log: memory };
 }

@@ -96,6 +96,12 @@ export interface DeployDeps {
   git: GitRunner;
   /** 裸仓库的目录规则（P-19）。工程模块的 projectRepoPath 接进来，规则只写一处。 */
   repoPathOf(projectId: string): string;
+  /**
+   * 这个工程有几条在跑的数据工单（规格 RL-35、RL-38；设计 09「模块边界」，2026-12-03 T-0089）：预检多问的一句只读查询。
+   * 数据工单模块的 service.runningCount 经组合根接进来（同 P-40 问队列的做法；反过来 import 就成环）。
+   * 不给就等于没问（第 6 片既有的用例没接桩时原样全绿）。抛了就往上抛：问不出来不许说「能发」。
+   */
+  runningDataJobs?: ((projectId: string) => Promise<number>) | undefined;
   /** 平台数据目录（配置项 DATA_DIR）：中转包和原始输出的日志文件落在它下面的 deploy/。 */
   dataDir: string;
   /** 定时器（规格 RL-28、RL-50）。缺省真 setTimeout（unref）；测试换成拨表就着的假队列。 */

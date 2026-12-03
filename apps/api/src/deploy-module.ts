@@ -1,3 +1,4 @@
+import type { DataJobsModule } from "@nexus/data-jobs";
 import type { Db } from "@nexus/db";
 import {
   createDeployModule,
@@ -52,7 +53,13 @@ export interface DeployWiringInput {
  */
 export function wireDeploy(
   input: DeployWiringInput,
-  parts: { servers: ServersModule; projects: ProjectsModule; eventLog: EventLog },
+  parts: {
+    servers: ServersModule;
+    projects: ProjectsModule;
+    eventLog: EventLog;
+    /** 取数据工单模块（规格 RL-35、RL-38，2026-12-03 T-0089）：它排在发布模块之后才装好，预检要问的「几条在跑」是闭包（同工程模块删除检查的接法）。 */
+    dataJobsOf: () => Pick<DataJobsModule, "service"> | undefined;
+  },
 ): DeployModule {
   const clock = input.now === undefined ? {} : { now: input.now };
   const fake = input.serversExecutor === "fake";
@@ -77,6 +84,12 @@ export function wireDeploy(
           }).executor
         : parts.servers.executor),
     git: input.git,
+    runningDataJobs: (projectId) => {
+      // 问不出来不能说「没有在跑」：数据工单模块没装好时宁可这一句抛错（500）。
+      const jobs = parts.dataJobsOf();
+      if (jobs === undefined) throw new Error("数据工单模块还没装好，问不出有没有在跑的工单");
+      return jobs.service.runningCount(projectId);
+    },
     repoPathOf: (projectId) => projectRepoPath(input.projectsRoot, projectId),
     dataDir: input.dataDir,
     timers: input.deploy?.timers ?? createRealTimers(),

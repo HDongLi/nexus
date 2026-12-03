@@ -84,5 +84,45 @@ describe("边缘模板的 /api/ 一段（规格 PD-18；设计 10「配置」）
     expect(bytes(directive(api, "client_max_body_size") ?? "0")).toBeGreaterThanOrEqual(
       DEFAULT_TUNING.chunkMaxBytes,
     );
+describe("边缘模板的数据工单两段（数据工单规格 DJ-67、DJ-72；设计 09「认证两边」，2026-12-03 T-0089）", () => {
+  it("/api/datajobs：转给和 /api/ 同一个上游，HTTP/1.1，请求和响应都不缓冲，请求体不设限（0），读写超时不低于 600 秒", async () => {
+    const text = await readFile(TEMPLATE, "utf8");
+    const jobs = locationBlock(text, "/api/datajobs");
+    const api = locationBlock(text, "/api/");
+    expect(directive(jobs, "proxy_pass")).toBe(directive(api, "proxy_pass"));
+    expect(directive(jobs, "proxy_http_version")).toBe("1.1");
+    expect(directive(jobs, "proxy_request_buffering")).toBe("off");
+    expect(directive(jobs, "proxy_buffering")).toBe("off");
+    expect(directive(jobs, "proxy_cache")).toBe("off");
+    // 0 是不设限；要么不设限，要么盖住一片的上限（缺省 1 MiB，设计 09「配置」）。
+    const limit = directive(jobs, "client_max_body_size") ?? "0";
+    expect(limit === "0" || bytes(limit) >= 1024 * 1024, `client_max_body_size ${limit}`).toBe(
+      true,
+    );
+    expect(seconds(directive(jobs, "proxy_read_timeout") ?? "0")).toBeGreaterThanOrEqual(600);
+    expect(seconds(directive(jobs, "proxy_send_timeout") ?? "0")).toBeGreaterThanOrEqual(600);
+    // 这一段比 /api/ 长，模板里两段都在，各收各的。
+    expect(text).toContain("location /api/datajobs {");
+  });
+
+  it("工程那一段：前缀带尾斜杠、不以 api 起头（没把根上的 /api/ 截走）；X-Nexus-User、X-Nexus-Role 都设了，值不是浏览器送来的那两个变量", async () => {
+    const text = await readFile(TEMPLATE, "utf8");
+    const project = locationBlock(text, "/<工程子路径>/");
+    const prefix = /^\s*location\s+(\S+)\s*\{/mu.exec(project)?.[1] ?? "";
+    expect(prefix.endsWith("/")).toBe(true);
+    expect(prefix.startsWith("/api")).toBe(false);
+    expect(directive(project, "proxy_http_version")).toBe("1.1");
+    for (const header of ["X-Nexus-User", "X-Nexus-Role"]) {
+      // 这一段里这个头出现且只出现一次，值不是 $http_x_nexus_*（不透传浏览器送来的原值）。
+      const lines = project
+        .split("\n")
+        .filter((line) => new RegExp(`^\\s*proxy_set_header\\s+${header}\\s`, "u").test(line));
+      expect(lines, header).toHaveLength(1);
+      const value = /^\s*proxy_set_header\s+\S+\s+([^;]+);/u.exec(lines[0] ?? "")?.[1]?.trim();
+      expect(value?.toLowerCase(), header).not.toBe(
+        `$http_${header.toLowerCase().replaceAll("-", "_")}`,
+      );
+      expect(value, header).toBeDefined();
+    }
   });
 });

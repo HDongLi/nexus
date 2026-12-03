@@ -53,6 +53,8 @@ export interface BootOptions {
   inspection?: ComposeInput["inspection"];
   /** 意见模块的可替换件：仓储、点赞的仓储、事实查询的桩、限频窗口（规格 FB-24、FB-25、FB-37 的验收缝）。 */
   feedback?: ComposeInput["feedback"];
+  /** 数据工单模块的可替换件：执行器、仓储、定时器、时长、暂存根（规格 DJ-55、DJ-62 的验收缝）。 */
+  dataJobs?: ComposeInput["dataJobs"];
   /** 配置项 PROJECT_DOCS_ROOT。缺省本进程临时目录下的 project-docs，不建出来；工程文档的用例指一个临时目录进来。 */
   projectDocsRoot?: string;
   /** 工程文档模块的可替换件：仓储、定时器、调参、可见性判定、文件系统那一层（规格 PD-42、PD-45 的验收缝）。 */

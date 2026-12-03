@@ -19,8 +19,8 @@ import {
   updateBindingRoute,
 } from "./routes.ts";
 import { createRunner, type Runner } from "./runner.ts";
-import { toBinding, type UpdateBindingResult } from "./bindings.ts";
-import { createDeployService, toRelease, type DeployService } from "./service.ts";
+import { toBinding, toRelease, type UpdateBindingResult } from "./bindings.ts";
+import { createDeployService, type DeployService } from "./service.ts";
 import { createDeployContext, resolveDeployDeps, type Caller, type DeployDeps } from "./shared.ts";
 import { runRelease } from "./steps.ts";
 
@@ -186,8 +186,9 @@ export function createDeployModule(deps: DeployDeps): DeployModule {
 export { deployContract } from "./routes.ts";
 export { deployErrorCodes } from "./codes.ts";
 export { createDeployRepo } from "./repo.ts";
-export type { BindingRow, DeployRepo, LogRow, ReleaseRow } from "./repo.ts";
-export { createDeployService, toRelease } from "./service.ts";
+export type { BindingRow, DeployedTarget, DeployRepo, LogRow, ReleaseRow } from "./repo.ts";
+export { createDeployService } from "./service.ts";
+export { toRelease } from "./bindings.ts";
 export type { DeployService, LogPage, ReleasePage, ReleaseShape } from "./service.ts";
 export { DEFAULT_TUNING, LIMITS } from "./shared.ts";
 export type { Caller, DeployDeps, DeployLog, DeployTuning } from "./shared.ts";

@@ -22,11 +22,13 @@ import type { ServersModule } from "@nexus/servers";
 import type { SystemModule } from "@nexus/system";
 import type { DeployModule } from "@nexus/deploy";
 import type { ProjectDocsModule } from "@nexus/project-docs";
+import type { DataJobsModule } from "@nexus/data-jobs";
 import type { Logger } from "pino";
 import type { createApp } from "./app.ts";
 import type { DeployOptions as DeployWiringOptions } from "./deploy-module.ts";
 import type { FeedbackOptions } from "./feedback-module.ts";
 import type { ProjectDocsOptions as ProjectDocsWiringOptions } from "./project-docs-module.ts";
+import type { DataJobsOptions as DataJobsWiringOptions } from "./data-jobs-module.ts";
 import type { SessionsOptions as SessionsWiringOptions } from "./sessions-module.ts";
 import type { GitOptions } from "./git-module.ts";
 import type { InspectionOptions as InspectionWiringOptions } from "./inspection-module.ts";
@@ -62,6 +64,8 @@ export type DeployOptions = DeployWiringOptions;
 export type InspectionOptions = InspectionWiringOptions;
 /** 工程文档模块的可替换件（规格 PD-42、PD-45 的验收缝）：形状和接线都在 project-docs-module.ts。 */
 export type ProjectDocsOptions = ProjectDocsWiringOptions;
+/** 数据工单模块的可替换件（规格 DJ-55、DJ-62 的验收缝）：形状和接线都在 data-jobs-module.ts。 */
+export type DataJobsOptions = DataJobsWiringOptions;
 
 export interface ComposeInput {
   db: Db;
@@ -81,6 +85,10 @@ export interface ComposeInput {
   projectDocsRoot: string;
   /** 工程文档模块的可替换件。不给就是真的。 */
   projectDocs?: ProjectDocsOptions;
+  /** 配置项 DATA_JOBS_ROOT：数据工单的暂存盘。启动时已经建好；集成测试指一个临时目录进来。 */
+  dataJobsRoot?: string | undefined;
+  /** 数据工单模块的可替换件。不给就是真的。 */
+  dataJobs?: DataJobsOptions;
   /**
    * 助手的种子（配置项 ASSISTANTS，规格 A-07 勘误；2026-12-02 T-0067 起退成种子）：只在助手表是空的时候灌一次，
    * 逐条过规则、坏的跳过并记警告，之后库是唯一来路。每项是没校验过的 JSON。缺省就是没有种子。
@@ -134,6 +142,7 @@ export interface Composed {
   inspection: InspectionModule;
   feedback: FeedbackModule;
   projectDocs: ProjectDocsModule;
+  dataJobs: DataJobsModule;
   /** 这一轮启动的编号，把这一轮的日志和事件串起来。 */
   bootId: string;
 }

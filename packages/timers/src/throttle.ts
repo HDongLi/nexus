@@ -1,15 +1,21 @@
-import type { QueueLog } from "./shared.ts";
-
 /**
- * 一拍的异常隔离与日志限流（规格 Q-49；设计 05「派发器」）。拆成自己的文件只为了不成环：
- * 派发器调派发、收尾、处置，它们三个都要这一层包着，放回派发器里就互相 import 了。
+ * 一拍的异常隔离与日志限流（规格 Q-49；设计 05「派发器」）。
+ * 2026-12-03（T-0089，设计 09 裁决 2）从队列模块原样搬进这个包：数据工单的派工器要同一件东西，
+ * 抄一份是三处同形的拷贝，让数据工单依赖队列模块只为它又读起来像两条队列没分家。行为不变，只有日志的形状
+ * 从队列的 QueueLog 换成本包自己的最小形状（包里零依赖，不许反向依赖模块）。
  *
- * 限流按「任务编号 + 错误的首行」记次数：前 3 次每次都记，之后每 10 次记一次，行里带着累计次数；
- * 这条任务下一拍成功了就清掉它的计数。派发器不因为异常停摆：出错的那一条这一拍跳过，下一拍重来。
+ * 限流按「一条活的编号 + 错误的首行」记次数（参数名沿用队列的叫法 taskId）：前 3 次每次都记，之后每 10 次记一次，
+ * 行里带着累计次数；这条活下一拍成功了就清掉它的计数。派工器不因为异常停摆：出错的那一条这一拍跳过，下一拍重来。
  */
 
 const ALWAYS_LOG = 3;
 const EVERY = 10;
+
+/** 用它的模块要记日志时的最小形状：应用把日志器传给模块，模块再传进来；本包不依赖任何日志库。 */
+export interface ThrottleLog {
+  warn(info: Record<string, unknown>, message: string): void;
+  error(info: Record<string, unknown>, message: string): void;
+}
 
 export interface ThrottleDecision {
   /** 这一次记不记日志。 */
@@ -53,7 +59,7 @@ export function createLogThrottle(): LogThrottle {
  * 日志带任务编号和这一拍的标识（规格 Q-49）。
  */
 export async function guarded<T>(
-  log: QueueLog,
+  log: ThrottleLog,
   throttle: LogThrottle,
   info: { taskId: string; tickId: string; step: string },
   work: () => Promise<T>,

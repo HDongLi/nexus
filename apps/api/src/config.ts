@@ -34,6 +34,10 @@ const schema = z.object({
    * 每个工程的文档目录是它下面以工程编号命名的一个子目录，第一次有人往里写时才建。
    */
   PROJECT_DOCS_ROOT: z.string().min(1).optional(),
+   * 数据工单暂存盘的根目录（设计 09「配置」，2026-12-03 T-0089）：导入收下的文件、导出取回的成品、分片会话的数据都落在这里。
+   * 不给就是 `<DATA_DIR>/data-jobs`；启动时建出来。留空算配错、起不来：同一个理由——抄模板忘了填不该把几个 G 的文件悄悄放进数据目录。
+   */
+  DATA_JOBS_ROOT: z.string().min(1).optional(),
   /**
    * 助手的种子（规格 A-07 勘误，2026-12-02 T-0067；设计 04b 待裁点 9）：JSON 数组，每条的形状由会话模块在
    * 灌种子时逐条校验（规则表在 modules/sessions/assistant-rules.ts）。这里只查「是合法的 JSON 数组」——
@@ -95,6 +99,9 @@ export function defaultProjectsRoot(dataDir: string): string {
 /** 工程文档总目录的缺省值：数据目录下的 project-docs（规格 PD-06）。 */
 export function defaultProjectDocsRoot(dataDir: string): string {
   return join(dataDir, "project-docs");
+/** 数据工单暂存根的缺省值：数据目录下的 data-jobs（设计 09「配置」，同 PROJECTS_ROOT 的做法）。 */
+export function defaultDataJobsRoot(dataDir: string): string {
+  return join(dataDir, "data-jobs");
 }
 
 /**
@@ -134,7 +141,7 @@ export function gitLimitsOf(config: Pick<Config, "GIT_MAX_BODY_MIB" | "GIT_TIMEO
   };
 }
 
-export type Config = z.output<typeof schema> & { PROJECTS_ROOT: string; PROJECT_DOCS_ROOT: string };
+export type Config = z.output<typeof schema> & { PROJECTS_ROOT: string; PROJECT_DOCS_ROOT: string; DATA_JOBS_ROOT: string };
 
 /**
  * 校验对外地址：http 或 https、有主机名、不带路径、查询串、片段和账号（规格 I-38）。
@@ -182,5 +189,6 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     PROJECTS_ROOT: parsed.data.PROJECTS_ROOT ?? defaultProjectsRoot(parsed.data.DATA_DIR),
     PROJECT_DOCS_ROOT:
       parsed.data.PROJECT_DOCS_ROOT ?? defaultProjectDocsRoot(parsed.data.DATA_DIR),
+    DATA_JOBS_ROOT: parsed.data.DATA_JOBS_ROOT ?? defaultDataJobsRoot(parsed.data.DATA_DIR),
   };
 }

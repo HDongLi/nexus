@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { QueueLog } from "./shared.ts";
+import type { ThrottleLog } from "./throttle.ts";
 import { createLogThrottle, firstLineOf, guarded } from "./throttle.ts";
 
 /**
@@ -11,7 +11,7 @@ const T1 = "00000000-0000-4000-8000-000000000001";
 const T2 = "00000000-0000-4000-8000-000000000002";
 
 function collector(): {
-  log: QueueLog;
+  log: ThrottleLog;
   errors: Array<Record<string, unknown> & { message: string }>;
 } {
   const errors: Array<Record<string, unknown> & { message: string }> = [];

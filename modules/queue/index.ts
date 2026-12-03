@@ -3,7 +3,8 @@ import type { Context } from "hono";
 import type { ActionRejection, ActionResult } from "./actions.ts";
 import { priorityOf } from "./order.ts";
 import { queueErrorCodes } from "./codes.ts";
-import { createDispatcher, runTick, type Dispatcher } from "./dispatcher.ts";
+import { createDispatcher, type Dispatcher } from "@nexus/timers";
+import { runTick } from "./dispatcher.ts";
 import type { TaskRow } from "./repo.ts";
 import {
   cancelTaskRoute,
@@ -23,7 +24,7 @@ import {
 } from "./shared.ts";
 import { createQueueService, type QueueService } from "./service.ts";
 import { statusOf } from "./transitions.ts";
-import { createLogThrottle } from "./throttle.ts";
+import { createLogThrottle } from "@nexus/timers";
 
 /**
  * 本模块唯一出口（任务书 §5.3）。别的模块和应用只准 import 这一个文件，依赖方向检查会拦下伸进来的手。
@@ -189,7 +190,9 @@ export { queueErrorCodes } from "./codes.ts";
 export { createQueueRepo } from "./repo.ts";
 export { createQueueService } from "./service.ts";
 export type { QueueService, EnqueueInput, EnqueueInternalInput } from "./service.ts";
-export { createDispatcher, runTick, type Dispatcher } from "./dispatcher.ts";
+export { runTick } from "./dispatcher.ts";
+// 派发器的定时器骨架 2026-12-03 搬进了基础包（设计 09 裁决 2）；这里转出口，老用法不改。
+export { createDispatcher, type Dispatcher } from "@nexus/timers";
 export {
   DEFAULT_TUNING,
   taskName,

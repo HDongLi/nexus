@@ -20,6 +20,11 @@ export interface RawOptions {
   waitFor?: Promise<unknown>;
   /** 等响应至多这么久，毫秒。 */
   timeoutMs?: number;
+  /**
+   * 发完就关掉写端（半关，2026-12-03 T-0089 数据工单的收件用例）：声明的长度比发出去的多时，服务端据此判流提前结束，
+   * 读的那一头还开着，回应照样收得到。缺省不关（等回应的常规请求）。
+   */
+  halfClose?: boolean;
 }
 
 export interface RawReply {
@@ -106,6 +111,7 @@ export function rawRequest(options: RawOptions): Promise<RawReply> {
       if (settled) return;
       if (index >= chunks.length) {
         req.end();
+        if (options.halfClose) req.socket?.end();
         return;
       }
       if (options.abortAfterChunks !== undefined && index >= options.abortAfterChunks) {

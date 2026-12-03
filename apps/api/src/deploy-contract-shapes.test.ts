@@ -233,7 +233,7 @@ describe("Release 十五个键、ReleaseDetail 加七步", () => {
 });
 
 describe("Preflight 七个键、日志一页", () => {
-  it("预检恰好七个键：deployable 是布尔，reasons 是七种码的数组（次序照规格），pendingMigrations 可空", () => {
+  it("预检恰好七个键：deployable 是布尔，reasons 是八种码的数组（次序照规格），pendingMigrations 可空", () => {
     const preflight = strict(`${MEMBER}/releases/preflight`, "get", "200", "preflight");
     expect(keysOf(preflight)).toEqual([
       "commit",
@@ -255,6 +255,8 @@ describe("Preflight 七个键、日志一页", () => {
       "declaration_invalid",
       "nothing_to_rollback",
       "server_unreachable",
+      // 2026-12-03（T-0089，数据工单规格 DJ-58、发布规格 RL-35 的勘误）：在途的数据工单也是一条预检原因，七种成八种。
+      "data_job_in_flight",
     ]);
     expect(isNullable(field(preflight, "pendingMigrations"))).toBe(true);
     expect(

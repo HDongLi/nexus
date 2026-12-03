@@ -268,7 +268,7 @@ describe("常量的缺省值（规格「未确定」的初值）", () => {
         factsOf: noop,
         recordReachability: noop,
       },
-      executor: { configured: true, run: noop, upload: noop },
+      executor: { configured: true, run: noop, upload: noop, download: noop },
       git: { run: noop },
       repoPathOf: (id) => id,
       dataDir: "/data",

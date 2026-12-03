@@ -7,6 +7,7 @@
 | 2026-11-29 | 由模块模板生成。下面每一节都要填实，填不出来的那一节就是还没想清楚的地方 |
 | 2026-11-30 | 随开发面重置第 6 片第一波（T-0049）填实：十条路由、三张表、认领制的可见性、连接设置、执行器的接口与真实实现、验证连接、验活定时器、六个事件。以[规格](../../docs/spec/release.md) RL-01 到 RL-21、RL-60 到 RL-63 里归服务器模块的部分为准，落在哪见[设计 06a](../../docs/changes/2026-11-26-dev-face/design-06a-servers.md) |
 | 2026-11-30 | 第二波（T-0052）只增三样：`Executor` 多一个 `upload`（往服务器上传一个文件），出口多 `factsOf(serverId)`（连接档案和应用根目录一次取），`recordReachability` 给发布模块的探测顺带验活用；定时器的形状、真实现改从基础包 `@nexus/timers` 拿，自带的 `testing/timers.ts` 删了。绑定、健康探测、待发布、发布归 `deploy` 模块 |
+| 2026-12-03 | 随 T-0089（数据工单）只增一样：`Executor` 多一个 `download(target, 远端路径, 本地路径, options)`——把服务器上的一个文件取回平台。真实实现在 `ssh-download.ts`（同一条 ssh 连接上 `cat`，标准输出经管道落进本地文件、不整份进内存；超时、中止、连不上那一族和 `run` 同一张分类表；失败时删掉可能落下的半个本地文件），出口多 `downloadCommand`；假执行器跟着加（`downloads` 清单、`downloadSource`、按命令里的 `nexus-download` 认编排）。既有用例一条断言没改 |
 
 ## 职责
 
@@ -71,8 +72,9 @@
 | `visibility.ts` | 一个组看得见的服务器（同工程模块的 `group-visibility.ts`） |
 | `reachability.ts` | 验证连接、探一台、记一次结果；一轮验活 |
 | `keepalive.ts` | 定时器、互斥、重估、关停 |
-| `executor.ts` | 接口、`ExecutorError`、按退出码和标准错误分类、一句人话、远端加引号 |
+| `executor.ts` | 接口（`run`、`upload`、`download` 三样）、`ExecutorError`、按退出码和标准错误分类、一句人话、远端加引号 |
 | `ssh-executor.ts` | 真实实现：起系统的 ssh，参数逐个由平台给 |
+| `ssh-download.ts` | 真实实现的 download（2026-12-03）：自己起子进程、标准输出接进写流、自己的超时和分类；ssh 的参数仍由 `ssh-executor.ts` 拼给它 |
 | `repo.ts`、`schema.ts` | 这个模块唯一写 SQL 的地方；三张表与外键 |
 | `shared.ts` | 依赖与结果的形状、上下文（`emit`、`report`、`record`）、`Caller`、可见性范围、时长与上限 |
 | `testing/fake-executor.ts`、`testing/fake-repo.ts` | 假执行器；内存仓储（集成测试不打真库时用）。定时器的真实现和假实现都在基础包 `@nexus/timers`（2026-11-30 起，原先自带的 `testing/timers.ts` 删了） |

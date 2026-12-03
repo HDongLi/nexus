@@ -5,7 +5,7 @@ import { isOpenStatus } from "./order.ts";
 import { dispatchText } from "./prompts.ts";
 import type { TaskRow } from "./repo.ts";
 import { taskName, type QueueContext, type QueueTuning } from "./shared.ts";
-import type { LogThrottle } from "./throttle.ts";
+import type { LogThrottle } from "@nexus/timers";
 
 /**
  * 派发是跨拍的两段，不是一拍里等完（设计 05「派发」，规格 Q-17、Q-19、Q-20、Q-21）。

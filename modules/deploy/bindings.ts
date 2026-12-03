@@ -1,8 +1,8 @@
 import { isForeignKeyViolation, isUniqueViolation } from "@nexus/db";
 import { randomUUID } from "node:crypto";
 import { BINDING_CREATED, BINDING_DELETED, BINDING_UPDATED } from "./events.ts";
-import type { BindingRow } from "./repo.ts";
-import type { bindingSchema } from "./schemas.ts";
+import type { BindingRow, ReleaseRow } from "./repo.ts";
+import type { bindingSchema, releaseSchema } from "./schemas.ts";
 import type { Caller, DeployContext } from "./shared.ts";
 
 /**
@@ -15,6 +15,34 @@ import type { Caller, DeployContext } from "./shared.ts";
 export type BindingShape = ReturnType<typeof bindingSchema.parse>;
 
 const isoOrEmpty = (value: Date | null): string => (value === null ? "" : value.toISOString());
+
+export type ReleaseShape = ReturnType<typeof releaseSchema.parse>;
+
+/**
+ * 接口上的一条发布记录（规格的 Release，十五键；failureKind 是 2026-12-01 加的）。
+ * 2026-12-03（T-0089）从 service.ts 搬到这里：那个文件贴着 300 行的上限，加 deployedTargetOf 那一句就超了（铁律 8）。
+ */
+export function toRelease(row: ReleaseRow): ReleaseShape {
+  return {
+    id: row.id,
+    projectId: row.projectId,
+    serverId: row.serverId,
+    serverName: row.serverName,
+    bindingId: row.bindingId ?? "",
+    commit: row.commit,
+    // 库上的检查约束只许那三个值。
+    trigger: row.trigger as ReleaseShape["trigger"],
+    status: row.status as ReleaseShape["status"],
+    step: row.step as ReleaseShape["step"],
+    reason: row.reason,
+    switchedBack: row.switchedBack,
+    // 库上的检查约束只许那五个值（空串和四种）。
+    failureKind: row.failureKind as ReleaseShape["failureKind"],
+    createdById: row.createdById,
+    startedAt: row.startedAt.toISOString(),
+    finishedAt: isoOrEmpty(row.finishedAt),
+  };
+}
 
 export function toBinding(row: BindingRow): BindingShape {
   return {

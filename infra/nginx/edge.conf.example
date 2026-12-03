@@ -121,6 +121,25 @@ server {
         # 超线的请求由后端回 413，错误的形状才和别处统一；这里的数字只管别在这一层先掐掉合法的请求。
         client_max_body_size 520m;
     }
+
+    # 一个工程挂在平台同一来源下的一个子路径（每个工程抄一段；设计 09「认证两边」，数据工单规格 DJ-67、DJ-72）。
+    # 这样工程页面里调平台的 /api/datajobs… 是绝对路径，落在上面那一段，带的是平台的 cookie——工程调平台的契约才成立。
+    #   <工程子路径>   例：apps/demo/（不以 / 开头、以 / 结尾；不许用 api——根上的 /api/ 是平台的，工程自己的后端接口挂在它的子路径下）
+    #   <工程的上游>   边缘连得到这个工程的地址；工程的端口只在它那台服务器的回环上听（或对外封死），中间怎么接归环境的部署件
+    location /<工程子路径>/ {
+        proxy_pass http://<工程的上游>;
+
+        # 工程说的是 HTTP/1.1；nginx 缺省用 1.0 连上游。
+        proxy_http_version 1.1;
+
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        # 平台调工程数据接口时带的两个头（规格 DJ-72）：浏览器送来的一律盖成空，不透传。
+        # 工程要知道当前是谁，由环境的部署件在这里填它自己的取值——唯独不能把外面的原值带过去。
+        proxy_set_header X-Nexus-User "";
+        proxy_set_header X-Nexus-Role "";
+    }
 }
 
 # 80 端口只做一件事：跳到 https。

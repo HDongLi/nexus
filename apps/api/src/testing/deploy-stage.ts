@@ -360,6 +360,8 @@ export async function stageDeploy(db: Db, options: DeployStageOptions = {}): Pro
         out.trim(),
       ),
     async stop() {
+      // 数据工单模块排在最前（同 shutdown.ts 的次序，2026-12-03 T-0089）：它的清扫那一只定时器也要清掉。
+      await app.dataJobs.service.shutdown();
       await app.deploy.service.shutdown();
       await app.servers.service.shutdown();
       await app.queue.service.shutdown();

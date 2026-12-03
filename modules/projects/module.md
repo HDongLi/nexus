@@ -9,6 +9,7 @@
 | 2026-11-29 | 随第 4 片加盖（T-0028）：出口加三样只读小口——`projectRepoPath(root, 编号)`（裸仓库的目录规则，原本只在 `repository.ts` 内部用，会话模块要用工程的裸仓，规则只写一处）、`service.canSee(调用者, 编号)`（`Promise<boolean>`，只读库不跑 git——现有的 `service.get` 会为 `head` 跑一次 git，当不得总览和轨迹的「一个子进程都不许起」（规格 A-09））、`service.slugOf(编号)`（短名，合入提交的说明用，规格 A-50）。方向仍是 sessions → projects 单向，ADR 0006 的第一种关系：运行时只调这三个出口，工程模块对会话一无所知。见 [设计 04](../../docs/changes/2026-11-26-dev-face/design-04-ai-sessions.md) |
 | 2026-12-02 | 随 T-0078 加盖：第五条路由 `DELETE /api/v1/projects/{projectId}`、用例 `service.remove`（在 `remove.ts`）、第三个工程事件 `projects.project.deleted`、第四个失败码 `projects_delete_blocked`；删除前要问的三句查询的形状 `ProjectDeletionChecks`（组合根把会话、发布、队列的只读查询接进来）、删仓库目录那一步的构造参数 `erase`（先改名再删）。以规格 P-39 到 P-49 为准，落在哪见 [设计 08](../../docs/changes/2026-11-26-dev-face/design-08-project-deletion.md) |
 | 2026-12-02 | 随克隆与推送加盖（T-0074）：Git 端点 `/git/<短名>.git/…`（把 HTTP 翻译成 `git http-backend` 的 CGI，流式、带两个上限、到上限就收进程）、推送事件 `projects.git.pushed`、失败码 `projects_git_body_too_large`。以 [克隆与推送规格](../../docs/spec/git-access.md) GA-01 到 GA-22 为准，落在哪见 [设计 07](../../docs/changes/2026-11-26-dev-face/design-07-git-access.md)。认凭据的闸在应用层（`apps/api/src/http/git-token-verifier.ts`），调的是身份模块的访问令牌 |
+| 2026-12-03 | 随 T-0089（数据工单）只增一样只读小口：`service.bySlug(短名)` 回 `{ id }` 或 undefined——数据工单的兼容面拿 `app`（工程短名）换工程编号。只读库、不判可见性（可见性照旧由调用方问 `canSee`，规格 G-32 的判据同源） |
 
 ## 职责
 

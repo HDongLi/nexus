@@ -1,4 +1,6 @@
 import { createRealTimers, type TimerHandle, type Timers } from "@nexus/timers";
+import { copyFile, mkdir, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
 import {
   ExecutorError,
   type CommandResult,
@@ -6,6 +8,7 @@ import {
   type Executor,
   type ExecutorFailure,
 } from "../executor.ts";
+import { downloadCommand } from "../ssh-download.ts";
 import { uploadCommand } from "../ssh-executor.ts";
 
 /**
@@ -34,6 +37,14 @@ export interface FakeUpload {
   at: Date;
 }
 
+/** 取回来的一个文件（设计 09「模块边界」的 download，2026-12-03）：主机、远端的路径、平台这边的路径、时刻。 */
+export interface FakeDownload {
+  host: string;
+  remotePath: string;
+  localPath: string;
+  at: Date;
+}
+
 /** 一条脚本可以编排的结局。`fail` 是远端命令自己失败（退出码 1），标准错误的原文可编排。 */
 export type FakeOutcome =
   | "ok"
@@ -57,6 +68,8 @@ export interface FakeExecutor {
   calls: FakeCall[];
   /** 传过去的每个文件（2026-11-30 第二波加）。 */
   uploads: FakeUpload[];
+  /** 取回来的每个文件（2026-12-03 T-0089 加）。 */
+  downloads: FakeDownload[];
   /** 一张表：自上往下，第一条对上的算数。测试往里推。run 和 upload 都认。 */
   script: FakeScriptEntry[];
 }
@@ -148,11 +161,20 @@ function hangUntilTimeout(
   });
 }
 
-export function createFakeExecutor(
-  options: { now?: () => Date; timers?: Timers } = {},
-): FakeExecutor {
+export interface FakeExecutorOptions {
+  now?: () => Date;
+  timers?: Timers;
+  /**
+   * 取回时落真目录用的：远端路径换成平台这边的一个真文件，成的 download 把它拷到 localPath（父目录由这里建）。
+   * 不给、或者回 undefined，成一个空文件——假的 download 总在 localPath 留下点什么，和真件「成了就有文件」对得上。
+   */
+  downloadSource?: (remotePath: string) => string | undefined;
+}
+
+export function createFakeExecutor(options: FakeExecutorOptions = {}): FakeExecutor {
   const calls: FakeCall[] = [];
   const uploads: FakeUpload[] = [];
+  const downloads: FakeDownload[] = [];
   const script: FakeScriptEntry[] = [];
   const now = options.now ?? ((): Date => new Date());
   const timers = options.timers ?? createRealTimers();
@@ -160,6 +182,7 @@ export function createFakeExecutor(
   return {
     calls,
     uploads,
+    downloads,
     script,
     executor: {
       // 假执行器恒真：它不需要部署钥匙。
@@ -199,6 +222,39 @@ export function createFakeExecutor(
           return hangUntilTimeout(timers, runOptions.signal, runOptions.timeoutMs, command);
         }
         return Promise.reject(fakeFailure(outcome, target, command));
+      },
+      // 2026-12-03 T-0089 加（设计 09，只增）：结局和 run 同一张表；成了就在 localPath 落一个真文件。
+      async download(target, remotePath, localPath, runOptions): Promise<void> {
+        // 按真实实现在远端跑的那条命令认脚本：测试拿它的特征（nexus-download）编排「取不回来」。
+        const command = downloadCommand(remotePath);
+        downloads.push({ host: target.host, remotePath, localPath, at: now() });
+        if (runOptions.signal?.aborted) {
+          throw failure("aborted", "", null, command);
+        }
+        const outcome = pick(script, target, command);
+        if (outcome === "timeout") {
+          throw failure("timed_out", "", null, command);
+        }
+        if (outcome === "hang") {
+          return hangUntilTimeout(timers, runOptions.signal, runOptions.timeoutMs, command);
+        }
+        if (outcome !== "ok") throw fakeFailure(outcome, target, command);
+        try {
+          await mkdir(dirname(localPath), { recursive: true });
+          const source = options.downloadSource?.(remotePath);
+          if (source === undefined) await writeFile(localPath, "");
+          else await copyFile(source, localPath);
+        } catch (err) {
+          // 本地落不了文件：和真件一样按平台自己的问题报，不冒充远端失败。
+          throw new ExecutorError({
+            kind: "unavailable",
+            exitCode: null,
+            stderr: "",
+            command,
+            detail: `写不了要落的文件：${(err as Error).message}`,
+            cause: err,
+          });
+        }
       },
     },
   };

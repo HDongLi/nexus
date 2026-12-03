@@ -8,6 +8,7 @@ import {
   setAutoRelease,
   setEnabled,
   toBinding,
+  toRelease,
   visible,
   type BindingShape,
   type CreateBindingResult,
@@ -16,7 +17,7 @@ import {
 } from "./bindings.ts";
 import { evaluate, type PreflightMode, type PreflightView } from "./preflight.ts";
 import { reconcileAtBoot } from "./reconcile.ts";
-import type { BindingRow, ReleaseRow } from "./repo.ts";
+import type { BindingRow, DeployedTarget, ReleaseRow } from "./repo.ts";
 import { startRelease, type ReleaseHooks, type StartResult } from "./release.ts";
 import type { Runner } from "./runner.ts";
 import type { releaseDetailSchema, releaseSchema } from "./schemas.ts";
@@ -43,31 +44,6 @@ export interface LogPage {
   lines: Array<{ seq: number; at: string; text: string }>;
   nextAfter: number;
   hasMore: boolean;
-}
-
-const isoOrEmpty = (value: Date | null): string => (value === null ? "" : value.toISOString());
-
-/** 接口上的一条发布记录（规格的 Release，十五键；failureKind 是 2026-12-01 加的）。 */
-export function toRelease(row: ReleaseRow): ReleaseShape {
-  return {
-    id: row.id,
-    projectId: row.projectId,
-    serverId: row.serverId,
-    serverName: row.serverName,
-    bindingId: row.bindingId ?? "",
-    commit: row.commit,
-    // 库上的检查约束只许那三个值。
-    trigger: row.trigger as ReleaseShape["trigger"],
-    status: row.status as ReleaseShape["status"],
-    step: row.step as ReleaseShape["step"],
-    reason: row.reason,
-    switchedBack: row.switchedBack,
-    // 库上的检查约束只许那五个值（空串和四种）。
-    failureKind: row.failureKind as ReleaseShape["failureKind"],
-    createdById: row.createdById,
-    startedAt: row.startedAt.toISOString(),
-    finishedAt: isoOrEmpty(row.finishedAt),
-  };
 }
 
 export interface DeployService {
@@ -136,6 +112,11 @@ export interface DeployService {
   projectDeletionCheck(
     projectId: string,
   ): Promise<{ enabledBindings: number; runningReleases: number }>;
+  /**
+   * 这个工程最近一次发成的启用中的绑定（2026-12-03 T-0089 只增，设计 09「模块边界」）：数据工单模块派工前经组合根
+   * 来问，自己不读绑定表。只读库、不跑 git、不调执行器；没有回 undefined。
+   */
+  deployedTargetOf(projectId: string): Promise<DeployedTarget | undefined>;
 }
 
 /** 探测要重估「要不要约」的四个调用点之二、三、四（建成、移除、停用、恢复之后；第一是启动）。 */
@@ -295,5 +276,6 @@ export function createDeployService(ctx: DeployContext, parts: DeployParts): Dep
       return { ...runner.state(), probing: probe.running, scheduled: probe.scheduled };
     },
     projectDeletionCheck: (projectId) => projectDeletionCheck(ctx, projectId),
+    deployedTargetOf: (projectId) => repo.deployedTargetOf(db, projectId),
   };
 }
