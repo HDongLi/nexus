@@ -2292,5 +2292,187 @@
       "apps/web/e2e/queue-kit.ts",
       "packages/ui-kit/src/confirm-button.tsx"
     ]
+  },
+  {
+    "id": "T-0089",
+    "title": "实现：数据工单（后端）——模块 data-jobs：两族路由（页面一族五条在 /api/v1 下；兼容面九条留在旧路径，路径、方法、查询参数、成功体、状态码和规格的外部契约逐条相等，失败体用统一形状带机器认的码）、工单表与分片会话表、工人（领单的事务、并发 1、派给最近一次发成的那条启用中的绑定、先经执行器把文件传到服务器上的交接目录再在服务器上调工程的数据接口、成品经执行器新加的 download 取回）、清扫与启动对账、给发布预检的只读查询、暂存盘、六个事件、参考工程与假的交接执行器；派工器三样搬进 @nexus/timers；配置项、边缘模板的同来源一段、README 的接入说明",
+    "domain": "data-jobs",
+    "depends_on": ["T-0084"],
+    "scope": [
+      "modules/data-jobs/**",
+      "modules/deploy/**",
+      "modules/servers/**",
+      "modules/projects/**",
+      "modules/queue/**",
+      "packages/timers/**",
+      "packages/api-client/**",
+      "packages/contracts/**",
+      "apps/api/**",
+      "infra/nginx/edge.conf.example",
+      "README.md",
+      "docs/changes/2026-11-26-dev-face/design-09-data-jobs.md",
+      "docs/spec/data-jobs.md",
+      "docs/spec/release.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "两族路由按设计 09 落地：页面一族五条、兼容面九条；两边共用同一份用例，兼容面只是一层翻译；`pnpm contracts` 重生成后 `pnpm contracts -- --check` 绿；契约测试钉住兼容面（`data-jobs-contract`：九条操作的 x-auth、security、清单条目十键）",
+      "工单表、分片会话表与迁移（序号接当前最大的往下；工单表的工程编号不建外键；兼容面用全平台递增的整数编号）；`pnpm --filter @nexus/api migrate:check` 绿（空库可重放、重放幂等）",
+      "工人：领单的事务、并发 1、有排队的工单时每秒一拍、没有排队时定时器队列空；派给最近一次发成的那条启用中的绑定并把服务器名字记在工单上；先经执行器把文件传到服务器上的交接目录、再在服务器上调工程的数据接口（三级回退的工具，同探健康那支）、成品经执行器新加的 `download` 取回；超时与失败归族照设计（传不过去、取不回来、连不上都归 `unreachable`）",
+      "清扫（每 60 分钟一轮：过期的分片会话、收场满 24 小时的记录和文件同一轮一起没、至多留 500 条）与启动对账（在跑的回排队重跑、原因写明）各有集成用例；一条挂在工程上的工单关停后进程 10 秒内退出、定时器队列空、没有遗留线程（铁律 15）",
+      "给发布预检的只读查询（按工程数、只数在跑的）经组合根接线：`data_job_in_flight` 的预检与发起 409；没接桩时第 6 片既有的 `deploy-preflight`、`deploy-release` 用例原样全绿",
+      "派工器、异常隔离、限流三样原样搬进 `@nexus/timers`，队列模块改从包里拿、它的集成文件一条断言不改",
+      "十四条路由的响应、事件、日志里不出现暂存根和交接目录的值；未登录一律 401；看不见工程的人按不存在回；工程调平台带登录会话与同来源的 Origin（兼容面 403 `auth_forbidden`）；平台调工程带两个请求头，参考工程只认它们",
+      "配置项 `DATA_JOBS_ROOT`（不给就是数据目录下的 data-jobs，启动时建出来，留空算配错）；`infra/nginx/edge.conf.example` 加各工程挂在平台同一来源下的那一段并有单元测试钉住；README 加配置一项与给各工程的接入说明一节（全文用占位符）",
+      "设计 09「验证」一节 DJ-01 到 DJ-81 每条都有落点且绿（集成用参考工程 `testing/project-server.ts` 和假的交接执行器 `testing/fake-handoff.ts`；整包收件用真监听的服务加原始 HTTP）；规格的四处勘误与稿一致；`pnpm gate:l0`、各包 typecheck 绿"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/spec/data-jobs.md",
+      "docs/spec/release.md",
+      "docs/spec/projects.md",
+      "docs/spec/people.md",
+      "docs/spec/identity.md",
+      "docs/changes/2026-11-26-dev-face/design-09-data-jobs.md",
+      "docs/changes/2026-11-26-dev-face/design-06b-deploy.md",
+      "docs/changes/2026-11-26-dev-face/design-07-git-access.md",
+      "modules/deploy/module.md",
+      "modules/deploy/preflight.ts",
+      "modules/deploy/release.ts",
+      "modules/deploy/remote.ts",
+      "modules/deploy/health.ts",
+      "modules/servers/module.md",
+      "modules/servers/executor.ts",
+      "modules/servers/ssh-executor.ts",
+      "modules/servers/testing/fake-executor.ts",
+      "modules/queue/module.md",
+      "modules/queue/dispatcher.ts",
+      "modules/queue/throttle.ts",
+      "modules/queue/index.ts",
+      "packages/timers/src/index.ts",
+      "apps/api/src/compose.ts",
+      "apps/api/src/deploy-module.ts",
+      "apps/api/src/config.ts",
+      "apps/api/src/shutdown.ts",
+      "apps/api/src/app.ts",
+      "apps/api/src/contract-sources.ts",
+      "infra/nginx/edge.conf.example",
+      "README.md"
+    ]
+  },
+  {
+    "id": "T-0090",
+    "title": "页面：数据工单——工程下的「数据」一页（和队列页并列）：在途的与最近收场的两块、一行工单（方向徽章、文件名、中文状态、已收和申报、派给了哪台服务器、时间）、取走是直链（浏览器自己续传、中文文件名）、取消和重试各点一下、重试被拒后那一行的按钮点不动、失败常显、六句失败翻译、端到端六步走查",
+    "domain": "web",
+    "depends_on": ["T-0084"],
+    "scope": [
+      "apps/web/**",
+      "packages/ui-kit/**",
+      "docs/changes/2026-11-26-dev-face/design-09-data-jobs.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "工程下「数据」一页（`/projects/$projectId/data`，和队列页并列，入口在工程详情）：两块（在途的、最近收场的）、一行工单的内容照设计 09「页面」、在途为空和清单为空时如实说；看不见的工程是 404 那张卡",
+      "取走是直链（浏览器自己续传、中文文件名），地址字面量收在一处并用生成的 `paths` 类型钉住；取消、重试各点一下（规格 DJ-79）；重试被拒 `data_jobs_staging_gone` 后那一行的按钮点不动、旁边常显「暂存已清理，请重新上传」",
+      "取数走生成的客户端、5 秒一轮；任何请求失败原因常显在那一行下面并带着重取一次；不用浏览器原生弹窗；窄窗口（768 像素以下）一行折成一列；页面里不写数值（ADR 0004）",
+      "失败翻译六句照设计（含发布确认卡里逐条显示的 `data_job_in_flight`）各有单元测试",
+      "`pnpm --filter @nexus/web test`、`pnpm --filter @nexus/web typecheck` 绿；端到端 `data-jobs.spec.ts` 照设计「端到端」的六步走查（后端用假的交接执行器和参考工程），全程没有浏览器原生弹窗",
+      "页面这一侧实现时定下的、和设计 09 不一样的地方写进回执，由编排者落到设计 09「实现后的勘误（页面这一侧）」"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/adr/0004-视觉语言.md",
+      "docs/spec/data-jobs.md",
+      "docs/changes/2026-11-26-dev-face/design-09-data-jobs.md",
+      "apps/web/src/routes/projects/$projectId_.queue.tsx",
+      "apps/web/src/lib/failure.ts",
+      "apps/web/e2e/run.ts",
+      "apps/web/playwright.config.ts",
+      "apps/web/e2e/accounts.ts"
+    ]
+  },
+  {
+    "id": "T-0095",
+    "title": "实现：安检（后端）——模块 inspection：配置表与迁移、三条路由（状态、配置、自检，都只给管理员）、配置的原子写、闸包着规则层、探活走定时器、自检留痕、模型层的后台工作（不占请求路径、有界排队、并发上限、超时、没答上的限流、关停收干净）与出站客户端（node:http 自建 Agent，不读任何代理设置）、四个事件、假模型层；会话模块只增两样（出口的「追加系统条目」用例、可省的回调 onMessageInspected）并把 named-secret 收紧；组合根接线、配置项、关停顺序；契约产物重生成",
+    "domain": "inspection",
+    "depends_on": ["T-0087"],
+    "scope": [
+      "modules/inspection/**",
+      "modules/sessions/**",
+      "packages/api-client/**",
+      "packages/contracts/**",
+      "apps/api/**",
+      "README.md",
+      "docs/changes/2026-11-26-dev-face/design-12-inspection.md",
+      "docs/spec/inspection.md",
+      "docs/spec/ai-sessions.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "三条路由按设计 12 的契约落地（方法、路径、访问级别 admin、形状、错误码）；`pnpm contracts` 重生成后 `pnpm contracts -- --check` 绿；文档里三条的 x-auth 都是 admin；旧的三个路径各 404",
+      "配置表与迁移（序号接当前最大的往下）、启动补行；改配置是一个事务（配置与事件同成同败）且原子（并发两个请求各改一键都成立，真 Postgres 上验的那一条记进模块卡）；凭据的值在任何响应、事件、日志里都不出现",
+      "闸 × 模型层开关 × 方向 × 文本的全组合单元测试：结论只有放行和脱敏；关闸后立刻发消息按关着的处置，开回来同一条脱敏",
+      "探活每 60 秒一轮走定时器并登记进监管、关停收干净（铁律 15）；读状态不触发探活；代理环境变量指向不存在的地址、子进程里设了 Node 的环境代理开关，出站客户端照样直连",
+      "自检两条样例过规则层、留痕带自检标记、不调模型层",
+      "模型层不占请求路径：假模型层挂起时发消息、入队照常 201；触发词表、长度上限、交回执不问；置信度过线记事件、最近记录，并经会话模块出口给那条会话追加一条系统条目（不含正文）；没答上的三种原因与 60 秒一条的限流；关停后在途的调用收干净",
+      "会话模块只增两样且既有用例、路由、事件一条不改：出口的「追加系统条目」用例（IN-37）、可省的回调 `onMessageInspected`（裁决 1 的 A）；`named-secret` 收紧后三行报错样本不命中、既有九类用例一条断言不改，假助手以一行 `Error: …` 没就绪就退出时系统条目里读得出原句（IN-21）",
+      "依赖方向：安检到会话一个方向，会话、队列不 import 安检（架构闸）；单文件 ≤400 行、service ≤300 行",
+      "设计 12「验证」一节 IN-01 到 IN-37 每条都有落点且绿；规格的三处勘误（IN-36、IN-25、事件表）落进 `docs/spec/inspection.md`（带日期）；README 配置一项（凭据放运行平台那个账号的环境变量里）；`pnpm gate:l0`、各包 typecheck、`migrate:check` 绿"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/spec/inspection.md",
+      "docs/spec/ai-sessions.md",
+      "docs/changes/2026-11-26-dev-face/design-12-inspection.md",
+      "docs/changes/2026-11-26-dev-face/design-04-ai-sessions.md",
+      "docs/changes/2026-11-26-dev-face/design-04b-assistants.md",
+      "modules/sessions/inspection.ts",
+      "modules/sessions/agent-store.ts",
+      "modules/sessions/index.ts",
+      "modules/sessions/exports.ts",
+      "modules/sessions/shared.ts",
+      "modules/sessions/messages.ts",
+      "modules/sessions/module.md",
+      "apps/api/src/compose.ts",
+      "apps/api/src/sessions-module.ts",
+      "apps/api/src/config.ts",
+      "apps/api/src/shutdown.ts",
+      "packages/timers/src/index.ts",
+      "README.md"
+    ]
+  },
+  {
+    "id": "T-0096",
+    "title": "页面：设置页的「安检」一栏（在「助手」下面，管理员）——状态行（闸、模型层六种取值的徽章与补充句、疑似线、最近一次没答上）、配置（关闸两步确认、模型层开关、地址超时阈值共用「保存」且只发和现状不同的键、凭据那一行只有一句和徽章）、自检按钮与结果常显、最近的记录四种各一个样子、失败常显、端到端八步走查（单独排）",
+    "domain": "web",
+    "depends_on": ["T-0087"],
+    "scope": [
+      "apps/web/**",
+      "packages/ui-kit/**",
+      "docs/changes/2026-11-26-dev-face/design-12-inspection.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "设置页多一栏「安检」（`/settings`，在「助手」下面）：状态行照设计 12 的六行表（闸、模型层的徽章与补充那一句、疑似线的数值、最近一次没答上）；没配地址、没配凭据如实说，不显示成离线",
+      "配置那一块：关闸是 ui-kit 的 `ConfirmButton`（第一下变成「再点一次确认关闸」并常显后果，8 秒内不点第二下自己复原）；模型层开关一点就发；地址、超时、阈值三个输入框共用一只「保存」、只发和现状不同的键；凭据那一行只有一句和「已配／没配」的徽章，没有输入框",
+      "自检按钮（在途时字换成「正在自检…」并锁住）、结果常显到下一次点或刷新；最近的记录四种（命中、疑似、没答上、自检）各一个样子、没有正文、空的如实说「还没有记录」",
+      "取数走生成的客户端：状态进页面取一次、之后每 10 秒；改配置成功先把响应换进缓存再作废重取；标签页在后台不轮询",
+      "失败常显、没有浏览器原生弹窗：状态拉取失败是错误条（带请求号）且四块都不下结论；改配置和自检的失败各记各的；400 按 `details.issues` 的路径把人话挨到字段旁（地址填成 `ftp://x` 那一条）",
+      "`lib/inspection.ts` 的纯函数表驱动测试；`pnpm --filter @nexus/web test`、`pnpm --filter @nexus/web typecheck` 绿；窄窗口（768 像素以下）截图看一眼四块都能用",
+      "端到端 `inspection.spec.ts`（加 `inspection-kit.ts`）单独排——它要关闸、改模型层的地址，是全平台的状态；照设计 12「端到端」的八步走查，`afterAll` 把配置还原成缺省；非管理员看不到「设置」、直接敲地址是挡板卡"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/adr/0004-视觉语言.md",
+      "docs/spec/inspection.md",
+      "docs/changes/2026-11-26-dev-face/design-12-inspection.md",
+      "docs/changes/2026-11-26-dev-face/design-04b-assistants.md",
+      "apps/web/src/routes/settings.tsx",
+      "apps/web/src/components/settings",
+      "apps/web/src/lib/failure.ts",
+      "apps/web/e2e/run.ts",
+      "apps/web/playwright.config.ts",
+      "apps/web/e2e/accounts.ts"
+    ]
   }
 ]
