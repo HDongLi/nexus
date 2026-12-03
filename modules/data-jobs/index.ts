@@ -29,6 +29,7 @@ import {
   CHUNK_BROKEN_SENTENCE,
   CHUNK_TOO_LARGE_SENTENCE,
   FINISH_EMPTY_SENTENCE,
+  FINISH_MOVE_FAILED_SENTENCE,
   FINISH_NO_FILE_SENTENCE,
   JOB_NOT_FOUND,
   OFFSET_MISMATCH_SENTENCE,
@@ -327,6 +328,8 @@ export function createDataJobsModule(deps: DataJobsDeps): DataJobsModule {
             return invalid(c, FINISH_EMPTY_SENTENCE);
           case "no_file":
             return invalid(c, FINISH_NO_FILE_SENTENCE);
+          case "move_failed":
+            return invalid(c, FINISH_MOVE_FAILED_SENTENCE);
         }
       }),
       bind(compatAbortChunkSessionRoute, async (c) => {
@@ -390,3 +393,4 @@ export type {
   ProjectServer,
   ProjectServerOptions,
 } from "./testing/project-server.ts";
+export { emitThroughGate } from "./testing/shape-gate.ts";

@@ -1,6 +1,6 @@
-import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { appendFile, readFile, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server } from "node:http";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 /**
@@ -156,17 +156,17 @@ export async function createProjectServer(
         record.staged = undefined;
       }
     } else {
+      // 往 out_path 直接写，不替平台建目录：契约说「这个目录平台已经建好」（2026-12-03 审查 D-03：
+      // 原先这里自己 mkdir -p，平台备目录那一步改坏了也没人知道——真工程不一定替平台建目录）。
       const outPath = resolve(String(input.out_path ?? ""));
       try {
         if (behavior.writeTwice !== undefined) {
-          await mkdir(dirname(outPath), { recursive: true });
           await writeFile(outPath, Buffer.alloc(behavior.writeTwice[0], 0x61));
           record.written = behavior.writeTwice[0];
           await sleep(behavior.writeGapMs ?? 300);
           await appendFile(outPath, Buffer.alloc(behavior.writeTwice[1], 0x62));
           record.written = behavior.writeTwice[0] + behavior.writeTwice[1];
         } else if (!behavior.noWrite) {
-          await mkdir(dirname(outPath), { recursive: true });
           await writeFile(outPath, Buffer.alloc(behavior.writeBytes ?? 1024, 0x61));
           record.written = behavior.writeBytes ?? 1024;
         }

@@ -24,8 +24,15 @@ const HANG = 120_000;
 let database: DatabaseHandle;
 let stage: DataJobsStage;
 const db = () => database.db;
-const remoteFile = (jobId: string, name: string): string =>
-  `/srv/apps/${stage.projectId}/data-jobs/${jobId}/${name}`;
+const remoteDir = (jobId: string): string => `/srv/apps/${stage.projectId}/data-jobs/${jobId}`;
+const remoteFile = (jobId: string, name: string): string => `${remoteDir(jobId)}/${name}`;
+/** 服务器上的请求体文件：交接目录下平台自己的子目录里（审查 D-01）。 */
+const remoteRequest = (jobId: string): string => `${remoteDir(jobId)}/.nexus/request.json`;
+/** 这条工单传过去的文件（按服务器上的路径认；别的用例留下的不算）。 */
+const uploadsOf = (jobId: string): string[] =>
+  stage.fake.uploads
+    .filter((item) => item.remotePath.startsWith(`${remoteDir(jobId)}/`))
+    .map((item) => item.remotePath);
 const latest = async (): Promise<JobRow> => {
   const row = (await jobRows(db())).at(-1);
   if (row === undefined) throw new Error("没有工单");
@@ -77,11 +84,23 @@ describe("派工（规格 DJ-45 到 DJ-50、DJ-73）", () => {
     expect(call?.headers["content-type"]).toBe("application/json");
     expect(call?.body).toEqual({ staged_path: remoteFile(row.id, "in.pdf"), filename: "in.pdf" });
     expect(call?.staged?.toString()).toBe("hello");
-    // 传过去的：文件本身和请求体文件；调完交接目录清掉、暂存里导入的文件删掉。
+    // 传过去的：文件本身和请求体文件（在交接目录下平台自己的子目录 .nexus/ 里，不和上传的文件同一层，审查 D-01）；
+    // 调完交接目录清掉、暂存里导入的文件删掉。
     expect(stage.fake.uploads.map((item) => item.remotePath)).toEqual([
       remoteFile(row.id, "in.pdf"),
-      remoteFile(row.id, "request.json"),
+      remoteRequest(row.id),
     ]);
+    // ② 备目录在第一次传文件之前，建的是交接目录和请求体文件的子目录。参考工程写成品、假件传文件都不替平台建目录
+    //（目录不在就失败）：这一步能过，说明目录是平台建的（审查 D-03）。
+    const mkdir = stage.fake.calls.find(
+      (call) => call.script === "mkdir" && call.args[0] === remoteDir(row.id),
+    );
+    const firstUpload = stage.fake.uploads.find(
+      (item) => item.remotePath === remoteFile(row.id, "in.pdf"),
+    );
+    expect(mkdir?.args).toEqual([remoteDir(row.id), `${remoteDir(row.id)}/.nexus`]);
+    expect(firstUpload).toBeDefined();
+    expect(mkdir?.seq ?? 0).toBeLessThan(firstUpload?.seq ?? 0);
     expect(await stage.fake.read(remoteFile(row.id, "in.pdf"))).toBeUndefined();
     await expect(stat(join(stage.stagingRoot, "jobs", row.id, "in.pdf"))).rejects.toThrow();
     const events = await dataJobsEvents(db(), row.id);
@@ -220,6 +239,13 @@ describe("失败的几种（规格 DJ-51、DJ-52、DJ-70、DJ-71）：表驱动"
     expect((await dataJobsEvents(db(), row.id)).at(-1)?.payload).toMatchObject({
       cause: "unreachable",
     });
+    // 执行器带回脚本的非零退出：日志那一行只记类别和退出码，不记标准错误原文（里面可能有主机和服务器上的路径，
+    // 审查 D-09 同一条纪律）。
+    const line = stage.app.log
+      .entries()
+      .find((entry) => entry.dataJobId === row.id && entry.msg === "工程的接口没有给出成功的回应");
+    expect(line).toMatchObject({ kind: "remote_failed", exitCode: 3 });
+    expect(line).not.toHaveProperty("body");
   }, 30_000);
 
   it("挂到时限（这里拨成 2 分钟）：失败、cause 是 timeout、之后不再等它、交接目录不清（没带回工程的回应）", async () => {
@@ -271,5 +297,89 @@ describe("失败的几种（规格 DJ-51、DJ-52、DJ-70、DJ-71）：表驱动"
     } finally {
       stage.project.set("export", { status: 200, writeBytes: 1024 });
     }
+  }, 30_000);
+});
+
+describe("审查修回来的三处（D-01 请求体文件的命名空间、D-03 备目录、D-09 日志不带路径和主机）", () => {
+  it("文件名恰是 request.json 的导入，第一次就成：工程从 staged_path 读到的是上传的那个文件，不是平台的请求体", async () => {
+    const serverId = await stage.server("same-name-host");
+    await stage.deployed(stage.projectId, serverId, stage.project.port);
+    const ORIGINAL = "REAL-CONTENT-0123456789";
+    const before = stage.project.calls.length;
+    const { row } = await uploadAndSettle(ORIGINAL, "request.json");
+    expect(row.status, dumpWarnings(stage.app)).toBe("done");
+    const call = stage.project.calls[before];
+    expect(call?.body).toEqual({
+      staged_path: remoteFile(row.id, "request.json"),
+      filename: "request.json",
+    });
+    expect(call?.staged?.toString()).toBe(ORIGINAL);
+    // 请求体文件传到交接目录下平台自己的子目录里，和上传的文件不是同一个位置。
+    expect(uploadsOf(row.id)).toEqual([remoteFile(row.id, "request.json"), remoteRequest(row.id)]);
+  }, 30_000);
+
+  it("文件名恰是 request.json 的导入，工程回 500：暂存里的原文件还在；重试 200，下一拍工程读到的还是原文、工单完成", async () => {
+    const serverId = await stage.server("retry-host");
+    await stage.deployed(stage.projectId, serverId, stage.project.port);
+    const ORIGINAL = "REAL-CONTENT-0123456789";
+    stage.project.set("ingest", { status: 500, body: "boom" });
+    try {
+      const reply = await stage.alice.upload(
+        { app: "demo-app", filename: "request.json" },
+        ORIGINAL,
+      );
+      expect(reply.status, JSON.stringify(reply.body)).toBe(200);
+      await stage.tick();
+      const failed = await latest();
+      expect(failed.status).toBe("failed");
+      expect(failed.reason).toContain("HTTP 500");
+      await expect(
+        readFile(join(stage.stagingRoot, "jobs", failed.id, "request.json"), "utf8"),
+      ).resolves.toBe(ORIGINAL);
+      stage.project.set("ingest", { status: 200 });
+      const before = stage.project.calls.length;
+      const retry = await stage.alice.request(`/api/v1/data-jobs/${failed.id}/retry`, {
+        method: "POST",
+      });
+      expect(retry.status, JSON.stringify(retry.body)).toBe(200);
+      await stage.tick();
+      const done = await jobRow(db(), failed.id);
+      expect(done).toMatchObject({ status: "done", attempt: 2 });
+      expect(stage.project.calls[before]?.staged?.toString()).toBe(ORIGINAL);
+    } finally {
+      stage.project.set("ingest", { status: 200 });
+    }
+  }, 30_000);
+
+  it("上传的文件叫 .nexus（平台保留的子目录名）：换成缺省名，不和请求体文件的子目录撞", async () => {
+    const serverId = await stage.server("reserved-host");
+    await stage.deployed(stage.projectId, serverId, stage.project.port);
+    const { row } = await uploadAndSettle("reserved", ".nexus");
+    expect(row.status, dumpWarnings(stage.app)).toBe("done");
+    expect(row.filename).toBe("upload.bin");
+    expect(uploadsOf(row.id)).toEqual([remoteFile(row.id, "upload.bin"), remoteRequest(row.id)]);
+  }, 30_000);
+
+  it("清交接目录连不上：工单照常完成；日志里那一行只带类别和退出码，没有交接目录的值和主机；交接目录没清掉", async () => {
+    const serverId = await stage.server("cleanup-host");
+    await stage.deployed(stage.projectId, serverId, stage.project.port);
+    stage.fake.script.push({ step: "remove", outcome: "unreachable" });
+    let row: JobRow;
+    try {
+      ({ row } = await uploadAndSettle("cleanup-me", "cleanup.bin"));
+      expect(row.status, dumpWarnings(stage.app)).toBe("done");
+    } finally {
+      stage.fake.script.pop();
+    }
+    const lines = stage.app.log.entries().filter((entry) => entry.dataJobId === row.id);
+    const warned = lines.filter((entry) => entry.msg === "清交接目录没有成");
+    expect(warned).toHaveLength(1);
+    expect(warned[0]).toMatchObject({ step: "remove", kind: "unreachable", exitCode: 255 });
+    // 这条工单的全部日志里没有交接目录的值（应用根目录那一段、交接根）、连接档案里的主机和登录名。
+    for (const secret of ["/srv/apps", stage.handoffRoot, "10.0.0.1", "deploy"]) {
+      expect(JSON.stringify(lines).includes(secret), secret).toBe(false);
+    }
+    // 交接目录没有清掉：文件还在（重试是同一条工单、同一个目录，会盖掉旧的）。
+    expect(await stage.fake.read(remoteFile(row.id, "cleanup.bin"))).toBeDefined();
   }, 30_000);
 });

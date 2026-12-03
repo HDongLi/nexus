@@ -12,6 +12,7 @@
  * 平台调工程的两个请求头的名字和值只出现在 CALL_SCRIPT 这一支常量里（规格 DJ-72）：参考工程 testing/project-server.ts
  * 按契约独立写它认的那两个头，不从这里抄。
  */
+import { REQUEST_DIR, REQUEST_FILE, isReservedName } from "./staging.ts";
 
 /** 工程编号、工单编号都是编号的形状，纯函数先校验再用。 */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -32,16 +33,40 @@ export function handoffDirOf(appRoot: string, projectId: string, jobId: string):
   return `${projectDir}/data-jobs/${jobId}`;
 }
 
-/** 交接目录里的一个文件：`<交接目录>/<文件名>`。文件名是净化过的（不含分隔符），这里再防一道。 */
+/**
+ * 交接目录里的一个文件：`<交接目录>/<文件名>`。文件名是净化过的（不含分隔符），这里再防一道；
+ * 平台保留的 .nexus 是子目录的名字，上传的文件不叫它（2026-12-03 审查 D-01）。
+ */
 export function handoffFileOf(handoffDir: string, filename: string): string {
-  if (filename === "" || /[\\/]/.test(filename) || filename === "." || filename === "..") {
+  if (
+    filename === "" ||
+    /[\\/]/.test(filename) ||
+    filename === "." ||
+    filename === ".." ||
+    isReservedName(filename)
+  ) {
     throw new Error("文件名不合成式");
   }
   return `${handoffDir}/${filename}`;
 }
 
+/**
+ * 服务器上请求体文件的位置：`<交接目录>/.nexus/request.json`——工单目录下平台自己的子目录，和上传的文件不在同一层
+ * （本地暂存盘同形，见 staging.ts 的 requestFile）。清交接目录（REMOVE_SCRIPT）连它一起清。
+ */
+export function handoffRequestFileOf(handoffDir: string): string {
+  return `${handoffDir}/${REQUEST_DIR}/${REQUEST_FILE}`;
+}
+
+/** 服务器上请求体文件所在的子目录：`<交接目录>/.nexus/`。 */
+export function handoffRequestDirOf(handoffDir: string): string {
+  return `${handoffDir}/${REQUEST_DIR}`;
+}
+
+/** 备目录：第一个参数是交接目录（导出时它就是 out_path 的父目录）；第二个参数可省，是请求体文件的子目录。 */
 export const MKDIR_SCRIPT = String.raw`set -e
-mkdir -p -- "$1"`;
+mkdir -p -- "$1"
+[ "$#" -lt 2 ] || mkdir -p -- "$2"`;
 
 /**
  * 向回环上的工程数据接口发一次 POST。参数：端口、路径（/api/ingest 或 /api/export）、请求体文件、这一次的秒数上限。
@@ -50,6 +75,9 @@ mkdir -p -- "$1"`;
  * 三级回退（裁决 3）：有 curl 用 curl，没有用 wget，再没有用 bash 的 /dev/tcp 手发。请求体一律从文件进
  * （`--data-binary @文件`、`--post-file=文件`、`cat` 进套接字），业务参数不上服务器上的进程列表。
  * wget 这一级把超时和连不上都报成 4，分不开：按连不上（3）落定，兜底的是执行器自己的时限。
+ * bash 那一级读回应的那一支先起（后台、落进请求体文件旁边的 .response 文件），再发请求头和请求体（2026-12-03 审查 D-08）：
+ * 工程没读完请求体就回话并断开（没接入的 404、认不得请求头的 401）时，往已经关掉的连接里写请求体会失败，可回应已经由
+ * 后台那一支收下了——原先「发完再读」在 Windows 的 bash 上稳定拿不到状态码、被报成连不上。
  */
 export const CALL_SCRIPT = String.raw`port="$1"
 path="$2"
@@ -79,7 +107,7 @@ elif command -v wget >/dev/null 2>&1; then
   rm -f -- "$body" "$headers"
   exit 3
 else
-  raw=$(bash -c 'exec 3<>"/dev/tcp/127.0.0.1/$1" || exit 1; printf "POST %s HTTP/1.0\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nX-Nexus-User: nexus-queue\r\nX-Nexus-Role: admin\r\nContent-Length: %s\r\nConnection: close\r\n\r\n" "$2" "$(wc -c < "$3")" >&3; cat -- "$3" >&3; cat <&3' probe "$port" "$path" "$body_file") || exit 3
+  raw=$(bash -c 'exec 3<>"/dev/tcp/127.0.0.1/$1" || exit 1; cat <&3 > "$3.response" 2>/dev/null & reader=$!; printf "POST %s HTTP/1.0\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nX-Nexus-User: nexus-queue\r\nX-Nexus-Role: admin\r\nContent-Length: %s\r\nConnection: close\r\n\r\n" "$2" "$(wc -c < "$3")" >&3 || exit 1; cat -- "$3" >&3 2>/dev/null || :; wait "$reader" 2>/dev/null || :; cat -- "$3.response"; rm -f -- "$3.response"' probe "$port" "$path" "$body_file") || exit 3
   code=$(printf '%s\n' "$raw" | sed -n '1s/^HTTP\/[^ ]* \([0-9][0-9][0-9]\).*/\1/p')
   [ -n "$code" ] || exit 3
   printf '%s\n' "$raw" | sed '1,/^[[:space:]]*$/d' | emit "$code"

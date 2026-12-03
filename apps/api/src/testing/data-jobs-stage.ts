@@ -105,7 +105,7 @@ export interface DataJobsStage {
   drain(): Promise<void>;
   /** 收掉这个应用的数据工单、发布、服务器、队列和会话（参考工程不关、临时目录不删）：同一个库上还要再装一个应用的用例用它。 */
   stop(): Promise<void>;
-  /** 收掉应用、关参考工程（沿用的那个不关）、删临时目录：用完的现场都要调。 */
+  /** 收掉应用、关参考工程（沿用的那个不关）、删自己建的临时目录（数据目录、工程仓库根）：用完的现场都要调。 */
   close(): Promise<void>;
 }
 
@@ -264,7 +264,11 @@ export async function stageDataJobs(
     async close() {
       await stage.stop();
       if (options.project === undefined) await project.close();
+      // 自己建的临时目录都删掉：数据目录，和工程仓库根（2026-12-03 审查观察 (j)：原先只删前者，每跑一条留一个空目录）。
+      // 别人递进来的目录（projectsRoot 选项）不动。
       await rm(dataDir, { recursive: true, force: true }).catch(() => undefined);
+      if (options.projectsRoot === undefined)
+        await rm(projectsRoot, { recursive: true, force: true }).catch(() => undefined);
     },
   };
   return stage;

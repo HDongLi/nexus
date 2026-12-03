@@ -15,10 +15,17 @@ import {
   jobSucceededPayload,
   payloadSchemas,
 } from "./events.ts";
-import { DEFAULT_TUNING, PARAMS_MAX_BYTES } from "./shared.ts";
+import {
+  createDataJobsContext,
+  DEFAULT_TUNING,
+  PARAMS_MAX_BYTES,
+  resolveDataJobsDeps,
+  type DataJobsDeps,
+} from "./shared.ts";
 
 /**
  * 六个事件的形状（规格 DJ-60、DJ-61）和调参的缺省值表（设计 09「配置」）。不碰数据库。
+ * 另验「发事件之前先过形状」这道闸是接着的：拿上下文的 emit 发一个多一个键的 payload，断言它拒绝（2026-12-03 审查 D-05）。
  */
 
 const id = "0f0e0d0c-0b0a-4908-8706-050403020100";
@@ -99,5 +106,53 @@ describe("调参的缺省值表（设计 09「配置」；规格「未确定」�
       compatLimit: 100,
     });
     expect(PARAMS_MAX_BYTES).toBe(16 * 1024);
+  });
+});
+
+describe("发事件之前先过形状：上下文的 emit 拒绝多一个键的 payload（规格 DJ-61；闸的接线，审查 D-05）", () => {
+  const emitted: unknown[] = [];
+  const refuse = async (): Promise<never> => {
+    throw new Error("这道用例不该碰执行器和库");
+  };
+  const deps = resolveDataJobsDeps({
+    db: { transaction: refuse },
+    eventLog: {
+      emit: (record: unknown) => {
+        emitted.push(record);
+        return Promise.resolve({ id: "e1" });
+      },
+    },
+    canSeeProject: async () => true,
+    bySlug: async () => undefined,
+    visibleProjects: async () => [],
+    deployedTarget: async () => undefined,
+    servers: { connectionOf: async () => undefined, factsOf: async () => undefined },
+    executor: { configured: true, run: refuse, upload: refuse, download: refuse },
+    stagingRoot: "/tmp/unused",
+    now: () => new Date(0),
+  } as unknown as DataJobsDeps);
+
+  it("多一个键（交接路径）的 payload 当场拒绝，事件日志一条都没写；合形状的照发；登记里没有的事件类型不拦", async () => {
+    const ctx = createDataJobsContext(deps);
+    const tx = {} as never;
+    await expect(
+      ctx.emit(
+        tx,
+        JOB_SUCCEEDED,
+        id,
+        { ...base, size: 10, durationMs: 5, path: "/srv/x" },
+        undefined,
+      ),
+    ).rejects.toThrow("不合形状");
+    await expect(
+      ctx.emit(tx, JOB_FAILED, id, { ...base, cause: "other" }, undefined),
+    ).rejects.toThrow("不合形状");
+    expect(emitted).toHaveLength(0);
+    await ctx.emit(tx, JOB_SUCCEEDED, id, { ...base, size: 10, durationMs: 5 }, undefined);
+    expect(emitted).toHaveLength(1);
+    expect(emitted[0]).toMatchObject({ type: JOB_SUCCEEDED, source: "data-jobs", subject: id });
+    // 登记里查不到的形状不拦：别处往后加了事件、忘了登记，不该把业务拦下。
+    await ctx.emit(tx, "data-jobs.job.something-else", id, { anything: 1 }, undefined);
+    expect(emitted).toHaveLength(2);
   });
 });

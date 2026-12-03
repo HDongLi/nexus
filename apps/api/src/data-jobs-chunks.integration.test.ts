@@ -261,3 +261,49 @@ describe("收口、放弃、过期清扫（规格 DJ-18、DJ-19、DJ-20、DJ-21�
     await stage.alice.abortSession(sid);
   });
 });
+
+describe("很长的文件名（规格 DJ-13；2026-12-03 审查 D-06：上限按 UTF-8 字节算）", () => {
+  it("130 个表情（520 字节）的名字：开会话、追加、收口都成；工单的文件名截到 252 字节（63 个表情），暂存里就是它，会话没了", async () => {
+    const long = "😀".repeat(130);
+    const sid = await open({ filename: long });
+    await stage.alice.append(sid, 0, "abc");
+    const finished = await stage.alice.finish(sid);
+    expect(finished.status, JSON.stringify(finished.body)).toBe(200);
+    const row = (await jobRows(db())).at(-1);
+    const cut = "😀".repeat(63);
+    expect(row).toMatchObject({ filename: cut, status: "queued", size: "3" });
+    expect(Buffer.byteLength(row?.filename ?? "", "utf8")).toBe(252);
+    expect(await readFile(join(stage.stagingRoot, "jobs", row?.id ?? "", cut), "utf8")).toBe("abc");
+    expect((await sessionRows(db())).find((item) => item.id === sid)).toBeUndefined();
+    // 收工：这条排队的派掉，别留给别的文件。
+    await stage.drain();
+  }, 30_000);
+
+  // 这一支只有 Windows 上有自然的触发（NTFS 不收带 * 和 ? 的名字；净化留着它们：它们只当引号里的一个参数用）。
+  // Linux 上净化过的名字（至多 255 字节、不含分隔符）文件系统都收，没有自然的触发，这条用例在那边跳过。
+  it.skipIf(process.platform !== "win32")(
+    "名字在暂存盘上存不下（Windows 不收 a*b?）：收口 400、原因一句人话；会话还在、能放弃；不留半截目录",
+    async () => {
+      const sid = await open({ filename: "a*b?" });
+      await stage.alice.append(sid, 0, "abc");
+      const jobs = (await jobRows(db())).length;
+      const dirs = (await readdir(join(stage.stagingRoot, "jobs"))).sort();
+      const finished = await stage.alice.finish(sid);
+      expect(finished.status, JSON.stringify(finished.body)).toBe(400);
+      expect(finished.error).toMatchObject({ code: "invalid_request" });
+      expect(finished.error?.message).toContain("存不下");
+      // 会话和数据文件都还在：探测照旧、能放弃；没有半截的工单目录。
+      expect(await stage.alice.probe(sid)).toMatchObject({
+        status: 200,
+        body: { ok: true, size: 3 },
+      });
+      expect(await jobRows(db())).toHaveLength(jobs);
+      expect((await readdir(join(stage.stagingRoot, "jobs"))).sort()).toEqual(dirs);
+      expect(await stage.alice.abortSession(sid)).toMatchObject({
+        status: 200,
+        body: { ok: true },
+      });
+    },
+    30_000,
+  );
+});

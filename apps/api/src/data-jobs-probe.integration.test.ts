@@ -141,6 +141,15 @@ beforeAll(async () => {
   work = await mkdtemp(join(tmpdir(), "nexus-datajob-probe-work-"));
   await writeFile(join(work, "request.json"), BODY);
   await writeFile(join(work, "in.bin"), "payload");
+  // 一个大一点的请求体（约 34 KB）：工程没读完请求体就回话时，连接在平台还在发的时候就被对端关了。
+  await writeFile(
+    join(work, "big.json"),
+    JSON.stringify({
+      out_path: "/x/o.zip",
+      filename: "o.zip",
+      ids: Array.from({ length: 6000 }, (_, i) => i),
+    }),
+  );
   project = await createProjectServer({ resolvePath: (path) => join(work, path) });
   // 没人应答的端口：先听着再关掉，这个端口号此刻没有人用。
   const probe = (await import("node:http")).createServer();
@@ -159,6 +168,23 @@ afterAll(async () => {
 
 describe.skipIf(!shell)("调工程那一支：正文在前、状态码在最后一行，退出码按情形", () => {
   describe.skipIf(!HAS_CURL)("有 curl", () => {
+    it("工程没读请求体就回话（没接入的路径回 404、认不得请求头回 401）：拿得到状态码，退出 0（2026-12-03 审查 D-08 的对照）", async () => {
+      for (const [path, body, script, status] of [
+        ["/api/nope", "request.json", CALL_SCRIPT, "404"],
+        ["/api/nope", "big.json", CALL_SCRIPT, "404"],
+        [
+          INGEST_PATH,
+          "big.json",
+          CALL_SCRIPT.replaceAll("X-Nexus-User: nexus-queue", "X-Other-User: nexus-queue"),
+          "401",
+        ],
+      ] as const) {
+        const ran = await run(script, [String(project.port), path, body, "10"], { cwd: work });
+        expect(ran.code, `${path} ${body}`).toBe(0);
+        expect(lastLine(ran.stdout), `${path} ${body}`).toBe(status);
+      }
+    });
+
     it("参考工程回 200：退出 0，最后一行是 200，正文是工程的回应；请求体逐字节等于请求体文件，带着契约里的两个请求头", async () => {
       const before = project.calls.length;
       const ran = await run(
@@ -264,6 +290,34 @@ describe.skipIf(!shell)("调工程那一支：正文在前、状态码在最后�
   });
 
   describe.skipIf(BASH_ONLY === undefined)("只有 bash（/dev/tcp）", () => {
+    it("工程没读请求体就回话（没接入的路径回 404、认不得请求头回 401）：读回应的那一支先起，照样拿得到状态码、退出 0；临时文件用完删掉（2026-12-03 审查 D-08）", async () => {
+      for (const [path, body, script, status] of [
+        ["/api/nope", "request.json", CALL_SCRIPT, "404"],
+        ["/api/nope", "big.json", CALL_SCRIPT, "404"],
+        [
+          INGEST_PATH,
+          "big.json",
+          CALL_SCRIPT.replaceAll("X-Nexus-User: nexus-queue", "X-Other-User: nexus-queue"),
+          "401",
+        ],
+      ] as const) {
+        const ran = await run(script, [String(project.port), path, body, "10"], {
+          cwd: work,
+          path: BASH_ONLY,
+        });
+        expect(ran.code, `${path} ${body}`).toBe(0);
+        expect(lastLine(ran.stdout), `${path} ${body}`).toBe(status);
+      }
+      for (const name of ["request.json.response", "big.json.response"])
+        expect(
+          await stat(join(work, name)).then(
+            () => true,
+            () => false,
+          ),
+          name,
+        ).toBe(false);
+    });
+
     it("200：正文在前；404：最后一行是 404；没人应答：退出 3", async () => {
       const ok = await run(CALL_SCRIPT, [String(project.port), INGEST_PATH, "request.json", "10"], {
         cwd: work,

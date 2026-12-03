@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { ExecutorError } from "@nexus/servers";
-import { verdictOfCall, stepFailure, shortReadSentence, NO_TARGET_SENTENCES } from "./sentences.ts";
+import {
+  DISK_WRITE_SENTENCE,
+  FINISH_MOVE_FAILED_SENTENCE,
+  NAME_UNUSABLE_SENTENCE,
+  NO_TARGET_SENTENCES,
+  TARGET_MOVED_SENTENCE,
+  diskWriteSentence,
+  executorErrorFacts,
+  shortReadSentence,
+  stepFailure,
+  verdictOfCall,
+} from "./sentences.ts";
 
 /**
  * 工程回应到 cause 的归族（规格 DJ-51、DJ-70、DJ-71；裁决 4），各步失败的翻法。表驱动，不碰数据库。
@@ -108,5 +119,38 @@ describe("别的步骤失败（裁决 4：传不过去、取不回来、连不�
   it("收不全和没有目标的话", () => {
     expect(shortReadSentence(4096, 262144)).toBe("文件没收完：收到 4096 字节，申报 262144 字节");
     expect(Object.keys(NO_TARGET_SENTENCES)).toHaveLength(6);
+  });
+});
+
+describe("审查修回来的两句和进日志的样子（2026-12-03 D-06、D-07、D-09）", () => {
+  it("执行器的错进日志只留类别和退出码：命令里的交接目录、标准错误里的主机都不在里面", () => {
+    const error = new ExecutorError({
+      kind: "unreachable",
+      exitCode: 255,
+      stderr: "ssh: connect to host app-host.example port 22: Connection refused",
+      command: ["sh", "-c", 'rm -rf -- "$1"', "nexus-datajob", "/srv/apps/p/data-jobs/j"],
+    });
+    const facts = executorErrorFacts(error);
+    expect(facts).toEqual({ kind: "unreachable", exitCode: 255 });
+    const text = JSON.stringify(facts);
+    for (const secret of ["/srv/apps", "app-host.example", "rm -rf"]) {
+      expect(text.includes(secret), secret).toBe(false);
+    }
+  });
+
+  it("写暂存盘没成的原因句：名字太长说实话，其余说磁盘和目录", () => {
+    expect(diskWriteSentence(Object.assign(new Error("x"), { code: "ENAMETOOLONG" }))).toBe(
+      NAME_UNUSABLE_SENTENCE,
+    );
+    expect(diskWriteSentence(Object.assign(new Error("x"), { code: "ENOSPC" }))).toBe(
+      DISK_WRITE_SENTENCE,
+    );
+    expect(diskWriteSentence(new Error("x"))).toBe(DISK_WRITE_SENTENCE);
+    expect(diskWriteSentence(undefined)).toBe(DISK_WRITE_SENTENCE);
+  });
+
+  it("领单之后绑定变了的那句：说请重试；收口改名没成的那句：说会话还在", () => {
+    expect(TARGET_MOVED_SENTENCE).toContain("请重试");
+    expect(FINISH_MOVE_FAILED_SENTENCE).toContain("会话还在");
   });
 });

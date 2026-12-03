@@ -39,6 +39,17 @@ export function isUnreachableFamily(kind: ExecutorFailure): boolean {
   return UNREACHABLE_KINDS.has(kind);
 }
 
+/**
+ * 执行器的错进平台日志时的样子（2026-12-03 审查 D-09）：只留类别和退出码。命令带着交接目录的路径、标准错误里带着
+ * 连接档案里的主机，都不进日志——规格 DJ-05、任务卡第 7 条说的「日志里不出现暂存根和交接目录的值」。
+ */
+export function executorErrorFacts(err: ExecutorError): {
+  kind: ExecutorFailure;
+  exitCode: number | null;
+} {
+  return { kind: err.kind, exitCode: err.exitCode };
+}
+
 /** 一步的中文名（句子里用）。 */
 export type StepName = "mkdir" | "upload" | "request" | "stat" | "download";
 const STEP_LABEL: Record<StepName, string> = {
@@ -192,12 +203,28 @@ export const NO_ARTIFACT_SENTENCE = "工程说做完了，但没有写出成品"
 /** 工单的步骤里出了没有专门一句的错（平台的数据库、文件系统）：原因不说成是服务器上的哪一步，原文连同工单编号进日志。 */
 export const PLATFORM_STEP_SENTENCE = "平台处理这条工单时自己的一步没有成，请重试";
 
+/** 领单之后发布绑定变了、工程的数据接口不在领单时记下的那台服务器上（2026-12-03 审查 D-07）：按不可达失败，重试会重新领单。 */
+export const TARGET_MOVED_SENTENCE =
+  "工程的数据接口此刻不在领到这台工单时记下的服务器上了（发布绑定在派出后变了），请重试";
+
 /** 收件收不全（规格 DJ-11）。 */
 export const shortReadSentence = (received: number, declared: number): string =>
   `文件没收完：收到 ${String(received)} 字节，申报 ${String(declared)} 字节`;
 
 /** 写盘出错（盘满）同收不全，原因说盘（设计 09「收件」第 6 步）。 */
 export const DISK_WRITE_SENTENCE = "写暂存盘没有成：磁盘可能满了，或者目录写不进";
+/** 文件名在这台平台的暂存盘上存不下（文件系统认的是字节，净化已按 255 个 UTF-8 字节截断，还是存不下就是平台自己的限制）。 */
+export const NAME_UNUSABLE_SENTENCE =
+  "这个文件名在平台的暂存盘上存不下，请换个短一点、只用字母数字的名字重新上传";
+/** 分片收口时改名没成：会话留着，接上去的字节都在（2026-12-03 审查 D-06，不再回 500）。 */
+export const FINISH_MOVE_FAILED_SENTENCE =
+  "收口没有成：这个文件名在平台的暂存盘上存不下。会话还在，可以放弃后换个文件名重新上传";
+
+/** 写暂存盘没成的原因句（纯函数）：名字太长说实话；其余是设计 09「收件」第 6 步的那一句（磁盘、目录）。 */
+export function diskWriteSentence(err: unknown): string {
+  const code = (err as { code?: unknown } | null)?.code;
+  return code === "ENAMETOOLONG" ? NAME_UNUSABLE_SENTENCE : DISK_WRITE_SENTENCE;
+}
 
 /** 启动对账的两句（规格 DJ-56）。 */
 export const REBOOT_REQUEUE_SENTENCE = "平台重启，重新排队";

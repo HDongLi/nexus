@@ -1,7 +1,7 @@
 import { createDispatcher, guarded, createLogThrottle, type Dispatcher } from "@nexus/timers";
 import { randomUUID } from "node:crypto";
 import type { TimerHandle } from "@nexus/timers";
-import { runJob } from "./call.ts";
+import { type Claimed, runJob } from "./call.ts";
 import { JOB_FAILED, JOB_STARTED } from "./events.ts";
 import type { JobRow } from "./schema.ts";
 import { NO_TARGET_SENTENCES, type NoTargetReason } from "./sentences.ts";
@@ -68,10 +68,10 @@ async function resolveTarget(
  *
  * 取目标那几句（发布模块、服务器模块的只读查询）在开事务之前读（2026-12-03 实现定下，偏离设计稿的「在领单的事务里」）：
  * 它们走各自模块自己的连接，进程内的库只有一条连接，放在事务里会和事务互相等死（集成测试第一次跑实弹）；
- * 发布模块发起时也是先读 factsOf 再开事务。这几毫秒里绑定被停用了也不碍事：领单的 UPDATE 仍带状态条件，
- * 调工程那一步会再取一遍目标，取不到就按 unreachable 失败。
+ * 发布模块发起时也是先读 factsOf 再开事务。这几毫秒里绑定被停用也不碍领单：UPDATE 仍带状态条件；
+ * 跑步骤时以领单记下的那台为准，发布绑定变了就不派到别的服务器上去（call.ts，2026-12-03 审查 D-07）。
  */
-async function claim(ctx: DataJobsContext, job: JobRow): Promise<"claimed" | "failed" | "lost"> {
+async function claim(ctx: DataJobsContext, job: JobRow): Promise<Claimed | "failed" | "lost"> {
   const target = await resolveTarget(ctx, job.projectId);
   return ctx.deps.db.transaction(async (tx) => {
     const { repo } = ctx.deps;
@@ -105,7 +105,7 @@ async function claim(ctx: DataJobsContext, job: JobRow): Promise<"claimed" | "fa
       { dataJobId: row.id, projectId: row.projectId, kind: row.kind, attempt: row.attempt },
       undefined,
     );
-    return "claimed";
+    return { serverId: target.serverId, serverName: target.serverName };
   });
 }
 
@@ -116,11 +116,11 @@ export function createHandoff(ctx: DataJobsContext): Handoff {
   const throttle = createLogThrottle();
 
   /** 领到的才起一条 flight：登记、起状态机，收场时销账。抛了只记日志（状态停在在跑，启动对账接手）。 */
-  function start(job: JobRow): void {
+  function start(job: JobRow, claimed: Claimed): void {
     if (stopping || flights.has(job.id)) return;
     const abort = new AbortController();
     const entry: Flight = { flight: Promise.resolve(), abort };
-    entry.flight = runJob(ctx, job, { signal: abort.signal, stopping: () => stopping })
+    entry.flight = runJob(ctx, job, { signal: abort.signal, stopping: () => stopping }, claimed)
       .catch((err: unknown) => {
         log.error({ err, dataJobId: job.id }, "这条工单的步骤没有跑完");
       })
@@ -159,9 +159,15 @@ export function createHandoff(ctx: DataJobsContext): Handoff {
         skipped.push(next.id);
         continue;
       }
-      if (outcome === "lost" || outcome === "failed") continue;
+      // 领单没对上（lost）的这一拍也不再取它：取排队的和领单的两句哪天对不上（比如取的那句多取了收件中的），
+      // 这一条每轮都被取出来、又领不到，一拍就空转不结束（2026-12-03 审查 D-04 的改坏 M16 实弹）。
+      if (outcome === "lost") {
+        skipped.push(next.id);
+        continue;
+      }
+      if (outcome === "failed") continue;
       running += 1;
-      start(next);
+      start(next, outcome);
     }
   }
 

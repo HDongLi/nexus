@@ -27,6 +27,8 @@ let database: DatabaseHandle;
 let stage: DataJobsStage;
 let listener: Listener;
 let progressWrites = 0;
+/** 领单那一句被问到的工单编号（只记不改）：DJ-08 那条要证明收件途中跑过的那一拍没问过收件中的那条。 */
+let claimAsks: string[] = [];
 const db = () => database.db;
 const chunk = (size: number, fill = 0x61): Uint8Array => new Uint8Array(size).fill(fill);
 const lastJob = async (): Promise<JobRow> => {
@@ -81,7 +83,7 @@ function post(
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  // 数一数收件进度落库几次（规格 DJ-09）：仓储换成会数的，其余照真。
+  // 数一数收件进度落库几次（规格 DJ-09）：仓储换成会数的，其余照真。领单那一句也包一层、只记被问到的编号（2026-12-03 审查 D-04）。
   const real = createDataJobsRepo();
   stage = await stageDataJobs(database.db, {
     repo: {
@@ -89,6 +91,10 @@ beforeAll(async () => {
       setProgress: (ex, id, size) => {
         progressWrites += 1;
         return real.setProgress(ex, id, size);
+      },
+      async claim(tx, id, patch) {
+        claimAsks.push(id);
+        return real.claim(tx, id, patch);
       },
     },
   });
@@ -182,6 +188,19 @@ describe("收件中、收不全（规格 DJ-08、DJ-09、DJ-11）", () => {
     });
     expect(row?.status).toBe("receiving");
     for (let round = 0; round < 3; round += 1) await stage.tick();
+    expect(stage.project.calls).toHaveLength(calls);
+    expect(await jobRow(db(), row?.id ?? "")).toMatchObject({ status: "receiving" });
+    // 上面三轮放的是空队列（收件中的工单不叫醒派工器，此刻也没有排队的）：真让派工器跑一拍——叫醒一拍、放掉、等它跑完。
+    // 这一拍要结束，而且领单没被问过收件中的这一条：取排队的只取排队的（规格 DJ-08；2026-12-03 审查 D-04）。
+    const asked = claimAsks.length;
+    stage.app.dataJobs.handoff.wake();
+    const beat = stage.tick();
+    const finished = await Promise.race([
+      beat.then(() => true),
+      new Promise<false>((resolve) => setTimeout(() => resolve(false), 5_000)),
+    ]);
+    expect(finished, "派工器这一拍 5 秒没有结束").toBe(true);
+    expect(claimAsks.slice(asked)).not.toContain(row?.id);
     expect(stage.project.calls).toHaveLength(calls);
     expect(await jobRow(db(), row?.id ?? "")).toMatchObject({ status: "receiving" });
     release();
@@ -286,5 +305,22 @@ describe("收件中、收不全（规格 DJ-08、DJ-09、DJ-11）", () => {
     const events = await dataJobsEvents(db(), row.id);
     expect(events.map((event) => event.type)).toEqual(["data-jobs.job.failed"]);
     expect(events[0]?.payload).toMatchObject({ cause: "short_read" });
+  }, 30_000);
+});
+
+describe("很长的文件名整包上传（规格 DJ-13；2026-12-03 审查 D-06：上限按 UTF-8 字节算）", () => {
+  it("130 个表情（520 字节）的名字：200；工单的文件名截到 252 字节（63 个表情），暂存里就是它，原因不是磁盘", async () => {
+    const reply = await stage.alice.upload({ app: "demo-app", filename: "😀".repeat(130) }, "x");
+    expect(reply.status, JSON.stringify(reply.body)).toBe(200);
+    const row = await lastJob();
+    expect(row).toMatchObject({
+      filename: "😀".repeat(63),
+      status: "queued",
+      size: "1",
+      reason: "",
+    });
+    expect(await sizeOf(stagingFile(row))).toBe(1);
+    await stage.tick();
+    expect((await jobRow(db(), row.id))?.status).toBe("done");
   }, 30_000);
 });

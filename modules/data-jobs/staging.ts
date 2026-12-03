@@ -5,11 +5,13 @@ import { join } from "node:path";
 /**
  * 暂存盘的布局（设计 09「暂存盘的布局」，2026-12-03 T-0089；规格 DJ-13、DJ-57）：
  *
- *   <暂存根>/jobs/<工单编号>/<文件名>        导入收下的文件（工程读走后删）、导出取回的成品（取走窗内留着）
- *   <暂存根>/jobs/<工单编号>/request.json    请求体文件：调工程前写、传过去、传完就删
- *   <暂存根>/sessions/<会话编号>/data        分片会话的数据文件（收口时改名挪走）
+ *   <暂存根>/jobs/<工单编号>/<文件名>                导入收下的文件（工程读走后删）、导出取回的成品（取走窗内留着）
+ *   <暂存根>/jobs/<工单编号>/.nexus/request.json     请求体文件：调工程前写、传过去、传完就删
+ *   <暂存根>/sessions/<会话编号>/data                分片会话的数据文件（收口时改名挪走）
  *
  * 路径都由编号和净化过的文件名拼出来，净化后的文件名不含路径分隔符（规格 DJ-13），拼不出暂存根以外的位置。
+ * 请求体文件放在工单目录下的 .nexus/ 子目录里、和上传的文件不在同一层（2026-12-03 审查 D-01）：上传的文件名净化过、
+ * 落不进子目录，也永远不叫 .nexus（净化时保留这个名字，不分大小写）——文件名恰是 request.json 的导入，交给工程的仍是上传的那个文件。
  * 文件操作全是异步的（铁律 10）。删不掉（已经不在了）不算错：暂存盘不是事实源，丢了什么看工单的记录。
  */
 
@@ -17,8 +19,10 @@ import { join } from "node:path";
 export const FALLBACK_NAME = "upload.bin";
 /** 导出没给文件名时的缺省名（规格 DJ-26）。 */
 export const DEFAULT_EXPORT_NAME = "export.zip";
-/** 文件名至多这么多个码点（规格 DJ-13）。 */
-export const FILENAME_MAX_CODEPOINTS = 255;
+/** 文件名至多这么多个字节（UTF-8；规格 DJ-13 写的是 255 个码点，2026-12-03 审查 D-06 改按字节：文件系统认的是字节）。 */
+export const FILENAME_MAX_BYTES = 255;
+/** 工单目录下平台自己那个子目录的名字：请求体文件放这里。这个名字保留，上传的文件不叫它。 */
+export const REQUEST_DIR = ".nexus";
 /** 请求体文件的名字（设计 09 术语「请求体文件」）。 */
 export const REQUEST_FILE = "request.json";
 /** 分片会话的数据文件的名字（规格 DJ-12）。 */
@@ -29,17 +33,43 @@ const CONTROL = /\p{Cc}/u;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SESSION_ID = /^[0-9a-f]{32}$/;
 
+/** 一个码点在 UTF-8 里占几个字节（落单的代理项按 3 算，宁多勿少）。 */
+function utf8Size(point: number): number {
+  if (point < 0x80) return 1;
+  if (point < 0x800) return 2;
+  return point < 0x10000 ? 3 : 4;
+}
+
+/** 按 UTF-8 字节数截断，在码点边界上切（一个汉字 3 字节、一个表情 4 字节）。 */
+export function truncateUtf8(name: string, maxBytes: number): string {
+  let bytes = 0;
+  let out = "";
+  for (const point of name) {
+    const size = utf8Size(point.codePointAt(0) ?? 0);
+    if (bytes + size > maxBytes) break;
+    bytes += size;
+    out += point;
+  }
+  return out;
+}
+
 /**
  * 文件名净化（规格 DJ-13，纯函数）：只取最后一段（反斜杠也算分隔符），去掉首尾空白，不含控制字符，
- * 至多 255 个码点（一个四字节字符算一个）；净化后是空的、只剩点的、含控制字符的用 fallback。
+ * 至多 255 个 UTF-8 字节（在码点边界上切）；净化后是空的、只剩点的、含控制字符的、恰是平台保留的 .nexus 的用 fallback。
  */
+/** 是不是平台保留的那个子目录名：不分大小写、去掉尾部的点再比（Windows 上 `.NEXUS.` 和 `.nexus` 是同一个名字）。 */
+export function isReservedName(name: string): boolean {
+  return name.replace(/\.+$/u, "").toLowerCase() === REQUEST_DIR;
+}
+
 export function sanitizeFilename(raw: string | undefined, fallback = FALLBACK_NAME): string {
   if (raw === undefined) return fallback;
   const lastSegment = raw.split(/[\\/]/).pop() ?? "";
   const trimmed = lastSegment.trim();
   if (trimmed === "" || trimmed === "." || trimmed === ".." || CONTROL.test(trimmed))
     return fallback;
-  return Array.from(trimmed).slice(0, FILENAME_MAX_CODEPOINTS).join("");
+  if (isReservedName(trimmed)) return fallback;
+  return truncateUtf8(trimmed, FILENAME_MAX_BYTES);
 }
 
 export function isUuid(value: string): boolean {
@@ -70,9 +100,16 @@ export function jobFile(stagingRoot: string, jobId: string, filename: string): s
   return join(jobDir(stagingRoot, jobId), sanitizeFilename(filename));
 }
 
-/** <暂存根>/jobs/<工单编号>/request.json */
+/** <暂存根>/jobs/<工单编号>/.nexus/request.json：请求体文件，在平台自己的子目录里（不和上传的文件同一层）。 */
 export function requestFile(stagingRoot: string, jobId: string): string {
-  return join(jobDir(stagingRoot, jobId), REQUEST_FILE);
+  return join(jobDir(stagingRoot, jobId), REQUEST_DIR, REQUEST_FILE);
+}
+
+/** 建出请求体文件的子目录 <暂存根>/jobs/<工单编号>/.nexus/（连同工单目录）；已在不算错。 */
+export async function ensureRequestDir(stagingRoot: string, jobId: string): Promise<string> {
+  const dir = join(jobDir(stagingRoot, jobId), REQUEST_DIR);
+  await mkdir(dir, { recursive: true });
+  return dir;
 }
 
 /** <暂存根>/sessions/<会话编号>/ */

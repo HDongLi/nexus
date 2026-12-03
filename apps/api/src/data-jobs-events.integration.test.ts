@@ -1,5 +1,11 @@
-import { createDataJobsRepo, type DataJobsRepo } from "@nexus/data-jobs";
+import {
+  createDataJobsRepo,
+  emitThroughGate,
+  type DataJobsDeps,
+  type DataJobsRepo,
+} from "@nexus/data-jobs";
 import type { DatabaseHandle } from "@nexus/db";
+import { createEventLog } from "@nexus/event-log";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -206,6 +212,42 @@ describe("事件、回应、原因里不带路径和原文（规格 DJ-05、DJ-6
       for (const secret of pathsAndRaw) expect(body, secret).not.toContain(secret);
     for (const record of records) expect(record).not.toContain(BIZ);
   }, 30_000);
+});
+
+describe("发事件之前先过形状：闸是接着的（规格 DJ-61；2026-12-03 审查 D-05）", () => {
+  it("对着真的库和事件日志：多一个键（交接路径）的完成事件在写进事件表之前被拒；合形状的照发", async () => {
+    // 探针按应用装模块时的同一段接线发事件（emitThroughGate）：这里给它同一个库和真的事件日志。
+    const refuse = async (): Promise<never> => {
+      throw new Error("这一幕不该碰执行器和别的模块");
+    };
+    const deps = {
+      db: db(),
+      eventLog: createEventLog({ db: db() }),
+      canSeeProject: async () => true,
+      bySlug: async () => undefined,
+      visibleProjects: async () => [],
+      deployedTarget: async () => undefined,
+      servers: { connectionOf: async () => undefined, factsOf: async () => undefined },
+      executor: { configured: true, run: refuse, upload: refuse, download: refuse },
+      stagingRoot: "/tmp/unused",
+    } as unknown as DataJobsDeps;
+    // 形状里编号要合 UUID（版本 4、变体位对）：随便拼的会被闸拒，起不到「合形状的照发」的作用。
+    const probe = "0123abcd-1111-4222-8333-444444444444";
+    const base = { dataJobId: probe, projectId: stage.projectId, kind: "ingest" } as const;
+    const emit = (payload: Record<string, unknown>): Promise<unknown> =>
+      db().transaction((tx) =>
+        emitThroughGate(deps, tx, "data-jobs.job.succeeded", probe, payload),
+      );
+    await expect(emit({ ...base, size: 1, durationMs: 1, path: "/srv/x" })).rejects.toThrow(
+      "不合形状",
+    );
+    expect(await dataJobsEvents(db(), probe)).toEqual([]);
+    await emit({ ...base, size: 1, durationMs: 1 });
+    expect(await dataJobsEvents(db(), probe)).toMatchObject([
+      { type: "data-jobs.job.succeeded", source: "data-jobs", subject: probe },
+    ]);
+    await db().execute(sql`delete from events where subject = ${probe}`);
+  });
 });
 
 /** 写入之后故意抛错的仓储：武装之后命中的方法真写完再抛，直到解除武装。 */

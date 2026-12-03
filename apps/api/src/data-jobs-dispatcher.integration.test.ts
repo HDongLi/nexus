@@ -3,8 +3,16 @@ import type { DatabaseHandle } from "@nexus/db";
 import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
+import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { jobRow, jobRows, stageDataJobs, type DataJobsStage } from "./testing/data-jobs-stage.ts";
+import {
+  dataJobsEvents,
+  jobRow,
+  jobRows,
+  seedJob,
+  stageDataJobs,
+  type DataJobsStage,
+} from "./testing/data-jobs-stage.ts";
 import { createTestDatabase } from "./testing/kit.ts";
 import { waitFor } from "./testing/servers-stage.ts";
 
@@ -58,6 +66,15 @@ async function latencyOf(rounds: number): Promise<number> {
     best = Math.min(best, performance.now() - started);
   }
   return best;
+}
+
+/** 真让派工器跑一拍并等它结束（至多 5 秒）：领单若对不上现状，这一拍会空转不结束（审查 D-04）。 */
+async function beatFinishes(via: DataJobsStage): Promise<boolean> {
+  const beat = via.app.dataJobs.handoff.tick();
+  return Promise.race([
+    beat.then(() => true),
+    new Promise<false>((resolve) => setTimeout(() => resolve(false), 5_000)),
+  ]);
 }
 
 beforeAll(async () => {
@@ -237,6 +254,95 @@ describe("一拍的异常（规格 DJ-53）", () => {
     } finally {
       broken = undefined;
       await flaky.close();
+    }
+  }, 30_000);
+});
+
+describe("审查修回来的两处（D-04 收件中的不派、D-07 领单之后绑定变了）", () => {
+  it("直写一条收件中的工单：派工器真跑一拍，参考工程没被调、它还是收件中（领单只领排队的）", async () => {
+    await stage.drain();
+    const receiving = await seedJob(db(), {
+      projectId: stage.projectId,
+      status: "receiving",
+      filename: "half.bin",
+    });
+    const calls = stage.project.calls.length;
+    expect(await beatFinishes(stage), "这一拍 5 秒没有结束").toBe(true);
+    expect(stage.project.calls).toHaveLength(calls);
+    expect(await statusOf(receiving.id)).toBe("receiving");
+    await db().execute(sql`delete from data_jobs where id = ${receiving.id}`);
+  }, 30_000);
+
+  it("领单之后、跑步骤之前那条绑定被停用（窗口只有几毫秒）：按不可达失败、原因一句人话，工单记的还是领单那台、工程没被调；重试后派给新的那台", async () => {
+    await stage.drain();
+    const old = await stage.server("race-old-host");
+    const fresh = await stage.server("race-new-host");
+    await db().execute(
+      sql`update server_settings set app_root = '/opt/b' where server_id = ${fresh}`,
+    );
+    const t0 = stage.clock.now();
+    await stage.deployed(stage.projectId, fresh, stage.project.port, new Date(t0.getTime() + 10));
+    const oldBinding = await stage.deployed(
+      stage.projectId,
+      old,
+      stage.project.port,
+      new Date(t0.getTime() + 20),
+    );
+    const real = createDataJobsRepo();
+    const hook: { flip: string | undefined } = { flip: undefined };
+    const raced = await stageDataJobs(db(), {
+      project: stage.project,
+      repo: {
+        ...real,
+        // 领单的事务里、写之前把当时选中的那条绑定停掉（模拟「取目标到领单那几毫秒里绑定被人停了」）。
+        async claim(tx, id, patch) {
+          if (hook.flip !== undefined) {
+            const chosen = hook.flip;
+            hook.flip = undefined;
+            await tx.execute(sql`update deploy_bindings set enabled = false where id = ${chosen}`);
+          }
+          return real.claim(tx, id, patch);
+        },
+      },
+    });
+    try {
+      hook.flip = oldBinding;
+      const projectCalls = raced.project.calls.length;
+      const id = await enqueue("race.bin", "r", raced);
+      await raced.tick();
+      const row = await jobRow(db(), id);
+      expect(row).toMatchObject({
+        status: "failed",
+        server_id: old,
+        server_name: "race-old-host",
+      });
+      expect(row?.reason).toContain("领到这台工单时记下的服务器");
+      expect(raced.project.calls).toHaveLength(projectCalls);
+      // 执行器一步都没跑：领单之后就发现了。
+      expect(raced.fake.calls).toHaveLength(0);
+      const events = await dataJobsEvents(db(), id);
+      expect(events.map((event) => event.type)).toEqual([
+        "data-jobs.job.queued",
+        "data-jobs.job.started",
+        "data-jobs.job.failed",
+      ]);
+      expect(events.at(-1)?.payload).toMatchObject({ cause: "unreachable" });
+      // 重试：重新领单，派给此刻启用中的那台，照常完成；工程拿到的路径在它的应用根目录下。
+      const retry = await raced.alice.request(`/api/v1/data-jobs/${id}/retry`, { method: "POST" });
+      expect(retry.status, JSON.stringify(retry.body)).toBe(200);
+      await raced.tick();
+      expect(await jobRow(db(), id)).toMatchObject({
+        status: "done",
+        attempt: 2,
+        server_name: "race-new-host",
+      });
+      expect(String(raced.project.lastBody("ingest")?.staged_path)).toMatch(/^\/opt\/b\//u);
+    } finally {
+      hook.flip = undefined;
+      await raced.close();
+      await db().execute(
+        sql`delete from deploy_bindings where project_id = ${stage.projectId} and server_id in (${old}, ${fresh})`,
+      );
     }
   }, 30_000);
 });

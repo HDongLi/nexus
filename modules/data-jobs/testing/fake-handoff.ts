@@ -50,10 +50,13 @@ export interface FakeHandoffOptions {
 
 export interface FakeHandoff {
   executor: Executor;
-  /** 四支脚本收到的每一条：脚本名、参数、时刻。 */
-  calls: Array<{ script: ScriptName; args: string[]; at: Date }>;
-  uploads: Array<{ localPath: string; remotePath: string; at: Date }>;
-  downloads: Array<{ remotePath: string; localPath: string; at: Date }>;
+  /** 三类记录（脚本、送文件、取文件）各带次序号，共用一个计数：验「备目录在第一次传文件之前」这类先后（审查 D-03）。 */
+  /** 四支脚本收到的每一条：脚本名、参数、时刻、次序号。 */
+  calls: Array<{ script: ScriptName; args: string[]; at: Date; seq: number }>;
+  /** 送文件的每一条：本地路径、远端路径、时刻、次序号。 */
+  uploads: Array<{ localPath: string; remotePath: string; at: Date; seq: number }>;
+  /** 取文件的每一条：远端路径、本地路径、时刻、次序号。 */
+  downloads: Array<{ remotePath: string; localPath: string; at: Date; seq: number }>;
   /** 编排表：测试往里推。 */
   script: FakeHandoffEntry[];
   /** 读交接目录里的一个文件（按服务器上的路径）；不在回 undefined。 */
@@ -68,6 +71,7 @@ export function createFakeHandoffExecutor(options: FakeHandoffOptions): FakeHand
   const calls: FakeHandoff["calls"] = [];
   const uploads: FakeHandoff["uploads"] = [];
   const downloads: FakeHandoff["downloads"] = [];
+  let seq = 0;
   const local = underRoot(handoffRoot);
 
   const failure = (
@@ -175,7 +179,7 @@ export function createFakeHandoffExecutor(options: FakeHandoffOptions): FakeHand
       const name = scriptOf(command);
       if (name === undefined) return base.run(target, command, runOptions);
       const args = command.slice(4);
-      calls.push({ script: name, args: [...args], at: now() });
+      calls.push({ script: name, args: [...args], at: now(), seq: (seq += 1) });
       const outcome = pick(name, args.join(" "));
       const exit = async (code: number): Promise<CommandResult> => {
         if (code !== 0)
@@ -185,7 +189,8 @@ export function createFakeHandoffExecutor(options: FakeHandoffOptions): FakeHand
       return settle(outcome, target, command, runOptions, async () => {
         switch (name) {
           case "mkdir":
-            await mkdir(local(String(args[0])), { recursive: true });
+            // 第二个参数（请求体文件的子目录）可省；两个都建（2026-12-03 审查 D-01、D-03）。
+            for (const arg of args) await mkdir(local(String(arg)), { recursive: true });
             return exit(0);
           case "remove":
             await rm(local(String(args[0])), { recursive: true, force: true });
@@ -210,14 +215,27 @@ export function createFakeHandoffExecutor(options: FakeHandoffOptions): FakeHand
     },
     async upload(target, localPath, remotePath, runOptions) {
       const outcome = pick("upload", remotePath);
-      uploads.push({ localPath, remotePath, at: now() });
+      uploads.push({ localPath, remotePath, at: now(), seq: (seq += 1) });
       await settle(outcome, target, ["upload", remotePath], runOptions, async () => undefined);
-      await mkdir(dirname(local(remotePath)), { recursive: true });
+      // 父目录不在就失败，和真的 `cat > 路径` 一样：交接目录要平台自己建（② 备目录那一步），
+      // 假件不替平台建（2026-12-03 审查 D-03：原先这里替平台建了，备目录那一步改坏了没人知道）。
+      const parent = dirname(local(remotePath));
+      if (
+        !(await stat(parent).then(
+          (info) => info.isDirectory(),
+          () => false,
+        ))
+      ) {
+        throw failure("remote_failed", "fake handoff: parent directory missing", 1, [
+          "upload",
+          remotePath,
+        ]);
+      }
       await copyFile(localPath, local(remotePath));
     },
     async download(target, remotePath, localPath, runOptions) {
       const outcome = pick("download", remotePath);
-      downloads.push({ remotePath, localPath, at: now() });
+      downloads.push({ remotePath, localPath, at: now(), seq: (seq += 1) });
       await settle(outcome, target, ["download", remotePath], runOptions, async () => undefined);
       await mkdir(dirname(localPath), { recursive: true });
       await copyFile(local(remotePath), localPath);

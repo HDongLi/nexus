@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { JOB_FAILED, JOB_QUEUED } from "./events.ts";
 import { insertQueued } from "./jobs.ts";
 import type { JobRow } from "./schema.ts";
-import { DISK_WRITE_SENTENCE, CANCELED_WHILE_RECEIVING, shortReadSentence } from "./sentences.ts";
+import { diskWriteSentence, CANCELED_WHILE_RECEIVING, shortReadSentence } from "./sentences.ts";
 import { ensureJobDir, jobFile, removeJobDir } from "./staging.ts";
 import type { Caller, DataJobsContext } from "./shared.ts";
 
@@ -120,7 +120,8 @@ export async function receiveWhole(
   sink.end();
   await new Promise<void>((resolve) => sink.on("close", () => resolve()));
 
-  if (writeError !== undefined) return fail(DISK_WRITE_SENTENCE, "short_read");
+  // 写盘出错：文件名存不下说实话，其余说磁盘和目录（2026-12-03 审查 D-06）。
+  if (writeError !== undefined) return fail(diskWriteSentence(writeError), "short_read");
   if (streamError !== undefined) {
     return fail(shortReadSentence(received, input.declaredBytes), "short_read");
   }

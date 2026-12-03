@@ -11,6 +11,8 @@ import {
   exportRequestBody,
   handoffDirOf,
   handoffFileOf,
+  handoffRequestDirOf,
+  handoffRequestFileOf,
   ingestRequestBody,
   remoteCommand,
   scriptOf,
@@ -104,6 +106,36 @@ describe("交接路径", () => {
     expect(() => handoffDirOf("/srv/apps;rm", P, J)).toThrow("应用根目录");
     expect(() => handoffFileOf("/srv/x", "a/b.pdf")).toThrow("文件名");
     expect(() => handoffFileOf("/srv/x", "..")).toThrow("文件名");
+    // 平台保留的子目录名 .nexus 不给上传的文件用（2026-12-03 审查 D-01）。
+    for (const name of [".nexus", ".NEXUS", ".nexus..."])
+      expect(() => handoffFileOf("/srv/x", name)).toThrow("文件名");
+  });
+
+  it("服务器上的请求体文件在交接目录下平台自己的子目录 .nexus/ 里，不和上传的文件同一层；备目录那支连它一起建（审查 D-01）", () => {
+    const dir = handoffDirOf("/srv/apps", P, J);
+    expect(handoffRequestDirOf(dir)).toBe(`${dir}/.nexus`);
+    expect(handoffRequestFileOf(dir)).toBe(`${dir}/.nexus/request.json`);
+    // 上传的文件叫 request.json 时两者的路径不等。
+    expect(handoffFileOf(dir, "request.json")).toBe(`${dir}/request.json`);
+    expect(handoffFileOf(dir, "request.json")).not.toBe(handoffRequestFileOf(dir));
+    expect(MKDIR_SCRIPT).toContain('mkdir -p -- "$1"');
+    expect(MKDIR_SCRIPT).toContain('mkdir -p -- "$2"');
+    // 第二个参数可省。
+    expect(MKDIR_SCRIPT).toContain('[ "$#" -lt 2 ] || mkdir -p -- "$2"');
+  });
+
+  it("bash 那一级：读回应的那一支先起、再发请求头和请求体；写请求体失败不算错（审查 D-08）", () => {
+    const level = CALL_SCRIPT.slice(CALL_SCRIPT.indexOf("/dev/tcp"));
+    const reader = level.indexOf('cat <&3 > "$3.response" 2>/dev/null & reader=$!');
+    const headers = level.indexOf('printf "POST %s HTTP/1.0');
+    const body = level.indexOf('cat -- "$3" >&3 2>/dev/null || :');
+    const wait = level.indexOf('wait "$reader" 2>/dev/null || :');
+    expect(reader).toBeGreaterThan(0);
+    expect(headers).toBeGreaterThan(reader);
+    expect(body).toBeGreaterThan(headers);
+    expect(wait).toBeGreaterThan(body);
+    // 临时文件用完删掉；只删这一个文件，不递归。
+    expect(level).toContain('rm -f -- "$3.response"');
   });
 });
 

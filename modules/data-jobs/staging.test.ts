@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_EXPORT_NAME,
   FALLBACK_NAME,
-  FILENAME_MAX_CODEPOINTS,
+  FILENAME_MAX_BYTES,
+  isReservedName,
   isSessionId,
   jobDir,
   jobFile,
@@ -10,6 +11,7 @@ import {
   sanitizeFilename,
   sessionDataFile,
   sessionDir,
+  truncateUtf8,
 } from "./staging.ts";
 
 /**
@@ -40,16 +42,43 @@ describe("文件名净化（规格 DJ-13）", () => {
     expect(sanitizeFilename("a\tb.pdf")).toBe(FALLBACK_NAME);
   });
 
-  it("256 个字符截到 255 个码点（一个四字节字符算一个）", () => {
-    const long = "字".repeat(256);
-    const cut = sanitizeFilename(long);
-    expect(Array.from(cut)).toHaveLength(FILENAME_MAX_CODEPOINTS);
-    expect(cut).toBe("字".repeat(255));
+  it("长的截到至多 255 个 UTF-8 字节，在码点边界上切（文件系统认的是字节；2026-12-03 审查 D-06，规格 DJ-13 写的「码点」改口径）", () => {
+    const cases: [string, string][] = [
+      ["a".repeat(256), "a".repeat(255)],
+      ["字".repeat(256), "字".repeat(85)],
+      ["é".repeat(255), "é".repeat(127)],
+      ["😀".repeat(130), "😀".repeat(63)],
+      ["a".repeat(254) + "字", "a".repeat(254)],
+      ["a".repeat(253) + "字", "a".repeat(253)],
+      ["a".repeat(252) + "字", "a".repeat(252) + "字"],
+    ];
+    for (const [raw, expected] of cases) {
+      const cut = sanitizeFilename(raw);
+      expect(cut, `${Array.from(raw).length} 码点`).toBe(expected);
+      expect(Buffer.byteLength(cut, "utf8")).toBeLessThanOrEqual(FILENAME_MAX_BYTES);
+      expect(raw.startsWith(cut), cut).toBe(true);
+    }
+    // 不到上限的原样留着；一个字都放不下的名字不会有（最小的码点 1 字节）。
+    expect(sanitizeFilename("报表-第1期.xlsx")).toBe("报表-第1期.xlsx");
+    expect(truncateUtf8("字", 2)).toBe("");
   });
 
   it("中间的点、普通的点留着", () => {
     expect(sanitizeFilename("a..b.pdf")).toBe("a..b.pdf");
     expect(sanitizeFilename(".hidden")).toBe(".hidden");
+  });
+
+  it("平台保留的子目录名 .nexus 不给上传的文件用（不分大小写、尾部的点不算；2026-12-03 审查 D-01）", () => {
+    for (const raw of [".nexus", ".NEXUS", ".Nexus", ".nexus...", " .nexus "]) {
+      expect(sanitizeFilename(raw), JSON.stringify(raw)).toBe(FALLBACK_NAME);
+    }
+    for (const raw of [".nexus", ".NEXUS", ".Nexus", ".nexus..."]) {
+      expect(isReservedName(raw), JSON.stringify(raw)).toBe(true);
+    }
+    for (const raw of ["request.json", ".nexus2", "a.nexus", "nexus"]) {
+      expect(sanitizeFilename(raw), raw).toBe(raw);
+      expect(isReservedName(raw), raw).toBe(false);
+    }
   });
 });
 
@@ -57,11 +86,16 @@ describe("路径", () => {
   const id = "0f0e0d0c-0b0a-4908-8706-050403020100";
   const sid = "0123456789abcdef0123456789abcdef";
 
-  it("都在暂存根下，由编号和文件名拼出来", () => {
+  it("都在暂存根下，由编号和文件名拼出来；请求体文件在平台自己的子目录 .nexus 里，不和上传的文件同一层", () => {
     expect(jobDir("/root", id)).toStrictEqual(expect.stringContaining(`${id}`));
     expect(jobFile("/root", id, "a/b.pdf")).toContain("b.pdf");
     expect(jobFile("/root", id, "a/b.pdf").replace(/\\/g, "/").endsWith(`${id}/b.pdf`)).toBe(true);
-    expect(requestFile("/root", id).endsWith("request.json")).toBe(true);
+    expect(requestFile("/root", id).replace(/\\/g, "/").endsWith(`${id}/.nexus/request.json`)).toBe(
+      true,
+    );
+    expect(
+      jobFile("/root", id, "request.json").replace(/\\/g, "/").endsWith(`${id}/request.json`),
+    ).toBe(true);
     expect(sessionDataFile("/root", sid).endsWith("data")).toBe(true);
     expect(sessionDir("/root", sid)).toContain(sid);
   });

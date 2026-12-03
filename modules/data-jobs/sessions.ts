@@ -123,11 +123,13 @@ export type FinishResult =
   /** 尺寸对不上，会话留着可以续传补齐后再收口（规格 DJ-18）。 */
   | { kind: "mismatch"; onDisk: number; declared: number }
   | { kind: "empty" }
-  | { kind: "no_file" };
+  | { kind: "no_file" }
+  /** 改名没成：这个文件名在暂存盘上存不下（平台的文件系统）。会话和数据文件都还在，由处理函数翻成 400（2026-12-03 审查 D-06）。 */
+  | { kind: "move_failed" };
 
 /**
  * 收口（规格 DJ-18、DJ-19）：对账 → 建工单目录 → 一次改名把 data 挪过去 → 插一行排队的工单（事务里发 queued、删会话行）。
- * 改名在先、插行在后：插行失败就删掉刚建的目录、往上抛（回 500），客户端重开会话。
+ * 改名在先、插行在后：改名没成回 move_failed（会话留着，客户端可以放弃）；插行失败就删掉刚建的目录、往上抛（回 500），客户端重开会话。
  */
 export function finish(
   ctx: DataJobsContext,
@@ -151,7 +153,15 @@ export function finish(
     }
     if (onDisk === 0) return { kind: "empty" } as const;
     const jobId = randomUUID();
-    await moveIntoJobDir(stagingRoot, sid, jobId, row.filename);
+    try {
+      await moveIntoJobDir(stagingRoot, sid, jobId, row.filename);
+    } catch (err: unknown) {
+      // 改名没成多半是文件名在这台平台的暂存盘上存不下（净化已按字节截断，剩下的限制是文件系统自己的）：回 400、会话留着，
+      // 不回 500、不把会话卡在半截（2026-12-03 审查 D-06）。数据文件没动过，放弃或换名重传都在客户端手里。
+      ctx.deps.log.warn({ err, sessionId: sid }, "收口时把数据文件挪进工单目录没有成");
+      await removeJobDir(stagingRoot, jobId);
+      return { kind: "move_failed" } as const;
+    }
     try {
       const job = await db.transaction(async (tx) => {
         const inserted = await repo.insert(tx, {

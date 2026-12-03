@@ -5,6 +5,8 @@ import type { JobRow } from "./schema.ts";
 import {
   handoffDirOf,
   handoffFileOf,
+  handoffRequestDirOf,
+  handoffRequestFileOf,
   INGEST_PATH,
   EXPORT_PATH,
   exportRequestBody,
@@ -20,11 +22,13 @@ import {
   KIND_LABEL,
   NO_ARTIFACT_SENTENCE,
   PLATFORM_STEP_SENTENCE,
+  TARGET_MOVED_SENTENCE,
+  executorErrorFacts,
   stepFailure,
   verdictOfCall,
   type StepName,
 } from "./sentences.ts";
-import { ensureJobDir, jobFile, removeFile, requestFile, sizeOf } from "./staging.ts";
+import { ensureRequestDir, jobFile, removeFile, requestFile, sizeOf } from "./staging.ts";
 import type { DataJobsContext } from "./shared.ts";
 
 /**
@@ -32,6 +36,7 @@ import type { DataJobsContext } from "./shared.ts";
  * 一串 await，不留线程；每一步的远端命令都带着这条调用的中止信号和工单编号（当日志里的请求号）。
  * ② 到 ⑧ 里哪一步失败都走同一个收场：一个事务置失败（cause 按归族，reason 一句人话），发 failed。
  * 关停时（stopping）看到中止就直接返回，不写任何状态（规格 DJ-55）。
+ * 平台日志里不带交接目录的值和连接档案里的主机（规格 DJ-05、任务卡第 7 条）：执行器的命令、标准错误不进日志，只记类别和退出码。
  */
 
 /** 状态机从登记表手里拿到的东西（同发布模块的 FlightControl）。 */
@@ -42,13 +47,20 @@ export interface FlightControl {
   stopping(): boolean;
 }
 
+/** 领单时记下的那台服务器（工单行上 server_id 的来源）：跑步骤时以它为准（规格 DJ-46，2026-12-03 审查 D-07）。 */
+export interface Claimed {
+  serverId: string;
+  serverName: string;
+}
+
 export async function runJob(
   ctx: DataJobsContext,
   job: JobRow,
   control: FlightControl,
+  claimed: Claimed,
 ): Promise<void> {
   try {
-    await steps(ctx, job, control);
+    await steps(ctx, job, control, claimed);
   } catch (err: unknown) {
     // 关停：命令被平台自己收掉了，这条工单的状态留给启动对账（规格 DJ-55）。
     if (control.stopping() || control.signal.aborted) return;
@@ -60,7 +72,12 @@ export async function runJob(
   }
 }
 
-async function steps(ctx: DataJobsContext, job: JobRow, control: FlightControl): Promise<void> {
+async function steps(
+  ctx: DataJobsContext,
+  job: JobRow,
+  control: FlightControl,
+  claimed: Claimed,
+): Promise<void> {
   const { deps } = ctx;
   const { executor, stagingRoot, tuning } = deps;
   const options = (timeoutMs: number) => ({ timeoutMs, signal: control.signal, traceId: job.id });
@@ -73,11 +90,12 @@ async function steps(ctx: DataJobsContext, job: JobRow, control: FlightControl):
     }
   };
 
-  // 目标的连接档案和应用根目录：领单时核过，这里再取一遍（绑定、服务器随时可能被人改）。
+  // 连接档案和应用根目录按领单时记下的那台取；发布绑定再读一遍只为拿端口（规格 DJ-46，2026-12-03 审查 D-07）：
+  // 取目标在领单的事务之前，这几毫秒里绑定被人停用或改到另一台的话，这里读到的就不是领单那台——那就按不可达失败，
+  // 不把工单派到行上没记的服务器上去（重试会重新领单）。读不到连接档案或应用根目录也是不可达。
   const target = await deps.deployedTarget(job.projectId);
-  const connection =
-    target === undefined ? undefined : await deps.servers.connectionOf(target.serverId);
-  const facts = target === undefined ? undefined : await deps.servers.factsOf(target.serverId);
+  const connection = await deps.servers.connectionOf(claimed.serverId);
+  const facts = await deps.servers.factsOf(claimed.serverId);
   if (
     target === undefined ||
     connection === undefined ||
@@ -89,9 +107,11 @@ async function steps(ctx: DataJobsContext, job: JobRow, control: FlightControl):
       `${KIND_LABEL[job.kind]}的目标此刻不可达：绑定、连接档案或应用根目录变了`,
     );
   }
+  if (target.serverId !== claimed.serverId)
+    throw new JobFailure("unreachable", TARGET_MOVED_SENTENCE);
   const handoffDir = handoffDirOf(facts.appRoot, job.projectId, job.id);
   const handoffPath = handoffFileOf(handoffDir, job.filename);
-  const requestPath = handoffFileOf(handoffDir, "request.json");
+  const requestPath = handoffRequestFileOf(handoffDir);
   const stagedLocal = jobFile(stagingRoot, job.id, job.filename);
   const cleanup = async (): Promise<void> => {
     try {
@@ -102,7 +122,14 @@ async function steps(ctx: DataJobsContext, job: JobRow, control: FlightControl):
       );
     } catch (err: unknown) {
       // 清交接目录失败只记日志：工单的结果不因它改（重试是同一条工单、同一个目录，会盖掉旧的）。
-      if (!control.stopping()) ctx.report(job.id, err);
+      // 执行器的命令里有交接目录的路径、标准错误里有主机：都不进日志，只记类别和退出码（2026-12-03 审查 D-09）。
+      if (control.stopping()) return;
+      if (err instanceof ExecutorError) {
+        deps.log.warn(
+          { dataJobId: job.id, step: "remove", ...executorErrorFacts(err) },
+          "清交接目录没有成",
+        );
+      } else ctx.report(job.id, err);
     }
   };
   /** ⑤ 没带回工程的确切回应就失败的不清交接目录（设计 09「失败之后」的例外）。 */
@@ -110,11 +137,11 @@ async function steps(ctx: DataJobsContext, job: JobRow, control: FlightControl):
   const startedAt = ctx.now().getTime();
 
   try {
-    // ② 备目录：交接目录；导出时 out_path 的父目录就是它，mkdir -p 三层不存在也成（规格 DJ-48）。
+    // ② 备目录：交接目录（导出时它就是 out_path 的父目录）和请求体文件的子目录，mkdir -p 三层不存在也成（规格 DJ-48）。
     await step("mkdir", tuning.stepTimeoutMs, () =>
       executor.run(
         connection,
-        remoteCommand(MKDIR_SCRIPT, handoffDir),
+        remoteCommand(MKDIR_SCRIPT, handoffDir, handoffRequestDirOf(handoffDir)),
         options(tuning.stepTimeoutMs),
       ),
     );
@@ -124,8 +151,10 @@ async function steps(ctx: DataJobsContext, job: JobRow, control: FlightControl):
         executor.upload(connection, stagedLocal, handoffPath, options(tuning.transferTimeoutMs)),
       );
     }
-    // ④ 送请求体：本地写一份、传过去、本地那份删掉。导出的工单此刻暂存里还没有目录（没有文件要传），这里建出来。
-    await ensureJobDir(stagingRoot, job.id);
+    // ④ 送请求体：本地写一份、传过去、本地那份删掉。请求体文件在平台自己的子目录 .nexus/ 里，不和上传的文件同一层
+    //    （文件名恰是 request.json 的导入，交给工程的仍是上传的那个文件，2026-12-03 审查 D-01）。
+    //    导出的工单此刻暂存里还没有目录（没有文件要传），这里连同工单目录一起建出来。
+    await ensureRequestDir(stagingRoot, job.id);
     const body =
       job.kind === "ingest"
         ? ingestRequestBody(handoffPath, job.filename)
@@ -164,7 +193,11 @@ async function steps(ctx: DataJobsContext, job: JobRow, control: FlightControl):
     const verdict = verdictOfCall(called.err, called.stdout, job.kind, tuning.callTimeoutMs);
     answered = verdict.status !== undefined;
     // 工程回应的原文连同工单编号、状态码写平台的日志，永不进 reason、事件、回应（规格 DJ-05、DJ-51）。成功回应的正文平台不解析（DJ-70）。
-    const entry = { dataJobId: job.id, status: verdict.status, body: verdict.body };
+    // 执行器自己拒绝时（连不上、超时、脚本非零退出）标准错误里会有主机和服务器上的路径：不记原文，只记类别和退出码。
+    const entry =
+      called.err instanceof ExecutorError
+        ? { dataJobId: job.id, ...executorErrorFacts(called.err) }
+        : { dataJobId: job.id, status: verdict.status, body: verdict.body };
     if (verdict.failure === undefined) deps.log.debug?.(entry, "工程的接口回应了");
     else deps.log.warn(entry, "工程的接口没有给出成功的回应");
     if (verdict.failure !== undefined) throw verdict.failure;
