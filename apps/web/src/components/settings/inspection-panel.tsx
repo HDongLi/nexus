@@ -174,6 +174,8 @@ export function InspectionPanel() {
           status={current}
           placeholder={placeholder}
           busy={pending === "selftest"}
+          // 三个配置动作在途时自检也锁住（审查 T-0104 D-02）：同一份配置，一个在途就都别动。
+          locked={pending !== null}
           onRun={runSelftest}
         />
         <InspectionRecent status={current} placeholder={placeholder} projects={projectList} />

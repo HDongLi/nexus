@@ -111,17 +111,23 @@ const forwarded = words.map((arg) => {
 /**
  * 选项目（2026-12-03 T-0096，设计 12「端到端」的「单独排」）。安检的走查住在自己的项目里（chromium-platform），
  * 等另一个项目（chromium）全跑完再跑，靠的是 playwright.config.ts 里的 dependencies。
- * 依赖项目不过滤、整套全跑（2026-12-03 两次实弹：只传 inspection.spec.ts，chromium 的 119 条照样全跑；
- * 再带 --project=chromium-platform 也一样，Playwright 源码里 dependencies 项目一律取它全部的文件）。
- * 只跑其中一份要靠 --project 加 --no-deps（「不跑项目依赖」）。所以带了文件过滤词就替人选项目：
- * - 过滤词只碰到安检那一份 → --project=chromium-platform --no-deps；
- * - 没碰到 → --project=chromium（它不被谁依赖，过滤词照常起作用）；
- * - 两头都碰到 → 先 chromium 后 chromium-platform（各带 --no-deps），各带原来的过滤词。
- * 没带文件过滤词（整套，或只按 -g 挑）就不选，两个项目一起交给 Playwright，先后由 dependencies 保证。
+ * 同一个命令里带上两个项目时，被依赖的那个（chromium）对命令行的过滤免疫：
+ * - 文件过滤词不过滤它（2026-12-03 两次实弹：只传 inspection.spec.ts，chromium 的 119 条照样全跑；
+ *   再带 --project=chromium-platform 也一样，Playwright 源码里依赖项目一律取它全部的文件，只有 --no-deps 能拦）；
+ * - 只带 -g 时它整套加回来，命令行的 --grep 只落在顶层项目上（审查 T-0104 D-01 实测：`-g 自检` 列出 124 条，
+ *   chromium 123 条一条没被筛——挑一个标题要等整套先跑完，还没有任何提示）。
+ * 所以只要带了参数就按项目分开跑，每趟里项目都是顶层的，过滤词和 -g 对各自的项目都起作用：
+ * - 不带任何参数（整套、L3）：不选，两个项目一起交给 Playwright，先后由 dependencies 保证；
+ * - 带了文件过滤词：只碰到安检那一份 → --project=chromium-platform --no-deps；没碰到 → --project=chromium
+ *   （过滤词按文件路径认，碰不到 inspection.spec.ts 的词也就碰不到这一份，不用跑第二趟）；两头都碰到 → 分两趟；
+ * - 只带选项（-g 挑标题、--retries 之类）：分两趟，各带 --pass-with-no-tests（一趟里没有命中不算红）；
+ * - 人自己点了项目（--project=…）：照他点的来，这里不再替他选；只点了安检那一份时补上 --no-deps
+ *   （不补的话主项目照样整套先跑：2026-12-03 实测 `--project=chromium-platform --list` 列出 123 加 9）。
  */
 const MAIN_PROJECT = "chromium";
 const PLATFORM_PROJECT = "chromium-platform";
 const NO_DEPS = "--no-deps";
+const PASS_WITH_NO_TESTS = "--pass-with-no-tests";
 /**
  * 带值的选项：它后面那个词是它的值，不是文件过滤词。照 @playwright/test 1.65.1 的 program.js 抄的（`--选项=值` 的写法不带下一个词）。
  * 值可省的那几种（`--debug [mode]`、`--only-changed [ref]`、`--shuffle [seed]`、`-u [mode]`）算不带：省了值、后面又跟了词，
@@ -172,9 +178,34 @@ function fileFiltersOf(args: readonly string[]): string[] {
   }
   return out;
 }
+/** 命令行上人自己点名的项目（`--project=x` 或者 `--project x`，两种写法都认）。 */
+function namedProjectsOf(args: readonly string[]): string[] {
+  const out: string[] = [];
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index];
+    const next = args[index + 1];
+    if (arg === undefined) continue;
+    if (arg.startsWith("--project=")) out.push(arg.slice("--project=".length));
+    else if (arg === "--project" && next !== undefined) out.push(next);
+  }
+  return out;
+}
 function projectSelections(args: readonly string[]): string[][] {
+  if (args.length === 0) return [[]];
+  const named = namedProjectsOf(args);
+  if (named.length > 0) {
+    // 只点了安检那一份：补 --no-deps（它依赖主项目，不补的话主项目整套先跑）。
+    // 两份都点了是「整套、按先后」的意思，照原样交给 Playwright。
+    return [named.length === 1 && named[0] === PLATFORM_PROJECT ? [NO_DEPS] : []];
+  }
   const filters = fileFiltersOf(args);
-  if (filters.length === 0) return [[]];
+  if (filters.length === 0) {
+    // 只带了选项：两个项目各跑一趟，-g 之类对主项目也起作用；哪一趟没有命中都不算红。
+    return [
+      [`--project=${MAIN_PROJECT}`, PASS_WITH_NO_TESTS],
+      [`--project=${PLATFORM_PROJECT}`, NO_DEPS, PASS_WITH_NO_TESTS],
+    ];
+  }
   // 过滤词里出现 inspection 就算碰到安检那一份（按子串认，同 Playwright 对文件过滤词的认法）。
   const touches = filters.filter((arg) => arg.toLowerCase().includes("inspection")).length;
   if (touches === 0) return [[`--project=${MAIN_PROJECT}`]];

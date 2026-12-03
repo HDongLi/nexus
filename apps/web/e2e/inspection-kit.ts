@@ -13,10 +13,14 @@ import {
 import { ACCOUNTS } from "./accounts.ts";
 import { flow, send } from "./sessions-kit.ts";
 import { shot } from "./shots.ts";
+import { signIn } from "./sign-in.ts";
 import { watchForMistakes } from "./watch.ts";
 
 export const STATUS_ROUTE = /\/api\/v1\/inspection\/status$/;
 export const SELFTEST_ROUTE = /\/api\/v1\/inspection\/selftest$/;
+export const CONFIG_ROUTE = /\/api\/v1\/inspection\/config$/;
+/** 假模型层的端口：run.ts 探一次、经环境带进来（playwright.config.ts 用同一个值把它起起来）。 */
+export const MODEL_PORT = Number(process.env.E2E_MODEL_PORT ?? 0);
 
 /** 「安检」那一栏（一张带名字的卡）。 */
 export const panel = (page: Page): Locator =>
@@ -54,6 +58,49 @@ export const timeoutField = (page: Page): Locator =>
 export const thresholdField = (page: Page): Locator =>
   panel(page).getByLabel("阈值", { exact: true });
 
+/** 以管理员登录，再打开设置页，等状态行出来（第一次加载要编译页面，最慢）。 */
+export async function openSettingsAsAdmin(page: Page): Promise<void> {
+  await signIn(page);
+  await page.goto("/settings");
+  await expect(statusLine(page)).toBeVisible({ timeout: 15_000 });
+}
+
+export interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** 小表单上四样的框，次序固定：地址、超时、阈值、保存按钮。量它们在不在一条线上用。 */
+export async function formBoxes(page: Page): Promise<Array<Box | null>> {
+  return Promise.all(
+    [urlField(page), timeoutField(page), thresholdField(page), saveButton(page)].map((target) =>
+      target.boundingBox(),
+    ),
+  );
+}
+
+/**
+ * 把这条路由的下一次请求拖住 ms 毫秒再放行；之后的那一次照常走。只用来看头一次在途的样子，所以不摘
+ * （摘的时候那一下的等还在走，让它自己放行最省事；这个页面后面再发这条请求也直接过）。
+ */
+export async function holdRoute(page: Page, route: RegExp, ms: number): Promise<void> {
+  let held = false;
+  await page.route(route, async (interception) => {
+    if (held) return interception.continue();
+    held = true;
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    await interception.continue();
+  });
+}
+
+/** 闸在别处被关掉（另一个管理员，或者同一个浏览器的另一个标签页）：经接口关，走查里不等下一拍轮询。 */
+export async function closeGateElsewhere(page: Page): Promise<void> {
+  const reply = await page.request.patch("/api/v1/inspection/config", { data: { enabled: false } });
+  expect(reply.status(), await reply.text()).toBe(200);
+}
+
 // ---- Reads through the page's own origin ----
 
 /** 安检此刻的状态里页面用得上的那几样（接口回的比这多；形状以生成的契约为准）。 */
@@ -82,6 +129,40 @@ export async function readStatus(page: Page): Promise<InspectionStatus> {
 export async function countKind(page: Page, kind: string): Promise<number> {
   return (await readStatus(page)).recent.filter((record) => record.kind === kind).length;
 }
+
+// ---- 把接口换成页面自己给的回包 ----
+
+/** 状态接口的 500 假回包里那个请求号：走查断言页面上显示的就是它。 */
+const STATUS_500_REQUEST_ID = "req-e2e-inspection-1";
+
+/** 回包只用到状态码和 JSON 体这两样（够这两种走查用）。 */
+interface StubReply {
+  status?: number;
+  json?: unknown;
+}
+
+/** 把状态接口换成页面自己给的一份回包（取失败、空记录两种走查用）。用完 `page.unroute(STATUS_ROUTE)`。 */
+async function stubStatus(page: Page, reply: (real: InspectionStatus) => StubReply): Promise<void> {
+  const real = await readStatus(page);
+  await page.route(STATUS_ROUTE, (route) => route.fulfill(reply(real)));
+}
+
+/** 服务器回了 500、带着请求号：验「取失败如实说、带请求号、四块不下结论」。 */
+export const stubStatusFailed = (page: Page): Promise<void> =>
+  stubStatus(page, () => ({
+    status: 500,
+    json: {
+      error: {
+        code: "internal_error",
+        message: "服务器内部错误。带上请求号找管理员看日志",
+        requestId: STATUS_500_REQUEST_ID,
+      },
+    },
+  }));
+
+/** 状态照旧、记录清空：验「空记录如实说」。 */
+export const stubStatusEmptyRecent = (page: Page): Promise<void> =>
+  stubStatus(page, (real) => ({ json: { status: { ...real, recent: [] } } }));
 
 // ---- 一个会话的轨迹 ----
 

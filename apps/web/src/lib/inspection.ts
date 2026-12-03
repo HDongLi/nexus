@@ -326,6 +326,32 @@ export function fieldIssuesOf(
   return { fields, rest };
 }
 
+/**
+ * 框下面那几句红字是一张表：页面自己拦的和服务器 400 说的都记在这里（同建号对话框，审查 T-0104 D-03，2026-12-03——
+ * 以前服务器说的那句另存一份、留到下一次保存才换，人改对了还见红）。同一个框两句都有时以新说的为准：
+ * 页面拦下的不会发出去，发出去被服务器拒了的，说的都是这一次提交。
+ */
+export function withFieldNotes(
+  errors: InspectionFormErrors,
+  notes: InspectionFormErrors,
+): InspectionFormErrors {
+  return { ...errors, ...notes };
+}
+
+/**
+ * 人改了哪个框，那个框下面那句就撤：那句话说的是改之前的内容（值一变就清那一条，同 withoutErrorIfFilled 的来由，
+ * 审查 T-0104 D-03）。不看新值空不空——地址空着是「没配」，也算改对了；改回现状之后保存点不动，除了再保存没有别的路清它。
+ */
+export function withoutFieldError(
+  errors: InspectionFormErrors,
+  field: InspectionField,
+): InspectionFormErrors {
+  if (errors[field] === undefined) return errors;
+  const next = { ...errors };
+  delete next[field];
+  return next;
+}
+
 /** 改配置失败之后的样子：块内一条提示，加上小表单字段旁的几句。 */
 export interface ActionFailure {
   title: string;

@@ -8,6 +8,8 @@ import {
   formDiffers,
   inspectionFormOf,
   modelPatchOf,
+  withFieldNotes,
+  withoutFieldError,
   type InspectionForm,
   type InspectionModelConfig,
 } from "./inspection.ts";
@@ -171,6 +173,55 @@ describe("400 按字段路径把人话挨到字段旁（IN-02、IN-33）", () =>
 
   it("关闸的后果那一句", () => {
     expect(CLOSE_GATE_TITLE).toBe("关了之后，发给代理的消息不再脱敏");
+  });
+});
+
+describe("框下面那句红字：页面说的和服务器说的记在同一张表，值一变就清那一条（审查 T-0104 D-03）", () => {
+  const TIMEOUT_PAGE_NOTE = "超时要填一个整数（毫秒）";
+
+  it("服务器 400 的几句并进页面那张表；同一个框两句都有，以服务器说的为准", () => {
+    expect(withFieldNotes({}, { url: FIELD_RULES.url })).toEqual({ url: FIELD_RULES.url });
+    expect(
+      withFieldNotes(
+        { url: TIMEOUT_PAGE_NOTE },
+        { url: FIELD_RULES.url, threshold: FIELD_RULES.threshold },
+      ),
+    ).toEqual({ url: FIELD_RULES.url, threshold: FIELD_RULES.threshold });
+  });
+
+  it("页面拦下几句时只顶掉它们各自的框：没被说到的框，服务器那句留着（那句话仍然成立）", () => {
+    expect(
+      withFieldNotes(
+        { url: FIELD_RULES.url, timeoutMs: FIELD_RULES.timeoutMs },
+        { timeoutMs: TIMEOUT_PAGE_NOTE },
+      ),
+    ).toEqual({ url: FIELD_RULES.url, timeoutMs: TIMEOUT_PAGE_NOTE });
+  });
+
+  it("人改了哪个框，那个框那句就撤；别的框那句不动", () => {
+    const notes = {
+      url: FIELD_RULES.url,
+      timeoutMs: FIELD_RULES.timeoutMs,
+      threshold: FIELD_RULES.threshold,
+    };
+    expect(withoutFieldError(notes, "url")).toEqual({
+      timeoutMs: FIELD_RULES.timeoutMs,
+      threshold: FIELD_RULES.threshold,
+    });
+    expect(withoutFieldError(withoutFieldError(notes, "url"), "timeoutMs")).toEqual({
+      threshold: FIELD_RULES.threshold,
+    });
+  });
+
+  it("改回现状也算改过：撤那句只认框，不看新值（地址空着是「没配」，也要撤得掉）", () => {
+    // 函数签名里没有新值：调用方一改就撤，清空也是改。
+    expect(withoutFieldError({ url: FIELD_RULES.url }, "url")).toEqual({});
+  });
+
+  it("那句本来就不在：原样交回同一个对象（状态不变，React 不多画一遍）", () => {
+    const notes = { url: FIELD_RULES.url };
+    expect(withoutFieldError(notes, "threshold")).toBe(notes);
+    expect(withoutFieldError(notes, "url")).not.toBe(notes);
   });
 });
 

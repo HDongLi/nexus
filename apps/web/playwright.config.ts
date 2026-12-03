@@ -81,8 +81,8 @@ export default defineConfig({
     },
     {
       // 只跑这一份；dependencies 让它等前一个项目全跑完再跑，不和谁抢。
-      // 依赖项目不过滤、整套全跑（只传 inspection.spec.ts 时 chromium 也会全跑，带 --project 也拦不住），
-      // 所以只跑其中一份要 --project 加 --no-deps：e2e/run.ts 替人做这件事（文件过滤词碰到哪一份就选哪一份）。
+      // 依赖项目对命令行的过滤免疫（只传 inspection.spec.ts 时 chromium 也会全跑，带 --project 也拦不住；只带 -g 时
+      // 它整套加回来），所以带了参数就要按项目分开跑：e2e/run.ts 替人做这件事（选 --project、带 --no-deps）。
       name: "chromium-platform",
       use: { browserName: "chromium" },
       testMatch: /inspection\.spec\.ts$/,

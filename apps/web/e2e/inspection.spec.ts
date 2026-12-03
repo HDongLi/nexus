@@ -9,10 +9,11 @@
 // address, which is platform-wide state, so it waits until every other spec has finished. beforeAll and afterAll put the
 // configuration back to its defaults, so a retry does not inherit the previous attempt's changes. The colleague and his
 // project are created through the API with names carrying the attempt (accounts.ts's rule: never touch e2e_other).
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { ACCOUNTS } from "./accounts.ts";
 import {
   MATE_PROJECT_NAME,
+  MODEL_PORT,
   PASSWORD_MESSAGE,
   SECRET_MESSAGE,
   SELFTEST_ROUTE,
@@ -21,6 +22,7 @@ import {
   closeGateArmed,
   closeMate,
   countKind,
+  formBoxes,
   mateLatest,
   mateOf,
   mateSend,
@@ -30,6 +32,7 @@ import {
   narrowShots,
   openGate,
   openMate,
+  openSettingsAsAdmin,
   panel,
   readStatus,
   records,
@@ -38,26 +41,23 @@ import {
   selftestBusy,
   selftestButton,
   statusLine,
+  stubStatusEmptyRecent,
+  stubStatusFailed,
   thresholdField,
   timeoutField,
   urlField,
   withAdmin,
 } from "./inspection-kit.ts";
+import {
+  expectConfirmFollowsGateClosedElsewhere,
+  expectFieldNotesClearOnEdit,
+  expectSelftestLockedWhileSaving,
+} from "./inspection-steps.ts";
 import { freePort } from "./ports.ts";
 import { expectFitsHorizontally } from "./servers-kit.ts";
 import { shot } from "./shots.ts";
 import { signIn } from "./sign-in.ts";
 import { watchForMistakes } from "./watch.ts";
-
-/** 假模型层的端口：run.ts 探一次、经环境带进来（playwright.config.ts 用同一个值把它起起来）。 */
-const modelPort = Number(process.env.E2E_MODEL_PORT ?? 0);
-
-/** 以管理员登录，再打开设置页，等状态行出来（第一次加载要编译页面，最慢）。每条用例各是一个新的浏览器上下文。 */
-async function openSettings(page: Page): Promise<void> {
-  await signIn(page);
-  await page.goto("/settings");
-  await expect(statusLine(page)).toBeVisible({ timeout: 15_000 });
-}
 
 test.describe.serial("设置页的安检一栏", () => {
   test.beforeAll(async ({ browser }) => {
@@ -87,22 +87,14 @@ test.describe.serial("设置页的安检一栏", () => {
     await expect(panel(page).getByRole("textbox")).toHaveCount(3);
     await expect(modelSwitch(page)).not.toBeChecked();
     await expect(saveButton(page)).toBeDisabled();
+    // 宽屏下三个框和保存在一条线上（审查 D-04）：顶边一样高，提示折几行都不该把框顶得不齐。
+    const tops = (await formBoxes(page)).map((box) => box?.y ?? -1);
+    expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(1);
     await shot(page, "insp-01-status");
 
     // 取失败如实说：服务器回了 500，错误条带它的请求号，四块都不下结论（没有状态行、没有控件、没有清单）。
     // （浏览器根本没连上时没有请求号，那一种不拿「请求号」来验。）
-    await page.route(STATUS_ROUTE, (route) =>
-      route.fulfill({
-        status: 500,
-        json: {
-          error: {
-            code: "internal_error",
-            message: "服务器内部错误。带上请求号找管理员看日志",
-            requestId: "req-e2e-inspection-1",
-          },
-        },
-      }),
-    );
+    await stubStatusFailed(page);
     await page.reload();
     await expect(panel(page).getByText("状态拉取失败")).toBeVisible({ timeout: 15_000 });
     await expect(panel(page).getByText("req-e2e-inspection-1")).toBeVisible();
@@ -115,10 +107,7 @@ test.describe.serial("设置页的安检一栏", () => {
     await page.unroute(STATUS_ROUTE);
 
     // 空记录如实说，不显示成「正在取」。
-    const real = await readStatus(page);
-    await page.route(STATUS_ROUTE, (route) =>
-      route.fulfill({ json: { status: { ...real, recent: [] } } }),
-    );
+    await stubStatusEmptyRecent(page);
     await page.reload();
     await expect(panel(page).getByText("还没有记录", { exact: true })).toBeVisible({
       timeout: 15_000,
@@ -132,7 +121,7 @@ test.describe.serial("设置页的安检一栏", () => {
     page,
   }) => {
     const clean = watchForMistakes(page);
-    await openSettings(page);
+    await openSettingsAsAdmin(page);
     const before = await countKind(page, "selftest");
     // 把那一次自检拖住一拍，好看清在途的样子。
     await page.route(SELFTEST_ROUTE, async (route) => {
@@ -152,6 +141,8 @@ test.describe.serial("设置页的安检一栏", () => {
     });
     await expect(records(page).getByText("自检", { exact: true })).toHaveCount(before + 1);
     await shot(page, "insp-03-selftest-passed");
+    // 保存在途时自检也锁着（审查 D-02）：点不动，上一次的结果不清；保存落定之后又能点。
+    await expectSelftestLockedWhileSaving(page);
     // 结果不持久化：刷新就没了。
     await page.reload();
     await expect(statusLine(page)).toBeVisible({ timeout: 15_000 });
@@ -163,7 +154,7 @@ test.describe.serial("设置页的安检一栏", () => {
     page,
   }) => {
     const clean = watchForMistakes(page);
-    await openSettings(page);
+    await openSettingsAsAdmin(page);
     const sent: unknown[] = [];
     page.on("request", (request) => {
       if (request.method() === "PATCH" && request.url().includes("/api/v1/inspection/config"))
@@ -187,11 +178,14 @@ test.describe.serial("设置页的安检一栏", () => {
   }) => {
     test.setTimeout(150_000);
     const clean = watchForMistakes(page);
-    await openSettings(page);
+    await openSettingsAsAdmin(page);
     await closeGate(page).click();
     await expect(closeGateArmed(page)).toBeVisible();
     await expect(panel(page).getByText("关了之后，发给代理的消息不再脱敏。")).toBeVisible();
     await shot(page, "insp-04-gate-armed");
+    // 确认态跟着现状走（审查 D-05）：确认态里闸在别处被关掉，「关闸」被「开闸」替掉，后果那一句也收起；
+    // 这一步收尾把闸开回来、重新进入确认态，走查接着往下走。
+    await expectConfirmFollowsGateClosedElsewhere(page);
     // 过 8 秒再点不算确认：按钮已经复原成「关闸」，后果那一句收起。
     await page.waitForTimeout(8_500);
     await expect(closeGate(page)).toBeVisible();
@@ -237,10 +231,10 @@ test.describe.serial("设置页的安检一栏", () => {
   }) => {
     test.setTimeout(150_000);
     const clean = watchForMistakes(page);
-    expect(modelPort, "run.ts 没给假模型层的端口").toBeGreaterThan(0);
-    await openSettings(page);
+    expect(MODEL_PORT, "run.ts 没给假模型层的端口").toBeGreaterThan(0);
+    await openSettingsAsAdmin(page);
     const colleague = await openMate(page, browser);
-    await urlField(page).fill(`http://127.0.0.1:${modelPort}`);
+    await urlField(page).fill(`http://127.0.0.1:${MODEL_PORT}`);
     await saveButton(page).click();
     await expect(saveButton(page)).toBeDisabled({ timeout: 15_000 });
     await modelSwitch(page).click();
@@ -281,10 +275,10 @@ test.describe.serial("设置页的安检一栏", () => {
   }) => {
     test.setTimeout(150_000);
     const clean = watchForMistakes(page);
-    await openSettings(page);
+    await openSettingsAsAdmin(page);
     const colleague = mateOf();
     // 一个不通的地址：此刻探出来空闲的端口，没有谁在监听。
-    const deadPort = await freePort(modelPort + 1);
+    const deadPort = await freePort(MODEL_PORT + 1);
     await urlField(page).fill(`http://127.0.0.1:${deadPort}`);
     await saveButton(page).click();
     await expect(saveButton(page)).toBeDisabled({ timeout: 15_000 });
@@ -315,7 +309,7 @@ test.describe.serial("设置页的安检一栏", () => {
 
   test("地址填成 ftp://x：字段旁常显那一句人话，配置不变", async ({ page }) => {
     const clean = watchForMistakes(page);
-    await openSettings(page);
+    await openSettingsAsAdmin(page);
     const before = (await readStatus(page)).config;
     await urlField(page).fill("ftp://x");
     await saveButton(page).click();
@@ -327,6 +321,8 @@ test.describe.serial("设置页的安检一栏", () => {
     await expect(panel(page).getByText("保存没有成")).toHaveCount(0);
     expect((await readStatus(page)).config).toEqual(before);
     await shot(page, "insp-07-bad-url");
+    // 服务器说的那句红字，人改对之后就撤（审查 D-03）：地址改回去红字就走；越界的超时也一样。
+    await expectFieldNotesClearOnEdit(page, before);
     clean();
   });
 
@@ -349,7 +345,7 @@ test.describe.serial("设置页的安检一栏", () => {
   test("窄窗口：四块都能用，三个输入框各占一整行、保存折到表单下面", async ({ page }) => {
     const clean = watchForMistakes(page);
     await page.setViewportSize({ width: 430, height: 760 });
-    await openSettings(page);
+    await openSettingsAsAdmin(page);
     await expectFitsHorizontally(page);
     const fields = [urlField(page), timeoutField(page), thresholdField(page)];
     for (const field of fields) await expect(field).toBeVisible();
