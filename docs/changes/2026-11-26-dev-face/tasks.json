@@ -2691,5 +2691,31 @@
       "apps/web/e2e/sessions-kit.ts",
       "apps/web/e2e/watch.ts"
     ]
+  },
+  {
+    "id": "T-0099",
+    "title": "审查：第 8 片前半（安检）——后端 T-0095，对着规格与设计 12 独立复验",
+    "domain": "docs",
+    "depends_on": ["T-0095"],
+    "scope": [
+      "docs/changes/2026-11-26-dev-face/review-12-inspection.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "规格 IN-01 到 IN-37 里归后端的每一条逐条有结论和证据：三条路由的访问级别与形状、配置的原子写与同事务、闸 × 模型层开关 × 方向 × 文本的全组合、探活的节拍与关停、自检、模型层不占请求路径、没答上的三种原因与 60 秒一条的限流、出站客户端不读代理、会话模块的只增两样、named-secret 的收紧、事件与回应不带正文和凭据、关停的次序",
+      "任务卡 T-0095 的验收逐条核对，含旧路径各 404、契约产物相对主干只有新增、迁移可重放",
+      "对抗性检查：凭据的值在所有出口都不出现（响应、事件、日志、错误）；代理环境变量和 Node 的环境代理开关都拦不住出站客户端；关闸后立刻发消息按关着的处置、开回来同一条脱敏；假模型层挂起时发消息与入队不卡；两个请求同时各改一键；改坏就红的验证（把关键实现改坏，对应的用例必须红，改完复原）",
+      "每道论断有验证：读码之外，能在本机复现的都复现（断言原文、实测数字）；缺陷按中、低分级，各带修法建议；拿不准的列入「没验的」而不是猜；报告落 review-12-inspection.md",
+      "pnpm gate:l0 绿；全文不含内部名称与真实账号名"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/spec/inspection.md",
+      "docs/spec/ai-sessions.md",
+      "docs/changes/2026-11-26-dev-face/design-12-inspection.md",
+      "docs/changes/2026-11-26-dev-face/review-06b-deploy.md",
+      "modules/inspection/module.md",
+      "modules/sessions/module.md"
+    ]
   }
 ]
