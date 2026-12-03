@@ -122,20 +122,30 @@ describe("试一下（设计 04b 待裁点 10；通用线协议这条路）", ()
     await call(stage.app, A.one(neverReady.id), { method: "DELETE", cookie });
   }, 30_000);
 
-  it("claude-code 的助手：这条路等 T-0068 的适配器，先回一句人话", async () => {
+  it("claude-code 的助手：命令不在时试一下照实说「起不来」（T-0068 起这条路接上了适配器，2026-12-03 改写）", async () => {
     const cookie = await admin.cookie();
     const claude = shapeOf(
       keep(
         await call(stage.app, A.list, {
           method: "POST",
           cookie,
-          body: { id: "claude", name: "Claude", adapter: "claude-code", command: ["claude"] },
+          // 可执行文件故意不存在：装着 claude 的机器上也不去碰真的（它要走模型网关、花用量）。
+          body: {
+            id: "claude",
+            name: "Claude",
+            adapter: "claude-code",
+            command: ["nexus-assistant-not-installed-xyz"],
+          },
         }),
       ),
     );
     const probe = keep(await call(stage.app, A.probe(claude.id), { method: "POST", cookie }));
     expect(probe.status).toBe(200);
-    expect(probe.body).toEqual({ ok: false, reason: "这种助手还没接进来，试不了" });
+    // 不再是「还没接进来」：适配器接上了，起不来就照实说起不来。
+    const result = probe.body as { ok: boolean; reason?: string };
+    expect(result.ok).toBe(false);
+    expect(result.reason).not.toBe("这种助手还没接进来，试不了");
+    expect(result.reason).toMatch(/起不来|没有就绪/u);
     await call(stage.app, A.one(claude.id), { method: "DELETE", cookie });
   });
 });

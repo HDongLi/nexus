@@ -93,7 +93,12 @@ export { sandboxSnapshot, sessionReceipts } from "./snapshot.ts";
 export type { SandboxSnapshot } from "./snapshot.ts";
 export { sandboxes } from "./schema.ts";
 export { createSupervisor } from "./supervisor.ts";
-export { buildAgentEnv, createSpawnLauncher } from "./process.ts";
+export {
+  buildAgentEnv,
+  createSpawnLauncher,
+  resolveExecutable,
+  resolveLaunchCommand,
+} from "./process.ts";
 // 定时器的三样（TimerHandle、Timers、createRealTimers）2026-11-30 起从 @nexus/timers 拿，这里不再转出口（设计 06b）。
 // 停止 2026-12-01（T-0065）起住在 stop.ts（收起要和它共用那一段，lifecycle.ts 贴着行数上限）；出口不变。
 export { interruptSession, startSession, createSession } from "./lifecycle.ts";

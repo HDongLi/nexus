@@ -1,4 +1,3 @@
-import { formatCommand } from "./adapter.ts";
 import { actorCanSee, actorIdField, isPlatform, operatorOf, type Actor } from "./actor.ts";
 import { MESSAGE_REDACTED, MESSAGE_SENT } from "./events.ts";
 import { launchPreparedSession } from "./lifecycle.ts";
@@ -147,13 +146,14 @@ export async function sendMessage(
 
   // 投递在提交之后（A-28）：进程不在跑的先拉起来，就绪的立即投，就绪前的进队列。
   // 正文只带人的话；附件在命令的结构化字段里（2026-11-29，审查 D-01）。
+  // 写成哪一行由进程的适配器在投的那一刻翻（2026-12-02 T-0068）：这里只给平台的命令。
   const item: DeliveryItem = {
     seq: written.entry.seq,
-    line: formatCommand({
+    command: {
       type: "message",
       text,
       attachments: deliveryAttachments(attachments, ctx.deps.dataDir),
-    }),
+    },
   };
   if (supervisor.isLive(session.id)) {
     // 在跑（含拉起中）：就绪的立即投；没就绪的进队列，ready 一到按序投（A-13）。

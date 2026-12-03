@@ -1,19 +1,11 @@
-import { createHash, randomUUID, randomBytes } from "node:crypto";
 import { rm } from "node:fs/promises";
-import { LineBuffer, formatCommand, parseAgentLine } from "./adapter.ts";
-import { buildAgentEnv } from "./process.ts";
 import { createAgentStore, type AgentHandle } from "./agent-store.ts";
-import { applyAgentEvent } from "./agent-events.ts";
-import type { AssistantRecord, SessionRow } from "./repo.ts";
 import { reconcileSessionsAtBoot } from "./reconcile.ts";
 import { SESSION_STOPPED } from "./events.ts";
+import { createAgentLauncher } from "./launch.ts";
 import {
   createSessionsContext,
-  CREDENTIAL_BYTES,
-  START_TIMEOUT_MS,
   STOP_GRACE_MS,
-  type LaunchCause,
-  type LaunchedProcess,
   type ResolvedDeps,
   type SessionsContext,
   type StreamMessage,
@@ -25,7 +17,18 @@ import type { TimerHandle, Timers } from "@nexus/timers";
  * 进程监管器（设计 04「进程」）。代理进程是平台的孩子：随会话起、随请求或关停结束。它不是后台
  * 工作线程，是请求触发的、有登记可查、关停钩子逐个收掉的孩子（铁律 15 的相容理由）：定时器全部
  * 登记在监管器里，关停时逐个清掉，进程退出后不留任何会再醒来的东西。
+ *
+ * 2026-12-02 T-0068：拉起那一段（含续不上重起）拆到了 launch.ts，只因为铁律 8 的行数上限。
  */
+
+/**
+ * 停止之前先打断时，等它把这一轮收掉再请退（设计 04b「停止」）：实测打断 6 毫秒回、结果行 9 毫秒到，
+ * 300 毫秒绰绰有余；过了这个点不等，照旧请退、宽限、强杀。
+ */
+export const INTERRUPT_SETTLE_MS = 300;
+
+/** 退出之前的话：标准错误第一行至多这么多个码点进系统条目（设计 04b）。 */
+const LAST_WORDS_MAX_CODEPOINTS = 200;
 
 export function createSupervisor(deps: ResolvedDeps): Supervisor {
   const ctx: SessionsContext = createSessionsContext(deps);
@@ -57,6 +60,38 @@ export function createSupervisor(deps: ResolvedDeps): Supervisor {
     for (const listener of listeners.get(sessionId) ?? []) listener(message);
   }
 
+  /**
+   * 退出之前的话（设计 04b，2026-12-02 T-0068）：进程没就绪就自己退出的，标准错误里有排障要用的那一句
+   * （缺旗标、没登录、找不到会话）。全文连同会话编号进日志；另记一条系统条目——先过检查件（出方向），
+   * 判了拦截就不记、判了脱敏记脱敏版；再去掉 PROJECTS_ROOT、DATA_DIR 两个值（A-06）。就绪之后退出的不记。
+   * 设计说取第一行；这里取最后一个非空行（实现时定的）：它平常只有一行，两样相同；多行时致命的那句在末尾
+   * （前头是「不认识的模型名」这类不致命的诊断，实测记录 C 的标准错误）。
+   */
+  async function lastWords(handle: AgentHandle, reason: string): Promise<void> {
+    const tail = handle.stderr?.text() ?? "";
+    if (tail === "") return;
+    log("warn", { sessionId: handle.sessionId, reason, stderr: tail }, "代理没就绪就退出了");
+    const lastLine =
+      tail
+        .split("\n")
+        .map((l) => l.trim())
+        .filter((l) => l !== "")
+        .at(-1) ?? "";
+    const line = [...lastLine].slice(0, LAST_WORDS_MAX_CODEPOINTS).join("");
+    if (line === "") return;
+    const inspection = deps.inspect(line, "out", handle.projectId);
+    if (inspection.verdict === "blocked") return;
+    let text = inspection.text;
+    for (const path of [deps.projectsRoot, deps.dataDir])
+      if (path !== "") text = text.split(path).join("");
+    text = text.trim();
+    if (text === "") return;
+    await store.appendSystemEntry(
+      handle.sessionId,
+      `${reason === "start_timeout" ? "代理迟迟没有就绪" : "代理没有就绪就退出了"}。它说的最后一句话：${text}`,
+    );
+  }
+
   async function finalize(handle: AgentHandle, exitCode: number | null): Promise<void> {
     if (handle.finalized) return;
     handle.finalized = true;
@@ -67,9 +102,15 @@ export function createSupervisor(deps: ResolvedDeps): Supervisor {
     if (reason === "start_timeout") {
       await store.appendSystemEntry(handle.sessionId, "代理迟迟没有就绪，平台结束了这次启动。");
     }
-    if (handle.working) {
+    if (handle.working && !handle.stopCutTurn) {
       await store.appendSystemEntry(handle.sessionId, "进程退出了，它正在处理的那一轮没有做完。");
     }
+    if (
+      !handle.ready &&
+      handle.stderr !== undefined &&
+      (reason === "exited" || reason === "start_timeout")
+    )
+      await lastWords(handle, reason);
     await deps.repo.updateSession(deps.db, handle.sessionId, {
       status: "stopped",
       working: false,
@@ -106,158 +147,55 @@ export function createSupervisor(deps: ResolvedDeps): Supervisor {
     handle.doneResolve();
   }
 
-  async function launchInner(input: {
-    session: SessionRow;
-    assistant: AssistantRecord;
-    /** 2026-11-29 第 5 片加盖：动因加 queue，操作者可以没有（平台自己带起的）——形状同 Supervisor.launch。 */
-    cause: LaunchCause;
-    actorId: string | undefined;
-    traceId: string | undefined;
-    workspaceDir: string | undefined;
-    cwd?: string | undefined;
-  }): Promise<"launched" | "already" | "failed"> {
-    const { session, assistant, cause, actorId, traceId, workspaceDir, cwd } = input;
-    // 收尾中的旧进程先等它落定（停止是异步序列，登记要等它出册才许新进程进来），防两个进程抢一个会话。
-    const existing = registry.get(session.id);
-    if (existing !== undefined) {
-      if (!existing.finalized && existing.exitReason === undefined) return "already";
-      await Promise.race([
-        existing.done,
-        new Promise((resolve) => {
-          const timer = setTimeout(resolve, STOP_GRACE_MS + 5_000);
-          timer.unref();
-        }),
-      ]);
-    }
-    // 凭据：32 字节随机数、base64url，库里只存 SHA-256（A-25、设计 04「进程」）。
-    const credential = randomBytes(CREDENTIAL_BYTES).toString("base64url");
-    const tokenHash = createHash("sha256").update(credential).digest("hex");
-    const at = ctx.now();
-    await deps.repo.insertCredential(deps.db, {
-      id: randomUUID(),
-      sessionId: session.id,
-      tokenHash,
-      createdAt: at,
-    });
-    await deps.repo.updateSession(deps.db, session.id, {
-      status: "starting",
-      working: false,
-      assistant: assistant.id,
-      lastActivityAt: at,
-    });
+  const launcher = createAgentLauncher({
+    deps,
+    ctx,
+    store,
+    publish,
+    timers,
+    log,
+    registry,
+    reserving,
+    finalize,
+  });
 
-    let proc: LaunchedProcess;
-    try {
-      proc = deps.launcher({
-        command: assistant.command as string[],
-        env: buildAgentEnv({
-          sessionId: session.id,
-          credential,
-          apiBase: deps.apiBase ?? "",
-          assistant,
-          warn: (info, message) => deps.log.warn(info, message),
-        }),
-        // 说会话站在自己的检出里；沙盒会话站在任务工作树里（只有 cwd，进程退出不摘树）。
-        cwd: workspaceDir ?? cwd,
-      });
-    } catch (err) {
-      // 启动器当场报错：不留进程（A-14）。凭据行删掉、状态回 stopped；底层原因进日志（A-06）。
-      await deps.repo.deleteCredentialsOfSession(deps.db, session.id);
-      await deps.repo.updateSession(deps.db, session.id, { status: "stopped" });
-      log("error", { sessionId: session.id, requestId: traceId, err }, "代理进程拉不起来");
-      return "failed";
-    }
-
-    let doneResolve: () => void = () => undefined;
-    const done = new Promise<void>((resolve) => {
-      doneResolve = resolve;
-    });
-    const handle: AgentHandle = {
-      sessionId: session.id,
-      projectId: session.projectId,
-      kind: session.kind,
-      proc,
-      buffer: new LineBuffer(),
-      decoder: new TextDecoder(),
-      readyTimer: undefined,
-      reminders: new Map(),
-      pending: [],
-      ready: false,
-      working: false,
-      finalized: false,
-      cause,
-      actorId,
-      traceId,
-      exitReason: undefined,
-      stopActorId: undefined,
-      stopTraceId: undefined,
-      workspaceDir,
-      chain: Promise.resolve(),
-      done,
-      doneResolve,
-    };
-    registry.set(session.id, handle);
-    handle.readyTimer = timers.set(() => {
+  function requestStop(input: Parameters<Supervisor["requestStop"]>[0]): boolean {
+    const handle = handleOf(input.sessionId);
+    if (handle === undefined || handle.finalized) return false;
+    handle.exitReason = input.reason;
+    handle.stopActorId = input.actorId;
+    handle.stopTraceId = input.traceId;
+    const exit = (): void => {
       if (handle.finalized) return;
-      // 60 秒没就绪：结束进程（A-14）。原因钉成 start_timeout，退出事件走 finalize。
-      handle.exitReason = "start_timeout";
-      void proc.forceKill();
-    }, START_TIMEOUT_MS);
-    proc.onExit((code) => {
-      handle.chain = handle.chain.then(() => finalize(handle, code));
-      void handle.chain;
-    });
-    proc.stdout?.on("data", (chunk: Uint8Array) => {
-      // TextDecoder 开流模式解码：四字节字符跨块也不会被拆坏（A-34 一字不差）。
-      const text = handle.decoder.decode(chunk, { stream: true });
-      for (const line of handle.buffer.push(text)) {
-        applyAgentEvent({
-          deps,
-          ctx,
-          store,
-          publish,
-          timers,
-          log,
-          handle,
-          event: parseAgentLine(line),
-        });
-      }
-    });
-    proc.stdout?.on("close", () => {
-      // 残尾：很多助手不打收尾换行。
-      const last = handle.buffer.flush();
-      if (last !== undefined)
-        applyAgentEvent({
-          deps,
-          ctx,
-          store,
-          publish,
-          timers,
-          log,
-          handle,
-          event: parseAgentLine(last),
-        });
-    });
-    // stderr 接住扔掉：不消费它，代理话多时会把自己堵死。要看的输出走 stdout 的线协议。
-    proc.stderr?.resume();
-
-    // 有历史就续接（A-20）：助手声明不支持的，记一条系统条目；支持的把上下文标识递过去。
-    // 标识只在重置时换新（A-19），平台不读任何助手的私有文件。
-    if (session.lastSeq > 0 && assistant.resume === false) {
-      void (handle.chain = handle.chain.then(async () => {
-        await store.appendSystemEntry(
-          handle.sessionId,
-          "这个助手不支持续接：代理看不到之前的对话。",
-        );
-      }));
-    } else if (session.lastSeq > 0) {
+      handle.proc.requestExit();
+      timers.set(() => {
+        if (!handle.finalized) void handle.proc.forceKill();
+      }, input.graceMs ?? STOP_GRACE_MS);
+    };
+    // 停止之前先打断（设计 04b「停止」，只有声明了 interruptBeforeStop 的适配器）：在途的模型请求当场取消，
+    // 省下的是真钱；这一轮是被停掉的，轨迹里照实说一句。通用线协议的停止序列一个字节不变。
+    const interrupt =
+      handle.adapter.interruptBeforeStop === true && handle.ready && handle.working
+        ? handle.adapter.interruptLine()
+        : undefined;
+    if (interrupt !== undefined) {
       try {
-        proc.writeLine(formatCommand({ type: "resume", contextId: session.contextId }));
-      } catch (err: unknown) {
-        log("warn", { sessionId: session.id, err }, "续接命令没有送进去");
+        handle.proc.writeLine(interrupt);
+        handle.stopCutTurn = true;
+        void (handle.chain = handle.chain.then(async () => {
+          await store.appendSystemEntry(
+            handle.sessionId,
+            "会话被停掉，它正在处理的那一轮被打断了，没有做完。",
+          );
+        }));
+        timers.set(exit, INTERRUPT_SETTLE_MS);
+      } catch {
+        exit();
       }
+      return true;
     }
-    return "launched";
+    exit();
+    return true;
   }
 
   return {
@@ -267,37 +205,9 @@ export function createSupervisor(deps: ResolvedDeps): Supervisor {
       return handle !== undefined && !handle.finalized && handle.exitReason === undefined;
     },
     isWorking: (sessionId) => handleOf(sessionId)?.working === true,
+    launch: (input) => launcher.launch(input),
 
-    async launch({ session, assistant, cause, actorId, traceId, workspaceDir, cwd }) {
-      if (reserving.has(session.id)) return "already";
-      reserving.add(session.id);
-      try {
-        return await launchInner({
-          session,
-          assistant,
-          cause,
-          actorId,
-          traceId,
-          workspaceDir,
-          ...(cwd === undefined ? {} : { cwd }),
-        });
-      } finally {
-        reserving.delete(session.id);
-      }
-    },
-
-    requestStop({ sessionId, reason, actorId, traceId, graceMs }) {
-      const handle = handleOf(sessionId);
-      if (handle === undefined || handle.finalized) return false;
-      handle.exitReason = reason;
-      handle.stopActorId = actorId;
-      handle.stopTraceId = traceId;
-      handle.proc.requestExit();
-      timers.set(() => {
-        if (!handle.finalized) void handle.proc.forceKill();
-      }, graceMs ?? STOP_GRACE_MS);
-      return true;
-    },
+    requestStop,
 
     enqueueDelivery(sessionId, item) {
       const handle = handleOf(sessionId);
@@ -322,8 +232,11 @@ export function createSupervisor(deps: ResolvedDeps): Supervisor {
     sendInterrupt(sessionId) {
       const handle = handleOf(sessionId);
       if (handle === undefined || handle.finalized) return false;
+      const line = handle.adapter.interruptLine();
+      // 做不到只停一轮的适配器：结束进程来达成，状态会是 stopped（规格 A-18）。
+      if (line === undefined) return requestStop({ sessionId, reason: "person" });
       try {
-        handle.proc.writeLine(formatCommand({ type: "interrupt" }));
+        handle.proc.writeLine(line);
         return true;
       } catch {
         return false;

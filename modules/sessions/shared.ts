@@ -5,6 +5,7 @@ import type { GitRunner } from "@nexus/projects";
 import type { Timers } from "@nexus/timers";
 import type { ZodType } from "zod";
 import { join } from "node:path";
+import type { PlatformCommand } from "./adapter.ts";
 import type { Inspection } from "./inspection.ts";
 import { payloadSchemas } from "./events.ts";
 import type {
@@ -27,8 +28,7 @@ import { ENTRY_MAX_CODEPOINTS, TASK_NAME_PATTERN, codepoints } from "./schemas.t
  */
 export type Caller = Pick<CurrentUser, "id" | "isAdmin"> & { groupIds: string[] };
 
-// 规则与上限（任务名的式子、码点的数法、各处上限）住 schemas.ts：路由声明、契约测试、用例三方共用，
-// 不抄第二遍。这里按需转出口给用例文件。
+// 规则与上限（任务名的式子、码点的数法、各处上限）住 schemas.ts，三方共用、不抄第二遍；这里按需转出口给用例文件。
 export { TASK_NAME_PATTERN, codepoints };
 /** 附件上限：图片 10 MB，其他 20 MB（规格 A-39，沿用旧值）。 */
 export const ATTACHMENT_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
@@ -154,11 +154,10 @@ export type ExitReason = "person" | "platform" | "platform_restart" | "start_tim
 /** 拉起一个代理的动因：就绪时发 sessions.session.started 带它（A-67）。2026-11-29 第 5 片加盖加 queue：队列带起的。 */
 export type LaunchCause = "person" | "message" | "sandbox_conflict" | "queue";
 
-/** 待投递的一条消息：写进代理标准输入的那一行加它的序号（A-13 的就绪前排队）。 */
+/** 待投递的一条消息：平台的命令加它的序号（A-13 的就绪前排队）。写成哪一行由这个进程的适配器在投的那一刻翻（2026-12-02 T-0068）。 */
 export interface DeliveryItem {
   readonly seq: number;
-  /** formatCommand 排出来的 JSON 行（不含换行）。 */
-  readonly line: string;
+  readonly command: PlatformCommand;
 }
 
 /** SSE 流推给页面的一条消息：一条新条目，或者会话状态的一次变化。 */

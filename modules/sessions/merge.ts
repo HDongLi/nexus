@@ -5,9 +5,9 @@ import { actorCanSee, actorIdField, isPlatform, operatorOf, type Actor } from ".
 import { SANDBOX_CONFLICTED, SANDBOX_MERGED } from "./events.ts";
 import { launchPreparedSession } from "./lifecycle.ts";
 import type { SandboxRow, SessionRow } from "./repo.ts";
-import { formatCommand } from "./adapter.ts";
 import {
   appendStandaloneEntry,
+  type DeliveryItem,
   mergeTempDir,
   MERGE_RECLAIM_GRACE_MS,
   sandboxWorktreeDir,
@@ -90,9 +90,9 @@ async function dispatchResolution(
     truncated: false,
     delivered: false,
   });
-  const item = {
+  const item: DeliveryItem = {
     seq: entry.seq,
-    line: formatCommand({ type: "message", text: CONFLICT_INSTRUCTION }),
+    command: { type: "message", text: CONFLICT_INSTRUCTION },
   };
   if (supervisor.isLive(session.id)) {
     if (await supervisor.deliverNow(session.id, item)) {

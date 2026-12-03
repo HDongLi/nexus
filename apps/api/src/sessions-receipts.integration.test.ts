@@ -226,6 +226,8 @@ describe("代理的环境是白名单（A-26）", () => {
         "TMP",
         "HOME",
         "TMPDIR",
+        // 2026-12-03 T-0068：Windows 上白名单多一个 USERPROFILE（它的配置目录按这个找）。
+        "USERPROFILE",
         "NEXUS_SESSION_CREDENTIAL",
         "NEXUS_SESSION_ID",
         "NEXUS_API_BASE",

@@ -1,4 +1,4 @@
-import { LineBuffer } from "./adapter.ts";
+import type { Adapter, StderrRing } from "./adapter.ts";
 import {
   appendStandaloneEntry,
   type LaunchCause,
@@ -11,24 +11,48 @@ import {
   type StreamMessage,
 } from "./shared.ts";
 import type { TimerHandle, Timers } from "@nexus/timers";
-import type { EntryRow } from "./repo.ts";
+import type { AssistantRecord, EntryRow, SessionRow } from "./repo.ts";
 
 /**
  * 一个登记着的代理的账（设计 04「进程」）：句柄的形状，加「往库里和标准输入写」的那几下手。
- * 拆出这个文件只因为铁律 8 的行数上限：监管的登记与收尾在 supervisor.ts，条目与投递的写手在这里。
+ * 拆出这个文件只因为铁律 8 的行数上限：监管的登记与收尾在 supervisor.ts，拉起在 launch.ts，条目与投递的写手在这里。
  */
+
+/** 拉起的入参（launch.ts 用；住在这里只因为句柄要存着它续不上重起用，而 launch.ts 依赖本文件，反向引用会成环）。 */
+export interface LaunchInput {
+  session: SessionRow;
+  assistant: AssistantRecord;
+  /** 动因与操作者：就绪时发 sessions.session.started 用（A-67）；操作者可以没有（平台自己带起的）。 */
+  cause: LaunchCause;
+  actorId: string | undefined;
+  traceId: string | undefined;
+  /** 说会话的检出目录（A-15）：进程的 cwd，进程结束就收回。沙盒会话不给。 */
+  workspaceDir: string | undefined;
+  /** 沙盒会话的任务工作树：只当工作目录，不随进程退出收回。 */
+  cwd?: string | undefined;
+  /** 续不上之后的重起：标识已换新、不续接、沿用同一个检出（旧进程一条消息都没处理过，检出还是干净的）。 */
+  restarted?: boolean | undefined;
+}
 
 /** 一个登记着的代理：进程句柄、它的定时器、待投递队列、启动的动因。 */
 export interface AgentHandle {
   readonly sessionId: string;
   readonly projectId: string;
   readonly kind: string;
+  /** 用的是哪个助手（日志用）和它的适配器（投递、打断、停止都经它翻成行）。 */
+  readonly assistantId: string;
+  readonly adapter: Adapter;
   readonly proc: LaunchedProcess;
-  readonly buffer: LineBuffer;
-  /** 开流模式的解码器：四字节字符跨块不拆坏（A-34）。结构化形状，不依赖 DOM 库里的 TextDecoder 类型。 */
-  readonly decoder: {
-    decode(input: Uint8Array, options?: { stream?: boolean }): string;
-  };
+  /** 标准错误的环形缓冲（适配器要看的才有，设计 04b「退出之前的话」）。 */
+  stderr: StderrRing | undefined;
+  /** 这次拉起的入参（续不上重起时要原样再拉一次，只换会话行）。 */
+  readonly launchInput: LaunchInput;
+  /** 这次是带续接的启动（只有它才可能续不上）。 */
+  readonly resumeRequested: boolean;
+  /** 续不上之后重起的那一次：再续不上也不重试了（规格 A-20 勘误：只重试一次）。 */
+  readonly retriedResume: boolean;
+  /** 停止之前先打断了正在处理的那一轮：收尾时照旧记「那一轮没有做完」，和工作态无关。 */
+  stopCutTurn: boolean;
   readyTimer: TimerHandle | undefined;
   /** 没响应提醒，一条投递一个；代理报告开始处理时全部清掉（A-22）。 */
   readonly reminders: Map<number, TimerHandle>;
@@ -123,8 +147,11 @@ export function createAgentStore(
     },
 
     async deliver(handle, item) {
+      // 命令由这个进程的适配器翻成行（2026-12-02 T-0068）：通用线协议是 JSON，Claude Code 是它自己的 user 行。
+      const line = handle.adapter.formatCommand(item.command);
+      if (line === undefined) return false;
       try {
-        handle.proc.writeLine(item.line);
+        handle.proc.writeLine(line);
       } catch {
         return false;
       }

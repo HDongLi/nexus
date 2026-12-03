@@ -1,12 +1,14 @@
 import type { AgentHandle, AgentStore, PublishFn } from "./agent-store.ts";
-import type { parseAgentLine } from "./adapter.ts";
+import type { AgentEvent } from "./adapter.ts";
 import { SESSION_STARTED } from "./events.ts";
 import type { ResolvedDeps, SessionsContext } from "./shared.ts";
 import type { Timers } from "@nexus/timers";
 
 /**
  * 代理的事件翻成条目和状态（A-16、A-27）。逐件落库，链条保证次序。
- * 自 supervisor.ts 挪出来只因为铁律 8 的行数上限；监管器的其余一生还在那边。
+ * 自 supervisor.ts 挪出来只因为铁律 8 的行数上限；监管器的其余一生还在那边（拉起在 launch.ts）。
+ * 2026-12-02 T-0068：事件来自适配器的解析器（一行输出可以翻几个事件）；多了 notice（平台写的系统条目）、
+ * tool_call 的 text（适配器派生的一行摘要）。resume_failed 不在这里——它在 launch.ts 里换标识重起。
  */
 export function applyAgentEvent(input: {
   deps: ResolvedDeps;
@@ -16,10 +18,10 @@ export function applyAgentEvent(input: {
   timers: Timers;
   log: (level: "warn" | "error", info: Record<string, unknown>, message: string) => void;
   handle: AgentHandle;
-  event: ReturnType<typeof parseAgentLine> | undefined;
+  event: AgentEvent;
 }): void {
   const { deps, ctx, store, publish, timers, log, handle, event } = input;
-  if (event === undefined || handle.finalized) return;
+  if (handle.finalized) return;
   handle.chain = handle.chain
     .then(async () => {
       if (handle.finalized) return;
@@ -77,7 +79,8 @@ export function applyAgentEvent(input: {
         case "tool_call":
           await store.appendAgentEntry(handle, {
             kind: "tool_call",
-            text: "",
+            // 摘要是平台派生的（适配器给的），不是代理的话；通用线协议不发就是空串，和从前一样。
+            text: event.text ?? "",
             tool: event.tool,
             callId: event.callId,
           });
@@ -89,6 +92,12 @@ export function applyAgentEvent(input: {
             tool: "",
             callId: event.callId,
           });
+          break;
+        case "notice":
+          await store.appendSystemEntry(handle.sessionId, event.text);
+          break;
+        case "resume_failed":
+          // 拉起那一段（launch.ts）截下来换标识重起，不会走到这里。
           break;
       }
     })

@@ -42,6 +42,17 @@ describe("平台的说明（规格 Q-18）", () => {
       expect(RESUME_PROMPT).not.toContain(signal);
     }
   });
+
+  it("给真助手用的三句（2026-12-02 T-0068，设计 04b 待裁点 7）：用你手里的工具发、回 201 才算交上、不贴凭据的值", () => {
+    expect(PLATFORM_PROMPT).toContain("用你手里的工具直接发这个请求");
+    expect(PLATFORM_PROMPT).toContain("回 201 才算交上");
+    expect(PLATFORM_PROMPT).toContain("回了 4xx 就按返回里的原因改了再交一次");
+    expect(PLATFORM_PROMPT).toContain("不要在答复里贴凭据的值");
+    // 三句说的是回执那条路由，不新开一条路、不带新的地址。
+    expect(PLATFORM_PROMPT.match(/\/api\/v1\/[a-z]+/g)).toEqual(["/api/v1/receipts"]);
+    // 加了三句，四件事和「没有凭据的值」照样成立（上面几条断言在同一个常量上）。
+    expect(RESUME_PROMPT).not.toContain("201");
+  });
 });
 
 describe("两段怎么拼（规格 Q-17、Q-41）", () => {

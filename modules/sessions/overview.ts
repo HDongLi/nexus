@@ -1,5 +1,4 @@
-import { access } from "node:fs/promises";
-import { join } from "node:path";
+import { resolveExecutable } from "./process.ts";
 import type { SessionRow } from "./repo.ts";
 import type { Caller, ResolvedDeps, SessionsContext } from "./shared.ts";
 
@@ -26,36 +25,10 @@ export async function isAssistantAvailable(
   const now = deps.now().getTime();
   const cached = availabilityCache.get(assistant.id);
   if (cached !== undefined && now - cached.at < AVAILABILITY_TTL_MS) return cached.available;
-  const available = await locateExecutable(command[0] ?? "");
+  // 怎么找在 process.ts（2026-12-02 T-0068 挪过去：拉起前的解析和它共用同一套 PATH、PATHEXT 规则）。
+  const available = (await resolveExecutable(command[0] ?? "")) !== undefined;
   availabilityCache.set(assistant.id, { at: now, available });
   return available;
-}
-
-async function locateExecutable(executable: string): Promise<boolean> {
-  if (executable === "") return false;
-  if (/[\\/]/.test(executable)) {
-    return access(executable).then(
-      () => true,
-      () => false,
-    );
-  }
-  const pathValue = process.env.PATH ?? "";
-  const separator = process.platform === "win32" ? ";" : ":";
-  const exts =
-    process.platform === "win32"
-      ? (process.env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";").filter((ext) => ext !== "")
-      : [""];
-  for (const dir of pathValue.split(separator)) {
-    if (dir === "") continue;
-    for (const ext of exts) {
-      const found = await access(join(dir, `${executable}${ext}`)).then(
-        () => true,
-        () => false,
-      );
-      if (found) return true;
-    }
-  }
-  return false;
 }
 
 /** 助手清单（A-07）：恰好三个键，代码里不写死任何一家的名字、位置、旗标。2026-12-02 T-0067 起从库读（规格 A-07 勘误）。 */
