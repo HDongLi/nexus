@@ -2961,5 +2961,35 @@
       "modules/sessions/testing/fake-assistant.ts",
       "apps/api/src/sessions-autostart.integration.test.ts"
     ]
+  },
+  {
+    "id": "T-0109",
+    "title": "审查：第 7 片（工程文档）——页面 T-0092，对着设计 10 的「页面」「端到端」两节独立复验",
+    "domain": "docs",
+    "depends_on": ["T-0092"],
+    "scope": [
+      "docs/changes/2026-11-26-dev-face/review-10b-project-docs-page.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "设计 10「页面」一节逐条：左树右条目、投放区与「从电脑上选」走同一个收集函数、上传清单与进度、重名三选与「全部…」、删除两步确认与结果句、文本文件的看和改、下载直链、搜索与只显示前 N 的提示；「端到端」一节（十二步走查）每步对得上规格与设计",
+      "任务卡 T-0092 的验收十条逐条核对（整套 L3 那条本机不跑，注明交持续集成）",
+      "两条硬要求核到底：上传的每一片带长度（不许流）；文档根的 404 按空态处理",
+      "对抗性检查：看不见的工程是 404 卡；truncated 提示；在途时重复点（上传、删除两步、改名）；重名三选没点之前原文件一个字节没变（读码＋用例）；保留两者串行探测；Esc 的次序（对话框→待确认的删除→页面）；窄窗口树收进开关、条目折一列；全程没有原生弹窗与脚本异常",
+      "实现代理列的「和设计 10 不一样的十九处」逐条裁定（保留并落勘误，或要改）；它自己没把握的几处（混合换行保存后统一、单片重试只在假服务器上验过、0 字节与 413 没在真服务器上试）逐条给结论",
+      "页面代码红线：取数走生成的客户端、下载直链那一处的字面量收在一处并用 paths 类型钉住、没有数值写的颜色字号圆角、单文件不过 400 行、错误常显、文案是人话",
+      "每道论断有验证：本机能复现的都复现（截图走查、单元测试、单跑端到端 project-docs.spec.ts，私有临时目录起）；缺陷按中、低分级，各带修法建议；拿不准的列入「没验的」；报告落 review-10b-project-docs-page.md",
+      "pnpm gate:l0 绿（范围一步用 --base <实现提交> 单跑）；全文不含内部名称与真实账号名"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/spec/project-docs.md",
+      "docs/changes/2026-11-26-dev-face/design-10-project-docs.md",
+      "docs/changes/2026-11-26-dev-face/review-10-project-docs.md",
+      "apps/web/src/lib/project-docs.ts",
+      "apps/web/src/lib/project-docs-upload.ts",
+      "apps/web/src/lib/use-project-docs.ts",
+      "apps/web/e2e/project-docs.spec.ts"
+    ]
   }
 ]
