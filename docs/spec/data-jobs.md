@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 日期 | 2026-12-03 |
-| 状态 | 定稿（2026-12-03 编排者裁决：文末九道题全部采纳推荐）。规格代理同日按裁决改定：兼容面留在旧路径、状态码和成功体照旧、失败体用统一形状，无权限在失败体里给 `auth_forbidden`（DJ-63 到 DJ-65）；兼容面用递增的整数编号、`app` 认短名（DJ-66）；工程的数据接口和交接目录由发布绑定推导，文件经执行器传到服务器上的交接目录，怎么打到只在服务器回环上听的端口留给设计（DJ-46）；工单和分片会话进表、文件留暂存盘（DJ-57）；各工程带平台的登录会话调兼容面，前提是工程挂在平台的同一来源下（DJ-67）；平台调工程照旧带两个请求头（DJ-72）；在跑的工单不接受取消（DJ-37）；任务面板是工程下的一页（DJ-77 到 DJ-80）；在途的工单只在跑时拦发布（DJ-76，发布规格 RL-35、RL-38 同改）；编排者同日补一条：工程发在不止一台服务器上时派给最近一次发成的启用中的绑定，面板显示派给了哪台，`DataJob` 加第十五个键 `serverName`（DJ-46、DJ-78）。设计稿见 [设计 09](../changes/2026-11-26-dev-face/design-09-data-jobs.md)（T-0084，待编排者审）；设计代理同日随稿出三处带日期的勘误：模块名是 `data-jobs`（DJ-75、事件一节）、DJ-76 工单表不建指向工程表的外键、DJ-33、DJ-34、DJ-39 的验收改法（按 DJ-57 记录和文件同一轮一起没） |
+| 状态 | 定稿（2026-12-03 编排者裁决：文末九道题全部采纳推荐）。规格代理同日按裁决改定：兼容面留在旧路径、状态码和成功体照旧、失败体用统一形状，无权限在失败体里给 `auth_forbidden`（DJ-63 到 DJ-65）；兼容面用递增的整数编号、`app` 认短名（DJ-66）；工程的数据接口和交接目录由发布绑定推导，文件经执行器传到服务器上的交接目录，怎么打到只在服务器回环上听的端口留给设计（DJ-46）；工单和分片会话进表、文件留暂存盘（DJ-57）；各工程带平台的登录会话调兼容面，前提是工程挂在平台的同一来源下（DJ-67）；平台调工程照旧带两个请求头（DJ-72）；在跑的工单不接受取消（DJ-37）；任务面板是工程下的一页（DJ-77 到 DJ-80）；在途的工单只在跑时拦发布（DJ-76，发布规格 RL-35、RL-38 同改）；编排者同日补一条：工程发在不止一台服务器上时派给最近一次发成的启用中的绑定，面板显示派给了哪台，`DataJob` 加第十五个键 `serverName`（DJ-46、DJ-78）。设计稿见 [设计 09](../changes/2026-11-26-dev-face/design-09-data-jobs.md)（T-0084，编排者 2026-12-03 已裁决）；设计代理同日随稿出三处带日期的勘误：模块名是 `data-jobs`（DJ-75、事件一节）、DJ-76 工单表不建指向工程表的外键、DJ-33、DJ-34、DJ-39 的验收改法（按 DJ-57 记录和文件同一轮一起没）；2026-12-03（T-0084 定稿）只补了事件一节的引言和那张事件表里的模块名 `data-jobs`（原先只在模块边界一节带过），要求本身不变 |
 | 对应 | 变更 `docs/changes/2026-11-26-dev-face/`；旧路由 R122 到 R125、R128 到 R132，另有已裁决进内核的 R126、R127；任务书 §7.1 的外部契约「数据导入导出接口」，旧契约 C001、C002、C011 |
 | 读者 | 实现代理照它做，审查代理照它验。给各工程写接入说明时只抄「外部契约（兼容）」一节 |
 
@@ -197,16 +197,16 @@
 
 ### 事件
 
-由人触发的写事件都带 `actorId`（操作者的账号编号）。`subject` 是工单的编号，`source` 是模块名（下表按 `dataJobs` 写，设计若换了模块名，事件名的头一段跟着改）。派工器、清扫、启动对账发的没有请求号，不带 `traceId`。
+由人触发的写事件都带 `actorId`（操作者的账号编号）。`subject` 是工单的编号，`source` 是模块名 `data-jobs`，事件名随之是 `data-jobs.job.*`（2026-12-03 勘误，设计 09：模块名定为 `data-jobs`，不是驼峰的 `dataJobs`——`moduleName`、`eventName` 两处形状只认小写字母、数字、连字符，驼峰过不了形状闸；原写「`source` 是模块名（下表按 `dataJobs` 写，设计若换了模块名，事件名的头一段跟着改）」，下表照此改）。派工器、清扫、启动对账发的没有请求号，不带 `traceId`。
 
 | 事件 | 什么时候发 | `subject` | payload 的键 |
 |---|---|---|---|
-| `dataJobs.job.queued` | 开出工单（收齐、收口、导出入队）。重试也发它，`attempt` 大于 1 并带 `actorId` | 工单编号 | `dataJobId`、`projectId`、`kind`、`filename`、`attempt`、`actorId` |
-| `dataJobs.job.started` | 派出，置在跑 | 工单编号 | `dataJobId`、`projectId`、`kind`、`attempt` |
-| `dataJobs.job.succeeded` | 完成 | 工单编号 | `dataJobId`、`projectId`、`kind`、`size`、`durationMs` |
-| `dataJobs.job.failed` | 失败（派工失败、收不全、收口后尺寸不符） | 工单编号 | `dataJobId`、`projectId`、`kind`、`cause`（not_connected、bad_response、timeout、unreachable、no_artifact、short_read 六者之一） |
-| `dataJobs.job.canceled` | 取消 | 工单编号 | `dataJobId`、`projectId`、`kind`、`actorId` |
-| `dataJobs.job.interrupted` | 启动对账处置了一条在途的 | 工单编号 | `dataJobId`、`projectId`、`kind`、`outcome`（requeued、failed 两者之一） |
+| `data-jobs.job.queued` | 开出工单（收齐、收口、导出入队）。重试也发它，`attempt` 大于 1 并带 `actorId` | 工单编号 | `dataJobId`、`projectId`、`kind`、`filename`、`attempt`、`actorId` |
+| `data-jobs.job.started` | 派出，置在跑 | 工单编号 | `dataJobId`、`projectId`、`kind`、`attempt` |
+| `data-jobs.job.succeeded` | 完成 | 工单编号 | `dataJobId`、`projectId`、`kind`、`size`、`durationMs` |
+| `data-jobs.job.failed` | 失败（派工失败、收不全、收口后尺寸不符） | 工单编号 | `dataJobId`、`projectId`、`kind`、`cause`（not_connected、bad_response、timeout、unreachable、no_artifact、short_read 六者之一） |
+| `data-jobs.job.canceled` | 取消 | 工单编号 | `dataJobId`、`projectId`、`kind`、`actorId` |
+| `data-jobs.job.interrupted` | 启动对账处置了一条在途的 | 工单编号 | `dataJobId`、`projectId`、`kind`、`outcome`（requeued、failed 两者之一） |
 
 | 编号 | 要求 | 来源 | 验收 |
 |---|---|---|---|
@@ -476,4 +476,4 @@
 
 另外几样初值，都没有实测依据：片的上限 1 MiB、会话 12 小时、取走窗 24 小时、终态留 500 条、清扫 60 分钟一轮、单次调用 30 分钟、并发数 1、收件进度 5 秒落一次、清单 50 条、页面 5 秒。取走窗 24 小时、终态留 500 条、30 分钟、并发数 1、进度 5 秒沿用旧值。
 
-还有三处小的：平台页面上要不要一个替工程上传的入口（旧版没有）；工程删掉之后工单记录的去向（RL-59 对发布记录的口径是留着，照它写，落点归设计）；真实域名下的端到端（任务书 §11 条款 4）留到发布前。
+还有三处小的：平台页面上要不要一个替工程上传的入口（旧版没有）；工程删掉之后工单记录的去向（RL-59 对发布记录的口径是留着，照它写，落点归设计；2026-12-03 设计 09 定稿：记录比工程活得久，不建外键，删除工程的检查不多问数据工单一句——DJ-76）；真实域名下的端到端（任务书 §11 条款 4）留到发布前。
