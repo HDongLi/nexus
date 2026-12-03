@@ -2207,5 +2207,90 @@
       "apps/web/src/routes/projects/$projectId.tsx",
       "apps/web/src/lib/git-access.ts"
     ]
+  },
+  {
+    "id": "T-0093",
+    "title": "实现：意见（后端）——feedback 模块骨架与迁移、十条路由（用户侧四条：提交、我的意见、点赞、追加留言；分拣侧六条：清单、计数、接受进队列、驳回、追问、内部备注）、三张表、状态机、八个事件、进程内限频、接受时调队列的入队用例（来源 feedback、判重键 feedback:<编号>）、任务收场的处置与启动对账；队列模块出口只增两样（可省的 onSettled、只读的 taskFactsOf）与五处收场之后的一行调用；组合根接线与测试缝、契约产物重生成、集成与契约测试、两张模块卡。设计 11 的待裁点由编排者裁决，正文按推荐写",
+    "domain": "feedback",
+    "depends_on": ["T-0086"],
+    "scope": [
+      "modules/feedback/**",
+      "modules/queue/**",
+      "apps/api/**",
+      "packages/api-client/**",
+      "docs/spec/feedback.md",
+      "docs/spec/queue.md",
+      "docs/changes/2026-11-26-dev-face/design-11-feedback.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "迁移：三张表（feedback_items、feedback_posts、feedback_likes），检查约束与索引照设计 11「表」；自检过、空库可重放；集成测试里真跑过表",
+      "契约重生成且与实现一致：十条操作的 x-auth（user 四条、admin 六条）、路径参数名都是编号、Feedback 十三个键、用户侧的 Post 没有 internal 这个取值、十条路由里没有 delete",
+      "规格 FB-02 到 FB-38 逐条有测试落点（设计 11「验证」的表）：四个新错误码各被断言打到；七条旧路径 404；看不见和不存在去掉请求号后逐字相等；状态机十二行与表外全枚举；事件不带正文、同事务回滚",
+      "接受：读任务表六样逐个对上（FB-23）；先入队后改意见的两步与写完看一眼（FB-24、FB-25）；恒拦的检查件 422，意见不变、任务数不变",
+      "任务收场：完成、失败、取消三种都经 onTaskSettled 落到意见上（状态、通知、事件），只认意见此刻指着的任务；启动对账补上丢掉的，对账在听端口之前；回调抛错时任务照常收场、只记日志",
+      "队列模块只增：既有十三个队列集成文件与契约测试一条断言不改；pnpm run arch 通过（队列不 import 意见）",
+      "限频记在进程内存、时钟注入：同一账号 60 秒内的第二条提交或留言 429，拨过 60 秒放行；pnpm gate:l0 里请求路径零同步的一步绿",
+      "pnpm contracts；pnpm contracts -- --check；pnpm --filter @nexus/feedback test；pnpm --filter @nexus/api test；pnpm --filter @nexus/api test:integration；pnpm --filter @nexus/api migrate:check；pnpm gate:l0 绿；feedback 的模块卡补实、queue 的模块卡加两行；实现和设计不一样的地方记进设计 11 的「实现后的勘误」"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/charter.md",
+      "docs/adr/0002-模块解剖与契约管线.md",
+      "docs/adr/0006-模块之间的三种关系.md",
+      "docs/spec/feedback.md",
+      "docs/spec/queue.md",
+      "docs/changes/2026-11-26-dev-face/design-11-feedback.md",
+      "docs/changes/2026-11-26-dev-face/design-05-queue.md",
+      "docs/changes/2026-11-26-dev-face/design-06b-deploy.md",
+      "modules/queue/module.md",
+      "modules/queue/index.ts",
+      "modules/queue/settle.ts",
+      "modules/queue/actions.ts",
+      "modules/queue/dispatch.ts",
+      "modules/sessions/shared.ts",
+      "apps/api/src/compose.ts",
+      "apps/api/src/deploy-module.ts",
+      "apps/api/src/sessions-module.ts",
+      "apps/api/src/testing/queue-stage.ts",
+      "packages/http-kit/src/index.ts"
+    ]
+  },
+  {
+    "id": "T-0094",
+    "title": "页面：意见分拣——/feedback（管理员；侧栏「平台」组加一项「意见」，项上带计数徽章、60 秒一刷）、顶部的两个计数、按工程、状态、类型筛选的清单、点开看正文与完整时间线（内部备注醒目标出「仅分拣面可见」）、四个动作（接受进队列预填可改写；驳回必须写理由：这两个两步确认自绘；追问、内部备注点一下）、已进队列的带队列任务编号和去队列页的链接、失败常显（429、409、422 各一句人话）、失败翻译加四个码、端到端走查",
+    "domain": "web",
+    "depends_on": ["T-0086"],
+    "scope": [
+      "apps/web/**",
+      "packages/ui-kit/**",
+      "docs/changes/2026-11-26-dev-face/design-11-feedback.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "管理员进 /feedback：顶部是待分拣、追问中两个数，底下是带三个筛选的清单；筛选走接口的查询串，计数不随筛选变；空池、筛选后为空、取失败三种各如实说，不显示成「还没有」",
+      "点开一条：正文、完整时间线（旧的在前），内部备注带醒目的底色和「仅分拣面可见」；已进队列的显示队列任务编号、去队列页的链接和一句怎么撤回",
+      "四个动作：接受预填正文可改写、两下生效，确认态常显「会在工程 <名> 的队列里入一条任务」；驳回不写理由点不动、两下生效，确认态常显「提交人会看到理由，不能收回」；追问、内部备注点一下；做完立刻用响应里那条重画，徽章跟上",
+      "任何失败常显在那条意见底下；feedback_not_pending、feedback_item_queued、feedback_rate_limited、feedback_text_blocked 四句的翻译有单元测试；422 旁边列出命中的类型和次数；全程没有浏览器原生弹窗",
+      "徽章：管理员在任意页面都看得到，显示待分拣几条（或追问中几条），都是零不画；新意见到了、提交人回了话，60 秒内徽章和清单跟上",
+      "非管理员：侧栏没有「意见」，直接敲地址是「需要管理员」的挡板卡，一条管理请求都不发；工程名、提交人名另问工程模块和身份模块，已删除的工程、账号各有说法；窄窗口（768 像素以下）能用",
+      "取数全走生成的客户端；页面里没有数值写的颜色、字号、圆角；pnpm --filter @nexus/web test 绿、typecheck 绿；端到端 feedback.spec.ts 走通规格 FB-44 的走查；pnpm gate:l3 绿"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/adr/0004-视觉语言.md",
+      "docs/changes/2026-11-26-dev-face/design-11-feedback.md",
+      "docs/changes/2026-11-26-dev-face/design-05-queue.md",
+      "docs/changes/2026-11-26-dev-face/design-04b-assistants.md",
+      "apps/web/src/lib/failure.ts",
+      "apps/web/src/lib/queue.ts",
+      "apps/web/src/lib/use-endpoint.ts",
+      "apps/web/src/components/app-sidebar.tsx",
+      "apps/web/src/components/admin-required.tsx",
+      "apps/web/src/routes/settings.tsx",
+      "apps/web/src/routes/projects/$projectId_.queue.tsx",
+      "apps/web/e2e/queue-kit.ts",
+      "packages/ui-kit/src/confirm-button.tsx"
+    ]
   }
 ]
