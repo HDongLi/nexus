@@ -1897,5 +1897,115 @@
       "tools/server-tasks.ts",
       "tools/server-log.ts"
     ]
+  },
+  {
+    "id": "T-0081",
+    "title": "规格：数据工单与工程文档（第 7 片）——两件事、两册。数据工单是平台和各工程之间的导入导出队列：流式收件入队、分片上传会话（开、探测、追加、收口、放弃）、导出入队、取件（断点）、清单（按调用者对工程的权限过滤）、取消、重试；平台的数据工人调工程自己的导入导出接口，是任务书 §7.1 列的必须兼容的外部契约。工程文档是工程里 docs 目录的网页文件管理：分片续传上传、断点探测、收口与放弃、下载、浏览、增删改移、编辑、搜索。2026-12-03 产品负责人说「先把待办结束」后立卡；旧路由 R035 到 R039、R041、R045、R122 到 R125、R128 到 R132，另有已裁决进内核的 R126、R127",
+    "domain": "docs",
+    "depends_on": [],
+    "scope": [
+      "docs/spec/data-jobs.md",
+      "docs/spec/project-docs.md",
+      "docs/spec/projects.md",
+      "docs/spec/queue.md",
+      "docs/spec/release.md",
+      "docs/parity/backlog.md",
+      "docs/parity/routes.csv",
+      "docs/changes/2026-11-26-dev-face/proposal.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "两册规格落在 docs/spec/data-jobs.md 与 docs/spec/project-docs.md：每条要求带来源（旧仓的文件和行号，或写明是新决定）和可执行的验收方式",
+      "数据工单的外部契约逐条提炼成要求：平台调工程的那一侧（请求、响应、失败形状、超时）和工程调平台的那一侧（收件、分片、导出、取件）都写全，字段级留到设计里出契约测试",
+      "待裁题各带证据和推荐；编排者裁决定稿后状态行才写「定稿」",
+      "工程规格、队列规格、发布规格里指向第 7 片的句子改成指向新规格（队列规格「数据工单是另一条队列」、发布规格预检的在途检查）",
+      "全文不含内部名称与真实账号名；地址、路径、机器一律写成占位符；旧仓只读，不改一行"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/charter.md",
+      "docs/changes/2026-11-26-dev-face/proposal.md",
+      "docs/parity/routes.csv",
+      "docs/parity/decisions.md",
+      "docs/parity/backlog.md",
+      "docs/parity/workers.md",
+      "docs/spec/projects.md",
+      "docs/spec/queue.md",
+      "docs/spec/release.md",
+      "docs/spec/people.md"
+    ]
+  },
+  {
+    "id": "T-0082",
+    "title": "规格：意见池与分拣、安检的配置与自检（第 8 片前半）——两册。意见池：按工程提交问题、想法、咨询，点赞、追问、看处理进度（用户那一侧的页面归生产面的提案，这里只定能力）；开发面分拣：接受进队列、驳回、追问、内部备注。裁决清单 feedback-pool 产品负责人已答「进内核：作为通用能力保留」。安检：状态、配置（开关、脱敏或只记、模型层的开关与阈值）、自检；会话规格 A-30 已定检查点是构造参数、这一片接的是规则层，裁决清单 R094 已答「规则层进内核，模型层做成可配置」。2026-12-03 产品负责人说「先把待办结束」后立卡；旧路由 R049、R050、R094 到 R096，连同意见池用户侧的 R191、R212 到 R215",
+    "domain": "docs",
+    "depends_on": ["T-0037"],
+    "scope": [
+      "docs/spec/feedback.md",
+      "docs/spec/inspection.md",
+      "docs/spec/ai-sessions.md",
+      "docs/spec/queue.md",
+      "docs/parity/backlog.md",
+      "docs/parity/routes.csv",
+      "docs/changes/2026-11-26-dev-face/proposal.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "两册规格落在 docs/spec/feedback.md 与 docs/spec/inspection.md：每条要求带来源（旧仓的文件和行号，或写明是新决定）和可执行的验收方式",
+      "意见的状态机（提交、点赞、追问、自动重开、接受、驳回、完结、内部备注）逐个状态和转移写全，带旧测试的出处；接受进队列和队列规格的衔接写成一句明确的调用关系",
+      "安检写成「规则层在内核、模型层可配置」：配置的每一项、改配置的权限与审计、自检的行为、模型层连不上时怎么办，各成要求",
+      "会话规格 A-30 那一句改成指向安检规格；队列规格里「意见任务完工后写回意见池归第 8 片」那句改成指向意见规格",
+      "待裁题各带证据和推荐；编排者裁决定稿后状态行才写「定稿」",
+      "全文不含内部名称与真实账号名；地址、路径、机器一律写成占位符；旧仓只读，不改一行"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/charter.md",
+      "docs/changes/2026-11-26-dev-face/proposal.md",
+      "docs/parity/routes.csv",
+      "docs/parity/decisions.md",
+      "docs/parity/backlog.md",
+      "docs/spec/ai-sessions.md",
+      "docs/spec/queue.md",
+      "docs/spec/identity.md",
+      "docs/spec/people.md",
+      "modules/sessions/inspection.ts",
+      "modules/queue/prompts.ts"
+    ]
+  },
+  {
+    "id": "T-0083",
+    "title": "规格：数据地图与回执收件箱（第 8 片后半）——数据地图是数据分布的只读聚合：各工程的数据在哪几处（权威库、热备、容灾、校准副本）、数据路径清单、没声明的大目录的审计；裁决清单 R200 已答「进内核，只留清单」、R079 已答「进内核，作为数据声明机制的通用完整性检查」、R085 已答「退役为独立端点，由工程与环境的绑定关系推导，数据地图规格自行定义权威源」。回执收件箱是页面：按受众读完工回执（读取接口会话规格 A-60 到 A-63 已有），未读数前端按游标自记；裁决清单 receipt-read-state 产品负责人已答 a（不做服务端已读位置）。2026-12-03 产品负责人说「先把待办结束」后立卡；旧路由 R024、R044、R079、R200",
+    "domain": "docs",
+    "depends_on": ["T-0056"],
+    "scope": [
+      "docs/spec/data-map.md",
+      "docs/spec/ai-sessions.md",
+      "docs/spec/release.md",
+      "docs/parity/backlog.md",
+      "docs/parity/routes.csv",
+      "docs/changes/2026-11-26-dev-face/proposal.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "数据地图落在 docs/spec/data-map.md；回执收件箱作为会话规格的一节（页面那一半）加在 docs/spec/ai-sessions.md，编号接着往下排，文首的计数跟上",
+      "每条要求带来源（旧仓的文件和行号，或写明是新决定）和可执行的验收方式",
+      "数据地图的权威源按裁决写成「由工程与环境的绑定关系推导」，工程的数据声明（每个工程自己声明的数据路径）怎么读、读不到时怎么说，各成要求",
+      "回执收件箱：未读数只在当前浏览器有效、按受众各记一个游标、「全部已读」只是把游标拨到当前，都写成要求；不新增服务端的已读位置",
+      "待裁题各带证据和推荐；编排者裁决定稿后状态行才写「定稿」",
+      "全文不含内部名称与真实账号名；地址、路径、机器一律写成占位符；旧仓只读，不改一行"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/charter.md",
+      "docs/changes/2026-11-26-dev-face/proposal.md",
+      "docs/parity/routes.csv",
+      "docs/parity/decisions.md",
+      "docs/parity/backlog.md",
+      "docs/spec/ai-sessions.md",
+      "docs/spec/release.md",
+      "docs/spec/projects.md",
+      "docs/spec/people.md"
+    ]
   }
 ]
