@@ -2767,5 +2767,33 @@
       "docs/changes/2026-11-26-dev-face/review-06b-deploy.md",
       "modules/project-docs/module.md"
     ]
+  },
+  {
+    "id": "T-0102",
+    "title": "审查：第 7 片（数据工单）——后端 T-0089，对着规格与设计 09 独立复验",
+    "domain": "docs",
+    "depends_on": ["T-0089"],
+    "scope": [
+      "docs/changes/2026-11-26-dev-face/review-09-data-jobs.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "规格 DJ-01 到 DJ-81 里归后端的每一条逐条有结论和证据：两族路由（页面五条、兼容面九条的成功体与状态码逐条对旧契约表）、八个失败码、领单的事务与并发、派工那一跳（传文件、三级回退、调工程、取回成品、三种 unreachable）、超时与失败的归族、清扫三条与启动对账、取消与重试、取件直链（206、中文文件名）、发布预检 data_job_in_flight 与发起 409、十四处出口不出现暂存根和交接目录的值、六个事件、两头的认证",
+      "任务卡 T-0089 的验收逐条核对，含派工器搬家后队列集成文件一条断言不改、既有 deploy-preflight 与 deploy-release 原样全绿、契约测试 data-jobs-contract、边缘模板的测试、迁移可重放",
+      "对抗性检查：工程调平台不带登录会话或不带同来源的 Origin；平台调工程少一个请求头；暂存里的文件名带路径分隔符或控制字符；并发两条工单抢同一台服务器；一条挂在工程上的工单关停后进程 10 秒内退出、定时器队列空；改坏就红的验证（把关键实现改坏，对应的用例必须红，改完复原）",
+      "每道论断有验证：读码之外，能在本机复现的都复现（断言原文、实测数字）；缺陷按中、低分级，各带修法建议；拿不准的列入「没验的」而不是猜；报告落 review-09-data-jobs.md",
+      "pnpm gate:l0 绿；全文不含内部名称与真实账号名"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/spec/data-jobs.md",
+      "docs/spec/release.md",
+      "docs/changes/2026-11-26-dev-face/design-09-data-jobs.md",
+      "docs/changes/2026-11-26-dev-face/design-06b-deploy.md",
+      "docs/changes/2026-11-26-dev-face/review-06b-deploy.md",
+      "modules/data-jobs/module.md",
+      "modules/deploy/module.md",
+      "modules/servers/module.md"
+    ]
   }
 ]
