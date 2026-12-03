@@ -2908,21 +2908,22 @@
   },
   {
     "id": "T-0107",
-    "title": "缺陷：接受意见后立刻打开队列页，工程详情偶发 500——读裸仓最新提交（readHead）那一刻队列正在同一个裸仓上派发或合入；先复现拿到 git 的原话，再定修法",
+    "title": "缺陷：接受意见后立刻打开队列页，工程详情偶发 500——收尾清任务分支的 branch -D 会改写裸仓 config，那一瞬并发的 git log 回 128（取证在 review-11b，约八千次读里一次）；修法=清任务分支换 update-ref -d，readHead 不动",
     "domain": "projects",
     "depends_on": ["T-0105"],
     "scope": [
-      "modules/projects/**",
-      "apps/api/src/projects-*.integration.test.ts",
-      "apps/api/src/testing/projects*.ts",
-      "docs/changes/2026-11-26-dev-face/design-02-projects.md",
+      "modules/sessions/**",
+      "apps/api/src/sessions-*.integration.test.ts",
+      "docs/changes/2026-11-26-dev-face/design-04-ai-sessions.md",
+      "modules/projects/repository.ts",
       "docs/changes/2026-11-26-dev-face/tasks.json"
     ],
     "acceptance": [
-      "复现先行：在本机把 500 打出来（队列在派发或合入时并发读工程详情），记下 git 的原话与退出码；复现脚本留在测试夹具里",
-      "按证据定修法并实现：读不出最新提交时是重试、等锁、还是换一种读法（比如不经工作区的 git log --bare 之外的途径）；规格 P-25、P-26 说「读不出就回 500」，改了行为就同步改规格与设计 02",
-      "改坏就红：去掉修法，复现用例必须红；复原后绿；既有工程与队列的集成一条断言不改",
-      "pnpm gate:l0 绿；pnpm --filter @nexus/projects 与 @nexus/api 类型检查通过"
+      "全仓清任务分支的地方（合入收场、废弃、建沙盒的事务失败退场）全部换成 git update-ref -d refs/heads/<分支>，共用一处拼命令；注释写明为什么（T-0107、取证在 review-11b）",
+      "命令账用例钉住三条路：整趟 git 里没有 branch、删分支是 update-ref -d、排在摘树之后；分支真删掉（含 reflog）；改坏（换回 branch -D）必须红，复原绿",
+      "readHead、规格 P-25/P-26、设计 02 一字不动；既有用例断言一条不改",
+      "git 层烟测（不进仓）：修后写端序列零次触碰 config，带阳性对照；平台层的竞态复现不进仓（毫秒级窗口等不来红），取舍写进设计 04 的勘误",
+      "pnpm gate:l0 绿；@nexus/sessions 与 @nexus/api 类型检查通过"
     ],
     "context": [
       "AGENTS.md",
