@@ -65,7 +65,10 @@ export async function expectFieldNotesClearOnEdit(
  * D-05：关闸的确认态跟着现状走。前提：「关闸」正处在确认态（后果那一句常显）。
  * 闸在别处被关掉之后页面要自己知道：自检成了会立刻重取状态，不等下一拍轮询——这样「闸已关」一定落在这 8 秒的
  * 窗口里。那时「关闸」被「开闸」替掉，后果那一句也要收起；4 秒内没收起就是没收对（没有这一处修正，它会一直
- * 挂到窗口过去，甚至挂到下一次进确认态）。收尾把闸开回来、重新进入确认态，走查接着走「过 8 秒再点不算确认」。
+ * 挂到窗口过去，甚至挂到下一次进确认态）。
+ * 闸开回来之后、再点「关闸」之前也要是收着的（审查 T-0104 复核 R-05，2026-12-04）：只钉上一句的话，「闸关着时把确认态
+ * 翻回去」那一行去掉、只留画不画的守卫，走查照样绿——按钮是重新挂上的平时态，确认态却还留着，闸一开那一句又冒出来。
+ * 收尾重新进入确认态，走查接着走「过 8 秒再点不算确认」。
  */
 export async function expectConfirmFollowsGateClosedElsewhere(page: Page): Promise<void> {
   const consequence = panel(page).getByText(CONSEQUENCE);
@@ -77,6 +80,7 @@ export async function expectConfirmFollowsGateClosedElsewhere(page: Page): Promi
   await expect(statusLine(page).getByText("闸：开", { exact: true })).toBeVisible({
     timeout: 15_000,
   });
+  await expect(consequence).toHaveCount(0);
   await closeGate(page).click();
   await expect(closeGateArmed(page)).toBeVisible();
   await expect(consequence).toBeVisible();

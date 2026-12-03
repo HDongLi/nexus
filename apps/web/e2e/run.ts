@@ -10,13 +10,94 @@
 //   pnpm --filter @nexus/web e2e deploy.spec.ts      one spec, with the whole run's setup
 //   node e2e/run.ts -g "退出"                         from apps/web, by title
 //
-// Exit code: whatever Playwright returns.
+// Exit code: whatever Playwright returns; 1 when the command line matched no test in any project.
 import { spawnSync } from "node:child_process";
 import { rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ALL_ACCOUNTS, type Account } from "./accounts.ts";
 import { freePort } from "./ports.ts";
+import {
+  NO_DEPS,
+  PROJECT_OPTIONS,
+  UI_OPTIONS,
+  countListedProjects,
+  planFrom,
+  withoutOptions,
+  type Pass,
+} from "./run-plan.ts";
+
+// ---- The command line ----
+// Anything given on this command line goes straight to Playwright, so part of the suite can be
+// run with exactly the setup of the whole run:
+//   node e2e/run.ts login.spec.ts        node e2e/run.ts -g "退出"
+// A written `--` in front is dropped (2026-11-30 实弹): pnpm hands it through to the script, so
+// `pnpm … e2e -- e2e/deploy.spec.ts` reached Playwright as `test -- e2e/deploy.spec.ts`; after that `--`
+// Playwright applied neither the file filter nor the options behind it and ran the whole suite.
+const SAFE_WORD = /^[\w@%+=:,./-]+$/u;
+const QUOTABLE = /^[^"\s`$\\]*$/u;
+const given = process.argv.slice(2);
+const words = given[0] === "--" ? given.slice(1) : given;
+const quoted = (args: readonly string[]): string[] =>
+  args.map((arg) => {
+    if (SAFE_WORD.test(arg)) return arg;
+    if (QUOTABLE.test(arg)) return `"${arg}"`;
+    throw new Error(`这个参数转给 Playwright 不安全，换个写法：${arg}`);
+  });
+
+/**
+ * 选项目（2026-12-03 T-0096，设计 12「端到端」的「单独排」；2026-12-04 按审查 T-0104 复核的 R-01 到 R-03 改成先数条数）。
+ * 安检的走查住在自己的项目里（chromium-platform），等另一个项目（chromium）全跑完再跑，靠的是 playwright.config.ts 里的 dependencies。
+ * 同一个命令里带上两个项目时，被依赖的那个（chromium）对命令行的过滤免疫：文件过滤词不过滤它（2026-12-03 两次实弹：只传
+ * inspection.spec.ts，chromium 的 119 条照样全跑）；只带 -g 时它整套加回来（审查 T-0104 D-01 实测：`-g 自检` 列出 124 条）。
+ * 所以带了参数就按项目分开跑：每趟只点名一个项目、带 --no-deps，命令行上的过滤词和 -g 对这一趟全部起作用。
+ *
+ * 跑哪几趟不在这里猜。第一版靠读命令行上的词来猜，猜错过三回（2026-12-04 复核实测）：标题打错时两趟都没命中、照样绿着退出（R-01）；
+ * `.spec.ts` 这种宽过滤词被当成碰不到安检那一份，那一份被悄悄跳过（R-02）；`--project=chromium-plat*` 认不出是在点安检那一份，
+ * 主项目整套先跑（R-03）。现在是起任何服务之前先让 Playwright `--list` 一遍，列出来的每个项目各一趟，匹配是 Playwright 自己的事。
+ * - 不带任何参数（整套、L3）：不选，两个项目一起交给 Playwright，先后由 dependencies 保证；
+ * - 带了参数：条数是 0 的项目不跑；一个都没命中就退出码 1、说一句「没有命中」；人自己点的项目（含通配写法）原样交给 Playwright 认，
+ *   认不出（名字打错）它自己会红，原话转出来。
+ * 纯逻辑在 run-plan.ts（有单元测试钉着，run-plan.unit.ts）；这里只管起进程。
+ */
+function askPlaywright(): Pass[] {
+  // 界面模式的选项不带给这一步（Playwright 里它排在 --list 前面，会开界面等人）；人点的项目原样带着，Playwright 自己认。
+  const asked = quoted(withoutOptions(words, UI_OPTIONS));
+  const listed = spawnSync(
+    ["pnpm exec playwright test --list --reporter=list", NO_DEPS, ...asked].join(" "),
+    { encoding: "utf8", shell: true },
+  );
+  const output = `${listed.stdout ?? ""}${listed.stderr ?? ""}`;
+  if (listed.status !== 0) {
+    // Playwright 自己红着回了（「No tests found」「Project(s) … not found」、用例文件加载不了）：原话转出来，不往下跑。
+    console.error(
+      `这一行参数在 Playwright 那里没列出任何用例，什么都没跑（多半是标题、文件名或项目名打错）：${words.join(" ")}\n${output.trim()}`,
+    );
+    process.exit(1);
+  }
+  const counted = countListedProjects(output);
+  if (counted === null) {
+    console.error(
+      `认不出 Playwright 列出来的清单，不敢往下跑（宁可红，不悄悄漏跑一侧）：\n${output.trim()}`,
+    );
+    process.exit(1);
+  }
+  const plan = planFrom(counted);
+  const summary = Object.entries(counted)
+    .map(([project, count]) => `${project} ${String(count)} 条`)
+    .join("、");
+  if (plan.kind === "none") {
+    console.error(`这一行参数没有命中任何用例，什么都没跑：${words.join(" ")}`);
+    process.exit(1);
+  }
+  // 走标准错误：人给的报告器（--reporter=json 这些）往标准输出写，这里不掺一行进去。
+  console.warn(`这一行参数命中：${summary}；分 ${String(plan.passes.length)} 趟跑。`);
+  return plan.passes;
+}
+/** 每趟加在 Playwright 命令行最前面的选项。整套那一条路（完全不带参数）什么也不加。 */
+const passes: string[][] = words.length === 0 ? [[]] : askPlaywright().map((pass) => pass.options);
+// 正式跑的时候项目由上面按趟点名，人写的 --project 不再转下去（通配写法 Playwright 认过了）。
+const forwarded = quoted(withoutOptions(words, PROJECT_OPTIONS));
 
 const dataDir = join(tmpdir(), "nexus-e2e");
 // 部署钥匙文件的记号：一行固定的字，不是钥匙（设计 06a「端到端」，2026-11-30 T-0050）。平台从头到尾不读它的内容，
@@ -92,127 +173,6 @@ const webPort = await freePort(apiPort + 1);
 // 当第三个服务起，端口在这里探一次（接在页面端口后面，同一个理由），经环境带进去。
 const modelPort = await freePort(webPort + 1);
 
-// Anything given on this command line goes straight to Playwright, so part of the suite can be
-// run with exactly the setup of the whole run:
-//   node e2e/run.ts login.spec.ts        node e2e/run.ts -g "退出"
-// A written `--` in front is dropped (2026-11-30 实弹): pnpm hands it through to the script, so
-// `pnpm … e2e -- e2e/deploy.spec.ts` reached Playwright as `test -- e2e/deploy.spec.ts`; after that `--`
-// Playwright applied neither the file filter nor the options behind it and ran the whole suite.
-const SAFE_WORD = /^[\w@%+=:,./-]+$/u;
-const QUOTABLE = /^[^"\s`$\\]*$/u;
-const given = process.argv.slice(2);
-const words = given[0] === "--" ? given.slice(1) : given;
-const forwarded = words.map((arg) => {
-  if (SAFE_WORD.test(arg)) return arg;
-  if (QUOTABLE.test(arg)) return `"${arg}"`;
-  throw new Error(`这个参数转给 Playwright 不安全，换个写法：${arg}`);
-});
-
-/**
- * 选项目（2026-12-03 T-0096，设计 12「端到端」的「单独排」）。安检的走查住在自己的项目里（chromium-platform），
- * 等另一个项目（chromium）全跑完再跑，靠的是 playwright.config.ts 里的 dependencies。
- * 同一个命令里带上两个项目时，被依赖的那个（chromium）对命令行的过滤免疫：
- * - 文件过滤词不过滤它（2026-12-03 两次实弹：只传 inspection.spec.ts，chromium 的 119 条照样全跑；
- *   再带 --project=chromium-platform 也一样，Playwright 源码里依赖项目一律取它全部的文件，只有 --no-deps 能拦）；
- * - 只带 -g 时它整套加回来，命令行的 --grep 只落在顶层项目上（审查 T-0104 D-01 实测：`-g 自检` 列出 124 条，
- *   chromium 123 条一条没被筛——挑一个标题要等整套先跑完，还没有任何提示）。
- * 所以只要带了参数就按项目分开跑，每趟里项目都是顶层的，过滤词和 -g 对各自的项目都起作用：
- * - 不带任何参数（整套、L3）：不选，两个项目一起交给 Playwright，先后由 dependencies 保证；
- * - 带了文件过滤词：只碰到安检那一份 → --project=chromium-platform --no-deps；没碰到 → --project=chromium
- *   （过滤词按文件路径认，碰不到 inspection.spec.ts 的词也就碰不到这一份，不用跑第二趟）；两头都碰到 → 分两趟；
- * - 只带选项（-g 挑标题、--retries 之类）：分两趟，各带 --pass-with-no-tests（一趟里没有命中不算红）；
- * - 人自己点了项目（--project=…）：照他点的来，这里不再替他选；只点了安检那一份时补上 --no-deps
- *   （不补的话主项目照样整套先跑：2026-12-03 实测 `--project=chromium-platform --list` 列出 123 加 9）。
- */
-const MAIN_PROJECT = "chromium";
-const PLATFORM_PROJECT = "chromium-platform";
-const NO_DEPS = "--no-deps";
-const PASS_WITH_NO_TESTS = "--pass-with-no-tests";
-/**
- * 带值的选项：它后面那个词是它的值，不是文件过滤词。照 @playwright/test 1.65.1 的 program.js 抄的（`--选项=值` 的写法不带下一个词）。
- * 值可省的那几种（`--debug [mode]`、`--only-changed [ref]`、`--shuffle [seed]`、`-u [mode]`）算不带：省了值、后面又跟了词，
- * 那个词会被当成过滤词——这里没有人这样用，不为它多写一层。
- */
-const VALUE_OPTIONS = new Set([
-  "-c",
-  "--config",
-  "-g",
-  "--grep",
-  "-G",
-  "--grep-invert",
-  "-j",
-  "--workers",
-  "--add-reporter",
-  "--browser",
-  "--global-timeout",
-  "--last-failed-file",
-  "--max-failures",
-  "--output",
-  "--project",
-  "--repeat-each",
-  "--reporter",
-  "--retries",
-  "--shard",
-  "--test-list",
-  "--test-list-invert",
-  "--timeout",
-  "--trace",
-  "--tsconfig",
-  "--ui-host",
-  "--ui-port",
-  "--update-source-method",
-]);
-function fileFiltersOf(args: readonly string[]): string[] {
-  const out: string[] = [];
-  let skipValue = false;
-  for (const arg of args) {
-    if (skipValue) {
-      skipValue = false;
-      continue;
-    }
-    if (arg.startsWith("-")) {
-      skipValue = !arg.includes("=") && VALUE_OPTIONS.has(arg);
-      continue;
-    }
-    out.push(arg);
-  }
-  return out;
-}
-/** 命令行上人自己点名的项目（`--project=x` 或者 `--project x`，两种写法都认）。 */
-function namedProjectsOf(args: readonly string[]): string[] {
-  const out: string[] = [];
-  for (let index = 0; index < args.length; index++) {
-    const arg = args[index];
-    const next = args[index + 1];
-    if (arg === undefined) continue;
-    if (arg.startsWith("--project=")) out.push(arg.slice("--project=".length));
-    else if (arg === "--project" && next !== undefined) out.push(next);
-  }
-  return out;
-}
-function projectSelections(args: readonly string[]): string[][] {
-  if (args.length === 0) return [[]];
-  const named = namedProjectsOf(args);
-  if (named.length > 0) {
-    // 只点了安检那一份：补 --no-deps（它依赖主项目，不补的话主项目整套先跑）。
-    // 两份都点了是「整套、按先后」的意思，照原样交给 Playwright。
-    return [named.length === 1 && named[0] === PLATFORM_PROJECT ? [NO_DEPS] : []];
-  }
-  const filters = fileFiltersOf(args);
-  if (filters.length === 0) {
-    // 只带了选项：两个项目各跑一趟，-g 之类对主项目也起作用；哪一趟没有命中都不算红。
-    return [
-      [`--project=${MAIN_PROJECT}`, PASS_WITH_NO_TESTS],
-      [`--project=${PLATFORM_PROJECT}`, NO_DEPS, PASS_WITH_NO_TESTS],
-    ];
-  }
-  // 过滤词里出现 inspection 就算碰到安检那一份（按子串认，同 Playwright 对文件过滤词的认法）。
-  const touches = filters.filter((arg) => arg.toLowerCase().includes("inspection")).length;
-  if (touches === 0) return [[`--project=${MAIN_PROJECT}`]];
-  if (touches === filters.length) return [[`--project=${PLATFORM_PROJECT}`, NO_DEPS]];
-  return [[`--project=${MAIN_PROJECT}`], [`--project=${PLATFORM_PROJECT}`, NO_DEPS]];
-}
-
 const env = {
   ...process.env,
   E2E_API_PORT: String(apiPort),
@@ -221,14 +181,14 @@ const env = {
   E2E_DATA_DIR: dataDir,
 };
 let status = 1;
-for (const selection of projectSelections(words)) {
-  const run = spawnSync(["pnpm exec playwright test", ...selection, ...forwarded].join(" "), {
+for (const pass of passes) {
+  const run = spawnSync(["pnpm exec playwright test", ...pass, ...forwarded].join(" "), {
     stdio: "inherit",
     shell: true,
     env,
   });
   status = run.status ?? 1;
-  // 分两趟的那一种：前一趟红了后一趟不跑（和串行的一组里前面红了后面不跑同一个口径）。
+  // 分几趟的那一种：前一趟红了后一趟不跑（和串行的一组里前面红了后面不跑同一个口径）。
   if (status !== 0) break;
 }
 process.exitCode = status;
