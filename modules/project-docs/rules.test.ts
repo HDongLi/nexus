@@ -50,6 +50,21 @@ describe("相对路径的规则（规格 PD-07）", () => {
     for (const raw of rejected)
       expect(normalizeRelativePath(raw), JSON.stringify(raw)).toEqual({ ok: false });
   });
+
+  it("任一段含控制字符就不通过（2026-12-03 审查 D-01：带 NUL 的路径原先回 500）", () => {
+    for (const raw of [
+      "a\u0000b",
+      "\u0000",
+      "b.txt\u0000",
+      "\u0000/b.txt",
+      "a\tb",
+      "a\nb/c",
+      "a\u0001b",
+      "a\u007fb",
+      "a/b\u0000c/d",
+    ])
+      expect(normalizeRelativePath(raw), JSON.stringify(raw)).toEqual({ ok: false });
+  });
 });
 
 describe("名字的规则（规格 PD-08）", () => {
@@ -62,6 +77,10 @@ describe("名字的规则（规格 PD-08）", () => {
       ["a".repeat(255), "a".repeat(255)],
       ["😀", "😀"],
       ["..foo", "..foo"],
+      // 保留字符之外的标点照收：撇号、分号、逗号、括号、方括号在三种平台的文件系统上都合法
+      ["it's;ok,txt", "it's;ok,txt"],
+      ["报 (1).pdf", "报 (1).pdf"],
+      ["a[b]{c}$d&e!f#g%h+i=j@k^l_m~n.txt", "a[b]{c}$d&e!f#g%h+i=j@k^l_m~n.txt"],
     ];
     for (const [raw, name] of accepted) {
       expect(normalizeName(raw), JSON.stringify(raw)).toEqual({ ok: true, name });
@@ -84,6 +103,15 @@ describe("名字的规则（规格 PD-08）", () => {
     ];
     for (const raw of rejected)
       expect(normalizeName(raw), JSON.stringify(raw)).toEqual({ ok: false });
+  });
+
+  it("含文件系统保留字符的七个各不通过（2026-12-03 勘误：Windows 上冒号会建出备用数据流）", () => {
+    for (const reserved of [":", "<", ">", '"', "|", "?", "*"]) {
+      for (const raw of [`a${reserved}b`, `${reserved}ab`, `ab${reserved}`, `报${reserved}.pdf`])
+        expect(normalizeName(raw), JSON.stringify(raw)).toEqual({ ok: false });
+    }
+    // 冒号只在中间也算：`a:b.txt`
+    expect(normalizeName("a:b.txt")).toEqual({ ok: false });
   });
 
   it("长度按码点数：一个四字节字符算一个", () => {
@@ -140,9 +168,9 @@ describe("要落到盘上的条目的路径：整条过 PD-07，最后一段过 
   });
 
   it("不通过的：整条不合 PD-07，或最后一段不合 PD-08（中间的段只查 PD-07）", () => {
-    for (const raw of ["../a", "/a", "a//b", "", "."])
+    for (const raw of ["../a", "/a", "a//b", "", ".", "a\u0000/b"])
       expect(normalizeEntryPath(raw), raw).toEqual({ ok: false });
-    for (const raw of ["a/..", "a/.", "a/ ", "a/" + "b".repeat(256)])
+    for (const raw of ["a/..", "a/.", "a/ ", "a/" + "b".repeat(256), "a/b:c", "a/b?c"])
       expect(normalizeEntryPath(raw), raw).toEqual({ ok: false });
     expect(normalizeEntryPath(" /a/b.txt")).toEqual({ ok: true, path: " /a/b.txt" });
   });

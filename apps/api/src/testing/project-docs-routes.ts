@@ -1,3 +1,4 @@
+import { connect } from "node:net";
 import type { Reply } from "./kit.ts";
 import { putFile } from "./project-docs-data.ts";
 import { rawRequest, type RawReply } from "./raw-http.ts";
@@ -156,5 +157,57 @@ export function rawChunk(
     chunks,
     ...(more.abortAfterChunks === undefined ? {} : { abortAfterChunks: more.abortAfterChunks }),
     ...(more.chunkDelayMs === undefined ? {} : { chunkDelayMs: more.chunkDelayMs }),
+  });
+}
+
+/**
+ * 只发请求头、正文一个字节不发，等回应至多 waitMs 毫秒（规格 PD-18 的快门：带长度的超限要在请求体发出之前就回 413）。
+ * 回 status（没等到是 undefined）、收到的全文、从连接到收齐用了几毫秒。连接随手关掉。
+ */
+export function headOnly(
+  port: number,
+  path: string,
+  headers: Record<string, string>,
+  waitMs: number,
+): Promise<{ status: number | undefined; text: string; ms: number | undefined }> {
+  return new Promise((resolve) => {
+    const started = performance.now();
+    const parts: Buffer[] = [];
+    let done = false;
+    const socket = connect({ host: "127.0.0.1", port });
+    function finish(): void {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      const text = Buffer.concat(parts).toString("utf8");
+      const status = /^HTTP\/1\.1 (\d{3})/.exec(text);
+      socket.destroy();
+      resolve({
+        status: status === null ? undefined : Number(status[1]),
+        text,
+        ms: performance.now() - started,
+      });
+    }
+    const timer = setTimeout(finish, waitMs);
+    socket.on("connect", () => {
+      const lines = [
+        `POST ${path} HTTP/1.1`,
+        "Host: 127.0.0.1",
+        ...Object.entries(headers).map(([name, value]) => `${name}: ${value}`),
+        "",
+        "",
+      ];
+      socket.write(lines.join("\r\n"));
+    });
+    socket.on("data", (part: Buffer) => {
+      parts.push(part);
+      const text = Buffer.concat(parts).toString("utf8");
+      const end = text.indexOf("\r\n\r\n");
+      const length = Number(/content-length:\s*(\d+)/i.exec(text)?.[1] ?? NaN);
+      // 回应头和正文都到了才算（正文按 Content-Length 数），或者对方把连接关了。
+      if (end >= 0 && text.length - end - 4 >= length) finish();
+    });
+    socket.on("end", finish);
+    socket.on("error", finish);
   });
 }

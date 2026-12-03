@@ -1,4 +1,5 @@
 import type { DatabaseHandle, Db } from "@nexus/db";
+import { createProjectDocsRepo, type ProjectDocsRepo } from "@nexus/project-docs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createTestDatabase, type Reply, type TestApp } from "./testing/kit.ts";
 import {
@@ -18,6 +19,7 @@ import { clearProjects, leaksPath } from "./testing/projects.ts";
 /**
  * 写库和发事件同一个事务（规格 PD-45；设计 10「事件」的「盘上的改动在事务之前」，2026-12-03 T-0091）。
  * 仓储在写入之后抛错、事件写进去之后抛错，两种桩各验几个场合：该回滚的回滚、只回 500、盘上已经改完的不回滚、报错日志带请求号。
+ * 最后一条验库那一道的条件更新（独立审查 D-02）。
  */
 
 let database: DatabaseHandle;
@@ -152,6 +154,60 @@ describe("写库和发事件同一个事务（规格 PD-45）", () => {
         expect(String(lines[0]?.msg)).toContain("工程文档");
       }
       expect(await uploadRows(db())).toEqual([]);
+    } finally {
+      await local.close();
+    }
+  });
+});
+
+// 库那一道的条件更新（设计 10 裁决 2、状态机；2026-12-03 独立审查 D-02）：用例这一头先按记录的状态拒过一次，
+// 可「认领之后、收场之前记录正好被清扫置了失败」那一瞬只有 SQL 自带的 status 条件管得住——原先没有用例够得着它。
+describe("收场那句自带的 status 条件", () => {
+  it("认领之后、收场之前记录被清扫置了失败（仓储的桩仿那一瞬）：收口、放弃都回 404，清扫写的原因不被盖，没有完成事件", async () => {
+    const real = createProjectDocsRepo();
+    let armed = false;
+    const repo: ProjectDocsRepo = {
+      ...real,
+      // 上好了膛的 findById：读到行之后，照清扫那一句把这条记录置失败，再把读到的（还是上传中的）那一行交回去。
+      async findById(ex, id) {
+        const row = await real.findById(ex, id);
+        if (armed && row !== undefined) {
+          armed = false;
+          await real.failIdle(
+            ex,
+            new Date(stage.clock.now().getTime() + 13 * 60 * 60 * 1000),
+            "长时间没有动静",
+            new Date(),
+          );
+        }
+        return row;
+      },
+    };
+    const local = await stageProjectDocs(database.db, {
+      projectDocs: { repo },
+      troupe: stage,
+    });
+    try {
+      const projectId = await local.alice.newProject("tx-settle-condition");
+      const finished = uploadIdOf(await local.alice.begin(projectId, "a.bin", 3));
+      expect((await local.alice.chunk(projectId, finished, 0, BYTES)).status).toBe(200);
+      const abandoned = uploadIdOf(await local.alice.begin(projectId, "b.bin", 3));
+      armed = true;
+      const done = await local.alice.finish(projectId, finished);
+      expect(done.status).toBe(404);
+      expect(done.error?.code).toBe("project_docs_not_found");
+      expect(await docsEvents(db())).toEqual([]);
+      armed = true;
+      const given = await local.alice.fail(projectId, abandoned, "调用方给的原因");
+      expect(given.status).toBe(404);
+      expect(given.error?.code).toBe("project_docs_not_found");
+      const rows = await uploadRows(db());
+      for (const id of [finished, abandoned]) {
+        expect(rows.find((row) => row.id === id)).toMatchObject({
+          status: "failed",
+          reason: "长时间没有动静",
+        });
+      }
     } finally {
       await local.close();
     }

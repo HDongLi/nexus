@@ -73,7 +73,13 @@ export interface FsChild extends FsStat {
 }
 
 export type Resolution =
-  | { ok: true; absolute: string }
+  | {
+      ok: true;
+      /** 解析到底的绝对路径（符号链接解过）。 */
+      absolute: string;
+      /** 写的解析这一次建出来的目录，由上到下；没建就是空数组。读的解析没有这一项。 */
+      created?: string[];
+    }
   | { ok: false; reason: "missing" | "outside" | "not_dir" | "not_file" };
 
 /** 按位置写的句柄：打开时已经截断过（replace）或建出来了，盘上字节数由调用方核对。 */
@@ -92,7 +98,7 @@ export interface WriteHandle {
  * 盘上的位置不进接口：绝对路径只在这一层和用例之间流转，用例交出去的只有相对路径。
  */
 export interface Files {
-  /** 工程目录的绝对路径。只是算出来，不建。 */
+  /** 工程目录的绝对路径。只是算出来，不建；总目录经过链接时它和解析之后的写法不同，别拿它和 resolve 回来的路径比。 */
   projectDir(projectId: string): string;
   /**
    * 读的解析（符号链接解析后再比，规格 PD-07）：链接解到底。工程目录还没建、路径不在回 missing；
@@ -124,8 +130,13 @@ export interface Files {
   copy(from: string, to: string): Promise<void>;
   /** 数一数再删（lstat，不跟着链接走：链接本身删掉，不碰它指向的）。 */
   remove(absolute: string): Promise<{ kind: EntryKind; files: number; bytes: number }>;
-  /** 从 absolute 的**上一级**起，空的文件夹一路 rmdir 到 stopBefore（不含）为止；哪一级不空就停，不在也停。 */
+  /** 从 absolute 的**上一级**起，空的文件夹一路 rmdir 到 stopBefore（不含）为止；哪一级不空就停，不在也停。stopBefore 解析到底再比。 */
   pruneEmptyDirs(absolute: string, stopBefore: string): Promise<void>;
+  /**
+   * 只收列出来的这些目录（写的解析的 created），自下而上；哪一级不空就停。一片被拒时用：盘上回到请求之前的样子，
+   * 别人先建好的空文件夹不在名单里，不会被收走（规格 PD-06「第一次往里写时才建」）。
+   */
+  removeEmptyDirs(dirs: readonly string[]): Promise<void>;
   /** 打开一个文件按位置写：没有就建出来；replace 是截断重写。 */
   openForWrite(absolute: string, options: { replace: boolean }): Promise<WriteHandle>;
   /** 一片超限、这次打开才建出来的空文件：删掉它，盘上回到打开之前的样子（规格 PD-18 的「一个字节都不多」）。 */

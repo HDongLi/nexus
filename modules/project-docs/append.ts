@@ -1,7 +1,14 @@
 import { ownUpload } from "./begin.ts";
 import type { UploadRow } from "./schema.ts";
 import { sentences } from "./sentences.ts";
-import { isFailure, missOf, type Failure, type ProjectDocsContext, type Caller } from "./shared.ts";
+import {
+  isFailure,
+  missOf,
+  type Failure,
+  type Files,
+  type ProjectDocsContext,
+  type Caller,
+} from "./shared.ts";
 
 /**
  * 追加一片和一条记录的互斥链（规格 PD-16 到 PD-19；设计 10「一片怎么落盘」，2026-12-03 T-0091）。
@@ -55,7 +62,12 @@ export interface ChunkInput {
 
 export type ChunkResult = { size: number } | Failure;
 
-/** 追加一片：次序照设计 10 的八步——可见性、路径墙、快门、互斥、核对、落盘、超限、收尾。 */
+/**
+ * 追加一片：可见性、记录 → 快门 → 互斥 → 路径墙、核对、落盘、超限、收尾。
+ * 2026-12-03 独立审查的观察（a）之后，快门排在路径墙之前：它只看一个头，不需要文件系统。被拒的那一片
+ * （带长度就超的 413、偏移不符的 409）于是不建工程目录、不建上级目录、不建文件；流着写才发现超限的那一片，
+ * 把这一次请求建出来的目录和文件收走，盘上同样回到请求之前的样子（规格 PD-06「第一次有人往里写时才建」）。
+ */
 export async function appendChunk(
   ctx: ProjectDocsContext,
   locks: UploadLocks,
@@ -67,33 +79,51 @@ export async function appendChunk(
   // 1 可见性、记录不在、不是上传中、不属于这个工程 → 404
   const row = await ownUpload(ctx, caller, projectId, uploadId);
   if (isFailure(row)) return row;
-  // 2 路径墙：记录里的相对路径按写的规则解析到工程目录之内（父目录不在就一并建出来）
-  const resolved = await ctx.deps.files.resolveWrite(projectId, row.path, "file");
-  if (!resolved.ok) return missOf(resolved.reason);
-  // 3 快门：Content-Length 头就超过一片的上限 → 413，一个字节都不读
+  // 2 快门：Content-Length 头就超过一片的上限 → 413，一个字节都不读；此刻还没碰文件系统
   const limit = ctx.deps.tuning.chunkMaxBytes;
   if (input.contentLength !== undefined && input.contentLength > limit) {
     return { error: "too_large", limitBytes: limit };
   }
-  // 4 互斥：排进这条记录的链；拿到才看盘
-  return locks.run(uploadId, () => writeChunk(ctx, row, resolved.absolute, input, limit));
+  // 3 互斥：排进这条记录的链；拿到才看盘
+  return locks.run(uploadId, () => writeChunk(ctx, row, input, limit));
+}
+
+/** 一片被拒：这一次打开才建出来的空文件删掉，这一次解析才建出来的目录自下而上收走（只在空的时候）。 */
+async function undoRejected(
+  files: Files,
+  absolute: string,
+  createdFile: boolean,
+  createdDirs: readonly string[],
+): Promise<void> {
+  if (createdFile) await files.discard(absolute);
+  await files.removeEmptyDirs(createdDirs);
 }
 
 async function writeChunk(
   ctx: ProjectDocsContext,
   row: UploadRow,
-  absolute: string,
   input: ChunkInput,
   limit: number,
 ): Promise<ChunkResult> {
   const { files, repo, db } = ctx.deps;
-  const existing = await files.stat(absolute);
+  const replace = input.replace && input.offset === 0;
+  // 4 路径墙（读的解析，什么都不建）和核对：先看盘上这个位置现在是什么样，偏移对不上的那一片在这里就拒，目录一个不建
+  const before = await files.resolveRead(row.projectId, row.path);
+  if (!before.ok && before.reason !== "missing") return missOf(before.reason);
+  const existing = before.ok ? await files.stat(before.absolute) : undefined;
   if (existing?.kind === "directory") {
     return { error: "path_invalid", message: sentences.pathInvalid.notFile };
   }
-  // 5 核对：带 replace=1 且 offset 是 0 → 截断重写，不看盘上有多少；否则盘上字节数等于 offset 才写
-  const replace = input.replace && input.offset === 0;
+  if (!replace && (existing?.size ?? 0) !== input.offset) {
+    return { error: "offset_mismatch", size: existing?.size ?? 0 };
+  }
+  // 5 路径墙（写的解析）：父目录不在就一并建出来；这一次请求建出来的目录记着，被拒时收走
+  const resolved = await files.resolveWrite(row.projectId, row.path, "file");
+  if (!resolved.ok) return missOf(resolved.reason);
+  const absolute = resolved.absolute;
+  const createdDirs = resolved.created ?? [];
   const handle = await files.openForWrite(absolute, { replace });
+  // 拿到句柄再看一眼长度（认领之后别的请求动不了这个文件，这一句是保险）
   if (!replace && handle.size !== input.offset) {
     await handle.close();
     return { error: "offset_mismatch", size: handle.size };
@@ -129,7 +159,7 @@ async function writeChunk(
   if (over) {
     await handle.truncate(start);
     await handle.close();
-    if (handle.created && start === 0) await files.discard(absolute);
+    await undoRejected(files, absolute, handle.created && start === 0, createdDirs);
     return { error: "too_large", limitBytes: limit };
   }
   await handle.close();

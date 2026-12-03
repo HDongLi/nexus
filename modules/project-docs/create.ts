@@ -1,6 +1,6 @@
 import { basename, join } from "node:path";
 import { announceChanged } from "./announce.ts";
-import { withUniqueName } from "./fs-ops.ts";
+import { withUniqueName } from "./unique.ts";
 import type { EntryShape } from "./schemas.ts";
 import { sentences } from "./sentences.ts";
 import {

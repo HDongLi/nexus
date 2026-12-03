@@ -17,7 +17,6 @@ import {
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { Readable } from "node:stream";
 import type { EntryKind } from "./events.ts";
-import { uniqueNameCandidates } from "./rules.ts";
 import type { Files, FsChild, FsStat, Resolution } from "./shared.ts";
 
 /**
@@ -46,9 +45,24 @@ function within(root: string, target: string): boolean {
 const kindOf = (info: { isDirectory(): boolean }): EntryKind =>
   info.isDirectory() ? "directory" : "file";
 
-/** 文件夹解析成功时多带一样：工程目录解析到底的路径（最后一段是文件时要拿它比）。 */
-type FolderHit = { ok: true; absolute: string; rootReal: string };
+/**
+ * 文件夹解析成功时多带两样：工程目录解析到底的路径（最后一段是文件时要拿它比）；这一次解析建出来的目录，由上到下
+ * （这一回请求被拒时调用方原样交回 removeEmptyDirs，盘上回到请求之前的样子，规格 PD-06、PD-18）。
+ */
+type FolderHit = { ok: true; absolute: string; rootReal: string; created: string[] };
 type FolderResolution = FolderHit | Exclude<Resolution, { ok: true }>;
+
+/** 跟着链接看一眼是不是文件夹；断了的链接（ENOENT）、指向文件的链接、环（ELOOP）都不算。 */
+async function isDirectoryThrough(path: string): Promise<boolean> {
+  return stat(path).then(
+    (info) => info.isDirectory(),
+    (err: unknown) => {
+      const code = codeOf(err);
+      if (code === "ENOENT" || code === "ENOTDIR" || code === "ELOOP") return false;
+      throw err;
+    },
+  );
+}
 
 export function createNodeFiles(root: string): Files {
   const projectDir = (projectId: string): string => join(root, projectId);
@@ -66,13 +80,29 @@ export function createNodeFiles(root: string): Files {
   /**
    * 一个**文件夹**路径的写解析：一段一段往下走——不存在就 mkdir 递归建出来，是链接就解到底再比，是文件就 not_dir。
    * 空串是工程目录本身。
+   *
+   * 从**解析到底的工程目录**起步，不从拼出来的路径起步（2026-12-03 审查 D-03）：总目录自己经过一条目录联接或符号链接时，
+   * 拼出来的路径不经 realpath，读的解析回来的却是真实路径——两样混着比，「移到它自己所在的文件夹」会被当成撞名，
+   * 变空的上级也清不掉。设计的「总目录是启动时 resolve 过的」说的就是这件事，path.resolve 不解链接，得用 realpath。
    */
   async function folder(projectId: string, rel: string): Promise<FolderResolution> {
-    await mkdir(projectDir(projectId), { recursive: true });
+    // 工程目录不在就建出来（规格 PD-06：第一次有人往里写）；建了就记下，这一回被拒时一起收走。
+    const created: string[] = [];
+    const dir = projectDir(projectId);
+    const hadRoot = await lstat(dir).then(
+      () => true,
+      (err: unknown) => {
+        if (isMissing(err)) return false;
+        throw err;
+      },
+    );
+    await mkdir(dir, { recursive: true });
     const rootReal = await realRoot(projectId);
     if (rootReal === undefined) return { ok: false, reason: "missing" };
-    let current = projectDir(projectId);
-    const segments = rel === "" ? [] : rel.split("/");
+    if (!hadRoot) created.push(rootReal);
+    if (rel === "") return { ok: true, absolute: rootReal, rootReal, created };
+    let current = rootReal;
+    const segments = rel.split("/");
     for (const [index, segment] of segments.entries()) {
       const next = join(current, segment);
       let info;
@@ -82,11 +112,15 @@ export function createNodeFiles(root: string): Files {
         if (!isMissing(err)) throw err;
         // 这一段不存在：从它起剩下的段一并建出来（刚建的都不是链接，不会顺着链接建到外面去）。2026-12-03 集成测试实弹：
         // 只建这一段就返回，三层深的路径把文件写进了第一层。
-        const tail = join(current, ...segments.slice(index));
+        const rest = segments.slice(index);
+        const tail = join(current, ...rest);
         await mkdir(tail, { recursive: true });
+        // 这一段不在，它下面的也都不在：建出来的就是从它到末尾的每一级。
+        for (let depth = 1; depth <= rest.length; depth++)
+          created.push(join(current, ...rest.slice(0, depth)));
         const real = await realpath(tail);
         return within(rootReal, real)
-          ? { ok: true, absolute: real, rootReal }
+          ? { ok: true, absolute: real, rootReal, created }
           : { ok: false, reason: "outside" };
       }
       if (info.isSymbolicLink()) {
@@ -102,7 +136,7 @@ export function createNodeFiles(root: string): Files {
       }
       return { ok: false, reason: "not_dir" };
     }
-    return { ok: true, absolute: current, rootReal };
+    return { ok: true, absolute: current, rootReal, created };
   }
 
   async function statOf(absolute: string): Promise<FsStat | undefined> {
@@ -159,7 +193,9 @@ export function createNodeFiles(root: string): Files {
     async resolveWrite(projectId, rel, leaf) {
       if (leaf === "directory") {
         const resolved = await folder(projectId, rel);
-        return resolved.ok ? { ok: true, absolute: resolved.absolute } : resolved;
+        return resolved.ok
+          ? { ok: true, absolute: resolved.absolute, created: resolved.created }
+          : resolved;
       }
       const cut = rel.lastIndexOf("/");
       const parent = cut < 0 ? "" : rel.slice(0, cut);
@@ -171,14 +207,17 @@ export function createNodeFiles(root: string): Files {
         if (isMissing(err)) return undefined;
         throw err;
       });
-      if (info === undefined) return { ok: true, absolute: next };
+      const created = { created: resolved.created };
+      if (info === undefined) return { ok: true, absolute: next, ...created };
       if (info.isSymbolicLink()) {
         const real = await realpath(next);
         return within(resolved.rootReal, real)
-          ? { ok: true, absolute: real }
+          ? { ok: true, absolute: real, ...created }
           : { ok: false, reason: "outside" };
       }
-      return info.isDirectory() ? { ok: false, reason: "not_file" } : { ok: true, absolute: next };
+      return info.isDirectory()
+        ? { ok: false, reason: "not_file" }
+        : { ok: true, absolute: next, ...created };
     },
 
     stat: statOf,
@@ -209,7 +248,7 @@ export function createNodeFiles(root: string): Files {
       const entries = await readdir(absolute, { withFileTypes: true });
       for (const entry of entries) {
         if (entry.isDirectory()) return true;
-        if (entry.isSymbolicLink() && (await stat(join(absolute, entry.name))).isDirectory())
+        if (entry.isSymbolicLink() && (await isDirectoryThrough(join(absolute, entry.name))))
           return true;
       }
       return false;
@@ -269,9 +308,15 @@ export function createNodeFiles(root: string): Files {
     },
 
     async pruneEmptyDirs(absolute, stopBefore) {
+      // 终点也解析到底（2026-12-03 审查 D-03）：调用方交进来的工程目录是拼出来的，absolute 是解析过的；
+      // 总目录经过链接时两个写法不一样，一比就当成「外面」，一级都不清。
+      const stop = await realpath(stopBefore).catch((err: unknown) => {
+        if (isMissing(err)) return stopBefore;
+        throw err;
+      });
       let current = dirname(absolute);
       for (;;) {
-        const rel = relative(stopBefore, current);
+        const rel = relative(stop, current);
         if (rel === "" || isAbsolute(rel) || rel === ".." || rel.startsWith(`..${sep}`)) return;
         try {
           await rmdir(current);
@@ -310,6 +355,17 @@ export function createNodeFiles(root: string): Files {
       }
     },
 
+    /** 只收列出来的这些目录，自下而上；哪一级不空（别的请求刚建了东西）就停。 */
+    async removeEmptyDirs(dirs) {
+      for (const dir of [...dirs].reverse()) {
+        try {
+          await rmdir(dir);
+        } catch {
+          return;
+        }
+      }
+    },
+
     discard: (absolute) => unlink(absolute),
 
     readFile: (absolute) => readFile(absolute),
@@ -326,23 +382,4 @@ export function createNodeFiles(root: string): Files {
       return Readable.toWeb(node) as ReadableStream<Uint8Array>;
     },
   };
-}
-
-/**
- * 按不撞名的名字落一样东西（规格 PD-09；设计 10「撞名的判定不看清单、直接试」）：原名先试，attempt 回 false
- * （「已存在」）就试下一个候选，到 999 为止；用尽回 undefined，由调用方回 409。两个请求同时挑中同一个候选时，
- * 文件系统让恰有一个成——完整性交给文件系统。
- */
-export async function withUniqueName(
-  dir: string,
-  name: string,
-  attempt: (absolute: string) => Promise<boolean>,
-): Promise<string | undefined> {
-  const first = join(dir, name);
-  if (await attempt(first)) return first;
-  for (const candidate of uniqueNameCandidates(name)) {
-    const absolute = join(dir, candidate);
-    if (await attempt(absolute)) return absolute;
-  }
-  return undefined;
 }

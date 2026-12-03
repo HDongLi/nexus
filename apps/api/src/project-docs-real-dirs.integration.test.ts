@@ -1,11 +1,14 @@
 import type { DatabaseHandle } from "@nexus/db";
-import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createTestDatabase, type Reply } from "./testing/kit.ts";
 import {
   clearProjectDocs,
+  docsEvents,
+  entriesOf,
+  entryOf,
   listDir,
   names,
   putFile,
@@ -240,3 +243,101 @@ describe.skipIf(!canSymlinkFiles)(
     });
   },
 );
+
+describe("断了的链接、经过链接的总目录（2026-12-03 独立审查 D-03、D-04）", () => {
+  it("子文件夹里有一条断了的链接：列上一级、目录树、搜索都照常（断链不算子文件夹）；列那个文件夹自己时断链按一个文件列出来", async () => {
+    const { alice } = stage;
+    const projectId = await alice.newProject("link-broken");
+    const base = DOCS(projectId);
+    await putFile(stage.root, projectId, "子/留.txt", "k");
+    await symlink(
+      join(stage.dirOf(projectId), "没有这个目录"),
+      join(stage.dirOf(projectId), "子", "断链"),
+      "junction",
+    );
+    // 原先这一步是 404「没有这个文件或文件夹」：算「子」的 hasChildren 时跟着断链 stat 抛了 ENOENT
+    const root = await alice.request(base.entries);
+    expect(root.status).toBe(200);
+    expect(names(root)).toEqual(["子"]);
+    expect(entriesOf(root)[0]).toMatchObject({ kind: "directory", hasChildren: false });
+    const tree = await alice.request(base.tree);
+    expect(tree.status).toBe(200);
+    expect(names(tree)).toEqual(["子"]);
+    const found = await alice.request(`${base.search}?q=${encodeURIComponent("子")}`);
+    expect(found.status).toBe(200);
+    // 搜索只按名字：留.txt 的名字里没有「子」
+    expect(names(found)).toEqual(["子"]);
+    const inner = await alice.request(`${base.entries}?path=${encodeURIComponent("子")}`);
+    expect(inner.status).toBe(200);
+    // 两个都是文件，按名字排
+    expect(names(inner)).toEqual(["子/断链", "子/留.txt"]);
+    expect(entriesOf(inner).find((entry) => entry.name === "断链")).toMatchObject({
+      kind: "file",
+      hasChildren: false,
+    });
+  });
+
+  it("总目录自己经过一条目录联接：移到它自己所在的文件夹不改名、不发事件；变空的上级一路清到工程目录；删完变空的文件夹也清（和普通的根一致）", async () => {
+    const holder = await mkdtemp(join(tmpdir(), "nexus-docs-linkroot-"));
+    try {
+      const real = join(holder, "真目录");
+      const link = join(holder, "联接");
+      await mkdir(real);
+      await symlink(real, link, "junction");
+      const local = await stageProjectDocs(database.db, { root: link, troupe: stage });
+      try {
+        const { alice } = local;
+        const projectId = await alice.newProject("link-root");
+        const base = DOCS(projectId);
+        const disk = (...parts: string[]): string => join(real, projectId, ...parts);
+        await putFile(real, projectId, "b.txt", "b");
+        await putFile(real, projectId, "a/c.txt", "c");
+        await putFile(real, projectId, "a/sub/d.txt", "d");
+        // 给出位置回的是配置的那个位置（经联接的写法），模块内部比较用解析之后的真实路径
+        const shown = await alice.request(base.location);
+        expect((shown.body as { location: string }).location).toBe(local.dirOf(projectId));
+        // 移到它自己所在的文件夹（destination 省略就是文档根）：什么都不动、不发事件
+        // （原先：比较的两边一个解析过一个没解析，被当成撞名，b.txt 被改名成 b (1).txt，还发了一条 moved）
+        const same = await alice.request(base.move, {
+          method: "POST",
+          body: { path: "b.txt" },
+          requestId: "link-root-1",
+        });
+        expect(same.status).toBe(200);
+        expect(entryOf(same).path).toBe("b.txt");
+        expect(await listDir(disk())).toEqual(["a", "b.txt"]);
+        expect(await docsEvents(database.db)).toEqual([]);
+        // 把 a/sub/d.txt 移到文档根：a/sub 空了，一路清掉（原先一级都不清）
+        const up = await alice.request(base.move, {
+          method: "POST",
+          body: { path: "a/sub/d.txt" },
+        });
+        expect(entryOf(up).path).toBe("d.txt");
+        expect(await listDir(disk("a"))).toEqual(["c.txt"]);
+        // 删 a/c.txt：a 空了，也清掉
+        const removed = await alice.request(
+          `${base.entries}?path=${encodeURIComponent("a/c.txt")}`,
+          {
+            method: "DELETE",
+          },
+        );
+        expect(removed.status).toBe(200);
+        expect(await listDir(disk())).toEqual(["b.txt", "d.txt"]);
+        // 路径墙照旧：工程目录里一条指向外面的联接，经它列目录还是 400
+        const outside = await outsideDir();
+        try {
+          await symlink(outside, disk("外面"), "junction");
+          const through = await alice.request(`${base.entries}?path=${encodeURIComponent("外面")}`);
+          expect(through.status).toBe(400);
+          expect(through.error?.code).toBe("project_docs_path_invalid");
+        } finally {
+          await rm(outside, { recursive: true, force: true });
+        }
+      } finally {
+        await local.close();
+      }
+    } finally {
+      await rm(holder, { recursive: true, force: true });
+    }
+  });
+});

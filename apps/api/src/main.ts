@@ -36,7 +36,8 @@ async function main(): Promise<void> {
   // 工程仓库的根目录不在就建出来；建不出来就不往下走，原因由下面 main().catch 写到标准错误（规格 P-23）。
   await ensureProjectsRoot(config.PROJECTS_ROOT);
   // 工程文档的总目录同理（规格 PD-06，2026-12-03 T-0091）：建不出来就不往下走。
-  await ensureProjectDocsRoot(config.PROJECT_DOCS_ROOT);
+  // 配成相对路径时它回解析之后的绝对路径（2026-12-03 独立审查 D-06），下面交出去的是它，不是配置里的原样。
+  const projectDocsRoot = await ensureProjectDocsRoot(config.PROJECT_DOCS_ROOT);
 
   // 配了部署钥匙才查：文件在、读得到、用真执行器时 PATH 上有 ssh（设计 06a「配置」）。
   // 没配不查：验证连接回 409 servers_unconfigured，平台照常起。排在连库之前，同上面那一步。
@@ -63,7 +64,7 @@ async function main(): Promise<void> {
     publicOrigin: config.PUBLIC_ORIGIN,
     passwordMinLength: config.PASSWORD_MIN_LENGTH,
     projectsRoot: config.PROJECTS_ROOT,
-    projectDocsRoot: config.PROJECT_DOCS_ROOT,
+    projectDocsRoot,
     dataDir: config.DATA_DIR,
     seedAssistants: config.ASSISTANTS,
     // Git 端点的两个上限（规格 GA-19）：配置项换算成字节和毫秒交给工程模块。

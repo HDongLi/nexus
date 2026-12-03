@@ -264,3 +264,37 @@ describe("删除（规格 PD-32）", () => {
     expect(await listDir(stage.dirOf(projectId))).toEqual(["资料"]);
   });
 });
+
+// 2026-12-03 独立审查 D-05：复制、移动替人建出来的目标文件夹也是新建目录，名字的规则（PD-08）不能从这里绕过去。
+describe("复制、移动的目标也过名字的规则（规格 PD-08、PD-30、PD-31；审查 D-05）", () => {
+  it("目标的最后一段带控制字符的、超过 255 个码点的都回 400 project_docs_path_invalid，不建出来；首尾空白照 PD-08 去掉", async () => {
+    const { alice } = stage;
+    const projectId = await alice.newProject("manage-target-name");
+    const base = DOCS(projectId);
+    await putFile(stage.root, projectId, "a.txt", "a");
+    for (const destination of ["x\u007fy", "m\u007fn", "a".repeat(256), "上/下\u0001", "a:b"]) {
+      for (const [label, path] of [
+        ["复制", base.copy],
+        ["移动", base.move],
+      ] as const) {
+        const reply = await alice.request(path, {
+          method: "POST",
+          body: { path: "a.txt", destination },
+        });
+        expect(reply.status, `${label} ${JSON.stringify(destination)}`).toBe(400);
+        expect(reply.error?.code, `${label} ${JSON.stringify(destination)}`).toBe(
+          "project_docs_path_invalid",
+        );
+      }
+    }
+    expect(await listDir(stage.dirOf(projectId))).toEqual(["a.txt"]);
+    // 目标的第一段只查 PD-07，最后一段照 PD-08 去掉首尾空白；建出来的文件夹用的是去掉空白之后的名字
+    const trimmed = await alice.request(base.copy, {
+      method: "POST",
+      body: { path: "a.txt", destination: " 新地方 " },
+    });
+    expect(trimmed.status).toBe(201);
+    expect(entryOf(trimmed).path).toBe("新地方/a.txt");
+    expect(await listDir(stage.dirOf(projectId))).toEqual(["a.txt", "新地方"].sort());
+  });
+});

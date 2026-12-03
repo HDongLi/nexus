@@ -1,10 +1,11 @@
 import { basename, dirname, isAbsolute, relative, sep } from "node:path";
 import { announceChanged, announceDeleted } from "./announce.ts";
-import { withUniqueName } from "./fs-ops.ts";
+import { withUniqueName } from "./unique.ts";
 import { normalizeName } from "./rules.ts";
 import type { EntryShape } from "./schemas.ts";
 import { sentences } from "./sentences.ts";
 import {
+  entryPathOr,
   isFailure,
   locate,
   missOf,
@@ -67,13 +68,17 @@ async function entryOf(
   );
 }
 
-/** 复制、移动的目标文件夹：省略就是文档根（设计 10 裁决 8）；不存在一并建出来（裁决 3）。 */
+/**
+ * 复制、移动的目标文件夹：省略就是文档根（设计 10 裁决 8）；不存在一并建出来（裁决 3）。
+ * 整条过 PD-07、最后一段过 PD-08（2026-12-03 审查 D-05：替人建出来的目录也是新建目录，名字的规则不能从这里绕过去；
+ * 原先只过 PD-07，带控制字符的名字经 destination 建得出来，同一个名字两个入口一个收一个拒）。
+ */
 async function targetFolder(
   ctx: ProjectDocsContext,
   projectId: string,
   rawDestination: string | undefined,
 ): Promise<{ absolute: string; relative: string } | Failure> {
-  const destination = rawDestination === undefined ? "" : relativeOr(rawDestination);
+  const destination = rawDestination === undefined ? "" : entryPathOr(rawDestination);
   if (typeof destination !== "string") return destination;
   const resolved = await ctx.deps.files.resolveWrite(projectId, destination, "directory");
   return resolved.ok
