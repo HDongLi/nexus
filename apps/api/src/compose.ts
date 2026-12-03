@@ -22,27 +22,16 @@ import {
   type ProjectsModule,
   type Visibility,
 } from "@nexus/projects";
-import {
-  createQueueModule,
-  queueContract,
-  type QueueModule,
-  type QueueRepo,
-  type QueueSessions,
-  type QueueTuning,
-} from "@nexus/queue";
-import { sessionsContract, ruleInspection, type SessionsModule } from "@nexus/sessions";
-import { createRealTimers, type Timers } from "@nexus/timers";
+import { createQueueModule, queueContract, type QueueModule } from "@nexus/queue";
+import { inspectionContract, type InspectionModule } from "@nexus/inspection";
+import { sessionsContract, type SessionsModule } from "@nexus/sessions";
+import { createRealTimers } from "@nexus/timers";
 import {
   createFakeExecutor,
   createServersModule,
   createSshExecutor,
   serversContract,
-  type Executor,
-  type GroupExists as ServersGroupExists,
   type ServersModule,
-  type ServersRepo,
-  type TuningOverride,
-  type Visibility as ServersVisibility,
 } from "@nexus/servers";
 import {
   createSystemModule,
@@ -60,6 +49,10 @@ import { gitDeps, type GitOptions } from "./git-module.ts";
 import { clientIp } from "./http/client-ip.ts";
 import { sshKnownHostsFile } from "./deploy-key.ts";
 import { createGitTokenVerifier } from "./http/git-token-verifier.ts";
+import {
+  wireInspection,
+  type InspectionOptions as InspectionWiringOptions,
+} from "./inspection-module.ts";
 import { createIdentityVerifier } from "./http/identity-verifier.ts";
 
 /** 工程模块的可替换件。不给就是真的；集成测试换进来（规格 P-10、P-20、P-22、P-43、G-31）。 */
@@ -83,39 +76,14 @@ export interface ProjectsOptions {
 /** 会话模块的可替换件（规格 A-27、A-30 的验收缝）：形状和接线都在 sessions-module.ts。 */
 export type SessionsOptions = SessionsWiringOptions;
 
-/** 队列模块的可替换件（规格 Q-45、Q-55 的验收缝）。不给就是真的；集成测试换桩。 */
-export interface QueueOptions {
-  /** 仓储：换成写入之后故意抛错的，验事件跟着回滚（规格 Q-55）。 */
-  repo?: QueueRepo;
-  /** 定时器：测试换成拨表就着的假队列，一拍不真等（规格 Q-45）。 */
-  timers?: Timers;
-  /** 时长与上限的替换：就绪窗、空闲时限、拍内等就绪这些时限类的要求才拨（设计 05「验证」）。 */
-  tuning?: Partial<QueueTuning>;
-  /**
-   * 给队列用的那几样会话用例再包一层：收到真的那份，回要用的那份。集成测试让某一条任务的读取抛错，
-   * 验一拍里一条任务的异常不拖死别的（规格 Q-49 的「仓储读取抛错」）。不给就是不包。
-   */
-  wrapSessions?: (real: QueueSessions) => QueueSessions;
-}
-
-/** 服务器模块的可替换件（规格 RL-08、RL-09、RL-20、RL-21、RL-62 的验收缝）。不给就是真的；集成测试换桩。 */
-export interface ServersOptions {
-  /** 执行器：换成仓里的假执行器、会抛错的桩（规格 RL-20、RL-21）。 */
-  executor?: Executor;
-  /** 仓储：换成写入之后故意抛错的，验事件跟着回滚（规格 RL-62）。 */
-  repo?: ServersRepo;
-  /** 定时器：测试换成拨表就着的假队列，验活一轮不真等 180 秒（规格 RL-21）。 */
-  timers?: Timers;
-  /** 可见性判定：换成恒假、恒真的桩（规格 RL-08、RL-15 的验收）。 */
-  canSee?: ServersVisibility;
-  /** 「用户组在不在」的查询：换成恒假、恒真的桩（规格 RL-09、RL-16 的验收）。 */
-  groupExists?: ServersGroupExists;
-  /** 时长与上限的替换（就绪窗那一类的要求才拨，设计 06a「配置」）。 */
-  tuning?: TuningOverride;
-}
-
+// 队列、服务器两个模块的可替换件 2026-12-03（T-0095）挪去各自的接线文件：安检模块接进来之后这个文件过了 400 行（铁律 8）。
+import type { QueueOptions } from "./queue-module.ts";
+import type { ServersOptions } from "./servers-module.ts";
+export type { QueueOptions, ServersOptions };
 /** 发布模块的可替换件（规格 RL-27、RL-62 的验收缝）：形状和接线都在 deploy-module.ts。 */
 export type DeployOptions = DeployWiringOptions;
+/** 安检模块的可替换件（规格 IN-12、IN-16、IN-27 的验收缝）：形状和接线都在 inspection-module.ts。 */
+export type InspectionOptions = InspectionWiringOptions;
 
 export interface ComposeInput {
   db: Db;
@@ -160,6 +128,13 @@ export interface ComposeInput {
   servers?: ServersOptions;
   /** 发布模块的可替换件。不给就是真的。 */
   deploy?: DeployOptions;
+  /**
+   * 配置项 INSPECTION_MODEL_CREDENTIAL（2026-12-03 T-0095，设计 12「组合根怎么接」）：模型层的凭据，只剩空白的已经当成没配。
+   * 从运行平台那个账号的环境继承，平台的配置文件里不放密钥；只在内存里，不进库、日志、事件、响应。
+   */
+  inspectionModelCredential?: string | undefined;
+  /** 安检模块的可替换件。不给就是真的。 */
+  inspection?: InspectionOptions;
 }
 
 export interface Composed {
@@ -172,6 +147,7 @@ export interface Composed {
   queue: QueueModule;
   servers: ServersModule;
   deploy: DeployModule;
+  inspection: InspectionModule;
   /** 这一轮启动的编号，把这一轮的日志和事件串起来。 */
   bootId: string;
 }
@@ -234,9 +210,29 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
     ...gitDeps(input.projects?.gitEndpoint, input.gitLimits),
   });
 
+  // 安检模块（2026-12-03 T-0095，设计 12「组合根怎么接」）先于会话模块建：会话模块要拿它的检查件，它的事后问要调
+  // 会话模块的用例（给会话追加系统条目）——后者是稍后才装好的闭包（同 onMerged 的接法）。
+  const inspection = wireInspection(
+    {
+      db: input.db,
+      log: input.log,
+      ...clock,
+      credential: input.inspectionModelCredential,
+      ...(input.inspection === undefined ? {} : { inspection: input.inspection }),
+    },
+    {
+      eventLog,
+      sessions: {
+        appendSystemEntry: (actor, sessionId, text) =>
+          sessions.service.appendSystemEntry(actor, sessionId, text),
+      },
+    },
+  );
+
   // 会话模块的接线在 sessions-module.ts（2026-12-02 T-0067 搬出：这个文件超了 400 行）。
   // 合入成功那一刻的回调接到发布模块（设计 06b「自动发布」的快路）：两个模块互不 import，接线只在这里——
   // 发布模块在下面才建，所以是一个稍后才装好的闭包（同上面删除前那三句里对 deploy 的接法）。
+  // 安检的两样（检查件、落轨迹之后的那一声）同样只在这里接线：会话模块不 import 安检（规格 IN-08）。
   const sessions = wireSessions(
     {
       db: input.db,
@@ -256,12 +252,16 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
       eventLog,
       // 回调是「叫醒」：发布模块重算待发布、查自动发布，不等待。测试换了桩就不走这一条。
       onMerged: (merged) => void deploy?.service.onMerged(merged.projectId, merged.commit),
+      inspection: {
+        inspect: inspection.inspect,
+        onMessageInspected: (message) => inspection.service.review(message),
+      },
     },
   );
 
   // 队列模块与会话模块是 ADR 0006 的第一种关系（queue → sessions 单向，设计 05「模块边界」）：
   // 运行时只调会话出口上的用例和两条只读查询，全以「平台自己」这个没有账号的调用方走（规格 Q-51）。
-  // 对工程模块只问 canSee（规格 Q-05、Q-52）；检查件和会话模块是同一件（规格 Q-09）。
+  // 对工程模块只问 canSee（规格 Q-05、Q-52）；检查件和会话模块是同一件（规格 Q-09）——都是安检模块那一件（2026-12-03 T-0095）。
   // 2026-11-29 T-0035 接线。
   const queue = createQueueModule({
     db: input.db,
@@ -271,13 +271,16 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
       input.queue?.wrapSessions === undefined
         ? sessions.service
         : input.queue.wrapSessions(sessions.service),
-    inspect: input.sessions?.inspect ?? ruleInspection,
+    inspect: input.sessions?.inspect ?? inspection.inspect,
     timers: input.queue?.timers ?? createRealTimers(),
     ...(input.queue?.repo === undefined ? {} : { repo: input.queue.repo }),
     ...(input.queue?.tuning === undefined ? {} : { tuning: input.queue.tuning }),
     log: input.log,
     ...clock,
   });
+
+  // 安检模块的启动排在会话模块的种子之前、听端口之前（设计 12「组合根怎么接」第 4 步）：补配置行、装快照、叫醒第一轮探活（不等它）。
+  await inspection.service.start();
 
   // 助手的种子排在迁移之后、对账之前（设计 04b「和启动配置的关系」）：表空且配置非空就灌一次，坏的跳过、不挡启动。
   // 集成测试经 boot({ assistants }) 传进来的那一份，测试现场先清后灌（testing/kit.ts），产品代码这里只有这一句。
@@ -353,6 +356,7 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
       { name: queueContract.name, bindings: queue.bindings },
       { name: serversContract.name, bindings: servers.bindings },
       { name: deployContract.name, bindings: built.bindings },
+      { name: inspectionContract.name, bindings: inspection.bindings },
     ],
     verify: createIdentityVerifier(identity),
     publicOrigin: input.publicOrigin,
@@ -370,6 +374,7 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
     queue,
     servers,
     deploy: built,
+    inspection,
     bootId,
   };
 }

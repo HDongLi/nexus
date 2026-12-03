@@ -60,6 +60,16 @@ const schema = z.object({
    */
   SERVERS_EXECUTOR: z.enum(["ssh", "fake"]).default("ssh"),
   /**
+   * 模型层的凭据（规格 IN-10，2026-12-03 T-0095 随第 8 片进内核；设计 12「组合根怎么接」）：安检问模型层时带上的那一句。
+   * 从运行平台那个账号的环境继承，平台的配置文件里不放密钥（和助手凭据同一个口径，设计 04b 待裁点 1）；
+   * 平台只在内存里持有它，不进库、日志、事件、响应，状态里只回「配没配」。
+   * 留空、只剩空白都按没配（同 PUBLIC_ORIGIN、DEPLOY_KEY_FILE）：可选项的空值意思是「不设」。值本身不 trim。
+   */
+  INSPECTION_MODEL_CREDENTIAL: z
+    .string()
+    .optional()
+    .transform((value) => (value === undefined || value.trim() === "" ? undefined : value)),
+  /**
    * 单次 Git 请求（克隆、拉取、推送）的请求体上限，MiB（规格 GA-16、GA-19，2026-12-02 随 Git 端点进内核）。
    * 缺省 512 是初值，没有量过：上线后拿 projects.git.pushed 和请求日志量一次再调，改的是这里，不是代码。
    * 边缘模板 /git/ 一段的 client_max_body_size 要盖住它（infra/nginx/edge.conf.example）。

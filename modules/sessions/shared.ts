@@ -8,6 +8,7 @@ import { join } from "node:path";
 import type { PlatformCommand } from "./adapter.ts";
 import type { Inspection } from "./inspection.ts";
 import { payloadSchemas } from "./events.ts";
+import type { MessageInspected } from "./notify.ts";
 import type {
   AppendEntryInput,
   AssistantRecord,
@@ -68,34 +69,9 @@ export function mergeTempDir(projectsRoot: string, sandboxId: string): string {
   return join(projectsRoot, ".merge", sandboxId);
 }
 
-/**
- * 工程级的合入/废弃互斥锁（设计 04「沙盒与合入」第 1 步）：同一工程同一时刻只跑一个合入或废弃。
- * 进程内的按工程排队，不占数据库锁——锁横跨多次 git，占库锁会把事务拖过子进程。
- * 键是工程编号；等前一个跑完（成败都算）才轮到自己。平台是单进程的（2026-11-29 实现定下），
- * 多实例那天的第二道保险是落锤的 update-ref CAS（merge.ts）。
- */
-export interface ProjectLocks {
-  run<T>(projectId: string, work: () => Promise<T>): Promise<T>;
-}
-
-export function createProjectLocks(): ProjectLocks {
-  const tails = new Map<string, Promise<void>>();
-  return {
-    run(projectId, work) {
-      const tail = tails.get(projectId) ?? Promise.resolve();
-      const result = tail.then(work);
-      // 新尾巴无论成败都算跑完：一个用例的失败不拖死排它后面的（它照常拿到锁）。
-      tails.set(
-        projectId,
-        result.then(
-          () => undefined,
-          () => undefined,
-        ),
-      );
-      return result;
-    },
-  };
-}
+// 工程级的合入/废弃互斥锁 2026-12-03（T-0095）原样搬到 locks.ts：这里贴着铁律 8 的 400 行上限，放不下安检的回调。
+// sandboxes.ts、merge.ts 照旧从这里拿类型，出口不变。
+export type { ProjectLocks } from "./locks.ts";
 
 /**
  * 建一个会话行的入参（lifecycle 的两个 insert 用；主键之外的库列由仓储补）。
@@ -280,6 +256,13 @@ export interface SessionsDeps {
   inspect?: Inspection;
   /** 合入成功那一刻的回调（2026-11-30 第二波，设计 06b「自动发布」；规格 RL-53 的快路）。可省：组合根把发布模块的 onMerged 接进来，在合入的记账事务提交之后调，不等待；回调抛错只记日志，合入照样成功（同 A-55 的口径）。不接时靠发布模块探测的每一轮顺带看。 */
   onMerged?: (input: { projectId: string; commit: string }) => void;
+  /**
+   * 一条消息落了轨迹之后叫一声（2026-12-03 T-0095，设计 12 裁决 1 的 A；只增、可省）：带会话编号、工程、序号、
+   * 落库的那一份文本、检查件的命中和请求号。组合根把安检模块的事后问接进来，在事务提交、推流之后、投递之前调用，
+   * 不等待；回调抛错只记日志，消息照常 201（同 onMerged 的口径）。不给时 sendMessage 一字不变。
+   * 模型层要在事后找到「那条会话」和「那条请求的请求号」，而 Inspection 的入参只有文本、方向、工程（形状不变，IN-22）。
+   */
+  onMessageInspected?: (input: MessageInspected) => void;
   /** 代理进程怎么拉起（A-27 的验收缝）。缺省 child_process.spawn；测试换桩。 */
   launcher?: ProcessLauncher;
   /** 说会话的检出怎么抽（A-15）。缺省 git archive + tar。 */

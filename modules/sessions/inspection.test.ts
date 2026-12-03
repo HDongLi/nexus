@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ruleInspection, SECRET_RULES } from "./inspection.ts";
+import { isCredentialName, nameSegments, ruleInspection, SECRET_RULES } from "./inspection.ts";
 
 /**
  * 检查件的规则层（规格 A-30 的验收）：九类各一例脱敏，防误杀两件套，
@@ -116,5 +116,93 @@ describe("防误杀两件套（named-secret）", () => {
     const result = ruleInspection(text, "in", "00000000-0000-4000-8000-000000000001");
     expect(result.verdict).toBe("passed");
     expect(result.text).toBe(text);
+  });
+});
+
+describe("报错不是凭据（规格 IN-21，2026-12-03 T-0095 收紧 named-secret：三件都要成立）", () => {
+  /** 设计 12「named-secret 的收紧」的两张表：三行报错不命中，既有的几种赋值照旧命中。 */
+  const TIGHTENED: ReadonlyArray<{ sample: string; hit: string | null; why: string }> = [
+    {
+      sample: "Error: When using --print, --output-format=stream-json requires --verbose",
+      hit: null,
+      why: "名字 Error 不是凭据名；值带空格",
+    },
+    {
+      sample: "Error: fake-assistant: cannot start (exit 1)",
+      hit: null,
+      why: "同上；assistant 也不是凭据名",
+    },
+    { sample: "TypeError: cannot unpack non-iterable NoneType object", hit: null, why: "同上" },
+    {
+      sample: "KeyError: 'workspace_dir_is_missing'",
+      hit: null,
+      why: "名字里有 key，但最后一段是 error",
+    },
+    {
+      sample: "Exception: token is expired, please login again",
+      hit: null,
+      why: "名字不是凭据名；值带空格",
+    },
+    { sample: "keyboard_layout = us-intl-default", hit: null, why: "keyboard 整段不等于 key" },
+    { sample: "monkey = banana-split-42", hit: null, why: "同上" },
+    {
+      sample: 'password = "correct horse battery staple"',
+      hit: null,
+      why: "值带空格：引号里的口令短语不认（已知不认，裁决 5）",
+    },
+    {
+      sample: 'smtp_password = "correct-horse-battery-staple"',
+      hit: "named-secret",
+      why: "名字带前缀",
+    },
+    {
+      sample: "AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+      hit: "named-secret",
+      why: "名字三段里有 secret、key",
+    },
+    {
+      sample: "GITHUB_TOKEN: ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+      hit: "named-secret",
+      why: "整句赋值在前面、更长，先占",
+    },
+    {
+      sample: 'apiKey = "sk-ant-api03-abcdefGHIJKLMN1234567890"',
+      hit: "named-secret",
+      why: "大小写边界切段得 api、key",
+    },
+    { sample: "DB_PASSWORD=hunter2hunter2hunter2", hit: "named-secret", why: "" },
+    { sample: "pwd: correct-horse-battery", hit: "named-secret", why: "" },
+    { sample: "X-Api-Key: abcdefghijklmnopqrstuvwxyz0123", hit: "named-secret", why: "" },
+  ];
+  const PROJECT = "00000000-0000-4000-8000-000000000001";
+
+  for (const { sample, hit, why } of TIGHTENED) {
+    it(`${hit === null ? "不命中" : `命中 ${hit}`}：${sample}${why === "" ? "" : `（${why}）`}`, () => {
+      const result = ruleInspection(sample, "in", PROJECT);
+      expect(result.hits.map((h) => h.type)).toEqual(hit === null ? [] : [hit]);
+      if (hit === null) {
+        expect(result.verdict).toBe("passed");
+        expect(result.text).toBe(sample);
+      } else {
+        expect(result.verdict).toBe("redacted");
+        expect(result.text).toContain(`[REDACTED:${hit}]`);
+        expect(result.text).not.toBe(sample);
+      }
+    });
+  }
+
+  it("切段按 _、数字、大小写的边界，整段相等才算；最后一段是报错的类名不算", () => {
+    expect(nameSegments("apiKey")).toEqual(["api", "key"]);
+    expect(nameSegments("AWS_SECRET_ACCESS_KEY")).toEqual(["aws", "secret", "access", "key"]);
+    expect(nameSegments("DB_PWD")).toEqual(["db", "pwd"]);
+    expect(nameSegments("KeyError")).toEqual(["key", "error"]);
+    expect(nameSegments("X-Api-Key")).toEqual(["x", "api", "key"]);
+    expect(isCredentialName("smtp_password")).toBe(true);
+    expect(isCredentialName("apiKey")).toBe(true);
+    expect(isCredentialName("keyboard_layout")).toBe(false);
+    expect(isCredentialName("monkey")).toBe(false);
+    expect(isCredentialName("KeyError")).toBe(false);
+    expect(isCredentialName("TypeError")).toBe(false);
+    expect(isCredentialName("Error")).toBe(false);
   });
 });

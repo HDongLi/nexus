@@ -25,6 +25,9 @@
     },
     {
       "name": "deploy"
+    },
+    {
+      "name": "inspection"
     }
   ],
   "components": {
@@ -25371,6 +25374,1018 @@
           }
         },
         "x-auth": "user",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ]
+      }
+    },
+    "/api/v1/inspection/status": {
+      "get": {
+        "operationId": "getInspectionStatus",
+        "summary": "安检的状态",
+        "description": "管理员专用：配置的五项原样、模型层的凭据配没配、探活结果（上一次探活的时刻和自报的引擎名）、最近一次没答上、最近 30 条记录（新的在前，只有类型、次数、时刻和工程，没有正文）。只读库和进程里的状态，不探模型层、不发请求。响应里不出凭据。",
+        "tags": [
+          "inspection"
+        ],
+        "responses": {
+          "200": {
+            "description": "此刻的状态",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "object",
+                      "properties": {
+                        "config": {
+                          "type": "object",
+                          "properties": {
+                            "enabled": {
+                              "type": "boolean"
+                            },
+                            "model": {
+                              "type": "object",
+                              "properties": {
+                                "enabled": {
+                                  "type": "boolean"
+                                },
+                                "url": {
+                                  "type": "string"
+                                },
+                                "timeoutMs": {
+                                  "type": "integer",
+                                  "minimum": 100,
+                                  "maximum": 30000
+                                },
+                                "threshold": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "enabled",
+                                "url",
+                                "timeoutMs",
+                                "threshold"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": [
+                            "enabled",
+                            "model"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "model": {
+                          "type": "object",
+                          "properties": {
+                            "credentialSet": {
+                              "type": "boolean"
+                            },
+                            "alive": {
+                              "type": "string",
+                              "enum": [
+                                "unknown",
+                                "up",
+                                "down"
+                              ]
+                            },
+                            "aliveCheckedAt": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    ""
+                                  ]
+                                }
+                              ]
+                            },
+                            "backend": {
+                              "type": "string"
+                            },
+                            "lastUnanswered": {
+                              "type": [
+                                "object",
+                                "null"
+                              ],
+                              "properties": {
+                                "at": {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                "reason": {
+                                  "type": "string",
+                                  "enum": [
+                                    "unreachable",
+                                    "timeout",
+                                    "bad-answer"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "at",
+                                "reason"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": [
+                            "credentialSet",
+                            "alive",
+                            "aliveCheckedAt",
+                            "backend",
+                            "lastUnanswered"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "recent": {
+                          "type": "array",
+                          "items": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "at": {
+                                    "type": "string",
+                                    "format": "date-time"
+                                  },
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "redaction"
+                                    ]
+                                  },
+                                  "detail": {
+                                    "type": "object",
+                                    "properties": {
+                                      "sessionId": {
+                                        "type": "string",
+                                        "format": "uuid"
+                                      },
+                                      "projectId": {
+                                        "type": "string",
+                                        "format": "uuid"
+                                      },
+                                      "direction": {
+                                        "type": "string",
+                                        "enum": [
+                                          "in",
+                                          "out"
+                                        ]
+                                      },
+                                      "hits": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "properties": {
+                                            "type": {
+                                              "type": "string",
+                                              "minLength": 1
+                                            },
+                                            "count": {
+                                              "type": "integer",
+                                              "minimum": 1
+                                            }
+                                          },
+                                          "required": [
+                                            "type",
+                                            "count"
+                                          ],
+                                          "additionalProperties": false
+                                        },
+                                        "maxItems": 32
+                                      }
+                                    },
+                                    "required": [
+                                      "sessionId",
+                                      "projectId",
+                                      "direction",
+                                      "hits"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "required": [
+                                  "at",
+                                  "kind",
+                                  "detail"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "at": {
+                                    "type": "string",
+                                    "format": "date-time"
+                                  },
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "flagged"
+                                    ]
+                                  },
+                                  "detail": {
+                                    "type": "object",
+                                    "properties": {
+                                      "sessionId": {
+                                        "type": "string",
+                                        "format": "uuid"
+                                      },
+                                      "projectId": {
+                                        "type": "string",
+                                        "format": "uuid"
+                                      },
+                                      "confidence": {
+                                        "type": "number",
+                                        "minimum": 0,
+                                        "maximum": 1
+                                      }
+                                    },
+                                    "required": [
+                                      "sessionId",
+                                      "projectId",
+                                      "confidence"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "required": [
+                                  "at",
+                                  "kind",
+                                  "detail"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "at": {
+                                    "type": "string",
+                                    "format": "date-time"
+                                  },
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "unanswered"
+                                    ]
+                                  },
+                                  "detail": {
+                                    "type": "object",
+                                    "properties": {
+                                      "reason": {
+                                        "type": "string",
+                                        "enum": [
+                                          "unreachable",
+                                          "timeout",
+                                          "bad-answer"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "reason"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "required": [
+                                  "at",
+                                  "kind",
+                                  "detail"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "at": {
+                                    "type": "string",
+                                    "format": "date-time"
+                                  },
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "selftest"
+                                    ]
+                                  },
+                                  "detail": {
+                                    "type": "object",
+                                    "properties": {
+                                      "passed": {
+                                        "type": "boolean"
+                                      }
+                                    },
+                                    "required": [
+                                      "passed"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "required": [
+                                  "at",
+                                  "kind",
+                                  "detail"
+                                ],
+                                "additionalProperties": false
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "config",
+                        "model",
+                        "recent"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "没有登录，或登录已过期",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "details": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "没有权限",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "details": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "服务器内部错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "details": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "x-auth": "admin",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ]
+      }
+    },
+    "/api/v1/inspection/config": {
+      "patch": {
+        "operationId": "updateInspectionConfig",
+        "summary": "改安检的配置",
+        "description": "只改请求里带了的键（model 里也只改带了的），至少带一个；值真变了才写库、发事件，和原来一样也回 200（不写不发）。下一条消息就按新配置处置，不用重启；改了模型层的开关或地址会立刻探活一次。请求体是严格对象，多一个键（mode、凭据、模型名）400。凭据不在这里改：放在运行平台那个账号的环境变量里。",
+        "tags": [
+          "inspection"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "model": {
+                    "type": "object",
+                    "properties": {
+                      "enabled": {
+                        "type": "boolean"
+                      },
+                      "url": {
+                        "type": "string"
+                      },
+                      "timeoutMs": {
+                        "type": "integer",
+                        "minimum": 100,
+                        "maximum": 30000
+                      },
+                      "threshold": {
+                        "type": "number"
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "改好了，或者什么都没变",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "config": {
+                      "type": "object",
+                      "properties": {
+                        "enabled": {
+                          "type": "boolean"
+                        },
+                        "model": {
+                          "type": "object",
+                          "properties": {
+                            "enabled": {
+                              "type": "boolean"
+                            },
+                            "url": {
+                              "type": "string"
+                            },
+                            "timeoutMs": {
+                              "type": "integer",
+                              "minimum": 100,
+                              "maximum": 30000
+                            },
+                            "threshold": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "enabled",
+                            "url",
+                            "timeoutMs",
+                            "threshold"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "enabled",
+                        "model"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "config"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "details": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "没有登录，或登录已过期",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "details": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "没有权限",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "details": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "服务器内部错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "details": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "x-auth": "admin",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ]
+      }
+    },
+    "/api/v1/inspection/selftest": {
+      "post": {
+        "operationId": "runInspectionSelftest",
+        "summary": "自检",
+        "description": "两条内置样例过规则层本身：一条带编造凭据的必须命中并脱敏，一条正常的配置讨论必须原样。闸关着时照样跑、结果照旧（响应里带闸开着没有）。不调模型层、不写库，发一条自检事件。不通过不是请求失败：passed 是假。没有请求体。",
+        "tags": [
+          "inspection"
+        ],
+        "responses": {
+          "200": {
+            "description": "自检结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "selftest": {
+                      "type": "object",
+                      "properties": {
+                        "passed": {
+                          "type": "boolean"
+                        },
+                        "gateEnabled": {
+                          "type": "boolean"
+                        },
+                        "samples": {
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "tag": {
+                                  "type": "string",
+                                  "enum": [
+                                    "credential",
+                                    "discussion"
+                                  ]
+                                },
+                                "changed": {
+                                  "type": "boolean"
+                                },
+                                "hits": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      "count": {
+                                        "type": "integer",
+                                        "minimum": 1
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "count"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "maxItems": 32
+                                },
+                                "text": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "tag",
+                                "changed",
+                                "hits",
+                                "text"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "tag": {
+                                  "type": "string",
+                                  "enum": [
+                                    "credential",
+                                    "discussion"
+                                  ]
+                                },
+                                "changed": {
+                                  "type": "boolean"
+                                },
+                                "hits": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      "count": {
+                                        "type": "integer",
+                                        "minimum": 1
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "count"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "maxItems": 32
+                                },
+                                "text": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "tag",
+                                "changed",
+                                "hits",
+                                "text"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "passed",
+                        "gateEnabled",
+                        "samples"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "selftest"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "没有登录，或登录已过期",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "details": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "没有权限",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "details": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "服务器内部错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "details": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "x-auth": "admin",
         "security": [
           {
             "cookieSession": []

@@ -23,7 +23,9 @@ import {
 import { archiveSession, type ArchiveSessionResult } from "./archive.ts";
 import { reconcileArchivesAtBoot } from "./reconcile.ts";
 import { stopSession } from "./stop.ts";
+import { createProjectLocks } from "./locks.ts";
 import { readTranscript, sendMessage, type SendMessageResult } from "./messages.ts";
+import { appendSystemEntry as appendNotice, type AppendNoticeResult } from "./notice.ts";
 import {
   createReceipt,
   listReceipts,
@@ -43,11 +45,10 @@ import { mergeSandbox, type MergeResult } from "./merge.ts";
 import { sandboxSnapshot, sessionReceipts } from "./snapshot.ts";
 import type { SandboxSnapshot } from "./snapshot.ts";
 import type { ReceiptRow } from "./repo.ts";
-import type { Actor } from "./actor.ts";
+import type { Actor, PlatformCaller } from "./actor.ts";
 import { createAssistantService, type AssistantService } from "./assistant-store.ts";
 import {
   ATTACHMENT_CLEANUP_INTERVAL_MS,
-  createProjectLocks,
   createSessionsContext,
   type Caller,
   type ResolvedDeps,
@@ -114,6 +115,15 @@ export interface SessionsService extends AssistantService {
     input: { text: string; attachmentIds?: string[] | undefined },
     traceId: string | undefined,
   ): Promise<SendMessageResult>;
+  /**
+   * 给一个会话追加一条系统条目（规格 IN-37；2026-12-03 T-0095 只增）：只收「平台自己」，不挂路由、不改会话状态、不发事件。
+   * 会话不在或文本是空白回 missing。安检模块判了疑似时落那句提示（IN-25）；实现在 notice.ts。
+   */
+  appendSystemEntry(
+    actor: PlatformCaller,
+    sessionId: string,
+    text: string,
+  ): Promise<AppendNoticeResult>;
   readTranscript(
     caller: Caller,
     projectId: string,
@@ -234,6 +244,8 @@ export function createSessionsService(deps: ResolvedDeps, supervisor: Supervisor
       interruptSession(ctx, supervisor, caller, projectId, sessionId),
     sendMessage: (actor, projectId, sessionId, input, traceId) =>
       sendMessage(ctx, supervisor, actor, projectId, sessionId, input, traceId),
+    appendSystemEntry: (actor, sessionId, text) =>
+      appendNotice(ctx, supervisor, actor, sessionId, text),
     readTranscript: (caller, projectId, sessionId, query) =>
       readTranscript(ctx, caller, projectId, sessionId, query),
     uploadAttachment: (request) => uploadAttachment(ctx, request),

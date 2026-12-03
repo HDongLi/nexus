@@ -121,6 +121,10 @@ export async function boot(options: {
   servers?: ComposeInput["servers"];
   /** 发布模块的可替换件：执行器、仓储、定时器、时长（规格 RL-27、RL-62 的验收缝）。 */
   deploy?: ComposeInput["deploy"];
+  /** 配置项 INSPECTION_MODEL_CREDENTIAL：模型层的凭据（规格 IN-10）。 */
+  inspectionModelCredential?: string | undefined;
+  /** 安检模块的可替换件：仓储、定时器、时长与上限（规格 IN-12、IN-16、IN-27 的验收缝）。 */
+  inspection?: ComposeInput["inspection"];
 }): Promise<TestApp> {
   const time = options.clock ?? clock();
   const memory = options.log ?? memoryLog();
@@ -152,6 +156,10 @@ export async function boot(options: {
     ...(options.serversExecutor === undefined ? {} : { serversExecutor: options.serversExecutor }),
     ...(options.servers === undefined ? {} : { servers: options.servers }),
     ...(options.deploy === undefined ? {} : { deploy: options.deploy }),
+    ...(options.inspectionModelCredential === undefined
+      ? {}
+      : { inspectionModelCredential: options.inspectionModelCredential }),
+    ...(options.inspection === undefined ? {} : { inspection: options.inspection }),
   });
   return { ...composed, clock: time, log: memory };
 }

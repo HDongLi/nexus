@@ -25,6 +25,7 @@
     "@nexus/event-log": "workspace:*",
     "@nexus/http-kit": "workspace:*",
     "@nexus/identity": "workspace:*",
+    "@nexus/inspection": "workspace:*",
     "@nexus/projects": "workspace:*",
     "@nexus/queue": "workspace:*",
     "@nexus/servers": "workspace:*",

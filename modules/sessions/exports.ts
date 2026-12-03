@@ -143,10 +143,10 @@ export {
 export type { SandboxState } from "./schemas.ts";
 export { parseAgentLine, formatCommand, LineBuffer } from "./adapter.ts";
 export type { AgentEvent, PlatformCommand } from "./adapter.ts";
-export {
-  createProjectLocks,
-  mergeTempDir,
-  sandboxWorktreeDir,
-  SANDBOX_BRANCH_PREFIX,
-} from "./shared.ts";
-export type { ProjectLocks } from "./shared.ts";
+export { createProjectLocks } from "./locks.ts";
+export { mergeTempDir, sandboxWorktreeDir, SANDBOX_BRANCH_PREFIX } from "./shared.ts";
+export type { ProjectLocks } from "./locks.ts";
+// 2026-12-03 T-0095（设计 12 裁决 1 的 A，只增）：安检模块的事后问经组合根接到 onMessageInspected，输入的形状在这里。
+export type { MessageInspected } from "./notify.ts";
+// 2026-12-03 T-0095：安检模块把 sessions.message.redacted 投影成「最近的记录」里的一种，按这个形状收窄一次（形状只有一份）。
+export type { MessageRedactedPayload } from "./events.ts";

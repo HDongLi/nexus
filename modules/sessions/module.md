@@ -14,6 +14,7 @@
 | 2026-12-02 | 随 T-0067 加：**助手存库与管理**（规格 A-07 勘误，[设计 04b](../../docs/changes/2026-11-26-dev-face/design-04b-assistants.md)）——第七张表 `assistants`（主键是短名，迁移 `0015`）、助手管理五条路由（三键清单不变）、规则表 `assistant-rules.ts`、启动配置 `ASSISTANTS` 退成种子、`AssistantConfig` 十三个键、环境变量按名字透传、两个错误码、三个事件、试一下（通用线协议这条路）。清单从此从库读，库是唯一来路。两节见下「助手」「种子」 |
 | 2026-12-02 | 随 T-0068 加：**Claude Code 适配器**（设计 04b「适配器：Claude Code」）和适配器的接缝——`adapters.ts` 登记（通用线协议原样搬成 `ndjson`）、`adapter-claude.ts`、拉起那一段拆到 `launch.ts`、线协议加三样（`tool_call` 的摘要、`notice`、`resume_failed`）、续不上换标识重起一次、停止先打断、没就绪就退出时记「最后一句话」、试一下接上 `claude-code`、Windows 上 `.cmd` 垫片经 `cmd.exe /d /c`。两节见下「Claude Code 适配器」「Windows 上的拉起」 |
 | 2026-12-02 | 随 T-0078（删除工程，工程规格 P-40）只增一样：`service.projectDeletionCheck(工程编号)`——一句只读查询「这个工程有几个没结束的会话、几个在役的沙盒」，组合根接给工程模块；不跑 git、不起子进程、不挂路由、不判可见性。会话的记录、轨迹、附件的记录、回执、沙盒的记录不随工程删（裁决没让删；第 8 片事件投递接上之后由本模块订阅 `projects.project.deleted` 自己清，待定）。见 [设计 08](../../docs/changes/2026-11-26-dev-face/design-08-project-deletion.md) |
+| 2026-12-03 | 随第 8 片安检（T-0095）只增三样：用例 `appendSystemEntry`（给一个会话追加一条系统条目，只收平台自己）、可省的回调 `onMessageInspected`（一条消息落了轨迹之后叫一声）、出口多一个类型 `MessageRedactedPayload`；另按规格 IN-21 收紧命名秘密（报错不是凭据）。**会话模块和队列模块不 import 安检**：检查件照旧是构造参数，由组合根把安检模块的检查件（闸包着规则层）接进来。工程级互斥锁原样搬到 `locks.ts`，只因为行数。既有用例一条断言没改。见 [设计 12](../../docs/changes/2026-11-26-dev-face/design-12-inspection.md)，逐条在文末「第 8 片为安检加的几样」 |
 
 ## 职责
 
@@ -99,7 +100,7 @@
 | `archive.ts` | 收起（规格 A-75 到 A-77，2026-12-01 T-0065）：第十八条路由的用例，和事务里「写收起时刻、发事件」那一段（废弃沙盒的记账事务也调它） |
 | `stop.ts` | 停止（A-17）：读会话与「会话已在手上」两段，收起与停止路由共用后一段。2026-12-01 从 `lifecycle.ts` 原样搬出，只因为行数上限，行为没变 |
 | `actor.ts` | 调用方的两种（2026-11-29 第 5 片加盖）：没有账号的调用方（符号键、`behalfOf`）、`isPlatform`、可见性判定（平台不判）、事件与拉起链上的操作者怎么记、停会话的三种请法。不住在 shared.ts 只因为那边贴着行数上限 |
-| `service.ts` | 全部用例的门面 + 清扫定时器 + 关停 + 工程级互斥锁的装配 |
+| `service.ts` | 全部用例的门面 + 清扫定时器 + 关停 + 工程级互斥锁的装配；2026-12-03 多一个只收平台自己的用例 `appendSystemEntry`（实现在 `notice.ts`） |
 | `lifecycle.ts` | 会话的一生：建、启动、打断、重置；自动拉起与冲突派单走同一条路（停止 2026-12-01 起在 `stop.ts`） |
 | `supervisor.ts` | 进程监管器：登记、就绪前队列、收尾序列、停（先打断再请退）、关停。拉起那一段 2026-12-02 T-0068 拆到 `launch.ts`，只因为铁律 8 的行数上限 |
 | `launch.ts` | 拉起那一段（2026-12-02 T-0068 从 supervisor.ts 拆出）：铸凭据、先 `prepare` 再调拉起器、写握手、一行输出交给适配器的解析器、续接在标准输入还是在命令行、续不上（`resume_failed`）换标识重起一次；`tapProcess` 是监管器和试一下共用的「标准输出按行交、标准错误留环形缓冲」 |
@@ -107,7 +108,7 @@
 | `adapter-claude.ts` | Claude Code 的适配器（设计 04b「适配器：Claude Code」）：按会话种类拼命令行、握手与打断的控制请求、把它的流式输出翻成平台的事件（映射表逐行照设计） |
 | `agent-store.ts` | 条目落库（人的、代理的、系统的）与投递（命令由进程的适配器在投的那一刻翻成行） |
 | `reconcile.ts` | 启动对账的会话半边（A-65、A-66）与收起补账（A-78，2026-12-01）；沙盒半边在 `sandboxes.ts` |
-| `messages.ts` | 发消息（安检、落轨迹、投递）与读轨迹 |
+| `messages.ts` | 发消息（安检、落轨迹、投递）与读轨迹；2026-12-03 起落了轨迹、推了流之后叫一声 `onMessageInspected`（`notify.ts`） |
 | `attachments.ts` | 流式 multipart、过期清扫 |
 | `receipts.ts` | 回执入口、凭据校验、带游标的读 |
 | `snapshot.ts` | 队列要的两条只读查询（2026-11-29 第 5 片加盖）：沙盒快照的拼装、按会话读回执 |
@@ -115,13 +116,16 @@
 | `sandboxes.ts` | 建沙盒、废弃、清残对账（A-44…A-46、A-56…A-59） |
 | `sandbox-state.ts` | 沙盒的现场观察与状态现算九态（A-47、A-48；纯函数表驱动可测） |
 | `merge.ts` | 合入协议七步、冲突派单指令、临时树（A-49…A-55） |
-| `inspection.ts` | 九类凭据的规则与单遍跨度消解 |
+| `inspection.ts` | 九类凭据的规则与单遍跨度消解；2026-12-03 按规格 IN-21 收紧命名秘密（见「安检」一节） |
 | `adapter.ts` | 线协议本身：进来的事件（2026-12-02 T-0068 加 `notice`、`resume_failed`、`tool_call` 的摘要）、出去的命令、通用线协议的解析（`parseAgentLine`、`formatCommand`、`LineBuffer`）、适配器的接口 `Adapter`（设计里叫 AssistantAdapter，那个名字 T-0067 给了助手表上的编号） |
 | `process.ts` | 缺省拉起器（Windows 上 `.cmd`、`.bat` 经 `cmd.exe /d /c`，强杀走 `taskkill /T /F`）、可执行文件经 PATH 和 PATHEXT 的解析（可用性和拉起共用）、子进程环境白名单。缺省定时器 2026-11-30 原样搬去了基础包 `@nexus/timers` |
 | `workspace.ts` | 说会话的检出：`git archive` 成 tar、`tar -x` 解包 |
 | `overview.ts` | 助手可用性、清单、总览、单条 |
 | `views.ts`、`schemas.ts`、`codes.ts`、`events.ts` | 视图（含 `AssistantConfig` 十三键的映射）、请求/回应形状、失败码、事件 payload 形状 |
-| `shared.ts` | 依赖与结果的形状、上下文（`emit`、独立系统条目）、目录规则、工程级互斥锁 |
+| `shared.ts` | 依赖与结果的形状（2026-12-03 多一个可省的 `onMessageInspected`）、上下文（`emit`、独立系统条目）、目录规则；工程级互斥锁 2026-12-03 原样搬到 `locks.ts` |
+| `locks.ts` | 工程级的合入/废弃互斥锁（2026-12-03 T-0095 从 shared.ts 原样搬出，只因为行数上限；行为没变） |
+| `notify.ts` | 「落轨迹之后的那一声」：`MessageInspected` 的形状和叫回调的那一句（叶子文件，抛错只记日志） |
+| `notice.ts` | 给一个会话追加一条系统条目（2026-12-03 T-0095，规格 IN-37）：`appendSystemEntry` 的实现 |
 | `repo.ts`、`repo-sandboxes.ts`、`repo-assistants.ts`、`schema.ts` | 这个模块唯一写 SQL 的地方；七张表。会话五张表的读写在 `repo.ts`，沙盒面的九个读写 2026-11-29 挪到 `repo-sandboxes.ts`（第 5 片加盖：`repo.ts` 394 行贴线，队列的三条只读读加不进去），助手表 2026-12-02 住在 `repo-assistants.ts`；接口上仍是一个 `SessionsRepo`（继承另两个），架构闸的字面放宽到 `repo-*.ts`（设计 05「编排者裁决」第 6 条） |
 | `testing/fake-assistant.ts` | 假助手（规格 A-27）：行为用环境变量拨，`node` 直接跑；`FAKE_TASK_MODE=1` 开任务模式（2026-11-29 第 5 片加盖：带暗号才照办、照平台的说明交回执）；`FAKE_REPORT_ENV_NAME=<变量名>` 就绪后只报这一个环境变量在不在（2026-12-02，给「试一下」验按名字透传） |
 | `*.test.ts` | 规则层、适配器（通用线协议的样本 `adapter.test.ts`；Claude Code 的样本 `adapter-claude.test.ts`、命令行与零件 `adapter-claude-command.test.ts`，2026-12-02 T-0068）、事件名、请求形状、状态现算九态、助手规则表的单元测试 |
@@ -229,6 +233,10 @@ Windows 上 npm 装的命令行工具是一组垫片（`claude`、`claude.cmd`�
 
 两条路各一次：发消息进方向（先于写轨迹）、交回执出方向（先于落库，逐个文本字段）。三态：放行（原样进）、脱敏（命中处换 `[REDACTED:类型]`，只有脱敏版进轨迹、事件、投递、回应——原文哪里都不留）、拦截（422，什么都不落）。规则九类：anthropic/openai 的钥匙、AWS、GitHub、Slack、Google、JWT、私钥块、命名秘密；防误报一对：`sk-proj-` 的长钥匙不误伤普通词、命名秘密只认显式的 `名字: 值` 形状。
 
+**命名秘密的收紧**（2026-12-03 T-0095，规格 IN-21、设计 12「named-secret 的收紧」）：值是 12 个以上**不含空白**的可打印 ASCII；名字里要有凭据类的词（按 `_`、数字、大小写的边界切段，至少一段整段等于 password、passwd、passphrase、pwd、secret、token、key、credential 之一——keyboard、monkey 不算）；名字的最后一段不是报错的类名（error、exception、warning——`KeyError: '…'` 不加这一条会中前一条）。英文报错整句（`Error: something went wrong in module X`）从此不命中，代理没就绪就退出时留在系统条目里的原句读得出来。值里带中文的照旧不算。
+
+**检查件是构造参数**：第 4 片起是规则层本身；第 8 片（2026-12-03）起组合根把安检模块的检查件（闸包着规则层）接给本模块和队列模块，本模块不 import 安检。规则层没有命中的消息，落了轨迹之后本模块叫一声 `onMessageInspected`（可省的回调），模型层的事后问在安检模块——本模块只管在事务提交之后把会话编号、工程、序号、落库的文本、命中和请求号交出去。
+
 ## 规格没写到、实现时定下的
 
 - **助手的解出次序**：启动请求点名的 > 会话行上记的 > 默认的那条（2026-12-02 T-0067 起，原先是「配置里的第一个」；种子的第一条是默认，首启的语义不变）。一条默认都没有时退回创建时间最早的一条。启动时点了名就记住（写会话行）；「按工程存会话配置」没有（规格「明确不做的」）。
@@ -323,7 +331,7 @@ T-0065 收起（2026-12-01，同一台开发机，集成测试按 `--no-file-par
 - 不做队列派发与自动合入：解完冲突后人再点一次合入（A-53）。
 - 不做沙盒的 OS 级隔离（B-017 另立片）：这一片靠环境白名单、会话凭据、不按地址放行三样收紧。
 - 不做回执的收件箱页面、已读位置、分流（第 8 片）；这里只做数据面：入库加带游标的读。
-- 不做检查件的模型层（第 8 片换构造参数）；本片只带规则层。
+- 不做检查件的模型层：事后问模型层在安检模块（第 8 片，2026-12-03 T-0095）；本模块只带规则层，落了轨迹之后叫一声可省的回调。
 - 不做 Claude Code 之外的真助手：今天两种适配器（通用线协议、Claude Code），别的一种一个文件进来，各配录好的输出样本一致性测试；Agent SDK 不引、MCP 回执工具不做、逐字流不开（设计 04b「不做什么」）。
 - 不存任何密钥（设计 04b 待裁点 1）：固定值的环境变量里凭据样式的值 400；按名字透传的只存名字。
 - 不做助手的可见性按用户组分（规格「明确不做的」）、每工程每会话选模型、令牌统计、助手的版本表（设计 04b「不做什么」）。
@@ -385,3 +393,22 @@ T-0068 实测（2026-12-02 到 03 凌晨，同一台开发机，Windows 11、Nod
   - 第二次全绿（3 条，64.6 秒）：第一次启动到就绪 3611 毫秒（启动请求本身 788 毫秒），之后三次启动 2952、3263、3555 毫秒；一句回话 3030 毫秒说完（527 毫秒开始动）答「蓝鲸」；长回合里打断，44 毫秒收场（盯到代理报的 turn_end），进程留着、再问一句 1699 毫秒答「蓝鲸」；停到落定 578 毫秒、退出码 1；`--resume` 续接后 1749 毫秒答「蓝鲸」；重置到就绪 8401 毫秒、之后 2308 毫秒答「没说过」；说会话写不了文件（它如实说只有 Glob、Grep、Read）；沙盒从建到就绪 3175 毫秒，写文件那一轮 4146 毫秒答「写好了」。init 挑进日志的几样：说会话 `permissionMode: "default"`、`tools: ["Glob","Grep","Read"]`，沙盒 `permissionMode: "bypassPermissions"`；工作目录的路径不在日志里。
   - 第一次 1 条红：头一回启动到就绪 **17280 毫秒**，「不超过 5 秒」那条红（另两条绿）。之后单独量握手（同一个拉起器、不带网关变量、不起模型，12 次）：initialize 的回应 2.5 到 3.2 秒，刚杀掉同目录的另一个实例再起也是 3 秒上下——那 17 秒是这台机器头一回拉起它的一次性的慢，没有复现，原因没有查实（按现象猜是冷的缓存或当时机器忙）。设计实测记录 F 量到的握手是 0.5 秒。
   - 所以测试里「就绪不超过 5 秒」卡在从第二次起的每一次启动上，头一次只按平台自己的 60 秒启动上界卡、数照记（打一行 `REAL 第一次启动：…`）；重置那一次 8.4 秒是单次观察，没查原因。两次真件各留下几段它自己的会话记录在这个账号的配置目录下（A-27：平台不读不写不删），测试没有去清。
+
+## 第 8 片为安检加的几样（2026-12-03 T-0095，只增）
+
+安检模块（第 8 片，规格 IN-22、IN-25、IN-37，[设计 12](../../docs/changes/2026-11-26-dev-face/design-12-inspection.md)「对会话模块的只增」）要三样东西：给判了疑似的会话补一句提示、在一条消息落了轨迹之后知道有这条消息、把 `sessions.message.redacted` 投影成安检页「最近的记录」里的一种。下面每一样都是只增：`Inspection`（检查件的形状）一字不动，会话模块和队列模块都不 import 安检模块，已有的用例、事件、路由一个字节不变——既有集成测试一条断言没改是证据（数字见本节末）。
+
+1. **用例 `appendSystemEntry(actor, sessionId, text)`**（`notice.ts`，挂在 `service.ts` 的门面上，不挂路由）：第一个参数只收「平台自己」（`PlatformCaller`，同 Q-51；人拿着 `Caller` 传进来类型检查就过不去，HTTP 面上造不出它）。做什么：会话在，就写一条 kind 是 system 的轨迹条目（`senderId` 空、`delivered` 真——同 A-21 那条），序号接着排，经 `publishEntry` 推给开着的那条实时流；不改会话的状态，不发本模块的事件（提示自己的事件是安检模块的）。会话不在、文本是空白的回 `missing`，什么都不写；已收起的会话照写（收起不删轨迹）；超过 32000 个码点照 A-35 截断并打标记。自己的小事务，不进调用方的事务。用例在 `sessions-platform-notice.integration.test.ts`（4 条）。
+2. **可省的回调 `SessionsDeps.onMessageInspected`**（`notify.ts` 是叶子文件：`MessageInspected` 的形状和叫的那一句）：照 `onMerged`（T-0052）的先例。调用点在 `sendMessage`：事务提交、推流之后，投递之前，叫一声、不等待；带会话编号、工程、序号、落库的那一份文本（脱敏后的，或原文）、检查件的命中、那条消息的请求号。回调抛错只记日志，消息照常 201。被拦下的（422）和附件编号不对的（400）走不到这里；平台自己发的（队列派发、继续）也走到这里——入队那一刻不问模型层（裁决 3），落了轨迹之后和别的消息一样问。不给回调时 `sendMessage` 一字不变。用例在 `sessions-inspected-callback.integration.test.ts`（3 条）。
+3. **出口多一个类型 `MessageRedactedPayload`**（`events.ts` 的形状本来就在，只是没转手）：安检模块读本模块的事件时要按形状收窄一次，形状只有一份。
+4. **命名秘密按规格 IN-21 收紧**（`inspection.ts`，规则在「安检」一节）：这是本片唯一一处既有行为的改动——收紧前 `Error: something went wrong in module X` 这样的整句会被当成「名字: 值」脱敏。设计 12 的 19 条样例逐条对上（`inspection.test.ts` 加一张 15 行的表和名字切段的一条，共 16 条）；第 4 片 A-30 的用例一条没改。
+5. **假 Claude Code 多一档**（`apps/api/src/testing/fake-claude.ts`）：`FAKE_CLAUDE_FAIL_START=error` 时往标准错误写一行 `Error: fake-claude: cannot start (exit 1)` 再退 1——给「没就绪就退出时系统条目里的原句读得出来」那条用例用（`sessions-exit-words.integration.test.ts`，1 条）；原来的 `=1` 那一档没动。
+
+行数的处置：`shared.ts` 加了回调那一段会超 400，把工程级互斥锁原样搬到 `locks.ts`（31；`sandboxes.ts`、`merge.ts` 改从那里拿，出口不变），现在 `shared.ts` 382、`service.ts` 290、`messages.ts` 253、`notice.ts` 48、`notify.ts` 44。`apps/api` 里 `compose.ts` 把 `QueueOptions`、`ServersOptions` 两段类型原样搬到 `queue-module.ts`、`servers-module.ts`，安检的接线在 `inspection-module.ts`（`compose.ts` 现在 380 行）；公用件 `testing/sessions.ts` 399、`testing/inspection-stage.ts` 是安检集成测试的现场。
+
+T-0095 实测（2026-12-03，同一台开发机，Windows 11、Node v24.22.3、进程内的库；集成测试按 `--no-file-parallelism` 分批跑）：
+
+- 单元：本模块 11 个文件 **148 条**（`inspection.test.ts` 17 → 33：15 行的报错样本表加名字切段 1 条）。
+- 新加的集成 3 个文件 **8 条**全绿（落点见上面第 1、2、5 条）。
+- 既有集成，一条断言没改：会话家族 26 个既有文件加 `testing/` 下 3 个，共 **29 个文件 148 条绿**（另 3 条跳过：真件实弹那组，不设环境变量不跑；分两批 118 秒、398 秒）；队列 13 个文件 **86 条**（421 秒）；动到组合根接线和关停次序的另外 7 个文件（`shutdown`、`boot`、`deploy-queue`、`deploy-auto`、删除工程三个）**36 条**（97 秒）。
+

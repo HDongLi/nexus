@@ -65,6 +65,9 @@ async function main(): Promise<void> {
     apiBase: config.PUBLIC_ORIGIN ?? `http://127.0.0.1:${String(config.PORT)}`,
     ...(config.DEPLOY_KEY_FILE === undefined ? {} : { deployKeyFile: config.DEPLOY_KEY_FILE }),
     serversExecutor: config.SERVERS_EXECUTOR,
+    ...(config.INSPECTION_MODEL_CREDENTIAL === undefined
+      ? {}
+      : { inspectionModelCredential: config.INSPECTION_MODEL_CREDENTIAL }),
   });
   const { server, port } = await listenWithFallback(
     composed.app,

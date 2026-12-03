@@ -2,6 +2,7 @@ import { actorCanSee, actorIdField, isPlatform, operatorOf, type Actor } from ".
 import { MESSAGE_REDACTED, MESSAGE_SENT } from "./events.ts";
 import { launchPreparedSession } from "./lifecycle.ts";
 import type { AttachmentRow, EntryRow, SessionRow } from "./repo.ts";
+import { notifyInspected } from "./notify.ts";
 import { TRANSCRIPT_LIMIT_DEFAULT, TRANSCRIPT_LIMIT_MAX } from "./schemas.ts";
 import {
   appendStandaloneEntry,
@@ -143,6 +144,16 @@ export async function sendMessage(
   }
   supervisor.publishEntry(session.id, written.entry);
   supervisor.publishStatus(session.id, written.session);
+  // 安检的事后问（2026-12-03 T-0095，设计 12 裁决 1 的 A；只增、可省的回调）：事务提交、推流之后，投递之前叫一声，不等待。
+  // 带的是落库的那一份文本（脱敏后的，或原文）和检查件的命中——回调那一头据此定问不问模型层（IN-23）。
+  notifyInspected(ctx.deps, {
+    sessionId: session.id,
+    projectId,
+    seq: written.entry.seq,
+    text,
+    hits: [...inspection.hits],
+    traceId,
+  });
 
   // 投递在提交之后（A-28）：进程不在跑的先拉起来，就绪的立即投，就绪前的进队列。
   // 正文只带人的话；附件在命令的结构化字段里（2026-11-29，审查 D-01）。

@@ -1,4 +1,5 @@
 import { identityContract } from "@nexus/identity";
+import { inspectionContract } from "@nexus/inspection";
 import { queueContract } from "@nexus/queue";
 import { projectsContract } from "@nexus/projects";
 import { serversContract } from "@nexus/servers";
@@ -19,6 +20,7 @@ export function contractSources(): ContractSource[] {
     queueContract,
     serversContract,
     deployContract,
+    inspectionContract,
     docContract,
   ];
 }

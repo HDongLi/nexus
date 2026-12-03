@@ -5,7 +5,6 @@ import {
   createArchiveExtractor,
   createSessionsModule,
   createSpawnLauncher,
-  ruleInspection,
   type Inspection,
   type ProcessLauncher,
   type SessionsDeps,
@@ -41,6 +40,11 @@ export interface SessionsOptions {
   onMerged?: SessionsDeps["onMerged"];
   /** 试一下的单次上界（设计 04b「预算」：30 秒）。集成测试拨小，不真等 30 秒。 */
   probeTimeoutMs?: number;
+  /**
+   * 一条消息落了轨迹之后的那一声（2026-12-03 T-0095，设计 12 裁决 1 的 A）：组合根把安检模块的事后问接进来；
+   * 集成测试换成记数的桩。不给就接到调用方给的那一条。
+   */
+  onMessageInspected?: SessionsDeps["onMessageInspected"];
 }
 
 export interface SessionsWiringInput {
@@ -67,6 +71,10 @@ export interface SessionsWiringInput {
  * 会话模块与工程模块是 ADR 0006 的第一种关系（sessions → projects 单向）：运行时只调三个只读出口——
  * canSee / slugOf / projectRepoPath。合入成功那一刻的回调由调用方接进来：发布模块在会话模块之后才建，
  * 所以那一头的接线留在 compose.ts（同 onMerged 的原注，T-0028）。
+ *
+ * 安检那两样也由调用方接进来（2026-12-03 T-0095，设计 12「组合根怎么接」）：检查件缺省取安检模块的（闸包着规则层），
+ * 测试经 sessions.inspect 换桩照旧；落轨迹之后的那一声缺省接到安检模块的事后问，测试经 sessions.onMessageInspected 换成桩。
+ * 会话模块不 import 安检（依赖方向：安检到会话单向，规格 IN-08）。
  */
 export function wireSessions(
   input: SessionsWiringInput,
@@ -75,6 +83,11 @@ export function wireSessions(
     eventLog: EventLog;
     /** 一定要给一条（测试要「不接」就给空函数）：模块那一头是可省的字段，这里不给就落成「可能是 undefined」，过不了严格的可选属性检查。 */
     onMerged: NonNullable<SessionsDeps["onMerged"]>;
+    /** 安检模块的两样，组合根给：交给会话和队列的检查件、落轨迹之后的那一声。 */
+    inspection: {
+      inspect: Inspection;
+      onMessageInspected: NonNullable<SessionsDeps["onMessageInspected"]>;
+    };
   },
 ): SessionsModule {
   const clock = input.now === undefined ? {} : { now: input.now };
@@ -99,7 +112,9 @@ export function wireSessions(
     ...(options?.probeTimeoutMs === undefined ? {} : { probeTimeoutMs: options.probeTimeoutMs }),
     // 回调是「叫醒」：发布模块重算待发布、查自动发布，不等待。测试换成记数的桩；不给就接到调用方给的那一条。
     onMerged: options?.onMerged ?? parts.onMerged,
-    inspect: options?.inspect ?? ruleInspection,
+    // 安检的两样同上：测试换了桩就走桩，不给就是安检模块那一件（和队列模块用的是同一件）。
+    onMessageInspected: options?.onMessageInspected ?? parts.inspection.onMessageInspected,
+    inspect: options?.inspect ?? parts.inspection.inspect,
     launcher: options?.launcher ?? createSpawnLauncher(),
     extractWorkspace:
       options?.extractWorkspace ??

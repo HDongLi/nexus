@@ -211,3 +211,19 @@ describe("Git 端点的两个上限（规格 GA-19；设计 07「配置」，202
     }
   });
 });
+
+describe("模型层的凭据（规格 IN-10，2026-12-03 T-0095）", () => {
+  it("不配就是没配；留空、只剩空白都按没配算；配了原样交出去（不 trim 值本身）", () => {
+    expect(loadConfig({}).INSPECTION_MODEL_CREDENTIAL).toBeUndefined();
+    expect(
+      loadConfig({ INSPECTION_MODEL_CREDENTIAL: "" }).INSPECTION_MODEL_CREDENTIAL,
+    ).toBeUndefined();
+    expect(
+      loadConfig({ INSPECTION_MODEL_CREDENTIAL: "   " }).INSPECTION_MODEL_CREDENTIAL,
+    ).toBeUndefined();
+    expect(
+      loadConfig({ INSPECTION_MODEL_CREDENTIAL: " zq-not-a-real-credential " })
+        .INSPECTION_MODEL_CREDENTIAL,
+    ).toBe(" zq-not-a-real-credential ");
+  });
+});

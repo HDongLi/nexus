@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { sql, type SQL } from "drizzle-orm";
 import { create } from "./projects.ts";
 import { boot, loginAs, seedUser, type Reply, type TestApp } from "./kit.ts";
+import type { SessionsOptions } from "../sessions-module.ts";
 
 /**
  * 会话模块集成测试的公用件：仓里假助手的配置、几样桩（挂起的拉起器、会抛错的拉起器、计数 git）、
@@ -199,6 +200,8 @@ export interface StageOptions {
   apiBase?: string;
   launcher?: ProcessLauncher;
   inspect?: Inspection;
+  /** 落轨迹之后的那一声换成记数的桩（2026-12-03 T-0095，设计 12 裁决 1 的 A）。 */
+  onMessageInspected?: SessionsOptions["onMessageInspected"];
   repo?: SessionsRepo;
   /** 假定时器（拨表就着）：启动超时和没响应提醒不真等（A-14、A-22）。 */
   timers?: Timers;
@@ -225,21 +228,23 @@ export async function stageSessions(
     ...(options.apiBase === undefined ? {} : { apiBase: options.apiBase }),
     ...(options.now === undefined ? {} : { now: options.now }),
     ...(options.probeTimeoutMs === undefined ? {} : { probeTimeoutMs: options.probeTimeoutMs }),
-    ...(options.launcher === undefined &&
-    options.inspect === undefined &&
-    options.repo === undefined &&
-    options.timers === undefined
-      ? {}
-      : {
-          sessions: {
-            ...(options.launcher === undefined ? {} : { launcher: options.launcher }),
-            ...(options.inspect === undefined ? {} : { inspect: options.inspect }),
-            ...(options.repo === undefined ? {} : { repo: options.repo }),
-            ...(options.timers === undefined ? {} : { timers: options.timers }),
-          },
-        }),
+    ...sessionsOptions(options),
     ...(options.git === undefined ? {} : { projects: options.git }),
   });
+}
+
+/** 会话模块的可替换件只带了给了的那几样进 boot（onMessageInspected 是 2026-12-03 T-0095 加的可省回调）。 */
+function sessionsOptions(options: StageOptions): { sessions?: SessionsOptions } {
+  const sessions = {
+    ...(options.launcher === undefined ? {} : { launcher: options.launcher }),
+    ...(options.inspect === undefined ? {} : { inspect: options.inspect }),
+    ...(options.onMessageInspected === undefined
+      ? {}
+      : { onMessageInspected: options.onMessageInspected }),
+    ...(options.repo === undefined ? {} : { repo: options.repo }),
+    ...(options.timers === undefined ? {} : { timers: options.timers }),
+  };
+  return Object.keys(sessions).length === 0 ? {} : { sessions };
 }
 
 /** projectFor 种的账号的口令：同一个库换个应用再登录时用它（队列的派发测试要换好几回应用）。 */

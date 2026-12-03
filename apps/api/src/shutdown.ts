@@ -13,6 +13,8 @@ import type { Composed } from "./compose.ts";
  *   main.ts 的 `server.closeAllConnections()` 本来也会让在途的请求走「客户端断开」那一路，这一步是兜底。
  * - 发布模块排下一个（设计 06b 的平台关停）：先停探测、再停在途的发布（在跑的命令可能正连着服务器），
  *   清定时器、中止命令、至多等 2 秒，不改任何发布记录的状态——线上是哪一版留给启动对账（规格 RL-51）。
+ * - 安检模块排下一个（设计 12 的平台关停，2026-12-03 T-0095）：它在途的调用是出站的 HTTP，和发布正在连服务器是同一类；
+ *   排着的问一次丢掉、在途的中止、探活的定时器清掉，至多等 2 秒，什么都不记。它可能正要写会话模块的轨迹，所以排在会话模块之前。
  * - 服务器模块排下一个（设计 06a 的平台关停）：清验活的定时器、中止在跑的那一轮，至多等 2 秒，不改任何服务器的状态。
  * - 队列排在会话模块前（设计 05「派发器」）：在跑的那一拍可能正在调会话模块合入，先等它收手
  *   （最多 10 秒，规格 Q-47），再收代理进程（请退、宽限、强杀），最后关库；状态和轨迹在库里，不怕（规格 A-64）。
@@ -24,6 +26,7 @@ export async function shutdownApp(
 ): Promise<void> {
   await composed.projects.git.shutdown();
   await composed.deploy.service.shutdown();
+  await composed.inspection.service.shutdown();
   await composed.servers.service.shutdown();
   await composed.queue.service.shutdown();
   await composed.sessions.service.shutdown();

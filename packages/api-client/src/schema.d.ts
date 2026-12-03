@@ -1272,6 +1272,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/inspection/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 安检的状态
+         * @description 管理员专用：配置的五项原样、模型层的凭据配没配、探活结果（上一次探活的时刻和自报的引擎名）、最近一次没答上、最近 30 条记录（新的在前，只有类型、次数、时刻和工程，没有正文）。只读库和进程里的状态，不探模型层、不发请求。响应里不出凭据。
+         */
+        get: operations["getInspectionStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inspection/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * 改安检的配置
+         * @description 只改请求里带了的键（model 里也只改带了的），至少带一个；值真变了才写库、发事件，和原来一样也回 200（不写不发）。下一条消息就按新配置处置，不用重启；改了模型层的开关或地址会立刻探活一次。请求体是严格对象，多一个键（mode、凭据、模型名）400。凭据不在这里改：放在运行平台那个账号的环境变量里。
+         */
+        patch: operations["updateInspectionConfig"];
+        trace?: never;
+    };
+    "/api/v1/inspection/selftest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 自检
+         * @description 两条内置样例过规则层本身：一条带编造凭据的必须命中并脱敏，一条正常的配置讨论必须原样。闸关着时照样跑、结果照旧（响应里带闸开着没有）。不调模型层、不写库，发一条自检事件。不通过不是请求失败：passed 是假。没有请求体。
+         */
+        post: operations["runInspectionSelftest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/doc": {
         parameters: {
             query?: never;
@@ -11180,6 +11240,367 @@ export interface operations {
             };
             /** @description 找不到 */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
+    getInspectionStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 此刻的状态 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        status: {
+                            config: {
+                                enabled: boolean;
+                                model: {
+                                    enabled: boolean;
+                                    url: string;
+                                    timeoutMs: number;
+                                    threshold: number;
+                                };
+                            };
+                            model: {
+                                credentialSet: boolean;
+                                /** @enum {string} */
+                                alive: "unknown" | "up" | "down";
+                                aliveCheckedAt: string | "";
+                                backend: string;
+                                lastUnanswered: {
+                                    /** Format: date-time */
+                                    at: string;
+                                    /** @enum {string} */
+                                    reason: "unreachable" | "timeout" | "bad-answer";
+                                } | null;
+                            };
+                            recent: ({
+                                /** Format: date-time */
+                                at: string;
+                                /** @enum {string} */
+                                kind: "redaction";
+                                detail: {
+                                    /** Format: uuid */
+                                    sessionId: string;
+                                    /** Format: uuid */
+                                    projectId: string;
+                                    /** @enum {string} */
+                                    direction: "in" | "out";
+                                    hits: {
+                                        type: string;
+                                        count: number;
+                                    }[];
+                                };
+                            } | {
+                                /** Format: date-time */
+                                at: string;
+                                /** @enum {string} */
+                                kind: "flagged";
+                                detail: {
+                                    /** Format: uuid */
+                                    sessionId: string;
+                                    /** Format: uuid */
+                                    projectId: string;
+                                    confidence: number;
+                                };
+                            } | {
+                                /** Format: date-time */
+                                at: string;
+                                /** @enum {string} */
+                                kind: "unanswered";
+                                detail: {
+                                    /** @enum {string} */
+                                    reason: "unreachable" | "timeout" | "bad-answer";
+                                };
+                            } | {
+                                /** Format: date-time */
+                                at: string;
+                                /** @enum {string} */
+                                kind: "selftest";
+                                detail: {
+                                    passed: boolean;
+                                };
+                            })[];
+                        };
+                    };
+                };
+            };
+            /** @description 没有登录，或登录已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
+    updateInspectionConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    enabled?: boolean;
+                    model?: {
+                        enabled?: boolean;
+                        url?: string;
+                        timeoutMs?: number;
+                        threshold?: number;
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description 改好了，或者什么都没变 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        config: {
+                            enabled: boolean;
+                            model: {
+                                enabled: boolean;
+                                url: string;
+                                timeoutMs: number;
+                                threshold: number;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有登录，或登录已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
+    runInspectionSelftest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 自检结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        selftest: {
+                            passed: boolean;
+                            gateEnabled: boolean;
+                            samples: [
+                                {
+                                    /** @enum {string} */
+                                    tag: "credential" | "discussion";
+                                    changed: boolean;
+                                    hits: {
+                                        type: string;
+                                        count: number;
+                                    }[];
+                                    text: string;
+                                },
+                                {
+                                    /** @enum {string} */
+                                    tag: "credential" | "discussion";
+                                    changed: boolean;
+                                    hits: {
+                                        type: string;
+                                        count: number;
+                                    }[];
+                                    text: string;
+                                }
+                            ];
+                        };
+                    };
+                };
+            };
+            /** @description 没有登录，或登录已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有权限 */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

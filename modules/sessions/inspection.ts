@@ -18,8 +18,12 @@ export interface SecretRule {
 /**
  * 九类模式（类名沿用旧规则表，设计 04「安检」；式子是本实现定的，见模块卡「规格没写到、实现时定下的」）。
  * - 高置信：式子只在「长得就像一枚凭据」时命中，正常的配置讨论、口令强度的讨论不挨着。
- * - named-secret 是宽式子的代表，所以它带防误杀两件套（值至少 12 个连续 ASCII、值里不带中文），
- *   在 NAMED_SECRET_PATTERN 里体现：「值」这一段是 `[ -~]{12,}`（可打印 ASCII）且由调用方再验一遍不含中文。
+ * - named-secret 是宽式子的代表，所以它带防误杀三件（2026-12-03 T-0095 收紧，规格 IN-21、设计 12「named-secret 的收紧」）：
+ *   ① 值是 12 个以上**不含空白**的可打印 ASCII（`[!-~]{12,}`，原先是 `[ -~]{12,}`）——英文报错整句带空格，从此进不来；
+ *   ② 名字里有一个凭据类的词（按 `_`、数字、大小写的边界切段，至少一段整段等于 password、pwd、secret、token、key 之类，见 isCredentialName）；
+ *   ③ 名字不是报错的类名（最后一段不是 error、exception、warning——`KeyError: '…'` 不加这一条会中第 ② 条）。
+ *   另有「值里不带中文」那一件（containsCjk）：值段收窄成不含空白的 ASCII 之后它自然成立，留着不碍事。
+ *   不认的（同收紧前）：JSON 的 `"名字": "值"`、复数（tokens、keys）、表外的词（pass、dsn）、引号里带空格的口令短语（裁决 5）。
  */
 export const SECRET_RULES: readonly SecretRule[] = [
   { type: "anthropic-key", pattern: /\bsk-ant-[A-Za-z0-9_-]{16,}\b/g },
@@ -37,11 +41,59 @@ export const SECRET_RULES: readonly SecretRule[] = [
   {
     type: "named-secret",
     pattern:
-      // 形如 name: "value" / name = value / name='value'；值至少 12 个连续可打印 ASCII。
-      // 防误杀第二件（值里不带中文）在 redact 里再验一遍：值段含 CJK 的不命中（规格 A-30）。
-      /\b[A-Za-z][A-Za-z0-9_]{2,32}\s*[=:]\s*["']?([ -~]{12,})["']?/g,
+      // 形如 name: "value" / name = value / name='value'；值至少 12 个连续、不含空白的可打印 ASCII（三件的第 ① 件）。
+      // 名字进捕获组：第 ② ③ 件（名字里有凭据类的词、不是报错的类名）和「值里不带中文」在 redact 里再验一遍。
+      /\b([A-Za-z][A-Za-z0-9_]{2,32})\s*[=:]\s*["']?([!-~]{12,})["']?/g,
   },
 ];
+
+/** 名字里算「凭据类」的词（整段相等才算，不做子串：keyboard、monkey 不算）。不分大小写。 */
+const CREDENTIAL_WORDS = new Set([
+  "password",
+  "passwd",
+  "passphrase",
+  "pwd",
+  "secret",
+  "token",
+  "key",
+  "credential",
+]);
+/** 报错的类名：名字的最后一段是它的不算（`KeyError: '…'`、`TypeError: …`、`Exception: …`）。 */
+const ERROR_WORDS = new Set(["error", "exception", "warning"]);
+
+/**
+ * 名字按 `_`、数字、大小写的边界切成段，都转成小写：`apiKey` 得 `api`、`key`；`AWS_SECRET_ACCESS_KEY` 得四段；
+ * `KeyError` 得 `key`、`error`。
+ */
+export function nameSegments(name: string): string[] {
+  const segments: string[] = [];
+  let current = "";
+  let previous = "";
+  const flush = (): void => {
+    if (current !== "") segments.push(current.toLowerCase());
+    current = "";
+  };
+  for (const ch of name) {
+    if (!/[A-Za-z]/.test(ch)) {
+      flush();
+    } else {
+      // 小写后面跟大写：camelCase 的边界。
+      if (ch >= "A" && ch <= "Z" && previous >= "a" && previous <= "z") flush();
+      current += ch;
+    }
+    previous = ch;
+  }
+  flush();
+  return segments;
+}
+
+/** 三件的第 ② ③ 件：名字里至少一段整段等于凭据类的词，且最后一段不是报错的类名。 */
+export function isCredentialName(name: string): boolean {
+  const segments = nameSegments(name);
+  const last = segments.at(-1);
+  if (last === undefined || ERROR_WORDS.has(last)) return false;
+  return segments.some((segment) => CREDENTIAL_WORDS.has(segment));
+}
 
 /** 判断一段「值」里有没有中日韩文字（防误杀第二件）。平假名、片假名、谚文、汉字都算。 */
 function containsCjk(value: string): boolean {
@@ -95,8 +147,12 @@ export const ruleInspection: Inspection = (text, _direction, _projectId) => {
         re.lastIndex += 1;
         continue;
       }
-      // named-secret 的防误杀第二件：值段里带中日韩文字的整段放过，不算命中（规格 A-30）。
-      if (rule.type === "named-secret" && found[1] !== undefined && containsCjk(found[1])) continue;
+      if (rule.type === "named-secret" && found[1] !== undefined) {
+        // 防误杀三件的第 ② ③ 件（2026-12-03 收紧，IN-21）：名字不是凭据名、或是报错的类名，整段放过。
+        if (!isCredentialName(found[1])) continue;
+        // 「值里不带中文」那一件：值段里带中日韩文字的整段放过，不算命中（规格 A-30）。
+        if (found[2] !== undefined && containsCjk(found[2])) continue;
+      }
       spans.push({ start: found.index, end: found.index + found[0].length, type: rule.type });
     }
   }

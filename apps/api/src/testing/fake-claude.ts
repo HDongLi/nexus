@@ -19,7 +19,7 @@
  *   编号   --session-id 的编号在小本子上已有 → 标准错误一行「is already in use」、退出码 1、标准输出空
  *
  * 环境变量：FAKE_CLAUDE_DIR 是它的小本子目录（launches.jsonl 记每次拉起的命令行，events.jsonl 记握手、打断这类事，
- * sessions/<编号>.json 记对话）；FAKE_CLAUDE_FAIL_START=1 起来就往标准错误写一行、退出码 1（验「退出之前的话」）；
+ * sessions/<编号>.json 记对话）；FAKE_CLAUDE_FAIL_START=1 起来就往标准错误写一行、退出码 1（验「退出之前的话」；取值 error 时那一行是 `Error: …` 的样子，规格 IN-21）；
  * FAKE_CLAUDE_API_ERROR=1 每条消息都报认证不通（试一下发的那句话里没法带暗号）。
  *
  * 只 import Node 的内建模块，调用一律异步：脚本要能被 `node <本文件>` 直接跑（Node 24 直接运行 .ts），
@@ -169,6 +169,12 @@ async function main(): Promise<void> {
   if (process.env.FAKE_CLAUDE_FAIL_START === "1") {
     // 不写成「名字: 一串 ASCII」：那一行要过平台的检查件（出方向），named-secret 那条宽式子会把「Error: …」整句脱敏掉。
     process.stderr.write("fake-claude cannot start because FAKE_CLAUDE_FAIL_START is set\n");
+    process.exit(1);
+  }
+  if (process.env.FAKE_CLAUDE_FAIL_START === "error") {
+    // 2026-12-03 T-0095（规格 IN-21）：照真助手最常见的样子往标准错误写一行 `Error: …` 再退出，
+    // 验「退出之前的话」在 named-secret 收紧之后读得出原句。上面那个取值和断言它的用例一个字不动。
+    process.stderr.write("Error: fake-claude: cannot start (exit 1)\n");
     process.exit(1);
   }
   if (flags.resume !== undefined) {
