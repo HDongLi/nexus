@@ -2821,5 +2821,59 @@
       "modules/feedback/module.md",
       "apps/api/src/feedback-orphan.integration.test.ts"
     ]
+  },
+  {
+    "id": "T-0104",
+    "title": "审查：第 8 片后半（会话安检）——页面 T-0096，对着设计 12 的「页面」「端到端」两节独立复验",
+    "domain": "docs",
+    "depends_on": ["T-0096"],
+    "scope": [
+      "docs/changes/2026-11-26-dev-face/review-12b-inspection-page.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "设计 12「页面」一节逐条：四块（状态行、配置、自检、最近记录）的样子与文案、动作与在途时的锁、失败时的表现；「端到端」一节的八步走查每步对得上规格与设计",
+      "任务卡 T-0096 的验收七条逐条核对",
+      "对抗性检查：非管理员直敲地址不发管理请求；状态取失败时四块都不下结论；400 逐条挨到字段旁且配置不变；在途时重复点（自检、保存、关闸）；关闸两步确认 8 秒复原；只发和现状不同的键；窄窗口；全程没有原生弹窗与脚本异常",
+      "实现代理列的「和设计 12 不一样的五处」逐条裁定（保留并落勘误，或要改）；run.ts 替人选项目的三条路用 --list 验证；整套 L3 那条路本机不跑，注明交持续集成",
+      "页面代码红线：取数走生成的客户端、没有数值写的颜色字号圆角、单文件不过 400 行、错误常显",
+      "每道论断有验证：本机能复现的都复现（截图走查、单元测试、单跑端到端 inspection.spec.ts）；缺陷按中、低分级，各带修法建议；拿不准的列入「没验的」；报告落 review-12b-inspection-page.md",
+      "pnpm gate:l0 绿（范围一步用 --base 4036b6b 单跑）；全文不含内部名称与真实账号名"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/spec/inspection.md",
+      "docs/changes/2026-11-26-dev-face/design-12-inspection.md",
+      "docs/changes/2026-11-26-dev-face/review-12-inspection.md",
+      "apps/web/src/lib/inspection.ts",
+      "apps/web/src/components/settings/inspection-panel.tsx",
+      "apps/web/e2e/inspection.spec.ts"
+    ]
+  },
+  {
+    "id": "T-0106",
+    "title": "审查：T-0103 修复的窄复核——接受时 catch 里先重读意见；用包一层的库句柄造的用例是不是真演到了「提交成了、回执丢了」",
+    "domain": "feedback",
+    "depends_on": ["T-0103"],
+    "scope": [
+      "docs/changes/2026-11-26-dev-face/review-11-feedback.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "对着 review-11 的复核二观察三和任务卡 T-0103 的三条验收逐条核对",
+      "「写成了」的判据和 409 那一路是否对称；重读自己失败、意见写成后又被改走这两个分支的处置是否合理；真回滚那一路（回 500、取消、原因写明）有没有被改坏",
+      "用例的桩：只拦「改意见」那一个事务（入队的事务提交后意见还是待分拣）、先断言桩确实抛过；既有意见集成与队列出口的集成一条断言不改（看 diff 核对）",
+      "改坏就红：去掉 catch 里的重读，新用例必须红；复原后绿。本机跑 feedback-triage、feedback-orphan、feedback-settle 三个集成文件与意见模块的单元测试",
+      "实现代理留给编排者的两点给结论：重读自己失败时按「没写成」处置是否妥当；观察四（入队那一步提交成了、回执丢了，孤儿留到下一次启动）要不要记进设计 11 的勘误",
+      "结论写进 review-11-feedback.md 文末「T-0103 的复核」一节；pnpm gate:l0 绿；全文不含内部名称与真实账号名"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/changes/2026-11-26-dev-face/design-11-feedback.md",
+      "docs/changes/2026-11-26-dev-face/review-11-feedback.md",
+      "modules/feedback/triage.ts",
+      "apps/api/src/testing/feedback-stubs.ts",
+      "apps/api/src/feedback-orphan.integration.test.ts"
+    ]
   }
 ]
