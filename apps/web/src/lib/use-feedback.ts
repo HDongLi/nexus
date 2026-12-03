@@ -125,9 +125,10 @@ export function useFeedbackPage() {
     });
   }, []);
   /**
-   * 这一条武装过的句子一并收掉：动作区卸载时调（行收起、这一条离开清单）——ConfirmButton 卸载不调 onReset，
-   * 不收的话再展开就留一句悬空的后果、而按钮不在确认态（审查 D-01 的第二幕）；任何一个动作发出去时也调，
-   * 点了接受的第一下再去追问，意见离开待分拣、接受的钮跟着卸载，那一句同样不该留着。
+   * 这一条武装过的句子一并收掉，只在动作区整套换掉时调（动作区卸载，或意见的状态变了、它跟着换一套）：
+   * 行收起、这一条离开清单——ConfirmButton 卸载不调 onReset，不收的话再展开就留一句悬空的后果、而按钮
+   * 不在确认态（审查 D-01 的第二幕）；点了接受的第一下再去追问，意见离开待分拣、接受的钮跟着卸载，
+   * 那一句同样不该留着。动作发出去时不走这里：各人只收自己那一句（runAction，复核 R-01）。
    */
   const forgetArmed = useCallback((id: string): void => {
     setArmed((current) => {
@@ -204,7 +205,11 @@ export function useFeedbackPage() {
       const path = { feedbackId: item.id };
       setPending({ id: item.id, action });
       forget(item.id);
-      forgetArmed(item.id);
+      // 只收这个动作自己那一句后果（复核 R-01，2026-12-04）：两颗确认钮的第二下只把自己复原、不调 onReset，
+      // 所以接受、驳回发出去时替它收自己那句——任务当场收场、意见仍是待分拣的那一种（规格 FB-25）另两条路都不触发，
+      // 全靠这一句。追问、备注没有自己的那一句，什么都不收：从前对任何动作都收，点了接受的第一下再记一条备注，
+      // 接受那颗还在确认态、它那句却没了。别颗的那句跟着别颗的钮走，不在这里动。
+      onReset(item.id, action);
       /** 请求落定：收掉在途；成功给回数据，失败落到行下、给回 null。 */
       const settled = <T>(result: Outcome<T>): T | null => {
         setPending(null);
@@ -249,7 +254,7 @@ export function useFeedbackPage() {
       writeItem(result.item);
       return true;
     },
-    [forget, forgetArmed, reportFailure, writeItem],
+    [forget, onReset, reportFailure, writeItem],
   );
 
   /**

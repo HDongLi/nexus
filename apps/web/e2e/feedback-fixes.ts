@@ -88,6 +88,22 @@ export function reviewFixes(): void {
     await replyFeedback(two?.id ?? "", "补一句，让它回到待分拣");
     await page.getByRole("button", { name: "刷新" }).click();
     await expect(statusBadge(row, "待分拣")).toBeVisible({ timeout: 15_000 });
+
+    // 第四幕（复核 R-01）：点了接受的第一下，改主意先记一笔内部备注。备注落定后意见仍是待分拣，接受那颗还在确认态，
+    // 它那句也该还在——从前 runAction 对任何动作都把这一条的几句收掉，记一条备注就把别颗的那句收了（钮红着、句子没了）。
+    // 8 秒到点那颗照常自己复原，那句跟着收。
+    await acceptButton(row).click();
+    await expect(row.getByText(ACCEPT_SENTENCE)).toBeVisible();
+    await row.getByLabel("内部备注", { exact: true }).fill("先记一笔：这类问题上周也有人报过");
+    await row.getByRole("button", { name: "记备注", exact: true }).click();
+    await expect(row.getByText("先记一笔：这类问题上周也有人报过")).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(statusBadge(row, "待分拣")).toBeVisible();
+    await expect(row.getByRole("button", { name: "再点一次接受" })).toBeVisible();
+    await expect(row.getByText(ACCEPT_SENTENCE)).toBeVisible();
+    await expect(acceptButton(row)).toBeVisible({ timeout: 15_000 });
+    await expect(row.getByText(ACCEPT_SENTENCE)).toHaveCount(0);
     clean();
   });
 
