@@ -8,7 +8,9 @@ import type { InspectionLog } from "./shared.ts";
  * 的做法照 `modules/servers/keepalive.ts` 和 `modules/deploy/runner.ts`，不借它们的代码（那两样各住在业务模块里，
  * 安检不为一个骨架多出一条模块依赖）。
  *
- * - 约不约：`model.enabled` 真、`url` 非空、凭据配了，三条都真才探；否则不约，alive 是 unknown。
+ * - 约不约：`model.enabled` 真、`url` 非空、凭据配了，三条都真才探；否则不约，alive 是 unknown——已经探过的，
+ *   结果跟着复位（时刻、引擎名、自报的模型名都清空）：管理员关了模型层或清了地址，状态里不留一个并没有在探的「在线」
+ *   （规格 IN-16；2026-12-03 审查 review-12 的 D-02，原先只清定时器）。
  * - 启动时叫醒第一轮、不等它跑完；每轮**结束**之后 60 秒约下一轮（跑久了不会叠拍）。
  *   管理员改了 `model.enabled` 或 `url`（事务提交之后）立刻叫醒一轮（wake）；一轮在跑时记下，轮末补上。
  * - 一轮：`GET <基址>/v1/models`，带 Bearer 凭据，至多等 2 秒。2xx 且回应是 JSON → up，记时刻、引擎名和自报的模型名；
@@ -34,7 +36,10 @@ export interface ProberState {
 export interface Prober {
   /** 启动后叫醒第一轮，不等它跑完。 */
   start(): void;
-  /** 重估「约不约」：该约而没约就约，不该约而约着就清；已经约着的不动节拍。一轮在跑时什么都不做，轮末那一次补上。 */
+  /**
+   * 重估「约不约」：该约而没约就约，不该约而约着就清、上一轮的结果复位成 unknown；已经约着的不动节拍。
+   * 一轮在跑时什么都不做，轮末那一次补上。
+   */
   sync(): void;
   /** 管理员改了开关或地址之后叫醒一轮：没在跑就立刻跑；在跑就记下，轮末补一轮。关停之后不接。 */
   wake(): void;
@@ -110,16 +115,24 @@ export function createProber(deps: ProberDeps): Prober {
 
   function sync(): void {
     if (stopping || running) return;
-    const should = shouldRun();
-    if (should && timer === undefined) {
-      timer = deps.timers.set(() => {
-        timer = undefined;
-        void round();
-      }, deps.probeIntervalMs);
-    } else if (!should && timer !== undefined) {
+    if (shouldRun()) {
+      if (timer === undefined) {
+        timer = deps.timers.set(() => {
+          timer = undefined;
+          void round();
+        }, deps.probeIntervalMs);
+      }
+      return;
+    }
+    // 不该探了（管理员关了模型层、或清了地址）：约着的下一轮收掉，上一轮的结果也复位（2026-12-03 审查 D-02）
+    if (timer !== undefined) {
       deps.timers.clear(timer);
       timer = undefined;
     }
+    alive = "unknown";
+    aliveCheckedAt = undefined;
+    backend = "";
+    model = "";
   }
 
   function round(): Promise<void> {

@@ -33,7 +33,10 @@ interface RecentRecord {
 beforeAll(async () => {
   database = await createTestDatabase();
   roots = projectRoots();
-  stage = await stageInspection(database.db, await roots.fresh());
+  // 探活的节拍拨大：读状态那一条要验「读不探」，别让约着的下一轮撞上来
+  stage = await stageInspection(database.db, await roots.fresh(), {
+    inspection: { tuning: { probeIntervalMs: 10 * 60_000 } },
+  });
 }, 30_000);
 
 afterAll(async () => {
@@ -113,7 +116,7 @@ describe("最近的记录（IN-17）", () => {
     expect(records.every((r) => r.kind === "redaction")).toBe(true);
   });
 
-  it("状态读不探：读之前读之后假模型层的调用数不变；探活结果照实回", async () => {
+  it("状态读不探：读之前读之后假模型层的调用数不变（读完等后台收场再比）；探活结果照实回", async () => {
     const before = stage.fake.probeCalls();
     const reply = await callJson(stage.app, I.status, await adminCookie(stage));
     const status = (reply.body as { status: { model: Record<string, unknown> } }).status.model;
@@ -132,6 +135,8 @@ describe("最近的记录（IN-17）", () => {
       at: "2026-12-03T08:00:00.000Z",
       reason: "unreachable",
     });
+    // 读状态若叫醒了一轮探活，那个请求要过几毫秒才到假模型层：等在途的收场再数，才比得出来（审查 D-03 的 M11）
+    await stage.app.inspection.service.whenIdle();
     expect(stage.fake.probeCalls()).toBe(before);
   });
 });

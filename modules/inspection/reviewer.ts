@@ -22,6 +22,9 @@ import type { InspectionLog, SessionNotices } from "./shared.ts";
  *
  * 问不问（IN-23，次序从便宜的到贵的，任何一条不成立就不问、什么都不记）：平台没有在关停；闸开着；模型层开着、
  * 地址和凭据都配了；规则层没有命中；文本不超过上限；文本带触发词。只看进方向——出方向根本不会调到这里。
+ * 前三样（闸、模型层开关、地址和凭据）判两次：入队时一次，从队列里取出来时再一次——排队期间管理员关了闸或模型层，
+ * 排着的那一条丢掉，不问不记（规格 IN-14「模型层也不跑」；2026-12-03 审查 review-12 的 D-04，编排者裁决按规格字面）。
+ * 在途的那一条拦不住（请求已经发出去了），照旧跑完。
  *
  * 上限：同时在途至多 maxInFlight，等着的至多 maxQueued（先来先问）；排满了再来的丢掉，记一行警告（不带正文，一分钟内只记第一行）。
  * 排着的不占定时器；超时的计时从发出去那一刻起算。
@@ -84,6 +87,14 @@ export function createReviewer(deps: ReviewerDeps): Reviewer {
   /** 每种原因上一条事件是什么时候发的（限流的账，重启从空开始：重启后的第一条没答上一定发事件）。 */
   const lastEmitted = new Map<UnansweredReason, number>();
   let lastDropWarn = Number.NEGATIVE_INFINITY;
+
+  /** 此刻问不问的前三样：闸开着，模型层开着、地址和凭据都配了。入队时和出队时各看一眼。 */
+  const allowed = (): boolean => {
+    const config = deps.config();
+    return (
+      config.enabled && config.modelEnabled && config.url !== "" && deps.credential !== undefined
+    );
+  };
 
   const unanswered = async (
     input: MessageInspected,
@@ -200,6 +211,14 @@ export function createReviewer(deps: ReviewerDeps): Reviewer {
     while (!stopping && active.size < deps.tuning.maxInFlight && queue.length > 0) {
       const job = queue.shift();
       if (job === undefined) break;
+      // 排队期间闸或模型层关了（2026-12-03 审查 D-04）：这一条丢掉，不问不记；不带正文
+      if (!allowed()) {
+        deps.log.info?.(
+          { projectId: job.input.projectId, requestId: job.input.traceId },
+          "排着的时候闸或模型层关了，这一条没有问模型层",
+        );
+        continue;
+      }
       start(job);
     }
   }
@@ -208,9 +227,7 @@ export function createReviewer(deps: ReviewerDeps): Reviewer {
     review(input) {
       try {
         if (stopping) return;
-        const config = deps.config();
-        if (!config.enabled) return;
-        if (!(config.modelEnabled && config.url !== "" && deps.credential !== undefined)) return;
+        if (!allowed()) return;
         if (input.hits.length > 0) return;
         if (codepoints(input.text) > deps.tuning.reviewMaxCodepoints) return;
         if (!hasTrigger(input.text)) return;

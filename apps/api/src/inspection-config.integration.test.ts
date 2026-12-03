@@ -22,7 +22,8 @@ import {
 
 /**
  * 配置（规格 IN-09 到 IN-14，设计 12「验证」的 inspection-config）：改完读回五项逐键相等、真变了才写才发、
- * 配置和事件同成同败、读不出就不写、并发两个请求各改一键都成立、凭据的值哪里都不出现、关闸后立刻按关着的处置。
+ * 配置和事件同成同败、读不出就不写（回 500 之后快照不动：检查件照旧按旧的闸判）、并发两个请求各改一键都成立、
+ * 凭据的值哪里都不出现、关闸后立刻按关着的处置。
  * 真并发那一半（行锁争抢）进程内的库造不出来，这里的「并发」是被库串行化的两个请求；见模块卡「实测」。
  */
 
@@ -149,7 +150,7 @@ describe("改配置（IN-11、IN-15）", () => {
 });
 
 describe("配置和事件同成同败（IN-13、IN-30）；读不出就不写（IN-12）", () => {
-  it("仓储写入之后抛错：500，配置和事件都没有", async () => {
+  it("仓储写入之后抛错：500，配置和事件都没有；快照没换，检查件照旧按旧的闸判", async () => {
     const stage = await stageInspection(db(), await roots.fresh(), {
       inspection: { repo: repoThatThrowsAt("write") },
     });
@@ -165,8 +166,17 @@ describe("配置和事件同成同败（IN-13、IN-30）；读不出就不写（
       expect(reply.error?.code).toBe("internal_error");
       expect((await configRows(db()))[0]).toEqual(rowBefore);
       expect(await eventsOf(db(), "inspection", "inspection.config.updated")).toHaveLength(before);
-      // 没有换快照：检查件照旧按旧的闸判
-      expect((await eventsOf(db(), "inspection")).length).toBe(before);
+      // 没有换快照（规格 IN-13；2026-12-03 审查 D-03 的 M13）：这一回请求要把闸拨到和库里相反，
+      // 写库之后才抛错——发一条带凭据样式的消息，检查件的结论必须还是库里那一行的闸（和回 500 之前一样）
+      const chat = await chatOf(stage, "rollback-member");
+      const redactedBefore = (await eventsOf(db(), "sessions", "sessions.message.redacted")).length;
+      const sent = await sendMessage(stage, chat, SECRET_TEXT);
+      expect(sent.status, dumpWarnings(stage.app)).toBe(201);
+      const verdict = (sent.body as { inspection: { verdict: string } }).inspection.verdict;
+      expect(verdict).toBe(rowBefore?.enabled === true ? "redacted" : "passed");
+      expect(await eventsOf(db(), "sessions", "sessions.message.redacted")).toHaveLength(
+        redactedBefore + (rowBefore?.enabled === true ? 1 : 0),
+      );
     } finally {
       await stage.stop();
     }

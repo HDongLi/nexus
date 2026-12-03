@@ -4,6 +4,7 @@ import { createTestDatabase, dumpWarnings } from "./testing/kit.ts";
 import { projectRoots } from "./testing/projects.ts";
 import {
   I,
+  KNOWN_CREDENTIAL,
   adminCookie,
   callJson,
   enableModel,
@@ -103,6 +104,28 @@ describe("探活（IN-16）", () => {
     }
   });
 
+  it("探活被拒（假模型层认的是另一枚凭据，回 401）：那一行警告里没有凭据，全部级别的日志里都没有", async () => {
+    // 平台配的是已知串，假模型层却被拨成只认另一枚：探活带着已知串去、被 401 拒回来，走的是「凭据被拒」那条警告
+    // （规格 IN-10；2026-12-03 审查 D-03 的 M12：那行警告若带上凭据，只有走这条现场才搜得出来）
+    const other = "another-inspection-credential-5b82d1";
+    const stage = await stageInspection(db(), await roots.fresh(), { fake: { credential: other } });
+    try {
+      await enableModel(stage);
+      await stage.app.inspection.service.whenIdle();
+      expect(await modelOf(stage)).toMatchObject({ alive: "down", credentialSet: true });
+      const logs = stage.app.log.entries();
+      const warnings = logs.filter((e) => e.level === 40);
+      expect(
+        warnings.some((e) => String(e.msg).includes("拒绝了凭据")),
+        JSON.stringify(logs),
+      ).toBe(true);
+      expect(JSON.stringify(logs)).not.toContain(KNOWN_CREDENTIAL);
+      expect(JSON.stringify(logs)).not.toContain(other);
+    } finally {
+      await stage.stop();
+    }
+  });
+
   it("探活挂起：至多等 2 秒，到点记 down", async () => {
     const stage = await stageInspection(db(), await roots.fresh(), { fake: { probeHang: true } });
     try {
@@ -173,13 +196,14 @@ describe("探活（IN-16）", () => {
     }
   });
 
-  it("改了开关立刻叫醒一轮、只改阈值不叫醒", async () => {
+  it("改了开关立刻叫醒一轮、只改阈值不叫醒；关掉或清空地址后不再约，上一轮的结果复位成 unknown", async () => {
     const stage = await stageInspection(db(), await roots.fresh());
     try {
       const admin = await adminCookie(stage);
       await enableModel(stage);
       await stage.app.inspection.service.whenIdle();
       expect(stage.fake.probeCalls()).toBe(1);
+      expect(await modelOf(stage)).toMatchObject({ alive: "up", backend: "fake-engine" });
       // 只改阈值：不叫醒
       await callJson(stage.app, I.config, admin, {
         method: "PATCH",
@@ -195,6 +219,14 @@ describe("探活（IN-16）", () => {
       await stage.app.inspection.service.whenIdle();
       expect(stage.timers.pendingCount()).toBe(0);
       expect(stage.fake.probeCalls()).toBe(1);
+      // 不该探了：上一轮的 up 不留着（规格 IN-16「没开：不探，alive 是 unknown」；2026-12-03 审查 D-02）
+      expect(await modelOf(stage)).toEqual({
+        alive: "unknown",
+        backend: "",
+        aliveCheckedAt: "",
+        credentialSet: true,
+        lastUnanswered: null,
+      });
       // 开回来：不等节拍，立刻探一轮
       await callJson(stage.app, I.config, admin, {
         method: "PATCH",
@@ -203,6 +235,21 @@ describe("探活（IN-16）", () => {
       await stage.app.inspection.service.whenIdle();
       expect(stage.fake.probeCalls()).toBe(2);
       expect(stage.timers.pendingCount()).toBe(1);
+      expect(await modelOf(stage)).toMatchObject({ alive: "up", backend: "fake-engine" });
+      // 清空地址：同样不再约，结果复位
+      const cleared = await callJson(stage.app, I.config, admin, {
+        method: "PATCH",
+        body: { model: { url: "" } },
+      });
+      expect(cleared.status).toBe(200);
+      await stage.app.inspection.service.whenIdle();
+      expect(stage.timers.pendingCount()).toBe(0);
+      expect(stage.fake.probeCalls()).toBe(2);
+      expect(await modelOf(stage)).toMatchObject({
+        alive: "unknown",
+        backend: "",
+        aliveCheckedAt: "",
+      });
     } finally {
       await stage.stop();
     }
