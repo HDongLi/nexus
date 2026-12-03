@@ -241,7 +241,7 @@ runRelease(release, signal):
   WantedBy=default.target
   ```
 
-  `WorkingDirectory` 指的是 `current` 这个链接，不是某一个发布目录：服务启动那一刻解析到哪个目录，跑的就是哪个目录；之后链接改指（回退）只要重启，不用重写单元。平台不注入任何环境变量（规格「明确不做的」：应用的配置平台不碰）。单元名 `nexus-app-<工程编号前 8 位>.service`，服务器上每个工程恰一个，回退和自动回退都不换名。
+  `WorkingDirectory` 指的是 `current` 这个链接，不是某一个发布目录：服务启动那一刻解析到哪个目录，跑的就是哪个目录；之后链接改指（回退）只要重启，不用重写单元。平台不注入任何环境变量（规格「明确不做的」：应用的配置平台不碰）（2026-12-03 补：例外是平台自己的目录——数据根目录的位置经单元里的一行 `Environment=NEXUS_DATA_ROOT` 告诉应用，见[设计 13](design-13-data-map.md)裁决 1）。单元名 `nexus-app-<工程编号前 8 位>.service`，服务器上每个工程恰一个，回退和自动回退都不换名。
 - **平台探健康用什么工具**（裁决第 3 题）：`HEALTH_SCRIPT` 自带三级回退——有 `curl` 用 `curl -fsS -m 2`，没有就用 `wget -q -T 2 -O -`，再没有就用 bash 的 `/dev/tcp` 手发一个 HTTP/1.0 请求读状态行。信创环境（麒麟加鲲鹏）缺省未必有 `curl`，bash 一定有。版本从响应体里取 `"version"` 字段的字符串值（一段 `sed`），取不到就是空串——探到 200 而读不出版本是 healthy、`runningVersion` 空串。
 - **发成是一个事务**（RL-46）：发布记录置 `succeeded`、记 `finishedAt`；绑定上写 `deployed_commit`、`deployed_at`、`health = healthy`、`health_checked_at`、`last_healthy_at`、`running_version`（健康检查读到的）、`last_release_id`，`occupied_binding_id` 置空；发 `deploy.release.succeeded`（`durationMs` 是 `finishedAt − startedAt`）。发成之前这条绑定已经发过 `deploy.binding.down`（`unhealthy_rounds` 不小于 2）的，同一个事务里再发一条 `deploy.binding.up`、计数清零——修好了却永远等不到那句「恢复」，第 8 片的警报就解不了。**之后才走收尾**。
 
