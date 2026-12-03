@@ -3,8 +3,8 @@
 | 项 | 内容 |
 |---|---|
 | 日期 | 2026-12-03 |
-| 状态 | 稿（T-0087，设计代理写）。文末五道待裁点各有推荐，正文先按推荐写，编排者裁决后定稿。另有三处规格前后对不上（「规格要对齐的三处」），要编排者出勘误，实现前定下来 |
-| 对应的规格 | [规格：安检的配置与自检](../../spec/inspection.md)，编号前缀 IN（三十七条，裁决已定稿）。顺带动到已验收的第 4 片，都是只增或收紧：会话模块只增两样（IN-37 的用例，加一个回调——待裁点 1）、规则层的 `named-secret` 收紧（IN-21） |
+| 状态 | 定稿（2026-12-03 编排者裁决：五题全按推荐；规格三处勘误已落）。文末「待裁点」「编排者裁决」两节留作记录；三处勘误带日期落进了规格（「规格要对齐的三处」） |
+| 对应的规格 | [规格：安检的配置与自检](../../spec/inspection.md)，编号前缀 IN（三十七条，裁决已定稿）。顺带动到已验收的第 4 片，都是只增或收紧：会话模块只增两样（IN-37 的用例，加一个回调——裁决 1）、规则层的 `named-secret` 收紧（IN-21） |
 | 读者 | 实现代理（T-0095 后端、T-0096 设置页一栏）、审查代理（照「验证」一节逐条验）、编排者 |
 | 跟着 | [proposal.md](proposal.md)、[设计 04](design-04-ai-sessions.md)「安检」、[设计 04b](design-04b-assistants.md)（设置页、「退出之前的话」）、[设计 06b](design-06b-deploy.md)（定时器与后台工作、和别的模块接线）、[ADR 0002](../../adr/0002-模块解剖与契约管线.md)、[ADR 0006](../../adr/0006-模块之间的三种关系.md)、[ADR 0004](../../adr/0004-视觉语言.md) |
 
@@ -83,7 +83,7 @@ export interface SessionsService {
 - **调用方**：第一个参数的类型就是 `PlatformCaller`（`actor.ts` 里带符号键的对象），只有进程内的代码 `import` 得到 `platformCaller` 才造得出来，同 Q-51；会话模块的路由处理函数没有一条会调它，HTTP 面上造不出它。安检这一片用 `platformCaller()`（不替谁）。
 - **自己的小事务**：不进调用方的事务（模块之间不共享事务，铁律 7），和既有的 `appendStandaloneEntry` 同一个开法。
 
-**另一样只增是一个回调**，规格没写到、但裁决 1 的「事后问」绕不开（待裁点 1）：模型层要在事后找到「那条会话」和「那条请求的请求号」，而 `Inspection` 的入参只有文本、方向、工程（IN-22 要它形状不变）。照 `onMerged`（设计 06b「模块边界」）的先例，`SessionsDeps` 多一个可省的依赖：
+**另一样只增是一个回调**，规格没写到、但规格裁决 1 的「事后问」绕不开（本文裁决 1）：模型层要在事后找到「那条会话」和「那条请求的请求号」，而 `Inspection` 的入参只有文本、方向、工程（IN-22 要它形状不变）。照 `onMerged`（设计 06b「模块边界」）的先例，`SessionsDeps` 多一个可省的依赖：
 
 ```ts
 // modules/sessions/notify.ts（新）；SessionsDeps 里加一行 onMessageInspected?
@@ -100,7 +100,7 @@ export interface MessageInspected {
 ```
 
 - 调用点在 `messages.ts` 的 `sendMessage`：事务提交、`publishEntry` 和 `publishStatus` 之后，投递之前，叫一声 `deps.onMessageInspected?.({ … })`。不等待；回调抛错只记日志，消息照常 201（同 `notifyMerged` 的口径）。被拦截的那条（422）和附件编号不对的那条（400）走不到这里。
-- 平台自己发的（队列派发、继续）也会走到这里：任务说明入队那一刻不问模型层（待裁点 3），派发进沙盒会话、落了轨迹之后和别的消息一样问——那时有会话了，提示有地方落。
+- 平台自己发的（队列派发、继续）也会走到这里：任务说明入队那一刻不问模型层（裁决 3），派发进沙盒会话、落了轨迹之后和别的消息一样问——那时有会话了，提示有地方落。
 - **会话模块自己的既有用例、路由、事件一个都不改**（IN-37）：这两样都是加法，不给回调、不调新用例时行为一字不变。会话模块的集成测试一条断言不改是证据。
 
 **动到已验收文件的行数**（铁律 8，办法是拆不是调）：`modules/sessions/shared.ts` 现在 399 行，贴着上限——往 `SessionsDeps` 里加那一个可省的依赖之前，先把它里面自成一块的东西挪出去（建议 `createProjectLocks` 挪成 `locks.ts`，调用点改 import；挪哪一块实现时定），不调大限额。`service.ts` 278 行、`messages.ts` 242 行、`index.ts` 289 行，各加几行放得下。`apps/api/src/compose.ts` 375 行，这一片只往里加二十行上下；超了就把 `QueueOptions`、`ServersOptions` 两个接口挪去各自的接线文件（同 `DeployOptions` 住在 `deploy-module.ts` 的先例）。
@@ -209,7 +209,7 @@ createInspectionModule({
 
 ## 表
 
-迁移一条：`0018_inspection.sql`（现在最大的是 `0017_queue_enqueue_seq.sql`），只有一张表。由后端实现卡用 drizzle-kit 生成（`migrate:check`：空库可重放、重放幂等），本文不生成。表在集成测试里真跑过才算数。
+迁移一条：`0018_inspection.sql`（写稿时最大的是 `0017_queue_enqueue_seq.sql`；几张实现卡并行，序号到实现时接届时最大的往下，`0018` 只是预计），只有一张表。由后端实现卡用 drizzle-kit 生成（`migrate:check`：空库可重放、重放幂等），本文不生成。表在集成测试里真跑过才算数。
 
 **配置表 `inspection_config`**——全平台恰一行（一条配置一行，IN-09）：
 
@@ -304,7 +304,7 @@ createInspectionModule({
 
 出站客户端（`outbound.ts`）是模块里唯一发网络请求的地方：`requestJson({ url, method, headers, body?, timeoutMs, signal })`，回 `{ status, json }`，失败抛一个带种类的错（`timeout`、`refused`、`aborted`、`too_large`）。
 
-**不读任何代理设置**（IN-27）怎么做实：用 `node:http`、`node:https` 的 `request`，**每次都带一个模块自建的 Agent**，不用全局那一个；不走任何环境变量。为什么不是内置的 `fetch`：2026-12-03 在开发机上量过（Node v24.22.3）——只设 `HTTP_PROXY`、`HTTPS_PROXY` 时 `fetch` 和 `http.request` 都不读它们，回环地址照通；可一旦设了 Node 的开关 `NODE_USE_ENV_PROXY=1`（或者启动时带 `--use-env-proxy`），`fetch` 和带全局 Agent 的 `http.request` 都把回环地址的请求送去了那个代理（量到的是连代理被拒），恰恰是台账里那次实弹的样子（本机回环地址被系统代理劫持，恒不通，还白等满超时）；`NO_PROXY` 盖住目标时才直连。同一个开关下，带自建 Agent 的 `http.request` 照旧直连。规格说不靠缺省（IN-27 的来源），而开关是不是开着从进程里看不全（环境变量、`NODE_OPTIONS`、启动旗标三处），所以不靠「启动时拦」，靠「自己那份连接不走代理」。这是待裁点 2，正文按它写；换回 `fetch` 只动这一个文件。
+**不读任何代理设置**（IN-27）怎么做实：用 `node:http`、`node:https` 的 `request`，**每次都带一个模块自建的 Agent**，不用全局那一个；不走任何环境变量。为什么不是内置的 `fetch`：2026-12-03 在开发机上量过（Node v24.22.3）——只设 `HTTP_PROXY`、`HTTPS_PROXY` 时 `fetch` 和 `http.request` 都不读它们，回环地址照通；可一旦设了 Node 的开关 `NODE_USE_ENV_PROXY=1`（或者启动时带 `--use-env-proxy`），`fetch` 和带全局 Agent 的 `http.request` 都把回环地址的请求送去了那个代理（量到的是连代理被拒），恰恰是台账里那次实弹的样子（本机回环地址被系统代理劫持，恒不通，还白等满超时）；`NO_PROXY` 盖住目标时才直连。同一个开关下，带自建 Agent 的 `http.request` 照旧直连。规格说不靠缺省（IN-27 的来源），而开关是不是开着从进程里看不全（环境变量、`NODE_OPTIONS`、启动旗标三处），所以不靠「启动时拦」，靠「自己那份连接不走代理」。这是裁决 2 定的路（A）；出站客户端是单独一个文件，日后要换法子只动它。
 
 超时和中止：每次调用一个 `AbortController`，到点的那只定时器经构造参数 `timers` 设与清（测试拨表就收）；`signal` 已经中止的不再发。请求头里有凭据：这个文件和调它的两处**不把请求头写进日志**，报错只带状态码和错误的种类。
 
@@ -369,7 +369,7 @@ createInspectionModule({
 | `Exception: token is expired, please login again` | 不命中 | 名字不是凭据名；值带空格 |
 | `keyboard_layout = us-intl-default` | 不命中 | `keyboard` 整段不等于 `key` |
 | `monkey = banana-split-42` | 不命中 | 同上 |
-| `password = "correct horse battery staple"` | 不命中（已知不认） | 值带空格；旧规则同样不认（待裁点 5） |
+| `password = "correct horse battery staple"` | 不命中（已知不认） | 值带空格；旧规则同样不认（裁决 5） |
 | `smtp_password = "correct-horse-battery-staple"` | 命中 `named-secret` | 既有的那一例，名字带前缀 |
 | `AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY` | 命中 | 名字三段里有 `secret`、`key` |
 | `GITHUB_TOKEN: ghp_abcdefghijklmnopqrstuvwxyz0123456789` | 命中 `named-secret` | 整句赋值在前面、更长，先占 |
@@ -509,12 +509,12 @@ createInspectionModule({
 
 | 编号 | 卡 | scope | 依赖 |
 |---|---|---|---|
-| T-0095 | 实现：安检（后端）——`inspection` 模块、迁移 `0018`、三条路由、配置的原子写、闸、探活、自检、模型层的后台工作与出站客户端、四个事件、假模型层；会话模块只增两样（`appendSystemEntry`、`onMessageInspected`）和 `named-secret` 收紧；组合根接线、配置项、关停顺序；契约产物；README | 见 tasks.json | T-0087 |
+| T-0095 | 实现：安检（后端）——`inspection` 模块、迁移（序号接届时最大的往下）、三条路由、配置的原子写、闸、探活、自检、模型层的后台工作与出站客户端、四个事件、假模型层；会话模块只增两样（`appendSystemEntry`、`onMessageInspected`）和 `named-secret` 收紧；组合根接线、配置项、关停顺序；契约产物；README | 见 tasks.json | T-0087 |
 | T-0096 | 页面：设置页的「安检」一栏——状态行、配置（关闸两步确认）、自检、最近的记录、失败常显与人话、端到端（单独排的项目） | 见 tasks.json | T-0087 |
 
 ## 待裁点
 
-每题四样：题面、证据、选项、推荐。正文先按推荐写。
+2026-12-03 编排者逐题裁决如下，正文已按裁决写定，本节留作记录。每题四样：题面、证据、选项、推荐。
 
 ### 1. 模型层事后怎么找到「那条会话」和「那条请求的请求号」
 
@@ -525,6 +525,7 @@ createInspectionModule({
   - B. 给 `Inspection` 加一个可省的第四个入参 `{ sessionId?, traceId? }`，会话模块的调用点带上它。通道只有一个，可 `Inspection` 的类型变了，和 IN-22 的字面相抵；队列模块的调用点不带，入队和派发从此在类型上分不开。
   - C. 两者都不加：安检在事后按「这个工程里最近一条、文本一样的那条消息」去会话模块的出口里找。要新加只读查询，还找不准（同一条话连发两遍就错位）。
 - **推荐 A**。`Inspection` 一字不动（IN-22 的字面守住）；依赖方向照旧只有安检到会话（会话不 import 安检，回调是组合根接的）；给发布模块开过的先例原样再用一遍。代价是会话模块的只增从一样变成两样，`shared.ts` 得先挪一块出去。 ← 推荐
+- 裁决：A（2026-12-03，编排者）。
 
 ### 2. 出站的调用用什么发，「不读系统代理」怎么保证
 
@@ -535,6 +536,7 @@ createInspectionModule({
   - B. 内置的 `fetch`，加一道启动闸：发现 `NODE_USE_ENV_PROXY` 设着就拒绝启动。调用写法最省事，可闸看不全（`NODE_OPTIONS`、启动旗标），往后 Node 换了开关的名字它就成了不响的闸。
   - C. 内置的 `fetch`，加 `undici` 依赖、给 `fetch` 传一个自建的 `dispatcher`。保证同 A，代价是多一个运行时依赖。
 - **推荐 A**。「不靠缺省」只有 A 和 C 做得实；A 不添依赖。出站客户端是单独一个文件，换法子只动它。 ← 推荐
+- 裁决：A（2026-12-03，编排者）。
 
 ### 3. 入队的任务说明问不问模型层
 
@@ -544,6 +546,7 @@ createInspectionModule({
   - A. 入队那一刻不问；派发进沙盒会话、落了轨迹之后和别的消息一样问。
   - B. 入队那一刻也问：`inspection.model.flagged` 的 `sessionId` 改成可省（规格勘误），没有提示可写，只有事件和最近记录。
 - **推荐 A**。不多一套没有落点的记录；真凭据进了任务说明，派发进沙盒会话那一刻照样问得到、看得到。 ← 推荐
+- 裁决：A（2026-12-03，编排者）。
 
 ### 4. 最近记录里有没有「总开关关了」
 
@@ -553,6 +556,7 @@ createInspectionModule({
   - A. 照 IN-17：最近记录四种，不收配置的变更；IN-36 那半句由编排者出勘误，改成「状态行显示闸：关」。
   - B. 加第五种 `config`（`detail` 是变了哪几样），`inspection.config.updated` 也进最近记录；IN-17、IN-32 跟着改。
 - **推荐 A**。页面照 IN-32 已经写定的四种；配置的变更要追，事件日志里有。 ← 推荐
+- 裁决：A（2026-12-03，编排者）。
 
 ### 5. 引号里带空格的值（口令短语）认不认
 
@@ -562,14 +566,15 @@ createInspectionModule({
   - A. 不认。值一律不含空白（同旧规则）。
   - B. 带引号的值认空格，引号要闭合；不带引号的照旧不许。
 - **推荐 A**。四个单词的口令短语在配置和对话里少见得多，报错整句天天有；模型层那一关对带「密码」「口令」的文本还有一道提示。 ← 推荐
+- 裁决：A（2026-12-03，编排者）。
 
 ## 规格要对齐的三处
 
-实现前请编排者出勘误；正文都按「怎么写的」那一栏落地。
+三处勘误编排者 2026-12-03 已出，带日期落进了规格（规格头部状态行记了一笔）；正文都按「怎么写的」那一栏落地。
 
 | 哪里 | 对不上在哪 | 怎么写的 |
 |---|---|---|
-| IN-36 对 IN-17 | IN-36 要最近记录里有一条「总开关关了」，IN-17、IN-32 只有四种 | 照 IN-17（待裁点 4） |
+| IN-36 对 IN-17 | IN-36 要最近记录里有一条「总开关关了」，IN-17、IN-32 只有四种 | 照 IN-17（裁决 4） |
 | IN-25 对事件表 | IN-25 说 `inspection.model.flagged` 记「方向、工程、会话、置信度」，事件表（IN-28）的键里没有方向——只有进方向会问，恒为进 | 照事件表：`sessionId`、`projectId`、`confidence`、`traceId`，不带方向 |
 | 事件表自己 | `flagged` 的 payload 里有 `traceId`，`unanswered` 的没有，而信封上都带「那条消息的请求号」 | 照表：`flagged` 的 payload 带且信封也带；`unanswered` 只在信封上带 |
 
@@ -592,7 +597,7 @@ createInspectionModule({
 
 ## 编排者裁决（2026-12-03）
 
-文末五道待裁点**全部采纳推荐**，「规格要对齐的三处」照表里「怎么写的」那一栏出勘误。设计代理在收尾那一步被接口用量上限打断，正文改成定稿的话、状态行写「定稿」、三处规格勘误，以及**实现卡 T-0095（后端）、T-0096（设置页一栏）的登记**（代理没来得及写进 tasks.json），等额度恢复后接着落。
+文末「待裁点」一节的五道题**全部采纳推荐**，「规格要对齐的三处」照表里「怎么写的」那一栏出勘误。
 
 1. 模型层事后怎么找到会话和请求号：A——会话模块多一个可省的回调 `onMessageInspected`（只增），`Inspection` 一字不动。
 2. 出站怎么发：A——`node:http`、`node:https` 的 `request` 带模块自建的 Agent，不读任何代理设置。
@@ -600,4 +605,4 @@ createInspectionModule({
 4. 最近记录：A——照 IN-17 四种，不收配置的变更；IN-36 那半句出勘误。
 5. 引号里带空格的口令短语：A——不认（同旧规则，值一律不含空白）。
 
-规格勘误三处（实现前落到 `docs/spec/inspection.md`，带日期）：IN-36 的「最近记录里有一条总开关关了」改成「状态行显示闸：关」；IN-25 说的 `inspection.model.flagged` 照事件表的键，不带方向；`flagged` 的 payload 带请求号、`unanswered` 只在信封上带。状态行带上「疑似线」的数值，两处都满足。
+规格勘误三处（落在 `docs/spec/inspection.md`，带日期）：IN-36 的「最近记录里有一条总开关关了」改成「状态行显示闸：关」；IN-25 说的 `inspection.model.flagged` 照事件表的键，不带方向；`flagged` 的 payload 带请求号、`unanswered` 只在信封上带。状态行带上「疑似线」的数值，两处都满足。
