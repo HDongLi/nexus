@@ -2931,5 +2931,35 @@
       "modules/projects/repository.ts",
       "apps/api/src/testing/projects.ts"
     ]
+  },
+  {
+    "id": "T-0108",
+    "title": "缺陷：停止一个还没就绪的会话，代理迟到的「就绪」把状态写回「在跑」、多发一条 started、继续占着聊天位配额，直到进程退出被处理才自愈（持续集成 #111 Node 26 实弹：配额用例「停一个再开」得到 409）——先写出确定的复现用例，再在事件入口挡住",
+    "domain": "sessions",
+    "depends_on": [],
+    "scope": [
+      "modules/sessions/**",
+      "apps/api/src/sessions-*.integration.test.ts",
+      "apps/api/src/testing/sessions*.ts",
+      "docs/changes/2026-11-26-dev-face/design-04-ai-sessions.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "复现先行：造出「停止时会话还没就绪、就绪那一行迟到」的一幕（给假助手加一种 FAKE_MODE，或从夹具直接给监管器投一个迟到的 ready 事件）——修之前用例必须红：停止已回 200、状态已是已停之后，迟到的就绪把状态改回在跑、发了一条 sessions.session.started、聊天位的配额没让出来",
+      "修法：代理事件写状态的入口（applyAgentEvent 及同类地方）对「已请退出」的句柄（exitReason 已置）不再改状态、不再发事件，和「已收尾」同样对待；收场照常把最终状态落成已停。对照规格 A-16、A-17、A-24 和设计 04「状态机」；行为有出入就同步补勘误",
+      "改坏就红：去掉新加的判断，复现用例必须红；复原后绿。既有会话集成（含 sessions-autostart）一条断言不改",
+      "sessions-autostart.integration.test.ts 配额那一条在本机（Node 24）连跑 10 次全绿；Linux 上的连跑由编排者在公网门上做",
+      "pnpm gate:l0 绿；@nexus/sessions 与 @nexus/api 类型检查通过"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/spec/ai-sessions.md",
+      "docs/changes/2026-11-26-dev-face/design-04-ai-sessions.md",
+      "modules/sessions/agent-events.ts",
+      "modules/sessions/supervisor.ts",
+      "modules/sessions/launch.ts",
+      "modules/sessions/testing/fake-assistant.ts",
+      "apps/api/src/sessions-autostart.integration.test.ts"
+    ]
   }
 ]
