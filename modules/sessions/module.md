@@ -15,6 +15,7 @@
 | 2026-12-02 | 随 T-0068 加：**Claude Code 适配器**（设计 04b「适配器：Claude Code」）和适配器的接缝——`adapters.ts` 登记（通用线协议原样搬成 `ndjson`）、`adapter-claude.ts`、拉起那一段拆到 `launch.ts`、线协议加三样（`tool_call` 的摘要、`notice`、`resume_failed`）、续不上换标识重起一次、停止先打断、没就绪就退出时记「最后一句话」、试一下接上 `claude-code`、Windows 上 `.cmd` 垫片经 `cmd.exe /d /c`。两节见下「Claude Code 适配器」「Windows 上的拉起」 |
 | 2026-12-02 | 随 T-0078（删除工程，工程规格 P-40）只增一样：`service.projectDeletionCheck(工程编号)`——一句只读查询「这个工程有几个没结束的会话、几个在役的沙盒」，组合根接给工程模块；不跑 git、不起子进程、不挂路由、不判可见性。会话的记录、轨迹、附件的记录、回执、沙盒的记录不随工程删（裁决没让删；第 8 片事件投递接上之后由本模块订阅 `projects.project.deleted` 自己清，待定）。见 [设计 08](../../docs/changes/2026-11-26-dev-face/design-08-project-deletion.md) |
 | 2026-12-03 | 随第 8 片安检（T-0095）只增三样：用例 `appendSystemEntry`（给一个会话追加一条系统条目，只收平台自己）、可省的回调 `onMessageInspected`（一条消息落了轨迹之后叫一声）、出口多一个类型 `MessageRedactedPayload`；另按规格 IN-21 收紧命名秘密（报错不是凭据）。**会话模块和队列模块不 import 安检**：检查件照旧是构造参数，由组合根把安检模块的检查件（闸包着规则层）接进来。工程级互斥锁原样搬到 `locks.ts`，只因为行数。既有用例一条断言没改。见 [设计 12](../../docs/changes/2026-11-26-dev-face/design-12-inspection.md)，逐条在文末「第 8 片为安检加的几样」 |
+| 2026-12-03 | 随 T-0108 改一处：停一个还没就绪的会话时，代理迟到的 `ready` 不再把状态写回在跑——已请退出（`exitReason` 已置）的句柄上 `applyAgentEvent` 的 `ready`、`turn_start` 不再执行，和「已收尾」对这两种事件一个口径；`turn_end` 和轨迹条目照旧。用例 `apps/api/src/sessions-late-ready.integration.test.ts`（脚本桩拉起器）。见「进程的一生」的「停」、「规格没写到、实现时定下的」；勘误在设计 04 文末 |
 
 ## 职责
 
@@ -174,7 +175,7 @@
 - **拉起**：铸凭据（32 字节 base64url，库只存散列）→ 抽说会话的检出（`git archive` + `tar -x`，里面没有 `.git`）→ 登记 → 踢进程 → 状态 starting。就绪前收下的消息排队，`ready` 一到按序投、逐条置 delivered。60 秒没就绪：强杀、stopped/`start_timeout`、系统条目一条。
 - **投递**：在跑的立即投；就绪前的排队；不在跑的先拉起（拉不起来不影响 201，轨迹跟一条「没送达」）。
 - **退出**：stdout/stderr 的 close/exit 就是发现（没有轮询探活）。收尾序列：系统条目（超时、中断的轮）→ 置 stopped 记退出三列 → 删凭据 → 发 stopped 事件 → 收工作目录 → 出册。顺序钉死：工作目录的收回排在出册与「落定」之前，紧跟着的重启要先抽新检出（2026-11-29 实弹：停止后的立即重启撞上这把删，tar 在被删的目录里解包，spawn ENOENT）。
-- **停**：路由立即回 200，宽限强杀序列在后台走完（10 秒商量不动就 `taskkill /T /F` 强杀整棵树）。
+- **停**：路由立即回 200，宽限强杀序列在后台走完（10 秒商量不动就 `taskkill /T /F` 强杀整棵树）。请退之后代理的事件里 `ready`、`turn_start` 两种不再执行（2026-12-03 T-0108，见「规格没写到、实现时定下的」）。
 - **关停**：应用的进程生命周期钩子调 `service.shutdown()`：逐个请退、等全部落定（封顶宽限×2+1 秒，坏桩不吊死关停）。
 - **启动对账**：库里 starting/running 一律置 stopped/`platform_restart`、系统条目、删光凭据、`delivered=false` 的各补一条「未送达」（不自动重投）；对话一条不少。再发消息自动续上（A-23 同一条路）。之后把「沙盒已废弃、会话还没收起」的补记成收起，不发事件（A-78，2026-12-01）。
 
@@ -260,6 +261,7 @@ Windows 上 npm 装的命令行工具是一组垫片（`claude`、`claude.cmd`�
 - **SSE 每 15 秒发一拍心跳**，带 `x-accel-buffering: no`；订阅先于重放（补发 `after` 之后的），按条目序号去重。
 - **安检的命中消解是单遍跨度收集**：规则按次序找跨度、重叠取先/取长，不在脱敏结果上再跑一遍规则——`[REDACTED:...]` 的产物会撞上别的规则（2026-11-29 实弹后重写）。
 - **停止路由先落库再等进程**：回应里的会话就是 stopped，退出码等真的死了再补（A-01 的表）。
+- **请退之后，代理迟到的「起头」事件不再动会话行**（2026-12-03 T-0108）：句柄的 `exitReason` 已置（人停、平台关停、启动超时）之后，`applyAgentEvent` 的 `ready` 和 `turn_start` 两个分支不执行，和「已收尾」对这两种事件一个口径。原先进程在被请退之前写进管道的 `ready` 晚一步才读到时，会把状态从 stopped 写回 running、多发一条 started、把就绪前排队的消息投给一个正在死的进程，聊天位配额要到进程退出被处理才让出来（持续集成实弹：配额用例「停一个再开」得到 409）。只挡这两种：它们是仅有的会把会话行写离 stopped 的事件；`turn_end` 不挡（只把工作态翻假，和收场写的同一个方向），轨迹条目照记（A-17：轨迹都留着）。用例 `sessions-late-ready.integration.test.ts`（脚本桩拉起器，「停止已回 200、进程还没退出」的窗口由用例定长短）。
 - **沙盒目录的规则只写在 shared.ts**（`sandboxWorktreeDir`/`mergeTempDir`）：`.sandboxes/<工程编号>/<任务名>/`、`.merge/<沙盒编号>/`；说会话的 `.workspaces/` 归 T-0028。
 - **沙盒会话的进程只有 cwd、没有 workspaceDir**：任务工作树是合入与废弃的账（A-54、A-57），进程退出不许摘它——监管器的 `launch` 收两个参数，`workspaceDir`（退出就收）与 `cwd`（只当工作目录）。
 - **沙盒的整个备料（幂等查、配额、git、事务）在工程锁里**：锁是进程内按工程排队（`createProjectLocks`），建沙盒也吃锁——同任务并发的第二个只会看到已有的回 200；踢进程在锁外。合入与废弃吃同一把锁（设计 04 第 1 步）；多实例那天的第二道保险是落锤的 update-ref CAS。
@@ -415,4 +417,12 @@ T-0095 实测（2026-12-03，同一台开发机，Windows 11、Node v24.22.3、�
 - 既有集成，一条断言没改：会话家族 26 个既有文件加 `testing/` 下 3 个，共 **29 个文件 148 条绿**（另 3 条跳过：真件实弹那组，不设环境变量不跑；分两批 118 秒、398 秒）；队列 13 个文件 **86 条**（421 秒）；动到组合根接线和关停次序的另外 7 个文件（`shutdown`、`boot`、`deploy-queue`、`deploy-auto`、删除工程三个）**36 条**（97 秒）。
 
 审查 review-12（同日）：D-01 由编排者修（见「安检」一节），`inspection.test.ts` 再加 11 条（漏网形状的样本、脱敏后的样子），本模块单元 11 个文件 **159 条**。
+
+T-0108 实测（2026-12-03，同一台开发机、Windows 11、Node v24.22.3、进程内的库；机器上同时有别的代理在跑测试，处理器负载的读数在 45 到 100 之间跳，每次跑之前看一眼、高于 90 就等）：
+
+- 单元：本模块 11 个文件 **164 条**绿。
+- 新加的集成 `sessions-late-ready.integration.test.ts` **2 条**：修之前两条都红（窗口里状态五次读全是 running、多一条 started、第二个聊天位 409；就绪之后停、`turn_start` 迟到把工作态翻真），修后绿；去掉两处新判断再跑红、复原绿。
+- 配额那一条（`sessions-autostart`，`-t 409` 只选中它、另 3 条跳过）单条连跑 **10 次全绿**，每次 11.5 到 19.6 秒。
+- 既有集成一条断言没改，串行一批 **12 个文件 57 条绿**（330.78 秒）：`sessions-autostart`、`sessions-late-ready`、`sessions-stop-reset`、`sessions-archive`、`sessions-lifecycle`、`sessions-guards`、`sessions-launcher`、`sessions-claude-adapter`、`sessions-claude-resume`、`sessions-reboot`、`sessions-receipts`、`testing/sessions-platform-caller`。真件实弹那组（`sessions-claude-real`）不设环境变量不跑，没跑。
+- `@nexus/sessions`、`@nexus/api` 类型检查 0 错误；`pnpm gate:l0` 六步绿（范围一步：声明 5 条路径、改动 4 个文件、越界 0 个）。
 

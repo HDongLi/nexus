@@ -27,7 +27,12 @@ export function applyAgentEvent(input: {
       if (handle.finalized) return;
       switch (event.type) {
         case "ready": {
-          if (handle.ready) break;
+          // 已请退出（exitReason 已置：人停、平台关停、启动超时）的句柄不再就绪（2026-12-03 T-0108）。进程在被请退
+          // 之前就把这一行写进了管道、平台晚一步才读到时，原先会把状态从 stopped 写回 running、多发一条 started、
+          // 把就绪前排队的消息投给一个正在死的进程，聊天位配额要到进程退出被处理才让出来（持续集成 #111 实弹：
+          // 配额用例「停一个再开」得到 409）。停止已回 200，这一刻起会话行只有收场序列写；排队的消息照旧是未送达。
+          // 只挡「起头」的两种（这里和下面的 turn_start）：turn_end 只把工作态翻假、和收场同一个方向，轨迹条目照记（A-17）。
+          if (handle.ready || handle.exitReason !== undefined) break;
           handle.ready = true;
           if (handle.readyTimer !== undefined) timers.clear(handle.readyTimer);
           await deps.repo.updateSession(deps.db, handle.sessionId, {
@@ -54,6 +59,9 @@ export function applyAgentEvent(input: {
           break;
         }
         case "turn_start":
+          // 已请退出的不再翻成「在处理」（2026-12-03 T-0108）：会话行已是 stopped，再写 working=true 是一个停着的会话
+          // 在工作的怪相。没响应提醒不在这里清，收场序列会清。
+          if (handle.exitReason !== undefined) break;
           store.clearReminders(handle);
           await store.setWorking(handle, true);
           break;
