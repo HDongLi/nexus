@@ -173,6 +173,46 @@ describe("报错不是凭据（规格 IN-21，2026-12-03 T-0095 收紧 named-sec
     { sample: "DB_PASSWORD=hunter2hunter2hunter2", hit: "named-secret", why: "" },
     { sample: "pwd: correct-horse-battery", hit: "named-secret", why: "" },
     { sample: "X-Api-Key: abcdefghijklmnopqrstuvwxyz0123", hit: "named-secret", why: "" },
+    // 跟在「非凭据名:」后面、或藏在网址里的凭据照旧命中：放过的候选把扫描位置退回值段的开头
+    // （2026-12-03 审查 review-12 的 D-01；第 4 片靠宽式子这些是脱敏的，收紧不能是退步）。
+    {
+      sample: "Error: password=hunter2hunter2hunter2",
+      hit: "named-secret",
+      why: "报错类名后面跟着真正的赋值",
+    },
+    {
+      sample: "config error: DB_PASSWORD=hunter2hunter2hunter2",
+      hit: "named-secret",
+      why: "先是 config 不成候选，再是 error 被放过、退回值段",
+    },
+    { sample: "Exception: token=abcdefghij123456", hit: "named-secret", why: "同上" },
+    {
+      sample: "https://example.test/reset?token=abcdefghijklmnop&x=1",
+      hit: "named-secret",
+      why: "https 被放过、退回去，网址查询串里的 token 命中",
+    },
+    {
+      sample: "http://app.example.test/login?password=hunter2hunter2hunter2",
+      hit: "named-secret",
+      why: "同上",
+    },
+    {
+      sample: "Authorization: Bearer abcdefghijklmnop123456",
+      hit: "named-secret",
+      why: "名字 authorization 算凭据名；值前带 Bearer",
+    },
+    {
+      sample: "Authorization: Basic dXNlcjpwYXNzd29yZDEyMzQ1",
+      hit: "named-secret",
+      why: "值前带 Basic（基本认证的值就是口令）",
+    },
+    {
+      sample: 'curl -H "Authorization: Bearer abcdefghijklmnop123456" https://api.example.test/v1',
+      hit: "named-secret",
+      why: "粘贴的 curl 命令",
+    },
+    { sample: "https://example.test/docs/getting-started", hit: null, why: "普通网址，没有凭据" },
+    { sample: "authorization: required", hit: null, why: "值不足 12 个" },
   ];
   const PROJECT = "00000000-0000-4000-8000-000000000001";
 
@@ -199,10 +239,25 @@ describe("报错不是凭据（规格 IN-21，2026-12-03 T-0095 收紧 named-sec
     expect(nameSegments("X-Api-Key")).toEqual(["x", "api", "key"]);
     expect(isCredentialName("smtp_password")).toBe(true);
     expect(isCredentialName("apiKey")).toBe(true);
+    expect(isCredentialName("X-Api-Key")).toBe(true);
+    expect(isCredentialName("Authorization")).toBe(true);
     expect(isCredentialName("keyboard_layout")).toBe(false);
     expect(isCredentialName("monkey")).toBe(false);
     expect(isCredentialName("KeyError")).toBe(false);
     expect(isCredentialName("TypeError")).toBe(false);
     expect(isCredentialName("Error")).toBe(false);
+  });
+
+  it("放过之后退回值段：报错类名后面的赋值、网址查询串里的凭据、带 Bearer 的请求头，脱敏后的样子（review-12 的 D-01）", () => {
+    // 「名字=值」整段换成记号（名字也算凭据的一部分，同第 4 片的做法）。
+    expect(ruleInspection("Error: password=hunter2hunter2hunter2", "in", PROJECT).text).toBe(
+      "Error: [REDACTED:named-secret]",
+    );
+    expect(
+      ruleInspection("https://example.test/reset?token=abcdefghijklmnop&x=1", "in", PROJECT).text,
+    ).toBe("https://example.test/reset?[REDACTED:named-secret]");
+    expect(ruleInspection("Authorization: Bearer abcdefghijklmnop123456", "in", PROJECT).text).toBe(
+      "[REDACTED:named-secret]",
+    );
   });
 });
