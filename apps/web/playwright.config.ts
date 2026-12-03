@@ -16,6 +16,7 @@ import { defineConfig } from "@playwright/test";
 
 const apiPort = Number(process.env.E2E_API_PORT ?? 4260);
 const webPort = Number(process.env.E2E_WEB_PORT ?? apiPort + 1);
+const modelPort = Number(process.env.E2E_MODEL_PORT ?? apiPort + 2);
 const dataDir = process.env.E2E_DATA_DIR ?? join(tmpdir(), "nexus-e2e");
 const api = `http://127.0.0.1:${apiPort}`;
 // Read from Vite's own manifest: its `exports` does not expose bin/, so resolving that path
@@ -49,6 +50,19 @@ const ASSISTANTS = JSON.stringify([
     env: { FAKE_TASK_MODE: "1" },
   },
 ]);
+// 安检的走查用仓里的假模型层（设计 12「端到端」，2026-12-03 T-0096）：第三个服务，探活回在线、问答回 0.9。
+const fakeModelLayer = join(
+  import.meta.dirname,
+  "..",
+  "..",
+  "modules",
+  "inspection",
+  "testing",
+  "fake-model-layer.ts",
+);
+// 让平台认为模型层的凭据「配了」（状态里 credentialSet 真，探活和问答才会跑）。一行固定的字，不是凭据：
+// 假模型层不核对它，平台只看这个环境变量在不在。走的是和生产一样的配置项，没有为端到端开后门。
+const INSPECTION_CREDENTIAL = "nexus-e2e-not-a-credential";
 
 export default defineConfig({
   testDir: "./e2e",
@@ -56,7 +70,25 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [["github"], ["list"]] : [["list"]],
   use: { baseURL: `http://127.0.0.1:${webPort}`, trace: "retain-on-failure" },
-  projects: [{ name: "chromium", use: { browserName: "chromium" } }],
+  projects: [
+    {
+      name: "chromium",
+      use: { browserName: "chromium" },
+      // 安检的走查单独排（设计 12「端到端」，2026-12-03 T-0096）：它要关闸、改模型层的地址，是全平台的状态。
+      // 和别的 spec 并行跑、共用一个后端的话，会话和队列那些断言 [REDACTED:…] 的用例会在关闸那几秒里红
+      // （2026-12-02 第 86 轮的教训，写在 assistants.spec.ts 的头注里）。这一份交给下面的项目。
+      testIgnore: /inspection\.spec\.ts$/,
+    },
+    {
+      // 只跑这一份；dependencies 让它等前一个项目全跑完再跑，不和谁抢。
+      // 依赖项目不过滤、整套全跑（只传 inspection.spec.ts 时 chromium 也会全跑，带 --project 也拦不住），
+      // 所以只跑其中一份要 --project 加 --no-deps：e2e/run.ts 替人做这件事（文件过滤词碰到哪一份就选哪一份）。
+      name: "chromium-platform",
+      use: { browserName: "chromium" },
+      testMatch: /inspection\.spec\.ts$/,
+      dependencies: ["chromium"],
+    },
+  ],
   // `env` replaces the environment rather than adding to it, so PATH has to come along.
   webServer: [
     {
@@ -75,6 +107,8 @@ export default defineConfig({
         LOG_LEVEL: "warn",
         DATA_DIR: dataDir,
         ASSISTANTS,
+        // 模型层的凭据「配了」（见上面 INSPECTION_CREDENTIAL 的来由）。凭据本身不进任何接口，页面只显示配没配。
+        INSPECTION_MODEL_CREDENTIAL: INSPECTION_CREDENTIAL,
         // 服务器页的走查要仓里的假执行器（设计 06a「端到端」，2026-11-30 T-0050）：走的是和生产一样的配置
         // 路径，没有为端到端开后门。钥匙文件由 e2e/run.ts 在起后端之前写进本轮的数据目录；路径和数据目录一样
         // 在 run.ts 定一次、经环境带进来，这里只从同一个环境变量派生。平台只校验这个文件、不读它的内容。
@@ -93,6 +127,14 @@ export default defineConfig({
       reuseExistingServer: false,
       timeout: 60_000,
       env: { ...process.env, API_PROXY: api },
+    },
+    {
+      // 假模型层：只认回环地址；「列出模型」那个端点回 200 就算它起来了。
+      command: `node "${fakeModelLayer}"`,
+      url: `http://127.0.0.1:${modelPort}/v1/models`,
+      reuseExistingServer: false,
+      timeout: 30_000,
+      env: { ...process.env, FAKE_MODEL_PORT: String(modelPort) },
     },
   ],
 });

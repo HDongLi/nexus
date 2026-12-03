@@ -88,6 +88,9 @@ writeDeployKey();
 // fixed starting points can hand the same port to both: nothing listens yet while probing.
 const apiPort = await freePort(4260);
 const webPort = await freePort(apiPort + 1);
+// 安检的走查要把模型层的地址填成仓里的假模型层（设计 12「端到端」，2026-12-03 T-0096）。它由 playwright.config.ts
+// 当第三个服务起，端口在这里探一次（接在页面端口后面，同一个理由），经环境带进去。
+const modelPort = await freePort(webPort + 1);
 
 // Anything given on this command line goes straight to Playwright, so part of the suite can be
 // run with exactly the setup of the whole run:
@@ -98,20 +101,103 @@ const webPort = await freePort(apiPort + 1);
 const SAFE_WORD = /^[\w@%+=:,./-]+$/u;
 const QUOTABLE = /^[^"\s`$\\]*$/u;
 const given = process.argv.slice(2);
-const forwarded = (given[0] === "--" ? given.slice(1) : given).map((arg) => {
+const words = given[0] === "--" ? given.slice(1) : given;
+const forwarded = words.map((arg) => {
   if (SAFE_WORD.test(arg)) return arg;
   if (QUOTABLE.test(arg)) return `"${arg}"`;
   throw new Error(`这个参数转给 Playwright 不安全，换个写法：${arg}`);
 });
 
-const run = spawnSync(["pnpm exec playwright test", ...forwarded].join(" "), {
-  stdio: "inherit",
-  shell: true,
-  env: {
-    ...process.env,
-    E2E_API_PORT: String(apiPort),
-    E2E_WEB_PORT: String(webPort),
-    E2E_DATA_DIR: dataDir,
-  },
-});
-process.exitCode = run.status ?? 1;
+/**
+ * 选项目（2026-12-03 T-0096，设计 12「端到端」的「单独排」）。安检的走查住在自己的项目里（chromium-platform），
+ * 等另一个项目（chromium）全跑完再跑，靠的是 playwright.config.ts 里的 dependencies。
+ * 依赖项目不过滤、整套全跑（2026-12-03 两次实弹：只传 inspection.spec.ts，chromium 的 119 条照样全跑；
+ * 再带 --project=chromium-platform 也一样，Playwright 源码里 dependencies 项目一律取它全部的文件）。
+ * 只跑其中一份要靠 --project 加 --no-deps（「不跑项目依赖」）。所以带了文件过滤词就替人选项目：
+ * - 过滤词只碰到安检那一份 → --project=chromium-platform --no-deps；
+ * - 没碰到 → --project=chromium（它不被谁依赖，过滤词照常起作用）；
+ * - 两头都碰到 → 先 chromium 后 chromium-platform（各带 --no-deps），各带原来的过滤词。
+ * 没带文件过滤词（整套，或只按 -g 挑）就不选，两个项目一起交给 Playwright，先后由 dependencies 保证。
+ */
+const MAIN_PROJECT = "chromium";
+const PLATFORM_PROJECT = "chromium-platform";
+const NO_DEPS = "--no-deps";
+/**
+ * 带值的选项：它后面那个词是它的值，不是文件过滤词。照 @playwright/test 1.65.1 的 program.js 抄的（`--选项=值` 的写法不带下一个词）。
+ * 值可省的那几种（`--debug [mode]`、`--only-changed [ref]`、`--shuffle [seed]`、`-u [mode]`）算不带：省了值、后面又跟了词，
+ * 那个词会被当成过滤词——这里没有人这样用，不为它多写一层。
+ */
+const VALUE_OPTIONS = new Set([
+  "-c",
+  "--config",
+  "-g",
+  "--grep",
+  "-G",
+  "--grep-invert",
+  "-j",
+  "--workers",
+  "--add-reporter",
+  "--browser",
+  "--global-timeout",
+  "--last-failed-file",
+  "--max-failures",
+  "--output",
+  "--project",
+  "--repeat-each",
+  "--reporter",
+  "--retries",
+  "--shard",
+  "--test-list",
+  "--test-list-invert",
+  "--timeout",
+  "--trace",
+  "--tsconfig",
+  "--ui-host",
+  "--ui-port",
+  "--update-source-method",
+]);
+function fileFiltersOf(args: readonly string[]): string[] {
+  const out: string[] = [];
+  let skipValue = false;
+  for (const arg of args) {
+    if (skipValue) {
+      skipValue = false;
+      continue;
+    }
+    if (arg.startsWith("-")) {
+      skipValue = !arg.includes("=") && VALUE_OPTIONS.has(arg);
+      continue;
+    }
+    out.push(arg);
+  }
+  return out;
+}
+function projectSelections(args: readonly string[]): string[][] {
+  const filters = fileFiltersOf(args);
+  if (filters.length === 0) return [[]];
+  // 过滤词里出现 inspection 就算碰到安检那一份（按子串认，同 Playwright 对文件过滤词的认法）。
+  const touches = filters.filter((arg) => arg.toLowerCase().includes("inspection")).length;
+  if (touches === 0) return [[`--project=${MAIN_PROJECT}`]];
+  if (touches === filters.length) return [[`--project=${PLATFORM_PROJECT}`, NO_DEPS]];
+  return [[`--project=${MAIN_PROJECT}`], [`--project=${PLATFORM_PROJECT}`, NO_DEPS]];
+}
+
+const env = {
+  ...process.env,
+  E2E_API_PORT: String(apiPort),
+  E2E_WEB_PORT: String(webPort),
+  E2E_MODEL_PORT: String(modelPort),
+  E2E_DATA_DIR: dataDir,
+};
+let status = 1;
+for (const selection of projectSelections(words)) {
+  const run = spawnSync(["pnpm exec playwright test", ...selection, ...forwarded].join(" "), {
+    stdio: "inherit",
+    shell: true,
+    env,
+  });
+  status = run.status ?? 1;
+  // 分两趟的那一种：前一趟红了后一趟不跑（和串行的一组里前面红了后面不跑同一个口径）。
+  if (status !== 0) break;
+}
+process.exitCode = status;
