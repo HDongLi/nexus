@@ -2795,5 +2795,31 @@
       "modules/deploy/module.md",
       "modules/servers/module.md"
     ]
+  },
+  {
+    "id": "T-0103",
+    "title": "修复：意见后端审查复核二的观察三——接受时改意见的事务其实提交成了、回执丢了（回 500）却当场取消了意见正指着的任务，原因还写着「意见那边没有记下这次接受」：catch 里先重读一眼意见，写成了就不取消、照 200 往下走；用例用包一层的库句柄造「提交成了、回话前抛错」",
+    "domain": "feedback",
+    "depends_on": ["T-0100"],
+    "scope": [
+      "modules/feedback/**",
+      "apps/api/src/feedback-*.integration.test.ts",
+      "apps/api/src/testing/feedback-*.ts",
+      "docs/changes/2026-11-26-dev-face/design-11-feedback.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "改意见的事务提交成了、回话前抛错时：接受照 200 走完——意见已进队列、任务不被取消、没有 returned 事件、答复只有一条；做法是 catch 里先读一眼意见，写成了就不取消（审查报告观察三的修法）",
+      "写库真的失败（回滚）时的处置不变：回 500、刚入的任务已取消、原因写明；改坏「去掉重读」红一次，复原",
+      "既有意见集成与队列出口的集成一条断言不改；pnpm gate:l0 绿；设计 11 的「实现后的勘误」补一句"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/changes/2026-11-26-dev-face/design-11-feedback.md",
+      "docs/changes/2026-11-26-dev-face/review-11-feedback.md",
+      "modules/feedback/triage.ts",
+      "modules/feedback/module.md",
+      "apps/api/src/feedback-orphan.integration.test.ts"
+    ]
   }
 ]
