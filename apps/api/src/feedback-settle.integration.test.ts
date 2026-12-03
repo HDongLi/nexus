@@ -14,10 +14,10 @@ import {
   type Item,
 } from "./testing/feedback-stage.ts";
 import { acceptOf, queueViewOf, runAccepted, settleTick } from "./testing/feedback-settle.ts";
-import { sandboxDir, viewOf, waitTurnEnds } from "./testing/queue-dispatch.ts";
+import { sandboxDir, viewOf, waitReceipts, waitTurnEnds } from "./testing/queue-dispatch.ts";
 import { act, statusOf, taskRow, type QueueStage } from "./testing/queue-stage.ts";
 import { commitIn, mergeSandbox } from "./testing/sandboxes.ts";
-import { call, createTestDatabase, dumpWarnings } from "./testing/kit.ts";
+import { call, createTestDatabase, dumpWarnings, type TestApp } from "./testing/kit.ts";
 import { projectRoots } from "./testing/projects.ts";
 
 /**
@@ -174,6 +174,52 @@ describe("任务完成（FB-26、FB-30）", () => {
     expect(row?.status).toBe("done");
     expect(row?.merge_commit).toMatch(/^[0-9a-f]{40}$/);
     expect(await feedbackEvents(db(), "feedback.item.completed", merged.id)).toHaveLength(1);
+  }, 120_000);
+
+  it("收场的那一拍等意见的处置落定（审查 D-06 的 M3-b）：回调卡在一个可以放开的口上，一拍就不返回、意见还是已进队列；放开了那一拍才返回、意见才完结", async () => {
+    const alice = await person(stage, "fb26-await");
+    const created = await submitItem(stage, alice, "要等的");
+    const gate = Promise.withResolvers<void>();
+    const entered = Promise.withResolvers<void>();
+    let live: TestApp | undefined;
+    // 意见模块的处置晚一步回：回调被叫到的那一刻先放行 entered，然后等口放开才真去处置。
+    const late = await stage.reboot({
+      queue: {
+        onSettled: (facts) => {
+          entered.resolve();
+          return gate.promise.then(() => {
+            if (live === undefined) throw new Error("应用还没装好");
+            return live.feedback.service.onTaskSettled(facts);
+          });
+        },
+      },
+    });
+    live = late;
+    try {
+      const taskId = await acceptOf(stage, late, created.id, "做完等一等 FAKE_COMMIT FAKE_ASK");
+      const run = await runAccepted(stage, late, taskId);
+      await waitReceipts(qstage(), run.sessionId, 1);
+      let returned = false;
+      const tick = late.queue.dispatcher.runTick().then(() => {
+        returned = true;
+      });
+      await entered.promise;
+      // 给「不等回调」的那一拍足够的机会返回：到头来它还没返回才算数。
+      const deadline = performance.now() + 300;
+      while (!returned && performance.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      expect(returned, "一拍在回调回来之前就返回了").toBe(false);
+      expect((await itemRow(db(), created.id))?.status).toBe("queued");
+      gate.resolve();
+      await tick;
+      expect(await statusOf(db(), taskId), dumpWarnings(late)).toBe("done");
+      expect((await itemRow(db(), created.id))?.status).toBe("done");
+    } finally {
+      gate.resolve();
+      await late.queue.service.shutdown();
+      await late.sessions.service.shutdown();
+    }
   }, 120_000);
 });
 

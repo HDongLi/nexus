@@ -6,7 +6,7 @@ import { z } from "zod";
  * 路由声明、契约测试、用例校验三方共用同一套式子和上限，不抄第二遍（同队列、会话模块的做法）。
  *
  * 两层（裁决 8）：JSON 合不合法、键多不多、类型枚举、是不是布尔，由路由的形状挡成 400；
- * 长度（去掉首尾空白后 1 到 2000 个码点）和「看不看得见」「是不是本人」在用例里查。
+ * 长度（去掉首尾空白后 1 到 2000 个码点）、空字符和「看不看得见」「是不是本人」在用例里查。
  */
 
 /** 正文、留言、答复、内部备注都限 2000 个码点（规格的初值，沿用旧值）。 */
@@ -124,8 +124,25 @@ export function trimmedLength(text: string): number {
 
 /** 用例里的长度规矩：1 到 2000 个码点，不过回一句说明；过了回 undefined。 */
 export function textProblem(text: string): string | undefined {
+  // 空字符库收不了（Postgres 的文本不许带 U+0000）：在这里拦成 400，不让它到写库那一步炸成 500
+  //（2026-12-03 T-0093 审查 D-03；六个文字字段都过这一道）。
+  if (text.includes("\u0000")) return "不能含空字符";
   const length = trimmedLength(text);
   if (length < 1) return "不能是空的";
   if (length > TEXT_MAX_CODEPOINTS) return `最多 ${String(TEXT_MAX_CODEPOINTS)} 个码点`;
   return undefined;
+}
+
+/** 接受进队列时任务的判重键（规格 FB-23）：`feedback:<意见编号>`。写和读只经这两个函数，别处不拼这个串。 */
+const DEDUPE_PREFIX = "feedback:";
+
+export function dedupeKeyOf(itemId: string): string {
+  return `${DEDUPE_PREFIX}${itemId}`;
+}
+
+/** 判重键指着哪条意见；不是这个记法（别的来源、键不是编号）回 undefined。 */
+export function itemIdOfDedupeKey(dedupeKey: string): string | undefined {
+  if (!dedupeKey.startsWith(DEDUPE_PREFIX)) return undefined;
+  const itemId = dedupeKey.slice(DEDUPE_PREFIX.length);
+  return uuid.safeParse(itemId).success ? itemId : undefined;
 }

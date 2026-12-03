@@ -23,8 +23,14 @@ import { RATE_WINDOW_MS } from "./schemas.ts";
  */
 export type Caller = Pick<CurrentUser, "id" | "isAdmin"> & { groupIds: string[] };
 
-/** 意见 → 队列单向（ADR 0006 的第一种关系）：只认队列出口上这两样的类型——入队用例、只读的事实查询。 */
-export type QueuePort = Pick<QueueService, "enqueueInternal" | "taskFactsOf">;
+/**
+ * 意见 → 队列单向（ADR 0006 的第一种关系）：只认队列出口上这几样的类型——入队用例、只读的事实查询，
+ * 外加清孤儿用的两样（2026-12-03 T-0093 审查的观察 a、b）：某来源还在排队的任务、平台取消一条排队中的。
+ */
+export type QueuePort = Pick<
+  QueueService,
+  "enqueueInternal" | "taskFactsOf" | "queuedOfSource" | "cancelQueued"
+>;
 
 /** 收场的回调带的形状：队列出口导出的事实，收场的那三种（设计 11「模块边界」）。 */
 export type SettledFacts = QueueSettledFacts;
@@ -79,7 +85,7 @@ export interface FeedbackDeps {
   canSeeProject(caller: Caller, projectId: string): Promise<boolean>;
   /** 工程短名（裁决 5）：接受的答复里写「进了哪个工程的队列」。工程模块的 service.slugOf 接进来。 */
   slugOf(projectId: string): Promise<string | undefined>;
-  /** 队列出口的入队用例和事实查询，组合根接线；测试换成计数的桩。 */
+  /** 队列出口的入队用例、事实查询和取消没有意见指着的任务那两样，组合根接线；测试换成计数的桩。 */
   queue: QueuePort;
   /** 日志。 */
   log?: FeedbackLog;

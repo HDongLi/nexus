@@ -8,12 +8,14 @@ import {
   requireUser,
   route,
 } from "@nexus/http-kit";
+import { DrizzleQueryError } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import { pino } from "pino";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { createApp, type AppDeps } from "./app.ts";
 import type { AccessVerifier } from "./http/access-guard.ts";
+import { logSerializers } from "./http/log-serializers.ts";
 
 /**
  * 应用层为「带请求体的路由」补的三样东西（2026-11-27，身份模块接入时实测出来的）：
@@ -69,6 +71,16 @@ const ping = route("public", {
   responses: { 200: json(z.object({ pong: z.boolean() }), "pong") },
 });
 
+/** 处理函数抛一个写库的错：drizzle 把整句 SQL 和全部参数拼在查询错的 message 上。 */
+const dbBoom = route("public", {
+  method: "get",
+  path: `${API_PREFIX}/db-boom`,
+  responses: { 200: json(z.object({ never: z.boolean() }), "不会到这") },
+});
+
+/** 只在「参数」里出现的记号：D-04 的用例断言它一个字都不进日志。 */
+const DB_SECRET = "内部备注的暗号-DB04-519c";
+
 function fakeModule(): AppDeps["modules"][number] {
   return {
     name: "fake",
@@ -81,6 +93,16 @@ function fakeModule(): AppDeps["modules"][number] {
       }),
       bind(broken, () => {
         throw new HTTPException(503, { message: "upstream is down" });
+      }),
+      bind(dbBoom, () => {
+        throw new DrizzleQueryError(
+          'insert into "notes" ("id", "text") values ($1, $2)',
+          ["10000000-0000-4000-8000-000000000009", DB_SECRET],
+          Object.assign(new Error("duplicate key value violates unique constraint"), {
+            code: "23505",
+            constraint: "notes_pkey",
+          }),
+        );
       }),
     ],
   };
@@ -96,7 +118,11 @@ const asAlice: AccessVerifier = async (c) => {
 
 function makeApp(verify: AccessVerifier = allowAll) {
   const lines: string[] = [];
-  const log = pino({ level: "debug" }, { write: (line: string) => void lines.push(line) });
+  // 序列化和 main.ts 的日志器同一份（写库的查询错不带参数）。
+  const log = pino(
+    { level: "debug", serializers: logSerializers },
+    { write: (line: string) => void lines.push(line) },
+  );
   const { app } = createApp({ log, modules: [fakeModule()], verify });
   // 每次调用都重新读：日志是在请求处理当中才写下的
   const entries = (): Record<string, unknown>[] =>
@@ -219,6 +245,36 @@ describe("框架抛出的 HTTPException 不是服务器的错", () => {
     expect(body.error.message).not.toContain("upstream is down");
     expect(entries().find((entry) => entry.msg === "请求处理失败")).toMatchObject({
       err: { message: "upstream is down" },
+    });
+  });
+});
+
+describe("写库的错进日志不带参数（T-0093 审查 D-04）", () => {
+  it("回 500，日志里的 err 只有类型、哪张表、错误码、约束名和调用帧——两头的 message、query、params 都不进日志；别的错照旧带 message", async () => {
+    const { app, entries } = makeApp();
+    const res = await app.request(`${API_PREFIX}/db-boom`);
+    expect(res.status).toBe(500);
+    expect((await res.text()).includes(DB_SECRET)).toBe(false);
+    const logged = entries().find((entry) => entry.msg === "请求处理失败");
+    const err = (logged?.err ?? {}) as Record<string, unknown>;
+    expect(err).toMatchObject({
+      type: "QueryError",
+      table: "notes",
+      code: "23505",
+      constraint: "notes_pkey",
+    });
+    expect(Object.keys(err).sort()).toEqual(["code", "constraint", "stack", "table", "type"]);
+    // 堆栈从第一帧起（第一行是「Error: <message>」，带着参数，不能要）。
+    expect(err.stack).toMatch(/^ {4}at /);
+    expect(JSON.stringify(entries())).not.toContain("DB04");
+    // 对照：不是查询错的错照缺省那一套（带 message），上面 HTTPException 那几条断言的就是它。
+    expect((await app.request(`${API_PREFIX}/broken`)).status).toBe(500);
+    expect(
+      entries()
+        .filter((entry) => entry.msg === "请求处理失败")
+        .at(-1)?.err,
+    ).toMatchObject({
+      message: "upstream is down",
     });
   });
 });

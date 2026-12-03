@@ -1,4 +1,12 @@
-import { cancel, pin, resume, retry, type ActionResult } from "./actions.ts";
+import {
+  cancel,
+  cancelQueued,
+  pin,
+  resume,
+  retry,
+  type ActionResult,
+  type CancelQueuedResult,
+} from "./actions.ts";
 import type { Dispatcher } from "./dispatcher.ts";
 import {
   enqueueCore,
@@ -85,6 +93,17 @@ export interface QueueService {
    * 找不到回 undefined。
    */
   taskFactsOf(taskId: string): Promise<QueueTaskFacts | undefined>;
+  /**
+   * 某个来源的、还在排队的任务（2026-12-03 T-0093 审查的观察 b，编排者定）：只读库、不判可见性、不调会话模块——
+   * 问的人是别的模块（意见模块启动对账：找没有意见指着的任务），同 taskFactsOf 的口径。不新增 SQL：listInStatus 上包一层。
+   * 按入队先后。
+   */
+  queuedOfSource(source: string): Promise<QueueTaskFacts[]>;
+  /**
+   * 平台取消一条还在排队的任务（同上，观察 a、b）：没有触发人——操作者记入队的人，原因（调用方给的一句人话）写进任务；
+   * 不看可见性；在途的（在跑、等人）和已收场的不动；入队时没记触发人的不取消。
+   */
+  cancelQueued(taskId: string, reason: string): Promise<CancelQueuedResult>;
   /** 跑一拍（测试与组合根用，不等定时器醒）。 */
   tick(): Promise<void>;
   /** 叫醒一拍（规格 Q-45 的四个入口都从这里走）。 */
@@ -159,6 +178,11 @@ export function createQueueService(ctx: QueueContext, dispatcher: Dispatcher): Q
       const row = await repo.findById(db, taskId);
       return row === undefined ? undefined : toTaskFacts(row);
     },
+    async queuedOfSource(source) {
+      const rows = await repo.listInStatus(db, ["queued"]);
+      return rows.filter((row) => row.source === source).map(toTaskFacts);
+    },
+    cancelQueued: (taskId, reason) => cancelQueued(ctx, taskId, reason),
     tick: () => dispatcher.runTick(),
     wake: () => dispatcher.wake(),
     shutdown: () => dispatcher.shutdown(),

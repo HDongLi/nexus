@@ -8,8 +8,14 @@
  */
 
 export interface RateLimiter {
-  /** 查一次；过了就当场记下此刻。没过回还要等多久（向上取整的秒数）。 */
-  take(key: string): { ok: true } | { ok: false; retryAfterSeconds: number };
+  /** 查一次；过了就当场记下此刻，并把它交给调用方（到头来什么都没写时凭它收回，见 giveBack）。没过回还要等多久（向上取整的秒数）。 */
+  take(key: string): { ok: true; at: number } | { ok: false; retryAfterSeconds: number };
+  /**
+   * 收回刚才那一次（2026-12-03 T-0093 审查 D-02）：查的时候过了、到头来什么都没写（核对现状输给了别人，
+   * 重读后状态不许了），把这一格还回去，这次被 409 拒的尝试就不占窗口。
+   * 凭 take 交回的时刻认：表里已经是别的时刻（窗口过了之后别人重新记过）就不动。
+   */
+  giveBack(key: string, at: number): void;
 }
 
 export function createRateLimiter(deps: { now: () => Date; windowMs: number }): RateLimiter {
@@ -25,7 +31,10 @@ export function createRateLimiter(deps: { now: () => Date; windowMs: number }): 
         };
       }
       last.set(key, at);
-      return { ok: true };
+      return { ok: true, at };
+    },
+    giveBack(key, at) {
+      if (last.get(key) === at) last.delete(key);
     },
   };
 }

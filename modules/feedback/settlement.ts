@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { ITEM_COMPLETED, ITEM_RETURNED, type ReturnCause } from "./events.ts";
+import { sweepOrphans } from "./orphans.ts";
 import { completedNotice, returnedNotice } from "./sentences.ts";
 import type { FeedbackContext, SettledFacts } from "./shared.ts";
 
@@ -95,6 +96,8 @@ export async function glance(ctx: FeedbackContext, taskId: string): Promise<void
  * 启动对账（规格 FB-29）：对每条已进队列且指着任务的意见（按更新时间先后）问一次事实。
  * 已收场的走处置补上那条时间线和事件；还在途的不动；找不到的回到待分拣、通知写明（cause 是 missing，裁决 3）。
  * 一条出错只影响这一条（记错误日志、往下走），不挡启动；没补上的留到下次启动。
+ * 第二步（2026-12-03 T-0093 审查的观察 b，编排者定）：反过来把没有意见指着的排队任务取消掉（orphans.ts）。
+ * 组合根等它做完才听端口（compose.ts）：第一拍里就可能收场任务、触发回调，先对完账再放它跑。
  */
 export async function reconcileAtBoot(ctx: FeedbackContext): Promise<{ handled: number }> {
   const { db, log, queue } = ctx.deps;
@@ -115,5 +118,6 @@ export async function reconcileAtBoot(ctx: FeedbackContext): Promise<{ handled: 
       log.error({ err, itemId: item.id, taskId }, "启动对账时这一条意见没有补上");
     }
   }
+  await sweepOrphans(ctx);
   return { handled };
 }

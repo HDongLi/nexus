@@ -4,9 +4,12 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   FEEDBACK,
   countingFacts,
+  like,
   person,
+  reply,
   stageFeedback,
   submitItem,
+  triage,
   type FeedbackStage,
   type Item,
 } from "./testing/feedback-stage.ts";
@@ -110,4 +113,41 @@ describe("清单与计数（FB-31、FB-32）", () => {
     // 时间线全有：清单里的每一条都带 posts 数组（哪怕是空的）。
     for (const i of everything.items) expect(Array.isArray(i.posts)).toBe(true);
   }, 120_000);
+
+  it("liked 是调用者自己赞没赞（审查 D-01）：管理员赞过甲的一条之后，清单里和四个动作的回应里它都是 liked 真赞数一；没赞的那条是假", async () => {
+    const a = await person(stage, "fb31-liked");
+    const liked = await submitItem(stage, a, "被赞的那条");
+    stage.clock.tick(WINDOW);
+    const plain = await submitItem(stage, a, "没被赞的那条");
+    const set = await like(stage.app.app, stage.admin.cookie, liked.id, true);
+    expect(set.status).toBe(200);
+    expect(set.body).toEqual({ likeCount: 1, liked: true });
+    const find = async (id: string): Promise<Item | undefined> => {
+      const r = await call(stage.app.app, FEEDBACK.list({ projectId: a.projectId }), {
+        cookie: stage.admin.cookie,
+      });
+      return (r.body as { items: Item[] }).items.find((i) => i.id === id);
+    };
+    expect(await find(liked.id)).toMatchObject({ likeCount: 1, liked: true });
+    expect(await find(plain.id)).toMatchObject({ likeCount: 0, liked: false });
+    // 四个动作的回应（都是分拣侧的 Feedback）。
+    const noted = await triage(stage.app.app, stage.admin.cookie, liked.id, "note", {
+      text: "看一下",
+    });
+    expect(noted.body).toMatchObject({ item: { likeCount: 1, liked: true } });
+    const asked = await triage(stage.app.app, stage.admin.cookie, liked.id, "question", {
+      text: "哪个页面？",
+    });
+    expect(asked.body).toMatchObject({ item: { likeCount: 1, liked: true } });
+    stage.clock.tick(WINDOW);
+    expect((await reply(stage.app.app, a.cookie, liked.id, "登录那个")).status).toBe(201);
+    const accepted = await triage(stage.app.app, stage.admin.cookie, liked.id, "accept");
+    expect(accepted.status).toBe(200);
+    expect(accepted.body).toMatchObject({ item: { likeCount: 1, liked: true } });
+    const rejected = await triage(stage.app.app, stage.admin.cookie, plain.id, "reject", {
+      text: "重复了",
+    });
+    expect(rejected.status).toBe(200);
+    expect(rejected.body).toMatchObject({ item: { likeCount: 0, liked: false } });
+  }, 60_000);
 });

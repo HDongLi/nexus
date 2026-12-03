@@ -10,6 +10,7 @@ import {
   person,
   postRows,
   reply,
+  repoWhosePostWritesFail,
   stageFeedback,
   submit,
   submitItem,
@@ -17,7 +18,7 @@ import {
   type FeedbackStage,
   type Item,
 } from "./testing/feedback-stage.ts";
-import { call, createTestDatabase } from "./testing/kit.ts";
+import { call, createTestDatabase, dumpWarnings } from "./testing/kit.ts";
 import { taskCount } from "./testing/queue-stage.ts";
 import { projectRoots } from "./testing/projects.ts";
 
@@ -233,6 +234,34 @@ describe("我的意见、内部备注不外露（FB-11、FB-15）", () => {
     const posts = await postRows(db(), a1.id);
     expect(posts.map((p) => p.kind).sort()).toEqual(["internal", "user"]);
     expect(posts.find((p) => p.kind === "internal")?.created_by_id).toBe(stage.admin.user.id);
+  }, 30_000);
+
+  it("写时间线时写库失败：备注回 500、整笔回滚，回应和应用日志都不含备注里的暗号；日志里那一行错误只有类型、表、错误码、约束名和调用帧（审查 D-04）", async () => {
+    const alice = await person(stage, "fb15-db");
+    const created = await submitItem(stage, alice, "备注会炸的那条");
+    const failing = await stage.reboot({ feedback: { repo: repoWhosePostWritesFail() } });
+    try {
+      const r = await triage(failing.app, stage.admin.cookie, created.id, "note", { text: SECRET });
+      expect(r.status).toBe(500);
+      expect(r.error?.code).toBe("internal_error");
+      expect(JSON.stringify(r.body)).not.toContain(SECRET);
+      expect(await postRows(db(), created.id)).toEqual([]);
+      const line = failing.log.entries().find((entry) => entry.msg === "请求处理失败");
+      expect(line, dumpWarnings(failing)).toBeDefined();
+      expect(line?.err).toMatchObject({ type: "QueryError", table: "feedback_posts" });
+      expect(Object.keys(line?.err as object).sort()).toEqual([
+        "code",
+        "constraint",
+        "stack",
+        "table",
+        "type",
+      ]);
+      // 事务回滚、意见模块自己也没留下什么：整个应用的日志里没有那个串。
+      expect(JSON.stringify(failing.log.entries())).not.toContain(SECRET);
+    } finally {
+      await failing.queue.service.shutdown();
+      await failing.sessions.service.shutdown();
+    }
   }, 30_000);
 });
 

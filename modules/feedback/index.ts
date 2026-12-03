@@ -165,7 +165,7 @@ export function createFeedbackModule(deps: FeedbackDeps): FeedbackModule {
         return failure(c, result);
       }),
       bind(listFeedbackRoute, async (c) => {
-        const { items, counts } = await service.list(c.req.valid("query"));
+        const { items, counts } = await service.list(caller(c), c.req.valid("query"));
         return c.json({ items: items.map(toFeedback), counts }, 200);
       }),
       bind(getFeedbackCountsRoute, async (c) => c.json(await service.counts(), 200)),
@@ -250,7 +250,14 @@ export type { FeedbackRepo, ItemPatch, ItemRow, PoolFilter, PostRow } from "./re
 export { createFeedbackLikesRepo } from "./repo-likes.ts";
 export type { FeedbackLikesRepo } from "./repo-likes.ts";
 export { createFeedbackService } from "./service.ts";
-export { TEXT_MAX_CODEPOINTS, RATE_WINDOW_MS, textProblem, trimmedLength } from "./schemas.ts";
+export {
+  TEXT_MAX_CODEPOINTS,
+  RATE_WINDOW_MS,
+  dedupeKeyOf,
+  itemIdOfDedupeKey,
+  textProblem,
+  trimmedLength,
+} from "./schemas.ts";
 export {
   feedbackStatusSchema,
   feedbackTypeSchema,
@@ -261,6 +268,9 @@ export type { FeedbackStatus, FeedbackType } from "./schemas.ts";
 export { ACTORS, ACTIONS, STATUSES, TRANSITIONS, decide } from "./state.ts";
 export type { Action, Actor } from "./state.ts";
 export { MESSAGES } from "./shared.ts";
+// 给集成测试直调用例内部的上下文（2026-12-03 T-0093 审查 D-06 的 M9）：验「发事件之前先过形状」那道闸本身
+// ——带多余的键直调 emit 当场抛、同一事务回滚。产品代码只经 createFeedbackModule 走，不走这两个出口。
+export { createFeedbackContext, resolveFeedbackDeps } from "./shared.ts";
 export type {
   Caller,
   Counts,

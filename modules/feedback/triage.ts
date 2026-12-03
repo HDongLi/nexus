@@ -2,9 +2,10 @@ import { randomUUID } from "node:crypto";
 import type { InspectionHit } from "@nexus/sessions";
 import { ITEM_ACCEPTED, ITEM_NOTED, ITEM_QUESTIONED, ITEM_REJECTED } from "./events.ts";
 import { viewOf } from "./items.ts";
+import { ORPHAN_REASONS, cancelOrphan } from "./orphans.ts";
 import { acceptedAnswer } from "./sentences.ts";
 import { decide, statusOf } from "./state.ts";
-import { textProblem } from "./schemas.ts";
+import { dedupeKeyOf, textProblem } from "./schemas.ts";
 import { glance } from "./settlement.ts";
 import {
   MESSAGES,
@@ -40,8 +41,10 @@ const okView = (view: FeedbackView | undefined): TriageResult =>
 
 /**
  * 接受进队列：先入队、后改意见，写完看一眼（设计 11 的八步）。
- * 「先入队、后改意见」有固有的两条缝，都是 FB-24 接受了的：改意见那一步没成，意见仍待分拣、任务已在队列里，
- * 分拣人再点一次判重键命中、回同一条任务；改意见时输给了几毫秒里驳回它的人，刚入的任务留在队列里（人可以取消）。
+ * 「先入队、后改意见」有固有的两条缝，都是 FB-24 接受了的：改意见那一步写库失败，意见仍待分拣、任务已在队列里，
+ * 分拣人再点一次判重键命中、回同一条任务；改意见时输给了几毫秒里驳回或追问它的人——刚入的那条任务没有人指着，
+ * 当场取消（2026-12-03 T-0093 审查的观察 a，编排者定；原先留在队列里会被派发、做完照合入，见 orphans.ts）。
+ * 进程死在两步之间的那一种，由启动对账兜底（settlement.ts）。
  */
 export async function accept(
   ctx: FeedbackContext,
@@ -71,7 +74,7 @@ export async function accept(
     text: taskText,
     priority: "normal",
     source: "feedback",
-    dedupeKey: `feedback:${item.id}`,
+    dedupeKey: dedupeKeyOf(item.id),
     createdById: caller.id,
   });
   if (enqueued.kind === "blocked") return { kind: "blocked", hits: [...enqueued.hits] };
@@ -118,10 +121,9 @@ export async function accept(
     if (fresh === undefined) return { kind: "not_found", message: MESSAGES.noItem };
     // 两个管理员同时点：判重让两个人拿到同一条任务，意见已是已进队列且指着它——当成功往下走。
     if (fresh.status !== "queued" || fresh.taskId !== taskId) {
-      log.warn(
-        { itemId: item.id, taskId },
-        "意见刚被别人改了：接受的那条任务留在队列里，意见没有指过去",
-      );
+      // 意见刚被别人驳回、追问……：刚入的那条任务没有人指着，当场取消（审查观察 a，编排者定）。
+      // 取消不成只记日志；意见不动，回 409。
+      await cancelOrphan(ctx, item.id, taskId, ORPHAN_REASONS.lost);
       return { kind: "not_pending" };
     }
   }
@@ -131,7 +133,8 @@ export async function accept(
   } catch (err: unknown) {
     log.error({ err, itemId: item.id, taskId }, "接受之后看一眼任务出了错");
   }
-  const view = await viewOf(ctx, item.id, { userId: undefined, internal: true });
+  // liked 是这位管理员自己赞没赞（审查 D-01）；下面三个动作同。
+  const view = await viewOf(ctx, item.id, { userId: caller.id, internal: true });
   if (view === undefined) return { kind: "not_found", message: MESSAGES.noItem };
   return { kind: "ok", value: { view, taskId, hits } };
 }
@@ -180,7 +183,7 @@ async function decideOn(
   });
   // 回 0 行：这几毫秒里别人改了它，重读一次回 409。
   if (changed === undefined) return { kind: "not_pending" };
-  return okView(await viewOf(ctx, item.id, { userId: undefined, internal: true }));
+  return okView(await viewOf(ctx, item.id, { userId: caller.id, internal: true }));
 }
 
 export function reject(
@@ -232,5 +235,5 @@ export async function note(
     });
     await ctx.emit(tx, ITEM_NOTED, item.id, { itemId: item.id, actorId: caller.id }, traceId);
   });
-  return okView(await viewOf(ctx, item.id, { userId: undefined, internal: true }));
+  return okView(await viewOf(ctx, item.id, { userId: caller.id, internal: true }));
 }

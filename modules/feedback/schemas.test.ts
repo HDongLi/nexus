@@ -4,7 +4,9 @@ import {
   RATE_WINDOW_MS,
   TEXT_MAX_CODEPOINTS,
   createFeedbackRequest,
+  dedupeKeyOf,
   feedbackSchema,
+  itemIdOfDedupeKey,
   listFeedbackQuery,
   postKindSchema,
   postSchema,
@@ -40,6 +42,27 @@ describe("正文的长度（FB-09、FB-13、FB-18 到 FB-21）", () => {
     expect(trimmedLength(`  ${HAN}  `)).toBe(2000);
     expect(textProblem(`  ${HAN}  `)).toBeUndefined();
     expect(textProblem(`  ${HAN}字  `)).toBe("最多 2000 个码点");
+  });
+
+  it("带空字符（U+0000）不过，说明是「不能含空字符」（审查 D-03：库收不了，原先到写库才炸成 500）", () => {
+    expect(textProblem("a\u0000b")).toBe("不能含空字符");
+    expect(textProblem("\u0000")).toBe("不能含空字符");
+    expect(textProblem("a\u0000")).toBe("不能含空字符");
+    expect(textProblem("a\u0001b")).toBeUndefined();
+  });
+});
+
+describe("判重键的记法（FB-23）", () => {
+  const itemId = "10000000-0000-4000-8000-000000000001";
+
+  it("写出来是 feedback:<意见编号>；读回去是那个编号；不是这个记法的回 undefined", () => {
+    expect(dedupeKeyOf(itemId)).toBe(`feedback:${itemId}`);
+    expect(itemIdOfDedupeKey(dedupeKeyOf(itemId))).toBe(itemId);
+    expect(itemIdOfDedupeKey("")).toBeUndefined();
+    expect(itemIdOfDedupeKey("deploy:1")).toBeUndefined();
+    expect(itemIdOfDedupeKey("feedback:not-a-uuid")).toBeUndefined();
+    // 前缀对但后面还拖着东西的也不认。
+    expect(itemIdOfDedupeKey(`feedback:${itemId}x`)).toBeUndefined();
   });
 });
 

@@ -12,6 +12,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { pino, type Logger } from "pino";
 import { composeApp, type ComposeInput, type Composed, type ProjectsOptions } from "../compose.ts";
 import { migrationsFolder } from "../database.ts";
+import { logSerializers } from "../http/log-serializers.ts";
 
 /**
  * 集成测试的公用件：内存库加真迁移、照启动时一模一样的接线装出来的应用、可以拨的时钟，
@@ -53,7 +54,11 @@ export interface MemoryLog {
 
 export function memoryLog(): MemoryLog {
   const lines: string[] = [];
-  const log = pino({ level: "debug" }, { write: (line: string) => void lines.push(line) });
+  // 序列化和 main.ts 的日志器同一份（写库的查询错不带参数，2026-12-03）：用例看到的日志行就是生产里会写下的那一行。
+  const log = pino(
+    { level: "debug", serializers: logSerializers },
+    { write: (line: string) => void lines.push(line) },
+  );
   return { log, entries: () => lines.map((line) => JSON.parse(line) as Record<string, unknown>) };
 }
 

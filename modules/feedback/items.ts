@@ -119,13 +119,17 @@ export async function listMine(ctx: FeedbackContext, caller: Caller): Promise<Fe
   return loadViews(ctx, rows, { userId: caller.id, internal: false });
 }
 
-/** 意见池（规格 FB-31）：全部意见，新的在前，三个筛选同时给就同时满足；时间线全有；counts 数的是全池。 */
+/**
+ * 意见池（规格 FB-31）：全部意见，新的在前，三个筛选同时给就同时满足；时间线全有；counts 数的是全池。
+ * liked 是调用者自己赞没赞（规格「几样形状」；2026-12-03 T-0093 审查 D-01：分拣侧原先传的是空，管理员赞过也回假）。
+ */
 export async function list(
   ctx: FeedbackContext,
+  caller: Caller,
   filter: PoolFilter,
 ): Promise<{ items: FeedbackView[]; counts: Counts }> {
   const rows = await ctx.deps.repo.listPool(ctx.deps.db, filter);
-  const items = await loadViews(ctx, rows, { userId: undefined, internal: true });
+  const items = await loadViews(ctx, rows, { userId: caller.id, internal: true });
   const counts = await ctx.deps.repo.countOpen(ctx.deps.db);
   return { items, counts };
 }

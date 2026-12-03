@@ -218,6 +218,48 @@ describe("启动对账（FB-29）", () => {
     }
   }, 60_000);
 
+  it("对账没做完 boot() 不返回（审查 D-06 的 M8）：事实桩卡在一个可以放开的口上，放开之前意见还没补上、boot() 没返回；放开之后两样才完成", async () => {
+    const alice = await person(stage, "fb29-await");
+    // 一条已完成的任务（直写队列表），和一条指着它的已进队列的意见。
+    const taskId = randomUUID();
+    const at = new Date(stage.clock.now().getTime());
+    await db().execute(
+      sql`insert into queue_tasks (id, project_id, text, priority, status, reason, source, dedupe_key, attempt, created_by_id, created_at, dispatch_failures, receipt_seq, conflict_rounds, merge_failures)
+          values (${taskId}, ${alice.projectId}, '直写的任务', 'normal', 'done', '', 'feedback', ${`feedback:${taskId}`}, 1, ${alice.userId}, ${at}, 0, 0, 0, 0)`,
+    );
+    await db().execute(sql`update queue_tasks set merge_commit = ${COMMIT} where id = ${taskId}`);
+    const seeded = await seedQueued(alice, taskId, at);
+    const gate = Promise.withResolvers<void>();
+    const entered = Promise.withResolvers<void>();
+    // 事实桩：被叫到的那一刻放行 entered，然后等口放开才去读真的事实。
+    const slow = async (id: string) => {
+      entered.resolve();
+      await gate.promise;
+      return stage.app.queue.service.taskFactsOf(id);
+    };
+    let returned = false;
+    const booting = stage.reboot({ feedback: { taskFactsOf: slow } }).then((app) => {
+      returned = true;
+      return app;
+    });
+    await entered.promise;
+    // 给「不等对账」的 boot() 足够的机会返回：到头来它还没返回才算数。
+    const deadline = performance.now() + 300;
+    while (!returned && performance.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    expect(returned, "boot() 在对账做完之前就返回了").toBe(false);
+    expect(await itemRow(db(), seeded)).toMatchObject({ status: "queued", task_id: taskId });
+    gate.resolve();
+    const app = await booting;
+    try {
+      expect(await itemRow(db(), seeded)).toMatchObject({ status: "done", merge_commit: COMMIT });
+    } finally {
+      await app.queue.service.shutdown();
+      await app.sessions.service.shutdown();
+    }
+  }, 60_000);
+
   it("把队列的回调换成抛错的桩：任务照常收场、意见没动，日志里有带任务编号的那一行；再 boot 一次（不换桩）后补上", async () => {
     const alice = await person(stage, "fb29-b");
     const created = await submitItem(stage, alice, "回调会炸的");

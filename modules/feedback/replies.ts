@@ -48,6 +48,21 @@ export async function reply(
   const problem = textProblem(trimmed);
   if (problem !== undefined) return { kind: "invalid", field: "text", message: problem };
 
+  // 限频排在状态闸之后：被 409 拒掉的尝试不占窗口（设计 11「限频」）。
+  const first = decide(statusOf(item.status), "submitter", "reply");
+  if (!first.allowed) {
+    return first.code === "item_queued" ? { kind: "item_queued" } : { kind: "not_pending" };
+  }
+  // 一次请求只查一次限频（2026-12-03 T-0093 审查 D-02）：查在循环之前、当场记下时刻，输了一轮重来的那一轮不再查——
+  // 原先写在循环里，输给几毫秒里追问或驳回它的分拣人之后，第二轮离刚记下的时刻只隔几毫秒，限频把自己拒了（留言没存）。
+  const rate = ctx.rate.take(caller.id);
+  if (!rate.ok) return { kind: "rate_limited", retryAfterSeconds: rate.retryAfterSeconds };
+  /** 查了限频、到头来什么都没写的路：把那一格还回去（409、404 不占窗口）。 */
+  const giveUp = (result: ItemQueued | NotFound | NotPending): ReplyResult => {
+    ctx.rate.giveBack(caller.id, rate.at);
+    return result;
+  };
+
   // 核对现状再写，至多两轮：输给了几毫秒里改它的分拣人就重读一次再定。
   let current = item;
   for (let round = 0; round < 2; round += 1) {
@@ -55,11 +70,10 @@ export async function reply(
     const verdict = decide(status, "submitter", "reply");
     // 表外只有一种到得了：已进队列。别的（代码写错了才会出现）按「别人刚改了它」回 409。
     if (!verdict.allowed) {
-      return verdict.code === "item_queued" ? { kind: "item_queued" } : { kind: "not_pending" };
+      return giveUp(
+        verdict.code === "item_queued" ? { kind: "item_queued" } : { kind: "not_pending" },
+      );
     }
-    // 限频排在状态闸之后：被 409 拒掉的尝试不占窗口（设计 11「限频」）。
-    const rate = ctx.rate.take(caller.id);
-    if (!rate.ok) return { kind: "rate_limited", retryAfterSeconds: rate.retryAfterSeconds };
     const now = ctx.now();
     const locked = await db.transaction(async (tx) => {
       const row = verdict.reopened
@@ -100,9 +114,11 @@ export async function reply(
         : { kind: "ok", value: view };
     }
     const fresh = await ctx.deps.repo.findById(db, current.id);
-    if (fresh === undefined) return { kind: "not_found", message: MESSAGES.noItem };
+    if (fresh === undefined) return giveUp({ kind: "not_found", message: MESSAGES.noItem });
     current = fresh;
   }
   // 两轮都对不上现状（几毫秒里被人改了两回）：按最后一次读到的状态回，页面会刷新再看。
-  return statusOf(current.status) === "queued" ? { kind: "item_queued" } : { kind: "not_pending" };
+  return giveUp(
+    statusOf(current.status) === "queued" ? { kind: "item_queued" } : { kind: "not_pending" },
+  );
 }

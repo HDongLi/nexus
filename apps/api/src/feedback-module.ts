@@ -23,6 +23,8 @@ export interface FeedbackOptions {
   repo?: FeedbackRepo;
   /** 点赞的仓储：同上（规格 FB-37 的点赞那一景不要求，留着对称）。 */
   likesRepo?: FeedbackLikesRepo;
+  /** 入队用例的桩（2026-12-03 审查观察 a 的用例）：包着真的，让它返回之前另一个请求插进来。不给就是真的。 */
+  enqueueInternal?: QueuePort["enqueueInternal"];
   /** 事实查询的桩：计数的（规格 FB-31）、回「已取消」的（规格 FB-25）、回 undefined 的（规格 FB-29）。 */
   taskFactsOf?: QueuePort["taskFactsOf"];
   /** 限频窗口的替换（缺省 60 秒；时限类的要求才拨）。 */
@@ -38,8 +40,9 @@ export interface FeedbackWiringInput {
 }
 
 /**
- * 意见模块对工程模块只问两个只读出口（canSee、slugOf，裁决 5）；对队列模块只认出口上的两样
- * （enqueueInternal、taskFactsOf），实例由这里接进去——两个模块互不 import。
+ * 意见模块对工程模块只问两个只读出口（canSee、slugOf，裁决 5）；对队列模块只认出口上的四样
+ * （enqueueInternal、taskFactsOf，清孤儿用的 queuedOfSource、cancelQueued——后两样 2026-12-03 随审查的观察 a、b 加），
+ * 实例由这里接进去——两个模块互不 import。
  */
 export function wireFeedback(
   input: FeedbackWiringInput,
@@ -54,8 +57,11 @@ export function wireFeedback(
     canSeeProject: (caller, projectId) => parts.projects.service.canSee(caller, projectId),
     slugOf: (projectId) => parts.projects.service.slugOf(projectId),
     queue: {
-      enqueueInternal: (enqueueInput) => queue.enqueueInternal(enqueueInput),
+      enqueueInternal:
+        options?.enqueueInternal ?? ((enqueueInput) => queue.enqueueInternal(enqueueInput)),
       taskFactsOf: options?.taskFactsOf ?? ((taskId) => queue.taskFactsOf(taskId)),
+      queuedOfSource: (source) => queue.queuedOfSource(source),
+      cancelQueued: (taskId, reason) => queue.cancelQueued(taskId, reason),
     },
     ...(options?.repo === undefined ? {} : { repo: options.repo }),
     ...(options?.likesRepo === undefined ? {} : { likesRepo: options.likesRepo }),

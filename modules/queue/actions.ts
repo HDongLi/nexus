@@ -13,6 +13,7 @@ import type { Caller, QueueContext } from "./shared.ts";
  * 四个动作都是「读一行 → 按它的状态挑动作 → transition → 0 行就重读一次，按新状态回 409」。
  * 写库和发事件在同一个事务里；调会话模块的用例在事务之外。看得见工程的人都能做（规格裁决 7）。
  * 手改任意状态和人工收尾不做：动作只有这四个。
+ * 另有一条没有触发人的取消（cancelQueued，2026-12-03 T-0093 审查的观察 a、b）：只对排队中的，别的模块清没有来路的任务时调。
  */
 
 export type ActionName = "cancel" | "pin" | "resume" | "retry";
@@ -75,7 +76,7 @@ export async function cancel(
   for (let round = 0; round < 2; round += 1) {
     const rejection = rejectionFor("cancel", statusOf(task.status));
     if (rejection !== undefined) return { kind: "rejected", code: rejection };
-    const outcome = await cancelOnce(ctx, caller, task, traceId);
+    const outcome = await cancelOnce(ctx, caller.id, task, traceId, "");
     if (outcome !== undefined) return outcome;
     const fresh = await ctx.deps.repo.findById(ctx.deps.db, task.id);
     if (fresh === undefined) return { kind: "not_found" };
@@ -84,11 +85,49 @@ export async function cancel(
   return { kind: "rejected", code: rejectionFor("cancel", statusOf(task.status)) ?? "task_closed" };
 }
 
+/**
+ * 平台取消一条排队中的任务的几种回话（没有触发人的那一种取消，见 cancelQueued）。
+ */
+export type CancelQueuedResult =
+  | { kind: "canceled"; task: TaskRow }
+  | { kind: "not_found" }
+  /** 不在排队中：在途的（在跑、等人）和已收场的不动。 */
+  | { kind: "not_queued" }
+  /** 入队时没有记触发人：queue.task.canceled 要带操作者（规格 Q-53 的事件表），发不出去，就不取消。 */
+  | { kind: "no_creator" };
+
+/**
+ * 平台取消一条还在排队的任务（2026-12-03 T-0093 审查的观察 a、b，编排者定）：没有触发人——别的模块发现这条任务
+ * 已经没有来路时调（意见模块：接受它的意见已被别人处理；启动对账时找不到指着它的意见）。
+ * 操作者记入队的人（任务是替他排进去的，事件 queue.task.canceled 因此带得上操作者）；原因由调用方给，写进任务
+ * （一句不带路径、不带正文的人话，调用方模块的常量）。不看可见性（没有人触发；平台没有可见性可判，规格裁决 5）；
+ * 只对排队中的，在途的和已收场的不动。收场的回调照叫（同人工取消）；排队中的没有沙盒，不用叫醒一拍。
+ */
+export async function cancelQueued(
+  ctx: QueueContext,
+  taskId: string,
+  reason: string,
+): Promise<CancelQueuedResult> {
+  const task = await ctx.deps.repo.findById(ctx.deps.db, taskId);
+  if (task === undefined) return { kind: "not_found" };
+  if (statusOf(task.status) !== "queued") return { kind: "not_queued" };
+  const creator = task.createdById;
+  if (creator === null) return { kind: "no_creator" };
+  // 排队中的取消输给了派发器（这几毫秒里它置在跑）：对不上现状就是已经不在排队了，不动。
+  const updated = await cancelOnce(ctx, creator, task, undefined, reason);
+  return updated?.kind === "ok" ? { kind: "canceled", task: updated.task } : { kind: "not_queued" };
+}
+
+/**
+ * 取消一次（核对现状再写）：actorId 是记进事件的操作者——人是本人（cancelQueued 那条路是入队的人）；
+ * reason 是写进任务的原因（人工取消是空串）。
+ */
 async function cancelOnce(
   ctx: QueueContext,
-  caller: Caller,
+  actorId: string,
   task: TaskRow,
   traceId: string | undefined,
+  reason: string,
 ): Promise<ActionResult | undefined> {
   const sandboxId = task.sandboxId;
   // 带沙盒的（在跑、等人，或派发在途的）：先让它的沙盒会话停掉——立即回，收尾在会话模块的后台（规格 Q-39）。
@@ -97,7 +136,7 @@ async function cancelOnce(
     const snap = await ctx.deps.sessions.sandboxSnapshot(sandboxId);
     if (snap !== undefined) {
       await ctx.deps.sessions.stopSession(
-        platformCaller(caller.id),
+        platformCaller(actorId),
         task.projectId,
         snap.sandbox.sessionId,
         traceId,
@@ -108,7 +147,7 @@ async function cancelOnce(
   const updated = await ctx.deps.db.transaction(async (tx) => {
     const row = await ctx.transition(tx, task, {
       status: "canceled",
-      reason: "",
+      reason,
       finishedAt: now,
       // 沙盒记为待处置（规格 Q-35）；排队中还没建沙盒的没有这一项。
       ...(sandboxId === null ? {} : { disposeSandboxId: sandboxId }),
@@ -122,7 +161,7 @@ async function cancelOnce(
         taskId: task.id,
         projectId: task.projectId,
         sandboxId: sandboxId ?? "",
-        actorId: caller.id,
+        actorId,
       },
       traceId,
     );

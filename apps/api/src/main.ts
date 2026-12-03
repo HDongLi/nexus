@@ -3,6 +3,7 @@ import { composeApp } from "./compose.ts";
 import { HOLDER_SERVICE, openDatabase } from "./database.ts";
 import { checkDeployKey } from "./deploy-key.ts";
 import { assistantsSeedProblem, gitLimitsOf, loadConfig } from "./config.ts";
+import { logSerializers } from "./http/log-serializers.ts";
 import { listenWithFallback, type Listening } from "./listen.ts";
 import { ensureProjectsRoot } from "./projects-root.ts";
 import { shutdownApp } from "./shutdown.ts";
@@ -21,7 +22,12 @@ const SHUTDOWN_GRACE_MS = 30_000;
  */
 async function main(): Promise<void> {
   const config = loadConfig(process.env);
-  const log = pino({ level: config.LOG_LEVEL, base: { service: "api", version: VERSION } });
+  // serializers：写库的查询错进日志不带参数（2026-12-03 T-0093 审查 D-04），说明在 log-serializers.ts。
+  const log = pino({
+    level: config.LOG_LEVEL,
+    base: { service: "api", version: VERSION },
+    serializers: logSerializers,
+  });
   // 启动配置里的助手种子不是 JSON 数组：不挡启动，记一行警告（2026-12-02 T-0067，设计 04b 待裁点 9）。
   const seedProblem = assistantsSeedProblem(process.env.ASSISTANTS);
   if (seedProblem !== undefined) log.warn({ problem: seedProblem }, "ASSISTANTS 不合法，当成空的");

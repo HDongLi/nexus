@@ -37,8 +37,8 @@ export interface FeedbackService {
     text: string,
     traceId?: string | undefined,
   ): Promise<ReplyResult>;
-  /** 意见池（规格 FB-31）：管理员；counts 数的是全池。 */
-  list(filter: PoolFilter): Promise<{ items: FeedbackView[]; counts: Counts }>;
+  /** 意见池（规格 FB-31）：管理员；liked 是调用者自己赞没赞；counts 数的是全池。 */
+  list(caller: Caller, filter: PoolFilter): Promise<{ items: FeedbackView[]; counts: Counts }>;
   /** 计数（规格 FB-32）。 */
   counts(): Promise<Counts>;
   /** 接受进队列（规格 FB-18、FB-23 到 FB-25）。text 可省，空就用意见的正文。 */
@@ -81,7 +81,7 @@ export function createFeedbackService(deps: FeedbackDeps): FeedbackService {
     listMine: (caller) => listMine(ctx, caller),
     setLike: (caller, feedbackId, liked) => setLike(ctx, caller, feedbackId, liked),
     reply: (caller, feedbackId, text, traceId) => reply(ctx, caller, feedbackId, text, traceId),
-    list: (filter) => list(ctx, filter),
+    list: (caller, filter) => list(ctx, caller, filter),
     counts: () => counts(ctx),
     accept: (caller, feedbackId, text, traceId) => accept(ctx, caller, feedbackId, text, traceId),
     reject: (caller, feedbackId, text, traceId) => reject(ctx, caller, feedbackId, text, traceId),

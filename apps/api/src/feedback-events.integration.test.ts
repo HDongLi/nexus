@@ -1,4 +1,5 @@
 import type { DatabaseHandle } from "@nexus/db";
+import { ITEM_NOTED, createFeedbackContext, resolveFeedbackDeps } from "@nexus/feedback";
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -26,7 +27,7 @@ import { projectRoots } from "./testing/projects.ts";
 /**
  * 事件（规格 FB-35 到 FB-37）：八个事件逐场景断言类型、source、subject、键集合；人触发的六个 traceId 等于响应头、
  * actorId 是操作者，平台写的两个两样都不带；序列化后不含任何一段正文。写库和发事件同一个事务——仓储在写入之后抛错，
- * 七个场景各回滚一次。
+ * 七个场景各回滚一次。发事件之前先过形状那道闸本身（多一个键当场抛、整段回滚）由直调 emit 的一条够着（审查 D-06 的 M9）。
  */
 
 let database: DatabaseHandle;
@@ -330,4 +331,54 @@ describe("同一个事务（FB-37）", () => {
       await app.sessions.service.shutdown();
     }
   }, 60_000);
+});
+
+describe("发事件之前先过形状（FB-36；审查 D-06 的 M9）", () => {
+  it("直调用例内部的 emit 带一个多出来的键：当场抛，同一事务里先写的时间线回滚、事件表不多行；键对了照常发出", async () => {
+    // 用例代码从不带多余的键，这道闸只能直调才够得着（改坏它，别的用例照样绿）。
+    const p = await person(stage, "fb36-gate");
+    const created = await submitItem(stage, p);
+    const ctx = createFeedbackContext(
+      resolveFeedbackDeps({
+        db: db(),
+        eventLog: stage.app.eventLog,
+        canSeeProject: () => Promise.resolve(true),
+        slugOf: async () => undefined,
+        queue: stage.app.queue.service,
+      }),
+    );
+    const eventsBefore = await feedbackEventCount(db());
+    await expect(
+      db().transaction(async (tx) => {
+        await ctx.deps.repo.insertPost(tx, {
+          id: randomUUID(),
+          itemId: created.id,
+          kind: "internal",
+          createdById: stage.admin.user.id,
+          text: "先写的一行",
+          at: new Date(stage.clock.now()),
+        });
+        await ctx.emit(
+          tx,
+          ITEM_NOTED,
+          created.id,
+          { itemId: created.id, actorId: stage.admin.user.id, text: "多出来的键" },
+          undefined,
+        );
+      }),
+    ).rejects.toThrow(/不合形状/);
+    expect(await postRows(db(), created.id)).toEqual([]);
+    expect(await feedbackEventCount(db())).toBe(eventsBefore);
+    // 对照：键对了照常发出。
+    await db().transaction((tx) =>
+      ctx.emit(
+        tx,
+        ITEM_NOTED,
+        created.id,
+        { itemId: created.id, actorId: stage.admin.user.id },
+        undefined,
+      ),
+    );
+    expect(await feedbackEvents(db(), "feedback.item.noted", created.id)).toHaveLength(1);
+  }, 30_000);
 });

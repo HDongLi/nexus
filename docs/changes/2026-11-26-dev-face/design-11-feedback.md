@@ -598,3 +598,21 @@ onTaskSettled(facts):
 6. 端到端的限频：a——真等 60 秒。
 7. 重开：a——任务编号和合并提交都清（规格 FB-14 补半句）。
 8. 校验次序：a——形状不合的先由路由回 400（规格 FB-09、FB-13 各补半句）。
+
+## 实现后的勘误（2026-12-03，T-0093 实现与独立审查 review-11 之后记下）
+
+后端按本设计落地，独立审查（[review-11-feedback.md](review-11-feedback.md)）零处中级、六处低级都已修，另按编排者裁决加了两条孤儿任务的处置。以下几处和上面写的不一样、或是实现时才定下的，以代码和两张模块卡为准：
+
+- **集成测试是十个文件，不是「验证」写的六个**：`feedback-settle` 拆成 `settle`（收场的处置）和 `reconcile`（对账），`feedback-triage` 拆出 `pool`（清单与计数），审查之后再加 `feedback-text-rules`（文字字段与限频的规矩）、`feedback-orphan`（孤儿任务两条）；队列那一侧另有 `queue-on-settled`。公用件拆成 `feedback-stage.ts`、`feedback-tables.ts`、`feedback-stubs.ts`、`feedback-settle.ts`——都只因 400 行线。
+- **点赞的两状态表在集成 `feedback-likes` 里**，不在「验证」写的单元 `state.test.ts`（层级不同，覆盖是有的）。
+- **feedback 直接依赖 `@nexus/sessions`**（`codepoints`、`InspectionHit`），「模块边界」的依赖那一行没列；`inspection` 的形状照队列的 `{ hits }`。
+- **对队列多用两样（只增）**：只读的 `queuedOfSource(来源)` 和取消用的 `cancelQueued(任务编号, 原因)`（操作者记入队的人）——加上本文写的 `onSettled`、`taskFactsOf` 一共四样，以 `modules/queue/module.md` 为准。
+- **「接受进队列」多了收尾、启动对账多了第二步**（审查的观察 a、b，编排者裁决）：入队成功、回头改意见却发现它已被别人处理（撞了驳回或追问）时，当场取消刚入的那条任务，原因「意见已经被别人处理，这次接受作废」，意见不变仍回 409；启动对账时，来源是意见、还在排队、判重键指着的那条意见却不指着它的任务——取消，原因「对账：没有意见指着这条任务」；在途的不动，入队时没记触发人的不动（取消事件按规格要带操作者）。「遗留」里承认的这条路因此收窄成「在途的孤儿任务」。
+- **限频的 `take` 多交回时刻、多一个 `giveBack`**（审查 D-02）：留言的限频挪到「核对现状再写」的循环之前，一次请求只查一次；到头来什么都没写的（输了一次竞争、重读后回 409 或 404）把那一格还回去。
+- **分拣侧的 `liked` 按调用者自己赞没赞取**（审查 D-01）：`list` 用例多收一个调用者；清单和四个分拣动作都传管理员的编号。
+- **文字字段多一条规矩**（审查 D-03）：含 U+0000 不过，回 400，排在限频之前所以不占窗口；六个文字字段都管到。队列入队路由的同病是存量，不在本片。
+- **应用日志器多一份序列化**（审查 D-04，全平台的改动，不在本设计范围）：`apps/api/src/http/log-serializers.ts` 给 `err` 键多一条——drizzle 的查询错只留类型、哪张表、SQLSTATE、约束名和调用帧，`message`、`query`、`params` 都不进日志（堆栈第一行带 message，也去掉了）；别的错照 pino 的缺省。
+- **测试缝与出口**：`FeedbackOptions.enqueueInternal`；`testing/queue-stage.ts` 多一个 `onSettled`；模块出口多导出 `createFeedbackContext`、`resolveFeedbackDeps`（给集成测试直调）和 `dedupeKeyOf`、`itemIdOfDedupeKey`。
+- **驳回、追问的次序是状态闸先于文本**（409 先于 400）；接受照「工程在不在 → 状态 → 文本」。
+- **入队用例回 `invalid` 时**：记 error 日志、处理函数抛出去由应用回 500（任务文本先校验过，按读码到不了）。
+- **404 的句子字面和「提交」一节不同**（行为合规格）：提交「没有这个工程」，点赞和留言「没有这条意见」——同一条路由上看不见和不存在分不出，规格要的是这个。
