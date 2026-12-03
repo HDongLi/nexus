@@ -4,6 +4,8 @@ import { api, callApi, type Outcome } from "./api.ts";
 import { explainFailure, type Explanation, type InspectionHit } from "./failure.ts";
 import {
   acceptBody,
+  armedKey,
+  armedSentencesOf,
   feedbackListKey,
   feedbackQuery,
   FEEDBACK_POLL_MS,
@@ -97,7 +99,8 @@ export function useFeedbackPage() {
   // 行级的失败和 422 的命中按意见编号记账，常显在那一行底下（规格 FB-41）。
   const [failures, setFailures] = useState<Record<string, Explanation>>({});
   const [blockedHits, setBlockedHits] = useState<Record<string, InspectionHit[]>>({});
-  // 两个两步确认钮的确认态那句，按意见编号常显在行下；8 秒内没点第二下就收掉（ConfirmButton 的 onReset）。
+  // 两个两步确认钮的确认态那句，按「编号:动作」各记各的，常显在行下；哪一颗 8 秒内没点第二下就收它自己那一句
+  // （ConfirmButton 的 onReset）。2026-12-03 审查 D-01：从前两颗共用一个槽，先点的到点会把后点的那句也收掉。
   const [armed, setArmed] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState<Record<string, ItemNote>>({});
   const [pending, setPending] = useState<PendingAction | null>(null);
@@ -111,16 +114,33 @@ export function useFeedbackPage() {
     });
   }, []);
 
-  const onArm = useCallback((id: string, sentence: string): void => {
-    setArmed((current) => ({ ...current, [id]: sentence }));
+  const onArm = useCallback((id: string, action: TriageAction, sentence: string): void => {
+    setArmed((current) => ({ ...current, [armedKey(id, action)]: sentence }));
   }, []);
-  const onReset = useCallback((id: string): void => {
+  const onReset = useCallback((id: string, action: TriageAction): void => {
     setArmed((current) => {
       const next = { ...current };
-      delete next[id];
+      delete next[armedKey(id, action)];
       return next;
     });
   }, []);
+  /**
+   * 这一条武装过的句子一并收掉：动作区卸载时调（行收起、这一条离开清单）——ConfirmButton 卸载不调 onReset，
+   * 不收的话再展开就留一句悬空的后果、而按钮不在确认态（审查 D-01 的第二幕）；任何一个动作发出去时也调，
+   * 点了接受的第一下再去追问，意见离开待分拣、接受的钮跟着卸载，那一句同样不该留着。
+   */
+  const forgetArmed = useCallback((id: string): void => {
+    setArmed((current) => {
+      const next = { ...current };
+      for (const key of Object.keys(next)) if (key.startsWith(`${id}:`)) delete next[key];
+      return next;
+    });
+  }, []);
+  /** 这一条此刻常显的几句后果，接受在前、驳回在后（哪一颗在确认态就有哪一句）。 */
+  const armedOf = useCallback(
+    (id: string): readonly string[] => armedSentencesOf(armed, id),
+    [armed],
+  );
   const forget = useCallback((id: string): void => {
     setFailures((current) => {
       const next = { ...current };
@@ -184,7 +204,7 @@ export function useFeedbackPage() {
       const path = { feedbackId: item.id };
       setPending({ id: item.id, action });
       forget(item.id);
-      onReset(item.id);
+      forgetArmed(item.id);
       /** 请求落定：收掉在途；成功给回数据，失败落到行下、给回 null。 */
       const settled = <T>(result: Outcome<T>): T | null => {
         setPending(null);
@@ -229,14 +249,19 @@ export function useFeedbackPage() {
       writeItem(result.item);
       return true;
     },
-    [forget, onReset, reportFailure, writeItem],
+    [forget, forgetArmed, reportFailure, writeItem],
   );
 
-  /** 页头的刷新：清单和计数一并重取。 */
+  /**
+   * 页头的刷新：清单、计数、工程清单、账号清单一并重取。后两条进页面只取一次、不轮询，取失败过的人靠这一下重试
+   * （2026-12-03 审查 D-02：从前刷新不管它们，行里一直写「取不到」，只能重新进页面）。
+   */
   const refetchList = list.refetch;
   const refresh = useCallback((): void => {
     void refetchList();
     void queryClient.invalidateQueries({ queryKey: feedbackCountsKey });
+    void queryClient.invalidateQueries({ queryKey: ["projects", "list"] });
+    void queryClient.invalidateQueries({ queryKey: ["users", "list"] });
   }, [refetchList, queryClient]);
 
   return {
@@ -255,11 +280,12 @@ export function useFeedbackPage() {
     toggle,
     failures,
     blockedHits,
-    armed,
+    armedOf,
     notes,
     pending,
     onArm,
     onReset,
+    forgetArmed,
     runAction,
     refresh,
   };

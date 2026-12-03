@@ -245,3 +245,27 @@ export function replaceItem(items: readonly Feedback[], item: Feedback): Feedbac
     ? items.map((row) => (row.id === item.id ? item : row))
     : [...items];
 }
+
+/**
+ * 确认态那句在页面账上的键：「编号:动作」。接受、驳回两颗两步确认钮各管各的那一句，先点的到点不收后点的
+ * （2026-12-03 审查 D-01：从前按编号共一个槽）。前缀是编号加冒号，动作区卸载时按这个前缀把这一条的几句一并收掉。
+ */
+export function armedKey(id: string, action: TriageAction): string {
+  return `${id}:${action}`;
+}
+
+/** 会进确认态的两个动作，页面上按这个次序列那几句：接受在前、驳回在后。 */
+export const ARMING_ACTIONS: readonly TriageAction[] = ["accept", "reject"];
+
+/** 这一条此刻常显的几句后果：哪一颗在确认态就有哪一句，按 ARMING_ACTIONS 的次序；别条意见的不算。 */
+export function armedSentencesOf(
+  armed: Readonly<Record<string, string>>,
+  id: string,
+): readonly string[] {
+  const out: string[] = [];
+  for (const action of ARMING_ACTIONS) {
+    const sentence = armed[armedKey(id, action)];
+    if (sentence !== undefined) out.push(sentence);
+  }
+  return out;
+}

@@ -9,10 +9,14 @@
 // And not once a native dialog.
 import { expect, test, type Page } from "@playwright/test";
 import { ACCOUNTS } from "./accounts.ts";
+import { reviewFixes } from "./feedback-fixes.ts";
 import {
+  LIST_ROUTE,
+  TWO,
   acceptButton,
   closeAuthor,
   ensureAuthor,
+  ensureTwo,
   expectBadge,
   feedbackUrl,
   findItem,
@@ -26,6 +30,7 @@ import {
   readQueueTasks,
   rejectButton,
   replyFeedback,
+  rowHead,
   rowOf,
   shot,
   statusBadge,
@@ -39,11 +44,8 @@ import { watchForMistakes } from "./watch.ts";
 const WITHIN_60S = 65_000;
 /** 队列的两拍（派发、收尾）各至多 10 秒，再加清单的一轮 60 秒轮询。 */
 const SETTLE_90S = 160_000;
-/** 只拦清单那一个请求（计数那条是 /api/v1/feedback/counts，不匹配）；route 和 unroute 要同一个正则对象。 */
-const LIST_ROUTE = /\/api\/v1\/feedback(\?.*)?$/;
 
 const ONE = "意见走查一：登录页的大标题歪了";
-const TWO = "意见走查二：想要一个深色主题";
 const QUESTION = "具体是哪个页面的标题？方便的话贴张图。";
 const REPLY = "就是登录页最上面那个大标题，手机上看歪得更明显";
 const REASON = "这个先不做：已有另一条意见在做主题，届时一并看。";
@@ -55,6 +57,13 @@ const countsPanel = (page: Page) => page.getByRole("region", { name: "意见计�
 const findMine = async (text: string) => (await readMine()).find((item) => item.text === text);
 
 test.describe.serial("意见分拣页", () => {
+  // 清这一场建的东西（并行隔离规矩）：提交人的浏览器上下文。放在 afterAll 而不是最后一条用例的末尾——串行的
+  // 一组里前面红了后面不跑，收尾却一定要做（2026-12-03 审查的观察 a）。账号、工程、意见、队列任务按设计 11
+  //「端到端」末段留在本轮的库里：意见删不掉，本来也没有删除接口；每一轮从空库起。
+  test.afterAll(async () => {
+    await closeAuthor();
+  });
+
   test("提交一条：60 秒内徽章出现「待分拣」、清单里有它、两个数对得上；筛选走接口的查询串；内部备注点一下", async ({
     page,
     browser,
@@ -245,7 +254,6 @@ test.describe.serial("意见分拣页", () => {
     await expect(statusBadge(row, "待分拣")).toBeVisible({ timeout: 15_000 });
     await expect(row.getByText("那至少给个开关，别只有浅色")).toBeVisible();
     await expectBadge(page, WITHIN_60S);
-    await closeAuthor();
     clean();
   });
 
@@ -268,9 +276,14 @@ test.describe.serial("意见分拣页", () => {
     clean();
   });
 
-  test("清单拉取失败如实说，不显示成「还没有」；窄窗口下能用（768 像素以下）", async ({ page }) => {
+  test("清单拉取失败如实说，不显示成「还没有」；窄窗口下能用（768 像素以下）", async ({
+    page,
+    browser,
+  }, testInfo) => {
     const clean = watchForMistakes(page);
     await signIn(page);
+    // 这一条单跑（-g）时前面没用例铺路：自己建提交人、工程和第二条意见；整份跑时它们已经在了，什么都不做。
+    await ensureTwo(page, browser, testInfo);
     await page.route(LIST_ROUTE, (route) => route.abort());
     await page.goto(feedbackUrl());
     await expect(page.getByText("意见清单拉取失败")).toBeVisible({ timeout: 15_000 });
@@ -282,6 +295,18 @@ test.describe.serial("意见分拣页", () => {
 
     // 768 像素以下也要能用（AGENTS.md「界面怎么写」）：行里折成一列，动作区占满宽度，页面不横着溢出。
     await page.setViewportSize({ width: 430, height: 860 });
+    // 窄屏里收起的那一行也看得见时间（审查 D-04）：恰好一个可见的时间，而且整个落在这一行的宽度里——
+    // 从前它排在副标题末尾，被省略号吃掉（截图 f07）：元素还在、位置却伸到了行外，所以量位置，不只看可不可见。
+    const head = rowHead(page, TWO);
+    const narrowTime = head.locator("time").filter({ visible: true });
+    await expect(narrowTime).toHaveCount(1);
+    const timeBox = await narrowTime.boundingBox();
+    const headBox = await head.boundingBox();
+    expect(timeBox).not.toBeNull();
+    expect(headBox).not.toBeNull();
+    expect((timeBox?.x ?? 0) + (timeBox?.width ?? 0)).toBeLessThanOrEqual(
+      (headBox?.x ?? 0) + (headBox?.width ?? 0),
+    );
     const row = await openRow(page, TWO);
     for (const name of ["接受进队列", "驳回", "追问", "记备注"])
       await expect(row.getByRole("button", { name, exact: true })).toBeVisible();
@@ -350,4 +375,7 @@ test.describe.serial("意见分拣页", () => {
     expect((await readOne(page, two?.id ?? ""))?.status).toBe("pending");
     clean();
   });
+
+  // 审查补的三条（D-01、D-02、D-03），正文在 feedback-fixes.ts（400 行线，同部署页把走查拆进 deploy-endings.ts）。
+  reviewFixes();
 });

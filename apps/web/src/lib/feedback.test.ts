@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   acceptBody,
+  armedKey,
+  ARMING_ACTIONS,
+  armedSentencesOf,
   acceptSentence,
   acceptTextProblem,
   accountName,
@@ -265,5 +268,40 @@ describe("把动作带回的那条写回清单（规格 FB-42）", () => {
     const changed = item({ id: "b".repeat(8), status: "queued", taskId: "c".repeat(8) });
     expect(replaceItem([a, b], changed)).toEqual([a, changed]);
     expect(replaceItem([a], changed)).toEqual([a]);
+  });
+});
+
+describe("确认态那句的账（审查 D-01，2026-12-03）", () => {
+  const A = "6a2b3c4d-5e6f-4a5b-8c9d-0e1f2a3b4c5d";
+  const B = "7a2b3c4d-5e6f-4a5b-8c9d-0e1f2a3b4c5d";
+
+  it("键是「编号:动作」：两颗钮各管各的那一句，同一条上互不覆盖", () => {
+    expect(armedKey(A, "accept")).toBe(`${A}:accept`);
+    expect(armedKey(A, "reject")).toBe(`${A}:reject`);
+    expect(armedKey(A, "accept")).not.toBe(armedKey(B, "accept"));
+    // 动作区卸载时按「编号:」这个前缀一并收掉：前缀恰好只盖住这一条。
+    expect(armedKey(A, "reject").startsWith(`${A}:`)).toBe(true);
+    expect(armedKey(B, "reject").startsWith(`${A}:`)).toBe(false);
+  });
+
+  it("会进确认态的只有接受、驳回", () => {
+    expect(ARMING_ACTIONS).toEqual(["accept", "reject"]);
+  });
+
+  it("这一条常显的几句：接受在前、驳回在后；只有进了确认态的那几句；别条意见的不算；追问、备注永远不在里面", () => {
+    const both = {
+      [armedKey(A, "reject")]: "提交人会看到理由，不能收回",
+      [armedKey(A, "accept")]: "会在工程 X 的队列里入一条任务",
+    };
+    expect(armedSentencesOf(both, A)).toEqual([
+      "会在工程 X 的队列里入一条任务",
+      "提交人会看到理由，不能收回",
+    ]);
+    expect(armedSentencesOf(both, B)).toEqual([]);
+    expect(armedSentencesOf({ ...both, [armedKey(A, "question")]: "不该出现" }, A)).toEqual([
+      "会在工程 X 的队列里入一条任务",
+      "提交人会看到理由，不能收回",
+    ]);
+    expect(armedSentencesOf({}, A)).toEqual([]);
   });
 });

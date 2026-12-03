@@ -41,14 +41,16 @@ export interface FeedbackRowProps {
   failure: Explanation | undefined;
   /** 任务说明被检查件拦下时命中的类型和次数；别的失败是 undefined。 */
   hits: readonly InspectionHit[] | undefined;
-  /** 确认态常显的那一句（接受、驳回点了第一下）。 */
-  armed: string | undefined;
+  /** 确认态常显的那几句（接受、驳回点了第一下），接受在前、驳回在后；按动作各管各的（审查 D-01）。 */
+  armed: readonly string[];
   /** 接受成功后的两句（已入队的任务、脱敏了几处）。 */
   note: ItemNote | undefined;
   pending: TriageAction | undefined;
   onAction: (item: Feedback, action: TriageAction, text: string) => Promise<boolean>;
-  onArm: (id: string, sentence: string) => void;
-  onReset: (id: string) => void;
+  onArm: (id: string, action: TriageAction, sentence: string) => void;
+  onReset: (id: string, action: TriageAction) => void;
+  /** 动作区卸载、意见换状态时把这一条武装过的句子收掉。 */
+  onForget: (id: string) => void;
 }
 
 /**
@@ -70,6 +72,7 @@ export function FeedbackRow({
   onAction,
   onArm,
   onReset,
+  onForget,
 }: FeedbackRowProps) {
   const status = STATUS_INFO[item.status];
   const project = projectNameOf(item.projectId, projects);
@@ -96,8 +99,9 @@ export function FeedbackRow({
           subtitle={
             <>
               {who} · {project} · {TYPE_LABELS[item.type]} · 赞 {String(item.likeCount)}
-              {/* 窄屏时右侧的时间折进这一行（ItemMeta 在窄屏藏起来）。 */}
-              <span className="md:hidden"> · {moment}</span>
+              {/* 窄屏时右侧的时间（ItemMeta 在窄屏藏起来）单独占一行：排在副标题末尾会被省略号吃掉，看不见
+                  （2026-12-03 审查 D-04，截图 f07）。块级的一行落在截断的那一行下面，两行都看得见。 */}
+              <span className="block md:hidden">{moment}</span>
             </>
           }
         />
@@ -155,7 +159,11 @@ export function FeedbackRow({
           </section>
           {/* 确认态那句和失败紧挨着动作区放在时间线下面（2026-12-03 截图实弹：放在时间线上头，记录一长就滚出了视线，
               人点了底下的按钮却看不到那一句后果）。都常显，不自己消失。 */}
-          {armed !== undefined ? <p className="text-ink-2">{armed}</p> : null}
+          {armed.map((sentence) => (
+            <p key={sentence} className="text-ink-2">
+              {sentence}
+            </p>
+          ))}
           {failure !== undefined ? (
             <Notice tone="error" title={failure.title} requestId={failure.requestId}>
               {failure.detail}
@@ -170,6 +178,7 @@ export function FeedbackRow({
             onAction={onAction}
             onArm={onArm}
             onReset={onReset}
+            onForget={onForget}
           />
         </div>
       ) : null}

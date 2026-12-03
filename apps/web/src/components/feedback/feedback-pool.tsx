@@ -17,6 +17,9 @@ import { FeedbackRow } from "./feedback-row.tsx";
 export const COUNTS_FAILED = "意见计数拉取失败";
 /** 清单那条提示的标题。 */
 export const LIST_FAILED = "意见清单拉取失败";
+/** 工程名、提交人名的来源清单取失败时那两张卡的标题（审查 D-02）。 */
+export const PROJECTS_FAILED = "工程清单拉取失败";
+export const ACCOUNTS_FAILED = "账号清单拉取失败";
 
 /**
  * 顶部的两个数（设计 11「页面」第一块，规格 FB-32）：「待分拣 N」「追问中 M」并排，零也照实显示；
@@ -124,6 +127,20 @@ export function FeedbackPool({ model }: { model: FeedbackPageModel }) {
             {model.listFailure.detail}
           </Notice>
         ) : null}
+        {/* 工程名、提交人名取失败如实说（铁律 6；2026-12-03 审查 D-02：从前算了没画，行里只见一排「取不到」）。
+            这两条不轮询，页头的「刷新」会重取它们。 */}
+        {model.projectsFailure !== null ? (
+          <Notice tone="error" title={PROJECTS_FAILED} requestId={model.projectsFailure.requestId}>
+            {model.projectsFailure.detail}
+            行里的工程名暂时显示成「（工程名取不到）」；点右上角的「刷新」重取。
+          </Notice>
+        ) : null}
+        {model.accountsFailure !== null ? (
+          <Notice tone="error" title={ACCOUNTS_FAILED} requestId={model.accountsFailure.requestId}>
+            {model.accountsFailure.detail}
+            行里的提交人暂时显示成「（提交人名取不到）」；点右上角的「刷新」重取。
+          </Notice>
+        ) : null}
         {model.listPending ? <p className="text-ink-2">正在取意见……</p> : null}
         {items !== undefined && items.length === 0 && !filterActive(filter) ? (
           <p className="text-ink-2">意见池是空的：还没有人提过意见。</p>
@@ -148,12 +165,13 @@ export function FeedbackPool({ model }: { model: FeedbackPageModel }) {
                 accounts={model.accounts}
                 failure={model.failures[item.id]}
                 hits={model.blockedHits[item.id]}
-                armed={model.armed[item.id]}
+                armed={model.armedOf(item.id)}
                 note={model.notes[item.id]}
                 pending={model.pending?.id === item.id ? model.pending.action : undefined}
                 onAction={model.runAction}
                 onArm={model.onArm}
                 onReset={model.onReset}
+                onForget={model.forgetArmed}
               />
             ))}
           </ItemList>

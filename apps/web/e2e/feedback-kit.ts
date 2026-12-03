@@ -32,6 +32,10 @@ const authorName = `e2e_fb_author_${stamp}`;
 const authorPassword = "author-password-1";
 const projectSlug = `e2e-fb-proj-${stamp}`;
 export const projectDisplayName = "意见演示工程";
+/** 走查的第二条意见的正文：审查补的三条用例（feedback-fixes.ts）也拿它当对象，所以放在这里。 */
+export const TWO = "意见走查二：想要一个深色主题";
+/** 只拦清单那一个请求（计数那条是 /api/v1/feedback/counts，不匹配）；route 和 unroute 要同一个正则对象。 */
+export const LIST_ROUTE = /\/api\/v1\/feedback(\?.*)?$/;
 
 /** 提交人登录了的那一个浏览器上下文：用户那一侧的四条路由都从它打（带它的 cookie）。 */
 let author: BrowserContext | undefined;
@@ -77,6 +81,15 @@ export async function ensureAuthor(
   expect(project.status()).toBe(201);
   projectId = ((await project.json()) as { project: { id: string } }).project.id;
   lastWriteAt = 0;
+}
+
+/**
+ * 审查补的三条用例各自单跑（-g）时前面没用例铺路：这一轮的提交人、工程和第二条意见不在就自己建。
+ * 整份跑的时候它们已经在了，什么都不做——提交、留言各受 60 秒限频，不能重复提交。
+ */
+export async function ensureTwo(page: Page, browser: Browser, testInfo: TestInfo): Promise<void> {
+  if (projectId === "") await ensureAuthor(page, browser, testInfo);
+  if ((await findItem(page, TWO)) === undefined) await submitFeedback(TWO, "idea");
 }
 
 export async function closeAuthor(): Promise<void> {
@@ -182,7 +195,10 @@ export const navItem = (page: Page): Locator =>
 export const rowOf = (page: Page, needle: string): Locator =>
   page.getByRole("list", { name: "意见清单" }).locator("li").filter({ hasText: needle });
 
-/** 行首那个收起/展开的按钮（整行是一个按钮，aria-expanded）。 */
+/** 收起的那一行（整行是一个按钮，aria-expanded）：窄屏的时间就在它里面（审查 D-04 的用例量它的位置）。 */
+export const rowHead = (page: Page, needle: string): Locator => rowToggle(rowOf(page, needle));
+
+/** 行首那个收起/展开的按钮。 */
 const rowToggle = (row: Locator): Locator => row.locator(":scope > button[aria-expanded]");
 
 /**

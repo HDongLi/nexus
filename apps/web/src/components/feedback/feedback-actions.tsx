@@ -1,6 +1,6 @@
 import { Button, ConfirmButton, TextArea } from "@nexus/ui-kit";
 import { RefreshCw } from "lucide-react";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   acceptSentence,
   acceptTextProblem,
@@ -20,10 +20,15 @@ export interface FeedbackActionsProps {
   pending: TriageAction | undefined;
   /** 成功回 true（备注的框据此清空）；失败回 false，文字留在框里让人改。 */
   onAction: (item: Feedback, action: TriageAction, text: string) => Promise<boolean>;
-  /** 两步确认进入确认态：那一句后果由页面常显在这一条底下（规格 FB-41）。 */
-  onArm: (id: string, sentence: string) => void;
-  /** 确认态到点复原：那一句收掉。 */
-  onReset: (id: string) => void;
+  /** 某一颗两步确认钮进入确认态：那一句后果由页面常显在这一条底下（规格 FB-41），按动作各记各的（审查 D-01）。 */
+  onArm: (id: string, action: TriageAction, sentence: string) => void;
+  /** 某一颗到点复原：它自己那一句收掉。 */
+  onReset: (id: string, action: TriageAction) => void;
+  /**
+   * 动作区卸载时把这一条武装过的句子一并收掉（行收起、这一条离开清单）。ConfirmButton 卸载不调 onReset，
+   * 不收的话再展开就留一句悬空的后果、而按钮不在确认态（2026-12-03 审查 D-01 的第二幕）。
+   */
+  onForget: (id: string) => void;
 }
 
 const BUSY = "正在处理……";
@@ -83,6 +88,7 @@ export function FeedbackActions({
   onAction,
   onArm,
   onReset,
+  onForget,
 }: FeedbackActionsProps) {
   // 预填只在挂载那一刻取一次正文：之后轮询重画、别人改了它，都不覆盖分拣人正在改的说明。
   const [texts, setTexts] = useState<Record<TriageAction, string>>(() => ({
@@ -97,6 +103,18 @@ export function FeedbackActions({
       setTexts((current) => ({ ...current, [action]: value }));
   const locked = pending !== undefined;
   const triage = item.status === "pending";
+  // 卸载时收掉这一条武装过的句子（见 onForget 的注释）；副作用只在卸载那一步做，挂载时什么都不动。
+  useEffect(() => () => onForget(item.id), [item.id, onForget]);
+  // 意见的状态换了（别人处理了它、提交人留了言），进了确认态的钮跟着卸载：那几句一并收掉，不留悬空的。
+  // 只在真换了的时候做，挂载那一次不算：挂载时没有武装过的句子，收起再展开那一路由上面卸载的那一步管——
+  // 两处各管各的路，改坏哪一处都有用例红（2026-12-03 改坏实弹：挂载也收的话，卸载那一步成了摆设）。
+  const status = item.status;
+  const seenStatus = useRef(status);
+  useEffect(() => {
+    if (seenStatus.current === status) return;
+    seenStatus.current = status;
+    onForget(item.id);
+  }, [item.id, status, onForget]);
 
   const acceptProblem = acceptTextProblem(texts.accept);
   const rejectProblem = requiredTextProblem(texts.reject);
@@ -141,8 +159,8 @@ export function FeedbackActions({
                 confirmTitle={confirmSentence}
                 disabled={locked || acceptProblem !== null || projectGone}
                 onConfirm={submit}
-                onArm={() => onArm(item.id, confirmSentence)}
-                onReset={() => onReset(item.id)}
+                onArm={() => onArm(item.id, "accept", confirmSentence)}
+                onReset={() => onReset(item.id, "accept")}
               >
                 {pending === "accept" ? BUSY : "接受进队列"}
               </ConfirmButton>
@@ -166,8 +184,8 @@ export function FeedbackActions({
                 confirmTitle={REJECT_SENTENCE}
                 disabled={locked || rejectProblem !== null}
                 onConfirm={submit}
-                onArm={() => onArm(item.id, REJECT_SENTENCE)}
-                onReset={() => onReset(item.id)}
+                onArm={() => onArm(item.id, "reject", REJECT_SENTENCE)}
+                onReset={() => onReset(item.id, "reject")}
               >
                 {pending === "reject" ? BUSY : "驳回"}
               </ConfirmButton>
