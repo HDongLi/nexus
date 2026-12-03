@@ -9,10 +9,14 @@ import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sql, type SQL } from "drizzle-orm";
-import { pino, type Logger } from "pino";
-import { composeApp, type ComposeInput, type Composed, type ProjectsOptions } from "../compose.ts";
+import { composeApp, type Composed } from "../compose.ts";
+import { clock, memoryLog, type Clock, type MemoryLog } from "./clock.ts";
+import type { BootOptions } from "./boot-options.ts";
+
+// 时钟、内存日志和两个常量 2026-12-03（T-0091 并入主干时）挪去 clock.ts：boot() 的入参类型（boot-options.ts）要用它们，
+// 留在这里就和 boot-options.ts 互相引用（依赖方向闸不许成环）。这里原样转出，引用方不用改。
+export { clock, memoryLog, DAY_MS, T0, type Clock, type MemoryLog } from "./clock.ts";
 import { migrationsFolder } from "../database.ts";
-import { logSerializers } from "../http/log-serializers.ts";
 
 /**
  * 集成测试的公用件：内存库加真迁移、照启动时一模一样的接线装出来的应用、可以拨的时钟，
@@ -21,9 +25,6 @@ import { logSerializers } from "../http/log-serializers.ts";
 
 /** 开发时页面服务器的地址：页面在 4261，接口经它转给后端，所以请求的 Host 就是它。 */
 export const PAGE_ORIGIN = "http://127.0.0.1:4261";
-export const DAY_MS = 24 * 60 * 60 * 1000;
-export const T0 = new Date("2026-11-27T00:00:00.000Z");
-
 /**
  * 没指明仓库根目录时的落点：系统临时目录下一个按进程号命名的路径，不建出来。
  * 这些用例不建工程，工程模块在清单、详情、改之外也不碰这个目录；
@@ -36,37 +37,6 @@ const unusedProjectDocsRoot = join(
   `nexus-api-tests-${String(process.pid)}`,
   "project-docs",
 );
-
-export interface Clock {
-  now(): Date;
-  tick(ms: number): void;
-}
-
-export function clock(start: Date = T0): Clock {
-  const current = new Date(start.getTime());
-  return {
-    now: () => new Date(current.getTime()),
-    tick: (ms) => {
-      current.setTime(current.getTime() + ms);
-    },
-  };
-}
-
-export interface MemoryLog {
-  log: Logger;
-  /** 到此刻为止写下的每一行。 */
-  entries(): Record<string, unknown>[];
-}
-
-export function memoryLog(): MemoryLog {
-  const lines: string[] = [];
-  // 序列化和 main.ts 的日志器同一份（写库的查询错不带参数，2026-12-03）：用例看到的日志行就是生产里会写下的那一行。
-  const log = pino(
-    { level: "debug", serializers: logSerializers },
-    { write: (line: string) => void lines.push(line) },
-  );
-  return { log, entries: () => lines.map((line) => JSON.parse(line) as Record<string, unknown>) };
-}
 
 /**
  * 把应用的 warn/error 日志行摊开成一段话（pino 的级别：40 warn、50 error）。塞进断言的 message 里：
@@ -92,57 +62,11 @@ export async function createTestDatabase(): Promise<DatabaseHandle> {
 
 export type TestApp = Composed & { clock: Clock; log: MemoryLog };
 
-/** 照启动时那份接线装一个应用：真迁移、真路由、真 cookie、真验证器。 */
-export async function boot(options: {
-  db: Db;
-  clock?: Clock;
-  log?: MemoryLog;
-  publicOrigin?: string | undefined;
-  passwordMinLength?: number;
-  repo?: IdentityRepoInput;
-  /** 工程仓库的根目录。建工程的用例必须指一个临时目录进来。 */
-  projectsRoot?: string;
-  /** 附件文件的数据目录（DATA_DIR）。会话的用例指一个临时目录进来。 */
-  dataDir?: string;
-  /**
-   * 助手的种子（ASSISTANTS）。会话的用例给假助手的配置。语义是「换成这一份」（2026-12-02 T-0067，设计 04b）：
-   * 给了就先清空助手表、再当种子灌进去——产品代码里种子只在表空时灌，测试现场自己先清，产品代码不动。
-   */
-  assistants?: readonly unknown[];
-  /** 试一下的单次上界（设计 04b「预算」）。缺省 30 秒；测试拨小。 */
-  probeTimeoutMs?: number;
-  chatQuota?: number;
-  /** 配置项 SANDBOX_QUOTA（规格 A-45）。缺省 2。 */
-  sandboxQuota?: number;
-  /** 回执要往哪打（NEXUS_API_BASE）。 */
-  apiBase?: string;
-  /** 工程模块的可替换件：可见性判定、git 执行器、仓储、Git 端点的三样（执行器、定时器、两个上限）。 */
-  projects?: ProjectsOptions;
-  /** Git 端点的两个上限（配置项换算来的那份；工程模块的可替换件里给了 limits 就以它为准）。 */
-  gitLimits?: ComposeInput["gitLimits"];
-  /** 会话模块的可替换件：检查件、拉起器、检出抽取、仓储、定时器（规格 A-27、A-30 的验收缝）。 */
-  sessions?: ComposeInput["sessions"];
-  /** 队列模块的可替换件：仓储、定时器、时长与上限（规格 Q-45、Q-55 的验收缝）。 */
-  queue?: ComposeInput["queue"];
-  /** 配置项 DEPLOY_KEY_FILE：部署钥匙文件的位置（规格 RL-14）。不给就是平台没有部署钥匙。 */
-  deployKeyFile?: string;
-  /** 配置项 SERVERS_EXECUTOR：集成测试直接给执行器，通常用不着它。 */
-  serversExecutor?: ComposeInput["serversExecutor"];
-  /** 服务器模块的可替换件：执行器、仓储、定时器、可见性判定、组在不在、时长与上限（规格 RL-08、RL-09、RL-21、RL-62 的验收缝）。 */
-  servers?: ComposeInput["servers"];
-  /** 发布模块的可替换件：执行器、仓储、定时器、时长（规格 RL-27、RL-62 的验收缝）。 */
-  deploy?: ComposeInput["deploy"];
-  /** 配置项 INSPECTION_MODEL_CREDENTIAL：模型层的凭据（规格 IN-10）。 */
-  inspectionModelCredential?: string | undefined;
-  /** 安检模块的可替换件：仓储、定时器、时长与上限（规格 IN-12、IN-16、IN-27 的验收缝）。 */
-  inspection?: ComposeInput["inspection"];
-  /** 意见模块的可替换件：仓储、点赞的仓储、事实查询的桩、限频窗口（规格 FB-24、FB-25、FB-37 的验收缝）。 */
-  feedback?: ComposeInput["feedback"];
-  /** 配置项 PROJECT_DOCS_ROOT。缺省本进程临时目录下的 project-docs，不建出来；工程文档的用例指一个临时目录进来。 */
-  projectDocsRoot?: string;
-  /** 工程文档模块的可替换件：仓储、定时器、调参、可见性判定、文件系统那一层（规格 PD-42、PD-45 的验收缝）。 */
-  projectDocs?: ComposeInput["projectDocs"];
-}): Promise<TestApp> {
+/**
+ * 照启动时那份接线装一个应用：真迁移、真路由、真 cookie、真验证器。
+ * 入参的形状在 boot-options.ts（2026-12-03 T-0091 并入主干时拆出：两个模块接进来之后这个文件过了 400 行，铁律 8）。
+ */
+export async function boot(options: BootOptions): Promise<TestApp> {
   const time = options.clock ?? clock();
   const memory = options.log ?? memoryLog();
   // 「换成这一份」：给了清单就先清后灌（2026-12-02 T-0067）。没给的不动表：别的用例各自种各自的。
@@ -183,7 +107,6 @@ export async function boot(options: {
   });
   return { ...composed, clock: time, log: memory };
 }
-type IdentityRepoInput = ComposeInput["repo"];
 
 /** 直接往表里放一个账号，不走用例：要什么样的行就放什么样的行。 */
 export async function seedUser(

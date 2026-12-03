@@ -1,0 +1,139 @@
+// compose-types.ts（2026-12-03，T-0091 并入主干时从 compose.ts 拆出）：组合根的入参、产出和各模块可替换件的类型。
+// 这里只有类型，没有接线——接线在 compose.ts 的 composeApp。拆出来的原因：工程文档模块接进来之后 compose.ts 过了 400 行（铁律 8）。
+// compose.ts 把这里的东西原样转出，引用方不用改。
+import type { Db } from "@nexus/db";
+import type { EventLog } from "@nexus/event-log";
+import type { FeedbackModule } from "@nexus/feedback";
+import type { IdentityModule, IdentityRepo } from "@nexus/identity";
+import type {
+  EraseRepository,
+  GitLimits,
+  GitRunner,
+  GroupExists,
+  ProjectDeletionChecks,
+  ProjectRepo,
+  ProjectsModule,
+  Visibility,
+} from "@nexus/projects";
+import type { QueueModule } from "@nexus/queue";
+import type { InspectionModule } from "@nexus/inspection";
+import type { SessionsModule } from "@nexus/sessions";
+import type { ServersModule } from "@nexus/servers";
+import type { SystemModule } from "@nexus/system";
+import type { DeployModule } from "@nexus/deploy";
+import type { ProjectDocsModule } from "@nexus/project-docs";
+import type { Logger } from "pino";
+import type { createApp } from "./app.ts";
+import type { DeployOptions as DeployWiringOptions } from "./deploy-module.ts";
+import type { FeedbackOptions } from "./feedback-module.ts";
+import type { ProjectDocsOptions as ProjectDocsWiringOptions } from "./project-docs-module.ts";
+import type { SessionsOptions as SessionsWiringOptions } from "./sessions-module.ts";
+import type { GitOptions } from "./git-module.ts";
+import type { InspectionOptions as InspectionWiringOptions } from "./inspection-module.ts";
+import type { QueueOptions } from "./queue-module.ts";
+import type { ServersOptions } from "./servers-module.ts";
+
+/** 工程模块的可替换件。不给就是真的；集成测试换进来（规格 P-10、P-20、P-22、P-43、G-31）。 */
+export interface ProjectsOptions {
+  /** 可见性判定：比如换成恒假、恒真（范围形状见 @nexus/projects 的 VisibilityScope）。 */
+  canSee?: Visibility;
+  /** 「用户组在不在」的查询：换成恒假、恒真的桩验两条组路由的反应（规格 G-31）。 */
+  groupExists?: GroupExists;
+  /** git 执行器：比如换成会失败、会挂起的桩。 */
+  git?: GitRunner;
+  /** 仓储：换成写入之后故意抛错的，验事件跟着回滚、刚建的仓库被扔掉（规格 P-20）。 */
+  repo?: ProjectRepo;
+  /** 删除前要问的三句：换成恒回「没有」的桩、会抛错的桩（规格 P-40、P-42）。 */
+  deletionChecks?: ProjectDeletionChecks;
+  /** 删仓库目录那一步：换成记调用的桩、失败的桩（规格 P-43）。 */
+  erase?: EraseRepository;
+  /** Git 端点的可替换件：执行器、定时器、两个上限（规格 GA-15 到 GA-20）。形状和接线在 git-module.ts。 */
+  gitEndpoint?: GitOptions;
+}
+
+/** 会话模块的可替换件（规格 A-27、A-30 的验收缝）：形状和接线都在 sessions-module.ts。 */
+export type SessionsOptions = SessionsWiringOptions;
+
+// 队列、服务器两个模块的可替换件 2026-12-03（T-0095）挪去各自的接线文件（当时安检模块接进来，compose.ts 过了 400 行，铁律 8）。
+export type { QueueOptions, ServersOptions };
+/** 发布模块的可替换件（规格 RL-27、RL-62 的验收缝）：形状和接线都在 deploy-module.ts。 */
+export type DeployOptions = DeployWiringOptions;
+/** 安检模块的可替换件（规格 IN-12、IN-16、IN-27 的验收缝）：形状和接线都在 inspection-module.ts。 */
+export type InspectionOptions = InspectionWiringOptions;
+/** 工程文档模块的可替换件（规格 PD-42、PD-45 的验收缝）：形状和接线都在 project-docs-module.ts。 */
+export type ProjectDocsOptions = ProjectDocsWiringOptions;
+
+export interface ComposeInput {
+  db: Db;
+  log: Logger;
+  version: string;
+  runtime: string;
+  /** 对外地址（配置项 PUBLIC_ORIGIN），启动时校验过。没配就按请求自己的地址比对来源。 */
+  publicOrigin?: string | undefined;
+  passwordMinLength: number;
+  /** 配置项 PROJECTS_ROOT。启动时已经建好；集成测试指到临时目录。 */
+  projectsRoot: string;
+  /** Git 端点的两个上限（配置项 GIT_MAX_BODY_MIB、GIT_TIMEOUT_SECONDS 换算来的，规格 GA-19）。不给就是缺省值。 */
+  gitLimits?: GitLimits;
+  /** 配置项 DATA_DIR：附件文件落在它下面的 attachments/（规格 A-39）。 */
+  dataDir: string;
+  /** 配置项 PROJECT_DOCS_ROOT。启动时已经建好；集成测试指到临时目录。 */
+  projectDocsRoot: string;
+  /** 工程文档模块的可替换件。不给就是真的。 */
+  projectDocs?: ProjectDocsOptions;
+  /**
+   * 助手的种子（配置项 ASSISTANTS，规格 A-07 勘误；2026-12-02 T-0067 起退成种子）：只在助手表是空的时候灌一次，
+   * 逐条过规则、坏的跳过并记警告，之后库是唯一来路。每项是没校验过的 JSON。缺省就是没有种子。
+   */
+  seedAssistants?: readonly unknown[];
+  /** 配置项 CHAT_QUOTA（规格 A-24）。缺省 3。 */
+  chatQuota?: number;
+  /** 配置项 SANDBOX_QUOTA（规格 A-45）。缺省 2。 */
+  sandboxQuota?: number;
+  /** 回执要往哪打（NEXUS_SESSION_CREDENTIAL 之外的第三样平台环境，设计 04「进程」）。 */
+  apiBase?: string;
+  /** 当前时间。测试拨表用，不给就是系统时钟。 */
+  now?: () => Date;
+  /** 身份模块的仓储。不给就是真的；集成测试换一份进来，比如写入之后故意抛错，验事件跟着回滚（规格 I-41）。 */
+  repo?: IdentityRepo;
+  /** 工程模块的可替换件。不给就是真的。 */
+  projects?: ProjectsOptions;
+  /** 会话模块的可替换件。不给就是真的。 */
+  sessions?: SessionsOptions;
+  /** 队列模块的可替换件。不给就是真的。 */
+  queue?: QueueOptions;
+  /** 配置项 DEPLOY_KEY_FILE：部署钥匙文件的位置。不给就是平台没有部署钥匙（规格 RL-14）。 */
+  deployKeyFile?: string | undefined;
+  /** 配置项 SERVERS_EXECUTOR：缺省 ssh（真实实现）；fake 是仓里的假执行器，只给端到端和手工走查用。 */
+  serversExecutor?: "ssh" | "fake";
+  /** 服务器模块的可替换件。不给就是真的。 */
+  servers?: ServersOptions;
+  /** 发布模块的可替换件。不给就是真的。 */
+  deploy?: DeployOptions;
+  /**
+   * 配置项 INSPECTION_MODEL_CREDENTIAL（2026-12-03 T-0095，设计 12「组合根怎么接」）：模型层的凭据，只剩空白的已经当成没配。
+   * 从运行平台那个账号的环境继承，平台的配置文件里不放密钥；只在内存里，不进库、日志、事件、响应。
+   */
+  inspectionModelCredential?: string | undefined;
+  /** 安检模块的可替换件。不给就是真的。 */
+  inspection?: InspectionOptions;
+  /** 意见模块的可替换件。不给就是真的。 */
+  feedback?: FeedbackOptions;
+}
+
+export interface Composed {
+  app: ReturnType<typeof createApp>["app"];
+  eventLog: EventLog;
+  system: SystemModule;
+  identity: IdentityModule;
+  projects: ProjectsModule;
+  sessions: SessionsModule;
+  queue: QueueModule;
+  servers: ServersModule;
+  deploy: DeployModule;
+  inspection: InspectionModule;
+  feedback: FeedbackModule;
+  projectDocs: ProjectDocsModule;
+  /** 这一轮启动的编号，把这一轮的日志和事件串起来。 */
+  bootId: string;
+}
