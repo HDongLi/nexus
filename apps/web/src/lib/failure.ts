@@ -298,6 +298,32 @@ export function explainFailure(failure: ApiFailure, details: FailureDetails = {}
       };
     case "deploy_nothing_to_rollback":
       return { title: "没有可回退的版本", detail: "这台服务器上没有上一次发成的提交。" };
+    // 意见域的四个码（docs/spec/feedback.md 错误码表，第 8 片前半接进来，2026-12-03 T-0094，设计 11「失败翻译」）。
+    // 两个 409、一个 429、一个 422，都是预期内的失败：说清楚怎么办就好，不带请求号。
+    // 不在待分拣是状态对不上的一种，同队列那四个码：服务器给了话就照它那句——它看得到这条意见此刻的状态（审查 D-08 的同一个道理）。
+    case "feedback_not_pending":
+      return {
+        title: "这条意见不在待分拣",
+        detail: saidByServer(failure, "它可能已经被别人处理过，或者提交人刚留了言。刷新后再看。"),
+      };
+    case "feedback_item_queued":
+      // 提交人在已进队列的意见下追加留言（规格 FB-14）：话是「怎么办」，页面自己的。
+      return {
+        title: "意见已经在队列里",
+        detail: "这条意见已经进了队列，不能再追加留言。有新情况请另提一条。",
+      };
+    case "feedback_rate_limited":
+      // 秒数照服务器给的（details.retryAfterSeconds），页面不写死 60；提交和追加留言共用一个窗口（规格 FB-09）。
+      return {
+        title: "提得太快了",
+        detail: `${lockoutDetail(details.retryAfterSeconds)}提交和追加留言共用同一个间隔。`,
+      };
+    case "feedback_text_blocked":
+      // 接受时任务文本被检查件拦下（规格 FB-18）：意见没变、任务没入，命中的类型和次数由页面列在旁边。
+      return {
+        title: "任务说明被拦下了",
+        detail: "内容里有像凭据的东西，没有入队，哪里都没有留下。改写后再试。",
+      };
     case "network_error":
       return { title: "连不上服务器", detail: "检查网络，稍后重试。" };
   }

@@ -11,6 +11,7 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import {
   Activity,
   FolderGit2,
+  Inbox,
   MessagesSquare,
   Server,
   Settings,
@@ -18,8 +19,10 @@ import {
   UsersRound,
   type LucideIcon,
 } from "lucide-react";
+import { type ComponentType } from "react";
 import { AccountMenu } from "./account-menu.tsx";
 import { BrandMark } from "./brand-mark.tsx";
+import { FeedbackNavBadge } from "./feedback/nav-badge.tsx";
 import { useCurrentUser } from "../lib/session.ts";
 
 interface NavItem {
@@ -33,6 +36,11 @@ interface NavItem {
    * 非管理员直接输地址，页面给「需要管理员」的挡板卡（规格 G-42）。
    */
   adminOnly?: boolean;
+  /**
+   * 项右侧的徽章（2026-12-03 T-0094，设计 11 裁决 1）：旧的顶栏在新壳里没有对应物，计数徽章跟着导航项走。
+   * 只在这一项画得出来时才挂载——adminOnly 的项非管理员根本没有，徽章里的取数也就不会发。
+   */
+  badge?: ComponentType;
 }
 
 /**
@@ -44,6 +52,15 @@ const NAV_GROUPS: { label: string; items: readonly NavItem[] }[] = [
     label: "平台",
     items: [
       { to: "/", label: "系统状态", icon: Activity, exact: true },
+      // 意见分拣（2026-12-03 T-0094，设计 11「页面」）：只有管理员看得到；项上带待分拣的计数徽章，60 秒一刷。
+      {
+        to: "/feedback",
+        label: "意见",
+        icon: Inbox,
+        exact: true,
+        adminOnly: true,
+        badge: FeedbackNavBadge,
+      },
       // 助手管理（2026-12-02 T-0069，设计 04b「页面」）：设置页管的是整个平台的助手，不属于哪一个工程，所以放「平台」组；只有管理员看得到。
       { to: "/settings", label: "设置", icon: Settings, exact: false, adminOnly: true },
     ],
@@ -62,14 +79,15 @@ const NAV_GROUPS: { label: string; items: readonly NavItem[] }[] = [
   },
 ];
 
-/** 导航里的一项：整条是一个链接，当前所在的这一项高亮。 */
-function SidebarLink({ to, label, icon: Icon, exact }: NavItem) {
+/** 导航里的一项：整条是一个链接，当前所在的这一项高亮；带徽章的项右侧画徽章。 */
+function SidebarLink({ to, label, icon: Icon, exact, badge: Badge }: NavItem) {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const active = exact ? pathname === to : pathname.startsWith(to);
   return (
     <Link to={to} className={sidebarItemClass({ active })}>
       <Icon />
       {label}
+      {Badge !== undefined ? <Badge /> : null}
     </Link>
   );
 }
