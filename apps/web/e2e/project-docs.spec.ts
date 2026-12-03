@@ -7,7 +7,11 @@ import {
   allSkipRound,
   bomStaysOnSave,
   freshProjectCase,
+  mixedLineEndingNote,
   moveCopyDragCase,
+  searchFollowsChanges,
+  twoRowsArmed,
+  untouchedByDocs,
 } from "./project-docs-extra.ts";
 import {
   clearDocsStage,
@@ -18,7 +22,6 @@ import {
   dropFiles,
   entryList,
   entryRow,
-  headCommit,
   listEntries,
   locationBar,
   narrowCase,
@@ -26,7 +29,6 @@ import {
   panel,
   pathNav,
   readDoc,
-  releasesOf,
   resumeAfterClosing,
   rememberStage,
   searchList,
@@ -221,6 +223,8 @@ test.describe.serial("工程文档页", () => {
     const clean = watchForMistakes(page);
     await signIn(page);
     await openDocs(page, the().projectId);
+    // 两行先后进入确认态：各管各的（2026-12-04 审查 D-06）。
+    await twoRowsArmed(page);
     await entryRow(page, "外").getByText("外", { exact: true }).click();
     const row = entryRow(page, "内");
     await expect(row).toBeVisible();
@@ -276,21 +280,15 @@ test.describe.serial("工程文档页", () => {
     await page.getByRole("button", { name: "清除搜索" }).click();
     await expect(searchList(page)).toHaveCount(0);
     await expect(entryRow(page, "别的.txt")).toBeVisible();
+    // 在搜索结果里删、改名，结果清单跟着变；搜索时点新建先退出搜索（2026-12-04 审查 D-01）。
+    await searchFollowsChanges(page);
     clean();
   });
 
   test("10 打开会话页和服务器页：工程最新提交没变，没有新的发布", async ({ page }) => {
     const clean = watchForMistakes(page);
     await signIn(page);
-    const head = await headCommit(page, the().projectId);
-    await page.goto(`/sessions/${the().projectId}`);
-    await expect(page.getByRole("heading", { name: the().displayName })).toBeVisible({
-      timeout: 15_000,
-    });
-    await page.goto("/servers");
-    await expect(page.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 15_000 });
-    expect(await headCommit(page, the().projectId)).toBe(head);
-    expect(await releasesOf(page, the().projectId)).toEqual([]);
+    await untouchedByDocs(page);
     clean();
   });
 
@@ -330,6 +328,8 @@ test.describe.serial("工程文档页", () => {
     );
     // BOM 也原样（设计 10 裁决 4）：那一段在 project-docs-extra.ts 的 bomStaysOnSave。
     await bomStaysOnSave(page);
+    // 换行混用的文件：对话框里说一句保存后会统一（2026-12-04 审查 D-05）。
+    await mixedLineEndingNote(page);
     expect(new URL(page.url()).pathname).toBe(docsUrl(the().projectId));
     // 对话框里的关闭钮点得到：关了，页面还在文档页。
     await edit.click();

@@ -97,17 +97,30 @@ function UploadStatus({
       );
     case "waiting":
       return (
-        <span className="flex flex-wrap items-center gap-2">
+        <span className="flex flex-wrap items-center gap-2" aria-busy={item.probing}>
           <StatusBadge tone="warn">已存在（盘上 {formatSize(item.existing)}）</StatusBadge>
-          <Button variant="secondary" size="sm" onClick={() => onChoose(item.id, "overwrite")}>
+          {/* 保留两者正在逐个找空名字：这期间三个按钮点不动，队列也不受理别的选择（2026-12-04 独立审查 D-02）。 */}
+          {item.probing ? <span className="text-ink-2">正在找空名字…</span> : null}
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={item.probing}
+            onClick={() => onChoose(item.id, "overwrite")}
+          >
             覆盖
           </Button>
-          <Button variant="secondary" size="sm" onClick={() => onChoose(item.id, "keep")}>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={item.probing}
+            onClick={() => onChoose(item.id, "keep")}
+          >
             保留两者
           </Button>
           <button
             type="button"
             className={buttonClass({ variant: "ghost", size: "sm" })}
+            disabled={item.probing}
             onClick={() => onChoose(item.id, "skip")}
           >
             跳过

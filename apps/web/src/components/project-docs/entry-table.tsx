@@ -38,6 +38,12 @@ export function EntryTable({
 }) {
   const { search } = docs;
   const onSubmitSearch = (event: FormEvent<HTMLFormElement>): void => event.preventDefault();
+  // 搜索时点「新建」：先退出搜索，回到目录视图才出输入框——新建的位置是当前目录，搜索结果里没有「顶上那一行」
+  // （2026-12-04 独立审查 D-01：以前点了什么都不出现）。
+  const startCreate = (kind: Exclude<Creating, "none">): void => {
+    search.setQuery("");
+    onStartCreate(kind);
+  };
   return (
     <section aria-label="条目区" className="min-w-0 space-y-3">
       <Breadcrumb docs={docs} />
@@ -68,7 +74,7 @@ export function EntryTable({
           variant="secondary"
           size="sm"
           className="mt-0.5"
-          onClick={() => onStartCreate("directory")}
+          onClick={() => startCreate("directory")}
         >
           <FolderPlus />
           新建文件夹
@@ -77,7 +83,7 @@ export function EntryTable({
           variant="secondary"
           size="sm"
           className="mt-0.5"
-          onClick={() => onStartCreate("file")}
+          onClick={() => startCreate("file")}
         >
           <FilePlus />
           新建文件

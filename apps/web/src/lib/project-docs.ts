@@ -70,10 +70,14 @@ export const docsKeys = {
     "search",
     query,
   ],
-  /** 条目区和树的全部查询（不含位置和搜索）：一个文件传完、改了名之后作废这两个前缀。 */
+  /**
+   * 条目区、树和搜索结果的全部查询（不含位置）：一个文件传完、每一个改动之后作废这三个前缀。
+   * 搜索结果也在里面（2026-12-04 独立审查 D-01）：搜索时条目区画的是结果清单，删掉、改名的行要从结果里跟着变（规格 PD-55）。
+   */
   listing: (projectId: string): string[][] => [
     ["project-docs", projectId, "entries"],
     ["project-docs", projectId, "tree"],
+    ["project-docs", projectId, "search"],
   ],
 };
 
@@ -123,11 +127,29 @@ export function normalizeDocText(text: string): string {
 
 /**
  * 保存时把多行框里的文本按原文件的换行风格写回去：原文件里有 CRLF 就写 CRLF，否则写 LF。
- * 多行框只看得出「有没有 CRLF」，看不出每一行原来是哪一种：两种混用的文件保存后统一成其中一种（记在回执的「没把握」里）。
+ * 多行框只看得出「有没有 CRLF」，看不出每一行原来是哪一种：两种混用的文件保存后统一成其中一种（对话框里用 lineEndingNote 说一句）。
  * BOM 不在这里管：它是正文的第一个字符，多行框里看不见但一直在，原样跟着回去。
  */
 export function restoreDocLineEndings(draft: string, original: string): string {
   return draft.replace(ANY_LINE_BREAK, original.includes("\r\n") ? "\r\n" : "\n");
+}
+
+/**
+ * 原文件的换行经页面保存后会不会变样：会变的回一句给对话框里说，不会变的回 null（规格 PD-34、PD-35 的勘误；
+ * 2026-12-04 独立审查 D-05）。没有换行、或只有 LF 或只有 CRLF 的文件原样，一个字不改时一个字节不变；
+ * 混用的统一成 CRLF（只要原文件里有一处 CRLF）或 LF，只有回车（CR）的统一成 LF——和 restoreDocLineEndings 是同一条规则。
+ */
+export function lineEndingNote(original: string): string | null {
+  const rest = original.replaceAll("\r\n", "");
+  const hasCrlf = rest.length !== original.length;
+  const hasLf = rest.includes("\n");
+  const hasCr = rest.includes("\r");
+  const kinds = Number(hasCrlf) + Number(hasLf) + Number(hasCr);
+  if (kinds === 0 || (kinds === 1 && !hasCr)) return null;
+  if (!hasCrlf && kinds === 1) return "这个文件用的是只有回车的换行，保存后会统一成 LF。";
+  return hasCrlf
+    ? "这个文件里的换行符混用，保存后会统一成 CRLF。"
+    : "这个文件里的换行符混用，保存后会统一成 LF。";
 }
 
 /** 拼一条相对路径：在文档根（空串）下就是名字本身。 */
@@ -248,6 +270,8 @@ export interface UploadItem {
   existing: number;
   /** 选了覆盖：开传带覆盖旗、第一片截断。第一片落定就清。 */
   overwrite: boolean;
+  /** 保留两者正在逐个探名字（2026-12-04 独立审查 D-02）：这时候这一行的三个按钮点不动，队列也不受理别的选择。 */
+  probing: boolean;
   /** 这一片重试到第几次；0 是没在重试。 */
   retry: number;
   /** 失败的原因，常显；没有是 null。 */

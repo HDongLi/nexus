@@ -23,6 +23,8 @@ export const CHUNK = 8 * MIB;
 /** UTF-8 的 BOM（头三个字节），和带它的那个种子文件的名字：第 11 步在页面上改它，核对这三个字节原样留着。 */
 export const UTF8_BOM = Buffer.from([0xef, 0xbb, 0xbf]);
 export const BOM_DOC = "带记号的说明.txt";
+/** 换行混用的种子文件（CRLF 和 LF 各有）：第 11 步看对话框里说不说保存后会统一（2026-12-04 审查 D-05）。 */
+export const MIXED_DOC = "混用.txt";
 
 /** 这一轮的文档根：playwright.config.ts 交给后端的 PROJECT_DOCS_ROOT。手起 Playwright 时是缺省的位置。 */
 export function docsRoot(): string {
@@ -219,9 +221,16 @@ export async function resumeAfterClosing(
   const cleanAgain = watchForMistakes(again);
   try {
     const offsets: string[] = [];
+    // 每一片浏览器带上的长度：网络那一层才看得到（Playwright 的 headers() 里没有，allHeaders() 里有）。
+    const lengths: Array<readonly [offset: string, contentLength: string | undefined]> = [];
     again.on("request", (request) => {
       const match = /\/chunks\?offset=(\d+)/.exec(request.url());
-      if (match?.[1] !== undefined) offsets.push(match[1]);
+      const offset = match?.[1];
+      if (offset === undefined) return;
+      offsets.push(offset);
+      void request.allHeaders().then((headers) => {
+        lengths.push([offset, headers["content-length"]]);
+      });
     });
     // 断点就是盘上此刻的字节数，不预设数。
     const landed = await probeDoc(again, projectId, name);
@@ -235,6 +244,10 @@ export async function resumeAfterClosing(
     for (let index = 1; index < offsets.length; index++)
       expect(Number(offsets[index]) - Number(offsets[index - 1])).toBe(CHUNK);
     expect(await readDoc(again, projectId, name)).toEqual(Buffer.from(bigFileBytes(size)));
+    // 每一片都带着自己的长度（等于这一片的字节数），不是分块传输（设计 10「复核之后」N-1；2026-12-04 审查 D-04）。
+    await expect.poll(() => lengths.length).toBe(offsets.length);
+    for (const [offset, contentLength] of lengths)
+      expect(contentLength).toBe(String(Math.min(CHUNK, size - Number(offset))));
   } finally {
     cleanAgain();
     await again.close();
@@ -344,6 +357,7 @@ export async function seedDocsStage(request: APIRequestContext, stamp: string): 
   putDoc(projectId, "别的.txt", "c");
   // 带 BOM、CRLF 的文本（设计 10 裁决 4：BOM 是正文的第一个字符，原样来回）。
   putDoc(projectId, BOM_DOC, Buffer.concat([UTF8_BOM, Buffer.from("第一行\r\n第二行\r\n")]));
+  putDoc(projectId, MIXED_DOC, Buffer.from("甲\r\n乙\n丙\r\n"));
   putDoc(projectId, "外/内/叶子.txt", "leaf");
   const pack = `资料包-${stamp}`;
   const pickDir = mkdtempSync(join(tmpdir(), "nexus-docs-e2e-"));

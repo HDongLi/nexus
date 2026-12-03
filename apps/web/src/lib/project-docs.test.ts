@@ -10,6 +10,7 @@ import {
   downloadUrl,
   isTextDoc,
   joinDocPath,
+  lineEndingNote,
   nameOf,
   normalizeDocText,
   parentOf,
@@ -109,6 +110,33 @@ describe("文本的换行（规格 PD-34、PD-35：换行原样）", () => {
     const round = restoreDocLineEndings(normalizeDocText(original), original);
     expect(round).toBe(original);
     expect(round.startsWith(BOM)).toBe(true);
+  });
+});
+
+describe("换行经页面保存后会不会变样（规格 PD-34、PD-35 的勘误，2026-12-04 审查 D-05）", () => {
+  const crlf = "这个文件里的换行符混用，保存后会统一成 CRLF。";
+  const lf = "这个文件里的换行符混用，保存后会统一成 LF。";
+  const cases: ReadonlyArray<[string, string, string | null]> = [
+    ["没有换行", "abc", null],
+    ["只有 LF", "a\nb\n", null],
+    ["只有 CRLF", "a\r\nb\r\n", null],
+    ["CRLF 在前、LF 在后", "甲\r\n乙\n丙\r\n", crlf],
+    ["LF 在前、CRLF 在后", "甲\n乙\r\n丙\n", crlf],
+    ["三种都有", "a\r\nb\nc\rd", crlf],
+    ["只有回车（CR）", "a\rb\r", "这个文件用的是只有回车的换行，保存后会统一成 LF。"],
+    ["回车和 LF 混用、没有 CRLF", "a\rb\nc\n", lf],
+  ];
+  it.each(cases)("%s：%j → %s", (_name, text, note) => {
+    expect(lineEndingNote(text)).toBe(note);
+  });
+
+  it("说的那一句和 restoreDocLineEndings 真写回去的是同一种", () => {
+    for (const text of ["甲\r\n乙\n丙\r\n", "a\rb\r", "a\rb\nc\n"]) {
+      const saved = restoreDocLineEndings(normalizeDocText(`${text}丁\n`), text);
+      const said = lineEndingNote(text);
+      expect(said).not.toBeNull();
+      expect(saved.includes("\r\n")).toBe(said?.includes("CRLF") ?? false);
+    }
   });
 });
 
@@ -274,6 +302,16 @@ describe("查询键", () => {
     expect(docsKeys.tree("p1", "x").slice(0, tree?.length)).toEqual(tree);
     expect(docsKeys.location("p1").slice(0, 3)).not.toEqual(entries);
     expect(docsKeys.search("p1", "x").slice(0, 3)).not.toEqual(entries);
+  });
+
+  it("搜索结果也是清单的一份：改动之后和条目区、树一起作废（规格 PD-55 在搜索视图下也成立；2026-12-04 审查 D-01）", () => {
+    const listing = docsKeys.listing("p1");
+    expect(listing).toHaveLength(3);
+    const search = listing[2];
+    expect(search).toEqual(docsKeys.search("p1", "词").slice(0, 3));
+    expect(search).not.toEqual(listing[0]);
+    expect(search).not.toEqual(listing[1]);
+    expect(docsKeys.location("p1").slice(0, search?.length ?? 0)).not.toEqual(search);
   });
 });
 

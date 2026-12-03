@@ -80,7 +80,6 @@ export function createUploadQueue(options: UploadQueueOptions): UploadQueue {
   const chunkBytes = options.chunkBytes ?? DOC_CHUNK_BYTES;
   const retryDelays = options.retryDelaysMs ?? RETRY_DELAYS_MS;
   const sources = new Map<string, Blob>();
-  const probing = new Set<string>();
   const listeners = new Set<() => void>();
   let items: UploadItem[] = [];
   let running = false;
@@ -304,6 +303,7 @@ export function createUploadQueue(options: UploadQueueOptions): UploadQueue {
           status: "queued",
           existing: 0,
           overwrite: false,
+          probing: false,
           retry: 0,
           failure: null,
           note: "",
@@ -318,7 +318,9 @@ export function createUploadQueue(options: UploadQueueOptions): UploadQueue {
     },
     async choose(id, choice): Promise<void> {
       const item = byId(id);
-      if (item === undefined || item.status !== "waiting" || stopped) return;
+      // 探名字的那一会儿不受理别的选择（2026-12-04 独立审查 D-02）：以前这期间点「跳过」行上标了跳过，
+      // 探测回来却照样把这一行改成新名字传上去。
+      if (item === undefined || item.status !== "waiting" || item.probing || stopped) return;
       if (choice === "skip") {
         patch(id, { status: "skipped", note: "", failure: null });
         return;
@@ -331,15 +333,16 @@ export function createUploadQueue(options: UploadQueueOptions): UploadQueue {
       }
       // 保留两者：按 PD-09 的样子逐个探测找一个不撞名的名字（串行、不并发），探测回 0 就是空名，
       // 改用它从头传，原文件不动（规格 PD-52）。文件夹占着的名字也算占着：探测回「路径不对」就是它。
-      if (probing.has(id)) return;
-      probing.add(id);
+      // 行上标着在找空名字（页面据此灰掉三个按钮）；每次探测前后都看这一行还是不是等选择，不是就收手。
+      const stillWaiting = (): boolean => byId(id)?.status === "waiting";
+      patch(id, { probing: true });
       try {
         const dir = parentOf(item.path);
         for (const candidate of uniqueNameCandidates(nameOf(item.path))) {
-          if (stopped) return;
+          if (stopped || !stillWaiting()) return;
           const target = joinDocPath(dir, candidate);
           const probed = await request(id, () => transport.probe(target));
-          if (probed === null) return;
+          if (probed === null || stopped || !stillWaiting()) return;
           if (!probed.ok) {
             if (probed.failure.code === "project_docs_path_invalid") continue;
             patch(id, { failure: explainFailure(probed.failure, probed.details) });
@@ -354,7 +357,7 @@ export function createUploadQueue(options: UploadQueueOptions): UploadQueue {
         // 999 个都占着：这一行留在待选（规格 PD-52）。
         patch(id, { note: "从 1 到 999 的名字都占着了。换个名字再拖进来，或者选覆盖、跳过。" });
       } finally {
-        probing.delete(id);
+        patch(id, { probing: false });
       }
     },
     async chooseAll(choice): Promise<void> {

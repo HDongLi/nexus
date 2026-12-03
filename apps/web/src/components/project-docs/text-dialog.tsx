@@ -2,6 +2,7 @@ import { Button, Dialog, Notice, TextArea } from "@nexus/ui-kit";
 import { useEffect, useRef, useState } from "react";
 import type { Explanation } from "../../lib/failure.ts";
 import {
+  lineEndingNote,
   normalizeDocText,
   restoreDocLineEndings,
   type DocContent,
@@ -33,6 +34,8 @@ export function TextDialog({
   const [pending, setPending] = useState(false);
   const inFlight = useRef(false);
   const dirty = content !== undefined && normalizeDocText(draft) !== normalizeDocText(content);
+  // 换行会变的文件（混用、只有回车）在对话框里说一句：不改一个字时文件一个字节不变，改了保存才统一（2026-12-04 独立审查 D-05）。
+  const lineNote = content !== undefined ? lineEndingNote(content) : null;
 
   useEffect(() => {
     let alive = true;
@@ -96,6 +99,7 @@ export function TextDialog({
         aria-busy={content === undefined}
         onChange={(event) => setDraft(event.target.value)}
       />
+      {lineNote !== null ? <p className="mt-2 text-ink-2">{lineNote}</p> : null}
       {dirty ? <p className="mt-2 text-ink-2">有没保存的改动。</p> : null}
     </Dialog>
   );

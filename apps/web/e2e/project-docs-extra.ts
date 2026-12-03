@@ -5,15 +5,20 @@
 import { expect, type Page } from "@playwright/test";
 import {
   BOM_DOC,
+  MIXED_DOC,
   UTF8_BOM,
   dropFiles,
+  entryList,
   entryRow,
+  headCommit,
   listEntries,
   openDocs,
   panel,
   pathNav,
   putDoc,
   readDoc,
+  releasesOf,
+  searchList,
   stageOf as the,
   textDialog,
   treeNav,
@@ -93,6 +98,11 @@ export async function moveCopyDragCase(page: Page, stamp: string): Promise<void>
     await expect(entryRow(page, "甲.txt")).toBeVisible();
     expect(await readDoc(page, projectId, "甲.txt")).toEqual(Buffer.from("甲的内容"));
     expect(await names("目标")).toEqual(["甲.txt", "里面.txt"]);
+    // 树里只有文件夹（规格 PD-26）：复制过去的是文件，树里不该多出它（2026-12-04 审查 D-03）。
+    // 不等重取就数：假节点从一开始就不该有，靠随后的重取把它冲掉不算对。
+    expect(await treeNav(page).getByRole("button", { name: "甲.txt", exact: true }).count()).toBe(
+      0,
+    );
 
     // 拖到左边的文件夹身上是移动，不是上传：乙.txt 从文档根挪进「目标」。
     await entryRow(page, "乙.txt").dragTo(
@@ -117,6 +127,101 @@ export async function moveCopyDragCase(page: Page, stamp: string): Promise<void>
   } finally {
     await page.request.delete(`/api/v1/projects/${projectId}`);
   }
+}
+
+/**
+ * 第 7 步的一段（规格 PD-53；2026-12-04 审查 D-06）：两行先后进入确认态，各管各的——两行都常显自己那一句后果；
+ * 点其中一行的第二下只删那一行，另一行还在等着；Esc 把它撤掉，文件还在。
+ * 用两个种子文件「报.txt」「别的.txt」（之后的步骤只要求「别的.txt」还在，这一段不删它），单独跑这一步也成立。
+ * 给 page 已登录、在文档页的根。
+ */
+export async function twoRowsArmed(page: Page): Promise<void> {
+  const { projectId } = the();
+  const first = entryRow(page, "报.txt");
+  const second = entryRow(page, "别的.txt");
+  await first.getByRole("button", { name: "删除", exact: true }).click();
+  await second.getByRole("button", { name: "删除", exact: true }).click();
+  await expect(first).toContainText("再点一次删除");
+  await expect(first).toContainText("删除这个文件");
+  await expect(second).toContainText("再点一次删除");
+  await expect(second).toContainText("删除这个文件");
+  await first.getByRole("button", { name: "再点一次删除" }).click();
+  await expect(first).toHaveCount(0);
+  await expect(second).toContainText("再点一次删除");
+  await expect(second).toContainText("删除这个文件");
+  await page.keyboard.press("Escape");
+  await expect(second).not.toContainText("再点一次删除");
+  await expect(second).not.toContainText("删除这个文件");
+  const names = (await listEntries(page, projectId)).map((entry) => entry.name);
+  expect(names).not.toContain("报.txt");
+  expect(names).toContain("别的.txt");
+}
+
+/**
+ * 第 9 步的一段（规格 PD-55 在搜索视图下也成立；2026-12-04 审查 D-01）：在搜索结果里删一行、改一行的名，
+ * 结果清单 2 秒内跟着变，不用换词重搜；搜索时点「新建」先退出搜索。用「孤.txt」「孤儿/孤子.txt」。
+ * 给 page 已登录、在文档页的根。
+ */
+export async function searchFollowsChanges(page: Page): Promise<void> {
+  const { projectId } = the();
+  await page.getByPlaceholder("按文件名搜索").fill("孤");
+  const results = searchList(page);
+  await expect(entryRow(page, "孤.txt", results)).toBeVisible();
+
+  // 删掉「孤.txt」：结果清单里它跟着没了。
+  const gone = entryRow(page, "孤.txt", results);
+  await gone.getByRole("button", { name: "删除", exact: true }).click();
+  await gone.getByRole("button", { name: "再点一次删除" }).click();
+  await expect(gone).toHaveCount(0, { timeout: 2_000 });
+  expect((await listEntries(page, projectId)).map((entry) => entry.name)).not.toContain("孤.txt");
+
+  // 把「孤子.txt」改成「孤子改过.txt」：输入框自己关掉，结果清单里是新名字（还带着「孤」）。
+  await entryRow(page, "孤子.txt", results).getByRole("button", { name: "改名 孤子.txt" }).click();
+  const rename = page.getByRole("textbox", { name: "把 孤子.txt 改成" });
+  await rename.fill("孤子改过.txt");
+  await rename.press("Enter");
+  await expect(rename).toHaveCount(0, { timeout: 2_000 });
+  await expect(entryRow(page, "孤子改过.txt", results)).toBeVisible({ timeout: 2_000 });
+  expect(await readDoc(page, projectId, "孤儿/孤子改过.txt")).toEqual(Buffer.from("b"));
+
+  // 搜索时点「新建文件夹」：先退出搜索，回到目录视图才出输入框；Esc 收起它，页面还在。
+  await page.getByRole("button", { name: "新建文件夹", exact: true }).click();
+  await expect(results).toHaveCount(0);
+  await expect(entryList(page)).toBeVisible();
+  const input = page.getByRole("textbox", { name: "新文件夹的名字" });
+  await expect(input).toBeVisible();
+  await input.press("Escape");
+  await expect(input).toHaveCount(0);
+  await expect(panel(page)).toBeVisible();
+}
+
+/**
+ * 第 11 步的一段（2026-12-04 审查 D-05）：换行混用的文件点开时，对话框里说一句保存后会统一成哪种换行；没保存，盘上一个字节没动。
+ * 给 page 已登录、在文档页的根。
+ */
+export async function mixedLineEndingNote(page: Page): Promise<void> {
+  await entryRow(page, MIXED_DOC)
+    .getByRole("button", { name: `编辑 ${MIXED_DOC}` })
+    .click();
+  const dialog = textDialog(page, MIXED_DOC);
+  await expect(dialog).toContainText("这个文件里的换行符混用，保存后会统一成 CRLF。");
+  await dialog.getByRole("button", { name: "关闭" }).first().click();
+  await expect(dialog).toBeHidden();
+  expect(await readDoc(page, the().projectId, MIXED_DOC)).toEqual(Buffer.from("甲\r\n乙\n丙\r\n"));
+}
+
+/** 第 10 步的正文（规格 PD-10）：打开会话页和服务器页，工程最新提交没变、没有新的发布。 */
+export async function untouchedByDocs(page: Page): Promise<void> {
+  const { projectId, displayName } = the();
+  const head = await headCommit(page, projectId);
+  await page.goto(`/sessions/${projectId}`);
+  await expect(page.getByRole("heading", { name: displayName })).toBeVisible({
+    timeout: 15_000,
+  });
+  await page.goto("/servers");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 15_000 });
+  expect(await headCommit(page, projectId)).toBe(head);
+  expect(await releasesOf(page, projectId)).toEqual([]);
 }
 
 /**
@@ -147,6 +252,8 @@ export async function bomStaysOnSave(page: Page): Promise<void> {
     .getByRole("button", { name: `编辑 ${BOM_DOC}` })
     .click();
   const dialog = textDialog(page, BOM_DOC);
+  // 只有 CRLF 一种换行：对话框里不说「换行符」那一句（说了就是混用，见 mixedLineEndingNote）。
+  await expect(dialog).not.toContainText("换行符");
   const text = dialog.getByLabel("内容");
   // BOM 写成码位，不写成转义或看不见的字符本尊：源码里读的人看得出这儿有一个。
   await expect(text).toHaveValue(`${String.fromCodePoint(0xfeff)}第一行\n第二行\n`);

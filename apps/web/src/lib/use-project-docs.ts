@@ -22,11 +22,11 @@ import { useExpireSession } from "./session.ts";
 /**
  * 工程文档页的取数与改动（设计 10「页面」，规格 PD-25 到 PD-36、PD-54，2026-12-03 T-0092）：
  * 从 routes/projects/$projectId_.docs.tsx 拆出来，路由文件只做门和布局。
- * 改动成功后把回应里的条目直接写进缓存（新建之后树和条目区立刻出现它，规格 PD-54），再作废受影响的几条查询对齐服务器。
+ * 改动成功后把回应里的条目直接写进缓存（新建之后树和条目区立刻出现它，规格 PD-54），再作废条目区、树、搜索结果对齐服务器。
  * 失败一律交回翻好的 Explanation，由调用方在那一行或那一块常显（规格 PD-53）。
  */
 
-/** 作废这个工程的条目区和树（上传收场、第一片落定、改名、移动、删除之后）：页面和上传队列共用这一处。 */
+/** 作废这个工程的条目区、树和搜索结果（上传收场、第一片落定、每一个改动之后）：页面、上传队列和钩子共用这一处。 */
 export function invalidateDocsListing(queryClient: QueryClient, projectId: string): void {
   for (const key of docsKeys.listing(projectId))
     void queryClient.invalidateQueries({ queryKey: key });
@@ -95,16 +95,28 @@ export function useProjectDocs(projectId: string) {
     [expire],
   );
 
-  /** 作废条目区和树（整个工程）：上传收场、移动这类牵连多处的改动之后。 */
+  /** 作废条目区、树和搜索结果（整个工程）：上传收场、每一个改动之后。 */
   const refreshListing = useCallback(
     (): void => invalidateDocsListing(queryClient, projectId),
     [projectId, queryClient],
   );
-  /** 只作废树（文件夹改了名、移了位置，它底下各层的缓存都挂在旧路径上）。 */
-  const refreshTree = useCallback((): void => {
-    const tree = docsKeys.listing(projectId)[1];
-    if (tree !== undefined) void queryClient.invalidateQueries({ queryKey: tree });
-  }, [projectId, queryClient]);
+
+  /**
+   * 一个改动：成功先把回应里的条目写进缓存（立刻看得见，规格 PD-54），再把条目区、树、搜索结果一并作废对齐服务器（规格 PD-55）。
+   * 搜索时条目区画的是结果清单：2026-12-04 独立审查 D-01——搜索那条查询以前谁都不作废，在结果里删掉、改了名的行还列在那里。
+   * 只读的（读文本）走 run，不作废任何东西。
+   */
+  const mutate = useCallback(
+    async <T>(
+      call: () => Promise<CallResult & { data?: T }>,
+      written: (data: T) => void,
+    ): Promise<Done<T>> => {
+      const result = await run(call, written);
+      if (result.ok) refreshListing();
+      return result;
+    },
+    [refreshListing, run],
+  );
 
   // 文档根上一轮是 404（工程目录还没建出来）时当成空清单往上添：新工程里建的第一个东西不用等重取就出现
   // （2026-12-04 端到端实弹，理由见 project-docs.ts 的 rootMissingAsEmpty）。
@@ -140,13 +152,18 @@ export function useProjectDocs(projectId: string) {
     },
     [projectId, queryClient],
   );
-  /** 一个文件夹里多了东西：它的条目区和树都接上这个条目；它的上一层记下「它有子项」。 */
+  /**
+   * 一个文件夹或文件到了 parent 那一层：条目区接上这个条目；是文件夹才动树，并让它的上一层记下「它有子项」。
+   * 树里只有文件夹（规格 PD-26）：文件不往树的缓存里接——2026-12-04 独立审查 D-03，复制一个文件后树里多出一个假节点，
+   * 点进去是报错卡，要等树重取才消失。
+   */
   const insertEverywhere = useCallback(
     (entry: DocEntry): void => {
       const parent = parentOf(entry.path);
       patchEntries(parent, (list) => upsertEntry(list, entry));
-      patchTree(parent, (list) => upsertEntry(list, entry));
       refetchEntries(parent);
+      if (entry.kind !== "directory") return;
+      patchTree(parent, (list) => upsertEntry(list, entry));
       if (parent !== "") {
         patchEntries(parentOf(parent), (list) => patchedEntry(list, parent, { hasChildren: true }));
         patchTree(parentOf(parent), (list) => patchedEntry(list, parent, { hasChildren: true }));
@@ -168,7 +185,7 @@ export function useProjectDocs(projectId: string) {
 
   const createDirectory = useCallback(
     (path: string) =>
-      run(
+      mutate(
         () =>
           api.POST("/api/v1/projects/{projectId}/docs/directories", {
             params: { path: { projectId } },
@@ -176,12 +193,12 @@ export function useProjectDocs(projectId: string) {
           }),
         (data) => insertEverywhere(data.entry),
       ),
-    [insertEverywhere, projectId, run],
+    [insertEverywhere, mutate, projectId],
   );
 
   const createFile = useCallback(
     (path: string) =>
-      run(
+      mutate(
         () =>
           api.POST("/api/v1/projects/{projectId}/docs/files", {
             params: { path: { projectId } },
@@ -189,12 +206,12 @@ export function useProjectDocs(projectId: string) {
           }),
         (data) => patchEntries(parentOf(data.entry.path), (list) => upsertEntry(list, data.entry)),
       ),
-    [patchEntries, projectId, run],
+    [mutate, patchEntries, projectId],
   );
 
   const rename = useCallback(
     (path: string, name: string) =>
-      run(
+      mutate(
         () =>
           api.PATCH("/api/v1/projects/{projectId}/docs/entries", {
             params: { path: { projectId } },
@@ -203,19 +220,17 @@ export function useProjectDocs(projectId: string) {
         (data) => {
           const parent = parentOf(data.entry.path);
           patchEntries(parent, (list) => relocatedEntry(list, path, data.entry));
-          if (data.entry.kind === "directory") {
+          // 文件夹改了名，它底下各层的缓存都挂在旧路径上：树随后的作废一并对齐。
+          if (data.entry.kind === "directory")
             patchTree(parent, (list) => relocatedEntry(list, path, data.entry));
-            // 文件夹改了名，它底下各层的缓存都挂在旧路径上：整棵树对齐服务器。
-            refreshTree();
-          }
         },
       ),
-    [patchEntries, patchTree, projectId, refreshTree, run],
+    [mutate, patchEntries, patchTree, projectId],
   );
 
   const copy = useCallback(
     (path: string, destination: string) =>
-      run(
+      mutate(
         () =>
           api.POST("/api/v1/projects/{projectId}/docs/entries/copy", {
             params: { path: { projectId } },
@@ -223,12 +238,12 @@ export function useProjectDocs(projectId: string) {
           }),
         (data) => insertEverywhere(data.entry),
       ),
-    [insertEverywhere, projectId, run],
+    [insertEverywhere, mutate, projectId],
   );
 
   const move = useCallback(
     (path: string, destination: string, kind: DocEntry["kind"]) =>
-      run(
+      mutate(
         () =>
           api.POST("/api/v1/projects/{projectId}/docs/entries/move", {
             params: { path: { projectId } },
@@ -238,30 +253,28 @@ export function useProjectDocs(projectId: string) {
           if (data.entry.path === path) return;
           dropEverywhere(path, kind);
           insertEverywhere(data.entry);
-          // 文件夹挪了位置，它底下各层的缓存都挂在旧路径上；搬空了的源文件夹服务器一路清到文档根（规格 PD-31）。
-          // 上几层的条目区一起作废（理由见 remove）。
-          refreshListing();
+          // 文件夹挪了位置，它底下各层的缓存都挂在旧路径上；搬空了的源文件夹服务器一路清到文档根（规格 PD-31）：
+          // 条目区、树、搜索结果随后的作废一并对齐（理由见 remove）。
         },
       ),
-    [dropEverywhere, insertEverywhere, projectId, refreshListing, run],
+    [dropEverywhere, insertEverywhere, mutate, projectId],
   );
 
   const remove = useCallback(
     (entry: DocEntry) =>
-      run(
+      mutate(
         () =>
           api.DELETE("/api/v1/projects/{projectId}/docs/entries", {
             params: { path: { projectId }, query: { path: entry.path } },
           }),
         () => {
-          dropEverywhere(entry.path, entry.kind);
-          // 变空的上级文件夹服务器一路清到文档根（规格 PD-32）：不只树，上几层条目区里缓存的「有它」也要作废。
+          // 变空的上级文件夹服务器一路清到文档根（规格 PD-32）：上几层条目区里缓存的「有它」要跟着没。
           // 只作废树的实弹（2026-12-03 端到端第 7 步）：查询的新鲜期是 10 秒（main.tsx），删完不到 10 秒退回上一层，
-          // 那一层还算新鲜就不重取，已经被清掉的文件夹还挂在列表里。
-          refreshListing();
+          // 那一层还算新鲜就不重取，已经被清掉的文件夹还挂在列表里——所以每个改动之后都走 mutate，条目区、树、搜索结果一起作废。
+          dropEverywhere(entry.path, entry.kind);
         },
       ),
-    [dropEverywhere, projectId, refreshListing, run],
+    [dropEverywhere, mutate, projectId],
   );
 
   const readText = useCallback(
@@ -279,7 +292,7 @@ export function useProjectDocs(projectId: string) {
   /** 写文本：交回写完后的条目（调用方只认这一个）。 */
   const writeText = useCallback(
     async (path: string, content: string): Promise<Done<DocEntry>> => {
-      const result = await run(
+      const result = await mutate(
         () =>
           api.PUT("/api/v1/projects/{projectId}/docs/content", {
             params: { path: { projectId } },
@@ -290,7 +303,7 @@ export function useProjectDocs(projectId: string) {
       );
       return result.ok ? { ok: true, data: result.data.entry } : result;
     },
-    [patchEntries, projectId, run],
+    [mutate, patchEntries, projectId],
   );
 
   /** 给组件的条目区清单：文档根的 404 当空态（工程目录还没建出来，设计 10「落点」）。 */

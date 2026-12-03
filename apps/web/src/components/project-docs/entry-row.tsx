@@ -21,13 +21,14 @@ export interface RowActions {
   onMove: (entry: DocEntry) => void;
   onCopy: (entry: DocEntry) => void;
   onDelete: (entry: DocEntry) => Promise<void>;
-  /** 删除的第一下、复原：页面据此常显后果那一句，Esc 也先撤它。 */
+  /** 删除的第一下、复原：页面据此常显后果那一句，Esc 也先撤它。各行的确认态各管各的。 */
   onArm: (entry: DocEntry) => void;
   onDisarm: (entry: DocEntry) => void;
   /** 正在处理动作的那一条。 */
   busyPath: string | null;
   failures: Readonly<Record<string, Explanation>>;
-  armedPath: string | null;
+  /** 等着第二下的那几行（按路径）：每一行常显自己那一句后果。 */
+  armedPaths: ReadonlySet<string>;
   /** 撤确认用的重挂记号：变了就把两击确认钮重挂成平时样子。 */
   armToken: number;
   downloadHref: (path: string) => string;
@@ -42,7 +43,7 @@ export function deleteConsequence(entry: DocEntry): string {
 
 export function EntryRow({ entry, actions }: { entry: DocEntry; actions: RowActions }) {
   const [editing, setEditing] = useState(false);
-  const armed = actions.armedPath === entry.path;
+  const armed = actions.armedPaths.has(entry.path);
   const busy = actions.busyPath === entry.path;
   const failure = actions.failures[entry.path] ?? null;
   const Icon = entry.kind === "directory" ? Folder : File;
@@ -50,6 +51,14 @@ export function EntryRow({ entry, actions }: { entry: DocEntry; actions: RowActi
   const onDragStart = (event: DragEvent<HTMLLIElement>): void => {
     event.dataTransfer.setData(DOC_ENTRY_DRAG_TYPE, entry.path);
     event.dataTransfer.effectAllowed = "move";
+  };
+
+  // 成了就自己收起输入框：目录视图里行的路径变了会重挂，搜索结果那一视图里行还挂在旧路径上，不收就一直开着
+  // （2026-12-04 独立审查 D-01）。
+  const rename = async (name: string): Promise<Explanation | null> => {
+    const failure = await actions.onRename(entry, name);
+    if (failure === null) setEditing(false);
+    return failure;
   };
 
   // 改名时整行换成输入框：InlineNameInput 自己就是那个 <li>，这里不再包一层（包了是 <li> 套 <li>，浏览器会报）。
@@ -60,7 +69,7 @@ export function EntryRow({ entry, actions }: { entry: DocEntry; actions: RowActi
         initial={entry.name}
         placeholder={entry.name}
         submitLabel="改名"
-        onSubmit={(name) => actions.onRename(entry, name)}
+        onSubmit={rename}
         onCancel={() => setEditing(false)}
       />
     );

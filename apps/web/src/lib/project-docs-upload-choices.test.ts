@@ -198,6 +198,81 @@ describe("重名的三个选择（规格 PD-24、PD-52）", () => {
     ]);
     expect(queue.items[3]).toMatchObject({ status: "done", path: "丁.txt" });
   });
+
+  it("保留两者探名字的那一会儿：行上标着在找空名字，别的选择不受理——这时点了跳过，这一行照样按保留两者传（2026-12-04 审查 D-02）", async () => {
+    const { queue, server, idle, file } = harness();
+    server.disk.set("报.pdf", 3);
+    let release: () => void = () => undefined;
+    let hanging: () => void = () => undefined;
+    const hangingNow = new Promise<void>((resolve) => {
+      hanging = resolve;
+    });
+    const probe = server.transport.probe;
+    let probes = 0;
+    server.transport.probe = async (path) => {
+      probes += 1;
+      hanging();
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return probe(path);
+    };
+    queue.add([file("报.pdf", 5)]);
+    await idle();
+    const id = first(queue.items).id;
+    const choosing = queue.choose(id, "keep");
+    await hangingNow;
+    // 探测挂在半路：行仍是等选择，标着在找空名字；这时点跳过、点覆盖都不受理。
+    const probingFlag = queue.items[0]?.probing;
+    await queue.choose(id, "skip");
+    expect(queue.items[0]?.status).toBe("waiting");
+    await queue.choose(id, "overwrite");
+    expect(queue.items[0]?.status).toBe("waiting");
+    expect(probes).toBe(1);
+    expect(server.calls).toEqual(["begin 报.pdf 5"]);
+    expect(probingFlag).toBe(true);
+    release();
+    await choosing;
+    await idle();
+    expect(queue.items[0]).toMatchObject({ status: "done", path: "报 (1).pdf", probing: false });
+    expect(server.calls).toEqual([
+      "begin 报.pdf 5",
+      "probe 报 (1).pdf",
+      "begin 报 (1).pdf 5",
+      "append u1 0 5",
+      "finish u1",
+    ]);
+    expect(server.disk.get("报.pdf")).toBe(3);
+    expect(server.disk.get("报 (1).pdf")).toBe(5);
+  });
+
+  it("探测挂着的那一会儿页面走了（stop）：探测回来也不接着改路径、不传", async () => {
+    const { queue, server, idle, settle, file } = harness();
+    server.disk.set("报.pdf", 3);
+    let release: () => void = () => undefined;
+    let hanging: () => void = () => undefined;
+    const hangingNow = new Promise<void>((resolve) => {
+      hanging = resolve;
+    });
+    const probe = server.transport.probe;
+    server.transport.probe = async (path) => {
+      hanging();
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return probe(path);
+    };
+    queue.add([file("报.pdf", 5)]);
+    await idle();
+    const choosing = queue.choose(first(queue.items).id, "keep");
+    await hangingNow;
+    queue.stop();
+    release();
+    await choosing;
+    await settle();
+    expect(queue.items[0]).toMatchObject({ status: "waiting", path: "报.pdf" });
+    expect(server.calls).toEqual(["begin 报.pdf 5", "probe 报 (1).pdf"]);
+  });
 });
 
 describe("队列停了", () => {

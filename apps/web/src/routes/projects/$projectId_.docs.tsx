@@ -108,7 +108,9 @@ function ProjectDocsPage({ projectId, project }: { projectId: string; project: P
   const [treeOpen, setTreeOpen] = useState(false);
   const [busyPath, setBusyPath] = useState<string | null>(null);
   const [failures, setFailures] = useState<Readonly<Record<string, Explanation>>>({});
-  const [armedPath, setArmedPath] = useState<string | null>(null);
+  // 等着第二下的删除按路径各记各的（2026-12-04 独立审查 D-06）：只记一个的话，第二行进入确认态时
+  // 第一行的后果句就没了，字样却还写着「再点一次删除」。
+  const [armedPaths, setArmedPaths] = useState<ReadonlySet<string>>(() => new Set());
   const [armToken, setArmToken] = useState(0);
   const [deleteNote, setDeleteNote] = useState<string | null>(null);
   const [textEntry, setTextEntry] = useState<DocEntry | null>(null);
@@ -140,8 +142,8 @@ function ProjectDocsPage({ projectId, project }: { projectId: string; project: P
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
       if (event.key !== "Escape" || dialogOpen) return;
-      if (armedPath !== null) {
-        setArmedPath(null);
+      if (armedPaths.size > 0) {
+        setArmedPaths(new Set());
         setArmToken((token) => token + 1);
         return;
       }
@@ -149,7 +151,7 @@ function ProjectDocsPage({ projectId, project }: { projectId: string; project: P
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [armedPath, dialogOpen, navigate, projectId]);
+  }, [armedPaths, dialogOpen, navigate, projectId]);
 
   const setFailure = (path: string, failure: Explanation | null): void =>
     setFailures((current) => {
@@ -169,9 +171,16 @@ function ProjectDocsPage({ projectId, project }: { projectId: string; project: P
     const result = await docs.rename(entry.path, name);
     return result.ok ? null : result.failure;
   };
+  const disarm = (path: string): void =>
+    setArmedPaths((current) => {
+      if (!current.has(path)) return current;
+      const next = new Set(current);
+      next.delete(path);
+      return next;
+    });
   const onDelete = async (entry: DocEntry): Promise<void> => {
     setBusyPath(entry.path);
-    setArmedPath(null);
+    disarm(entry.path);
     setDeleteNote(null);
     const result = await docs.remove(entry);
     setBusyPath(null);
@@ -212,11 +221,11 @@ function ProjectDocsPage({ projectId, project }: { projectId: string; project: P
     onMove: (entry) => setTarget({ entry, mode: "move" }),
     onCopy: (entry) => setTarget({ entry, mode: "copy" }),
     onDelete,
-    onArm: (entry) => setArmedPath(entry.path),
-    onDisarm: (entry) => setArmedPath((current) => (current === entry.path ? null : current)),
+    onArm: (entry) => setArmedPaths((current) => new Set(current).add(entry.path)),
+    onDisarm: (entry) => disarm(entry.path),
     busyPath,
     failures,
-    armedPath,
+    armedPaths,
     armToken,
     downloadHref: (path) => downloadUrl(projectId, path),
   };
