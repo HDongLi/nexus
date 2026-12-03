@@ -155,12 +155,14 @@ test("用户菜单用键盘走得通，关上后焦点回到按钮", async ({ pa
   await expect(menu).toBeVisible();
   await expect(me).toHaveAttribute("aria-expanded", "true");
   await expect(me).toHaveAttribute("aria-haspopup", "menu");
-  // 是谁、是不是管理员，按钮上已经写了；菜单里只有两件事。
+  // 是谁、是不是管理员，按钮上已经写了；菜单里是三件事（2026-12-03 起多了「访问令牌」，T-0075）。
   await expect(me).toContainText(ACCOUNTS.main.username);
   await expect(me.getByLabel("管理员")).toBeVisible();
-  await expect(menu.getByRole("menuitem")).toHaveText(["修改口令", "退出登录"]);
-  // 向上打开落在最后一项。
+  await expect(menu.getByRole("menuitem")).toHaveText(["修改口令", "访问令牌", "退出登录"]);
+  // 向上打开落在最后一项；一项一项往上走，到头绕回末尾。
   await expect(menu.getByRole("menuitem", { name: "退出登录" })).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(menu.getByRole("menuitem", { name: "访问令牌" })).toBeFocused();
   await page.keyboard.press("ArrowUp");
   await expect(menu.getByRole("menuitem", { name: "修改口令" })).toBeFocused();
   await page.keyboard.press("ArrowUp");
