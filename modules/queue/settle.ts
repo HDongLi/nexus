@@ -240,7 +240,7 @@ async function closeDone(
   now: Date,
 ): Promise<void> {
   const sandboxId = task.sandboxId ?? "";
-  await ctx.deps.db.transaction(async (tx) => {
+  const row = await ctx.deps.db.transaction(async (tx) => {
     const row = await ctx.transition(tx, task, {
       status: "done",
       reason: spec.reason,
@@ -265,7 +265,10 @@ async function closeDone(
       },
       undefined,
     );
+    return row;
   });
+  // 收场的事务提交之后叫一声接了回调的模块（2026-12-03 T-0093，设计 11）；这一步没成（row 空）就不叫。
+  if (row !== undefined) await ctx.notifySettled(row);
 }
 
 /** 人在会话页合入了它的沙盒：不管它当时在跑还是在等人，任务都置完成（规格 Q-24）。 */
@@ -277,7 +280,7 @@ async function finishByPersonMerge(
 ): Promise<void> {
   const mergeCommit = snap.sandbox.mergeCommit ?? "";
   const sandboxId = task.sandboxId ?? "";
-  await ctx.deps.db.transaction(async (tx) => {
+  const row = await ctx.deps.db.transaction(async (tx) => {
     const row = await ctx.transition(tx, task, {
       status: "done",
       reason: REASONS.mergedByPerson,
@@ -302,7 +305,10 @@ async function finishByPersonMerge(
       },
       undefined,
     );
+    return row;
   });
+  // 收场的事务提交之后叫一声接了回调的模块（2026-12-03 T-0093，设计 11）；这一步没成（row 空）就不叫。
+  if (row !== undefined) await ctx.notifySettled(row);
 }
 
 /** 代理报失败（规格 Q-26）：什么都不调，沙盒待处置，记下回执的序号。 */
@@ -313,7 +319,7 @@ async function onReportedFailure(
   now: Date,
 ): Promise<void> {
   const sandboxId = task.sandboxId ?? "";
-  await ctx.deps.db.transaction(async (tx) => {
+  const row = await ctx.deps.db.transaction(async (tx) => {
     const row = await ctx.transition(tx, task, {
       status: "failed",
       reason: REASONS.failedReported,
@@ -329,5 +335,8 @@ async function onReportedFailure(
       { taskId: task.id, projectId: task.projectId, sandboxId, cause: "reported", receiptSeq },
       undefined,
     );
+    return row;
   });
+  // 收场的事务提交之后叫一声接了回调的模块（2026-12-03 T-0093，设计 11）；这一步没成（row 空）就不叫。
+  if (row !== undefined) await ctx.notifySettled(row);
 }

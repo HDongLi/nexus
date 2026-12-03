@@ -9,6 +9,7 @@
 | 2026-11-30 | 第二波（T-0052）：定时器的形状、真实现、假实现挪进基础包 `@nexus/timers`，行为不变；`timers` 这个构造参数的类型跟着换包，自带的 `testing/timers.ts` 删了 |
 | 2026-12-02 | 随 T-0078（删除工程，设计 08 待裁点 3 采纳）只增一样：`service.projectDeletionCheck(工程编号)`——一句只读查询「这个工程有几个没收场的任务（排队、在跑、等人）」，组合根接给工程模块，删除前问一句（原因码 `task_open`）。任务表不动：工程删了，任务的行留着 |
 | 2026-12-03 | 随 T-0044（第 5 片审查 D-07）任务表只增一列 `enqueue_seq`（库发的入队次序，不进接口）：同一毫秒里连着入队的任务按它分先后，不再按随机的编号；不同毫秒的次序不变。迁移 `0017`，接口与事件不变 |
+| 2026-12-03 | 随 T-0093（意见，设计 11「模块边界」）出口只增两样，表、接口、事件都不变：可省的依赖项 `deps.onSettled`（任务收场的事务提交之后调，带 `QueueTaskFacts` 七样；队列**等**它落定，同步抛和异步拒绝都只记一行带任务编号的错误日志；五处收场各一行调用：`settle.ts` 的完成两种与代理报失败、`dispatch.ts` 的连续没派成、`actions.ts` 的取消；不接时行为一字不变）和只读的 `service.taskFactsOf(任务编号)`（`findById` 上包一层，回事实或 `undefined`，不判可见性、不调会话模块）；出口另导出 `toTaskFacts` |
 
 ## 职责
 
@@ -34,6 +35,7 @@
   | `cancel / pin / resume / retry` | 四个动作：读行 → 按状态挑（表外的回 `task_closed`、`not_queued`、`not_waiting`、`not_retryable`、`sandbox_gone`）→ `transition` → 对不上现状就重读回 409。取消带沙盒的任务先停会话、沙盒记为待处置、叫醒一拍；继续把说明再发一遍（前面加一句中断的说明）；重试清沙盒编号、尝试次数加一、叫醒一拍 |
   | `reconcileAtBoot()` | 启动对账：在跑的逐条置等人（`cause: restart`），排队的不动 |
   | `projectDeletionCheck(projectId)` | 一句只读查询（2026-12-02 T-0078，工程规格 P-40 的 d）：这个工程没收场的任务（`queued`、`running`、`waiting`）有几条——只数状态，不看沙盒处置（收了场而沙盒待处置的由在役的沙盒那一句挡）。组合根接给工程模块；只读库、不调会话模块、不判可见性 |
+  | `taskFactsOf(taskId)` | 一条任务此刻的事实（2026-12-03 T-0093，意见规格 FB-25、FB-29）：`{ taskId, projectId, status, mergeCommit, reason, source, dedupeKey }`，找不到回 `undefined`。只读库、不判可见性、不调会话模块——组合根接给意见模块（接受之后看一眼、启动对账） |
   | `tick()` / `wake()` / `shutdown()` | 转给派发器（跑一拍、叫醒、关停） |
 
 - 路由（声明在 `routes.ts`，纯数据；访问级别都是 user，看不看得见只问工程模块）：

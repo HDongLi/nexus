@@ -7,6 +7,7 @@ import { createRealTimers, type Timers } from "@nexus/timers";
 import type { ZodType } from "zod";
 import { payloadSchemas } from "./events.ts";
 import { createQueueRepo, type QueueRepo, type TaskPatch, type TaskRow } from "./repo.ts";
+import type { TaskStatus } from "./schemas.ts";
 import { assertTransition, statusOf } from "./transitions.ts";
 
 /**
@@ -42,6 +43,28 @@ export interface QueueLog {
   warn(info: Record<string, unknown>, message: string): void;
   error(info: Record<string, unknown>, message: string): void;
 }
+
+/**
+ * 事实（2026-12-03 T-0093，设计 11「模块边界」）：一条任务此刻的样子里，别的模块在收场时要认的几样。
+ * 只读查询 taskFactsOf 回的是它，收场的回调 onSettled 带的也是它（status 只会是后三种）。
+ * 字符串没有是空串（同接口上 Task 的记法）；reason 是队列写的一句人话——平台写的常量或常量拼的，不带路径。
+ */
+export interface QueueTaskFacts {
+  taskId: string;
+  projectId: string;
+  /** 六种状态；收场的回调只会带 done、failed、canceled。 */
+  status: TaskStatus;
+  /** 没有是空串。 */
+  mergeCommit: string;
+  /** 队列写的一句人话，没有是空串。 */
+  reason: string;
+  source: string;
+  /** 判重键没有是空串。 */
+  dedupeKey: string;
+}
+
+/** 收场的那三种：onSettled 只在这些时候调。 */
+export type QueueSettledFacts = QueueTaskFacts & { status: "done" | "failed" | "canceled" };
 
 /**
  * 时长与上限（设计 05「配置」的表；数值都是初值，没有实测依据，规格「未确定」）。
@@ -103,6 +126,13 @@ export interface QueueDeps {
   now?: () => Date;
   /** 时长与上限的替换（缺省见 DEFAULT_TUNING）。 */
   tuning?: Partial<QueueTuning>;
+  /**
+   * 任务收场的事务提交之后的回调（2026-12-03 T-0093，设计 11「模块边界」；规格 FB-29 的题 2）。可省：不接时队列的行为一字不变。
+   * 组合根把意见模块的处置接进来——队列不 import 意见，所以无环。队列**等**它落定（裁决 2，和 onMerged 的「不等待」不同：
+   * 意见那一头只是两句 SQL 加一条事件，等它换来收场的那一拍跑完意见已经变了）；同步抛和异步拒绝都只记一行错误日志（带任务编号），
+   * 收场本身不受影响。只在五处收场之后调：完成（合入、没有改动、人在会话页合入）、失败（代理报失败、连续没有派成）、取消。
+   */
+  onSettled?: (facts: QueueSettledFacts) => void | Promise<void>;
 }
 
 /** 拨好缺省值的依赖：各用例文件从这里拿，不各自写 `deps.x ?? 常量`。 */
@@ -134,6 +164,12 @@ export interface QueueContext {
    * 回 undefined 是对不上现状——HTTP 的动作回 409，派发器跳过这一拍。
    */
   transition(ex: Executor, task: TaskRow, patch: TaskPatch): Promise<TaskRow | undefined>;
+  /**
+   * 收场之后叫一声接了回调的模块（2026-12-03 T-0093，设计 11「回调在哪调、怎么调」）。调用方一律在收场的事务
+   * 提交之后 await 它：那时表里已经是收场后的状态，回调里读表读得到。没接回调就直接返回；接了就调，
+   * 两种错都在这里接住、只记日志，收场不受影响。
+   */
+  notifySettled(task: TaskRow): Promise<void>;
 }
 
 export function resolveQueueDeps(deps: QueueDeps): ResolvedQueueDeps {
@@ -182,6 +218,32 @@ export function createQueueContext(deps: ResolvedQueueDeps): QueueContext {
       assertTransition(statusOf(task.status), statusOf(patch.status ?? task.status));
       return deps.repo.transition(ex, task.id, task.status, patch);
     },
+    async notifySettled(task) {
+      if (deps.onSettled === undefined) return;
+      const facts = toTaskFacts(task);
+      const { status } = facts;
+      // 调用方只在收场之后调它；这里再认一次，把类型收窄成收场的三种（不在途的才叫得出去）。
+      if (status !== "done" && status !== "failed" && status !== "canceled") return;
+      try {
+        await deps.onSettled({ ...facts, status });
+      } catch (err: unknown) {
+        // 回调是别的模块的事：它没跑完只记日志，任务照样收了场（规格 FB-29）。漏掉的由那一头的启动对账补。
+        deps.log.error({ err, taskId: task.id }, "任务收场的回调没有跑完");
+      }
+    },
+  };
+}
+
+/** 一行任务翻成事实：只读查询 taskFactsOf 和收场的回调共用同一份翻法。 */
+export function toTaskFacts(row: TaskRow): QueueTaskFacts {
+  return {
+    taskId: row.id,
+    projectId: row.projectId,
+    status: statusOf(row.status),
+    mergeCommit: row.mergeCommit ?? "",
+    reason: row.reason,
+    source: row.source,
+    dedupeKey: row.dedupeKey ?? "",
   };
 }
 

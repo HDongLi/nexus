@@ -73,6 +73,8 @@ export interface QueueStageOptions {
   sessions?: ComposeInput["sessions"];
   /** 工程模块的可替换件：git 执行器（会数的桩、失败桩）。 */
   git?: GitRunner;
+  /** 任务收场的回调（2026-12-03 T-0093，设计 11）：换成记数的、抛错的桩；null 是不接。缺省接意见模块的处置。 */
+  onSettled?: NonNullable<ComposeInput["queue"]>["onSettled"];
 }
 
 export interface QueueStage {
@@ -116,6 +118,8 @@ export async function stageQueue(
       tuning: { ...FAST_READY, ...options.tuning },
       ...(options.repo === undefined ? {} : { repo: options.repo }),
       ...(options.wrapSessions === undefined ? {} : { wrapSessions: options.wrapSessions }),
+      // null 是「不接」（验没接回调时什么都不发生）；undefined 是缺省，照组合根的接法。
+      ...(options.onSettled === undefined ? {} : { onSettled: options.onSettled }),
     },
   });
   const stage: QueueStage = {

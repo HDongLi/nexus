@@ -1,4 +1,4 @@
-import type { QueueRepo, QueueSessions, QueueTuning } from "@nexus/queue";
+import type { QueueDeps, QueueRepo, QueueSessions, QueueTuning } from "@nexus/queue";
 import type { Timers } from "@nexus/timers";
 
 /**
@@ -17,4 +17,6 @@ export interface QueueOptions {
    * 验一拍里一条任务的异常不拖死别的（规格 Q-49 的「仓储读取抛错」）。不给就是不包。
    */
   wrapSessions?: (real: QueueSessions) => QueueSessions;
+  /** 任务收场的回调（T-0093，设计 11）：缺省接到意见模块；测试换成记数的、抛错的桩，给 null 是不接。 */
+  onSettled?: NonNullable<QueueDeps["onSettled"]> | null;
 }

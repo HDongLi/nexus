@@ -23,6 +23,7 @@
     "@nexus/db": "workspace:*",
     "@nexus/deploy": "workspace:*",
     "@nexus/event-log": "workspace:*",
+    "@nexus/feedback": "workspace:*",
     "@nexus/http-kit": "workspace:*",
     "@nexus/identity": "workspace:*",
     "@nexus/inspection": "workspace:*",

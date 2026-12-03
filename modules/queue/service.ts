@@ -9,7 +9,8 @@ import {
 import { orderForList } from "./order.ts";
 import { reconcileAtBoot } from "./reconcile.ts";
 import type { TaskRow } from "./repo.ts";
-import type { Caller, QueueContext } from "./shared.ts";
+import type { Caller, QueueContext, QueueTaskFacts } from "./shared.ts";
+import { toTaskFacts } from "./shared.ts";
 
 /**
  * 队列模块的门面（设计 05「文件怎么分」）：两扇门的入队、清单、读单条、四个动作、对账、跑一拍、关停。
@@ -78,6 +79,12 @@ export interface QueueService {
    * （排队、在跑、等人）。只读库、不调会话模块、不判可见性——问的人是工程模块（工程规格 P-40 的 d）。
    */
   projectDeletionCheck(projectId: string): Promise<{ openTasks: number }>;
+  /**
+   * 一条任务此刻的事实（2026-12-03 T-0093，设计 11「模块边界」）：只读库、不判可见性、不调会话模块——
+   * 问的人是别的模块（意见模块写完看一眼、启动对账），同 projectDeletionCheck 的口径。不新增 SQL：findById 上包一层。
+   * 找不到回 undefined。
+   */
+  taskFactsOf(taskId: string): Promise<QueueTaskFacts | undefined>;
   /** 跑一拍（测试与组合根用，不等定时器醒）。 */
   tick(): Promise<void>;
   /** 叫醒一拍（规格 Q-45 的四个入口都从这里走）。 */
@@ -147,6 +154,10 @@ export function createQueueService(ctx: QueueContext, dispatcher: Dispatcher): Q
     reconcileAtBoot: () => reconcileAtBoot(ctx),
     async projectDeletionCheck(projectId) {
       return { openTasks: await repo.countOpenOfProject(db, projectId) };
+    },
+    async taskFactsOf(taskId) {
+      const row = await repo.findById(db, taskId);
+      return row === undefined ? undefined : toTaskFacts(row);
     },
     tick: () => dispatcher.runTick(),
     wake: () => dispatcher.wake(),

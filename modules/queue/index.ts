@@ -193,11 +193,12 @@ export { createDispatcher, runTick, type Dispatcher } from "./dispatcher.ts";
 export {
   DEFAULT_TUNING,
   taskName,
+  toTaskFacts,
   type QueueTuning,
   type QueueSessions,
   type QueueLog,
 } from "./shared.ts";
-export type { Caller, QueueDeps } from "./shared.ts";
+export type { Caller, QueueDeps, QueueTaskFacts, QueueSettledFacts } from "./shared.ts";
 export type { TaskRow, TaskPatch, QueueRepo } from "./repo.ts";
 export type { EnqueueOutcome, EnqueueResult } from "./enqueue.ts";
 export type { ActionResult, ActionRejection } from "./actions.ts";

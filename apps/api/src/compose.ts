@@ -1,5 +1,6 @@
 import type { Db } from "@nexus/db";
 import { createEventLog, type EventLog } from "@nexus/event-log";
+import { feedbackContract, type FeedbackModule } from "@nexus/feedback";
 import {
   createIdentityModule,
   createIdentityRepo,
@@ -44,6 +45,7 @@ import { deployContract, type DeployModule } from "@nexus/deploy";
 import type { Logger } from "pino";
 import { createApp } from "./app.ts";
 import { wireDeploy, type DeployOptions as DeployWiringOptions } from "./deploy-module.ts";
+import { onTaskSettledFor, wireFeedback, type FeedbackOptions } from "./feedback-module.ts";
 import { wireSessions, type SessionsOptions as SessionsWiringOptions } from "./sessions-module.ts";
 import { gitDeps, type GitOptions } from "./git-module.ts";
 import { clientIp } from "./http/client-ip.ts";
@@ -135,6 +137,8 @@ export interface ComposeInput {
   inspectionModelCredential?: string | undefined;
   /** 安检模块的可替换件。不给就是真的。 */
   inspection?: InspectionOptions;
+  /** 意见模块的可替换件。不给就是真的。 */
+  feedback?: FeedbackOptions;
 }
 
 export interface Composed {
@@ -148,6 +152,7 @@ export interface Composed {
   servers: ServersModule;
   deploy: DeployModule;
   inspection: InspectionModule;
+  feedback: FeedbackModule;
   /** 这一轮启动的编号，把这一轮的日志和事件串起来。 */
   bootId: string;
 }
@@ -262,7 +267,8 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
   // 队列模块与会话模块是 ADR 0006 的第一种关系（queue → sessions 单向，设计 05「模块边界」）：
   // 运行时只调会话出口上的用例和两条只读查询，全以「平台自己」这个没有账号的调用方走（规格 Q-51）。
   // 对工程模块只问 canSee（规格 Q-05、Q-52）；检查件和会话模块是同一件（规格 Q-09）——都是安检模块那一件（2026-12-03 T-0095）。
-  // 2026-11-29 T-0035 接线。
+// 2026-11-29 T-0035 接线。意见模块在队列之后才建：收场的回调经闭包取它（同 deploy 给 onMerged 的接法，T-0093）。
+  let feedback: FeedbackModule | undefined;
   const queue = createQueueModule({
     db: input.db,
     eventLog,
@@ -275,9 +281,15 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
     timers: input.queue?.timers ?? createRealTimers(),
     ...(input.queue?.repo === undefined ? {} : { repo: input.queue.repo }),
     ...(input.queue?.tuning === undefined ? {} : { tuning: input.queue.tuning }),
+    // 任务收场的事务提交之后叫一声意见模块（设计 11「模块边界」）：队列等它落定；null 是不接（测试缝）。
+    ...(input.queue?.onSettled === null
+      ? {}
+      : { onSettled: input.queue?.onSettled ?? onTaskSettledFor(() => feedback) }),
     log: input.log,
     ...clock,
   });
+  // 意见模块（设计 11「模块边界」，T-0093）：接线和可替换件在 feedback-module.ts，对工程模块只问 canSee 和 slugOf。
+  feedback = wireFeedback(input, { queue, projects, eventLog });
 
   // 安检模块的启动排在会话模块的种子之前、听端口之前（设计 12「组合根怎么接」第 4 步）：补配置行、装快照、叫醒第一轮探活（不等它）。
   await inspection.service.start();
@@ -297,6 +309,8 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
   // 队列再把库里在跑的任务逐条置等人（规格 Q-48），然后立刻叫醒一拍——不等它跑完：
   // 一拍在后台走，听端口不被一个工程的派发拖住（派发里有一段拍内等就绪）。
   await queue.service.reconcileAtBoot();
+  // 意见对账排在队列对账之后、叫醒第一拍之前（设计 11「启动对账」，T-0093）：第一拍里就可能收场任务、触发回调，先对完账再放它跑。
+  await feedback.service.reconcileAtBoot();
   queue.service.wake();
 
   // 服务器模块对别的模块只问身份模块一件事：这个用户组在不在（设计 06a 的形状图）。
@@ -357,6 +371,7 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
       { name: serversContract.name, bindings: servers.bindings },
       { name: deployContract.name, bindings: built.bindings },
       { name: inspectionContract.name, bindings: inspection.bindings },
+      { name: feedbackContract.name, bindings: feedback.bindings },
     ],
     verify: createIdentityVerifier(identity),
     publicOrigin: input.publicOrigin,
@@ -375,6 +390,7 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
     servers,
     deploy: built,
     inspection,
+    feedback,
     bootId,
   };
 }

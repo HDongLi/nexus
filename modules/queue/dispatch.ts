@@ -170,7 +170,7 @@ async function recordFailure(
   const now = ctx.now();
   const kept = sandboxGone ? null : task.sandboxId;
   const release = { dispatchStartedAt: null, ...(sandboxGone ? { sandboxId: null } : {}) };
-  await ctx.deps.db.transaction(async (tx) => {
+  const row = await ctx.deps.db.transaction(async (tx) => {
     if (failures < max) {
       await ctx.transition(tx, task, {
         reason: `没有派成（第 ${String(failures)} 次）：${step}`,
@@ -201,7 +201,10 @@ async function recordFailure(
       },
       undefined,
     );
+    return row;
   });
+  // 满了那一次才算收场（2026-12-03 T-0093，设计 11）：事务提交之后叫一声接了回调的模块；没满的那一支 row 是空的，不叫。
+  if (row !== undefined) await ctx.notifySettled(row);
 }
 
 /**

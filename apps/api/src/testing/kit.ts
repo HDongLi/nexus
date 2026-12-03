@@ -125,6 +125,8 @@ export async function boot(options: {
   inspectionModelCredential?: string | undefined;
   /** 安检模块的可替换件：仓储、定时器、时长与上限（规格 IN-12、IN-16、IN-27 的验收缝）。 */
   inspection?: ComposeInput["inspection"];
+  /** 意见模块的可替换件：仓储、点赞的仓储、事实查询的桩、限频窗口（规格 FB-24、FB-25、FB-37 的验收缝）。 */
+  feedback?: ComposeInput["feedback"];
 }): Promise<TestApp> {
   const time = options.clock ?? clock();
   const memory = options.log ?? memoryLog();
@@ -160,6 +162,7 @@ export async function boot(options: {
       ? {}
       : { inspectionModelCredential: options.inspectionModelCredential }),
     ...(options.inspection === undefined ? {} : { inspection: options.inspection }),
+    ...(options.feedback === undefined ? {} : { feedback: options.feedback }),
   });
   return { ...composed, clock: time, log: memory };
 }

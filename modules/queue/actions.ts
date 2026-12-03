@@ -128,6 +128,8 @@ async function cancelOnce(
     );
     return row;
   });
+  // 取消是收场（2026-12-03 T-0093，设计 11）：事务提交之后、回 ok 之前叫一声接了回调的模块；对不上现状的那一次不叫。
+  if (updated !== undefined) await ctx.notifySettled(updated);
   return updated === undefined ? undefined : { kind: "ok", task: updated };
 }
 
