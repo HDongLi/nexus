@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+  dbThatLosesReceiptOnce,
   feedbackEvents,
   itemRow,
   person,
@@ -13,15 +14,18 @@ import {
   submitItem,
   triage,
   type FeedbackStage,
+  type Item,
 } from "./testing/feedback-stage.ts";
 import { fireOn } from "./testing/feedback-settle.ts";
-import { createTestDatabase, dumpWarnings, type Reply, type TestApp } from "./testing/kit.ts";
+import { boot, createTestDatabase, dumpWarnings, type Reply, type TestApp } from "./testing/kit.ts";
+import { taskAssistants } from "./testing/queue.ts";
 import { queueEvents, taskRow } from "./testing/queue-stage.ts";
 import { projectRoots, signIn } from "./testing/projects.ts";
 
 /**
  * 没有意见指着的任务（规格 FB-24 的两条缝；2026-12-03 T-0093 审查的观察 a、b 加复核，编排者定）：
  * 请求里入队成了、改意见却没成（输给了几毫秒里驳回它的另一位管理员，或者写库抛错）——刚入的那条任务当场取消；
+ * 改意见的事务「提交成了、回执丢了」不算没成（T-0103，复核二的观察三）——意见已写成，照 200 往下走、不取消；
  * 进程死在两步之间——重启后启动对账把排队中的孤儿取消掉，有主的、在途的、入队时没记触发人的、人重试过的不动。
  * 这里入的队不派发：定时器是假的。
  */
@@ -174,6 +178,50 @@ describe("改意见那一步没成：刚入的那条任务当场取消（观察 
       });
     } finally {
       throwing.disarm();
+      await app.queue.service.shutdown();
+      await app.sessions.service.shutdown();
+    }
+  }, 60_000);
+});
+
+describe("改意见的事务报了错，可意见其实写成了（复核二的观察三，T-0103）", () => {
+  it("提交成了、回执丢了：接受照 200 走完，意见已进队列、指着那条任务，任务没被取消，没有 returned 事件，答复只有一条", async () => {
+    const p = await person(stage, "orphan-receipt");
+    const created = await submitItem(stage, p, "回执会丢的那条");
+    // 另起一个应用，整个应用拿到包了一层的库句柄：改意见的事务一提交、回话之前抛一次。
+    const lost = dbThatLosesReceiptOnce(db(), created.id);
+    const app = await boot({
+      db: lost.db,
+      projectsRoot: stage.h.root,
+      dataDir: stage.h.root,
+      clock: stage.clock,
+      assistants: taskAssistants(),
+      queue: { timers: stage.timers },
+    });
+    try {
+      const r = await triage(app.app, stage.admin.cookie, created.id, "accept", {
+        text: "照常做完 FAKE_COMMIT FAKE_ASK",
+      });
+      // 桩确实抛过：不然这一幕没演到，下面几条是白绿的。
+      expect(lost.thrown()).toBe(true);
+      expect(r.status, dumpWarnings(app)).toBe(200);
+      const body = r.body as { item: Item; task: { id: string } };
+      const taskId = body.task.id;
+      expect(body.item).toMatchObject({ status: "queued", taskId });
+      expect(body.item.posts.map((post) => post.kind)).toEqual(["answer"]);
+      expect(await itemRow(db(), created.id)).toMatchObject({ status: "queued", task_id: taskId });
+      // 任务没被取消：还在排队，原因空白；队列没有取消事件。
+      expect(await taskRow(db(), taskId)).toMatchObject({ status: "queued", reason: "" });
+      expect(await queueEvents(db(), "queue.task.canceled", taskId)).toEqual([]);
+      // 接受的事件只有一条，没有被退回；时间线上只有那一条答复。
+      expect(await feedbackEvents(db(), "feedback.item.accepted", created.id)).toHaveLength(1);
+      expect(await feedbackEvents(db(), "feedback.item.returned", created.id)).toEqual([]);
+      expect((await postRows(db(), created.id)).map((post) => post.kind)).toEqual(["answer"]);
+      // 没有走「取消孤儿任务」那两条日志。
+      expect(
+        app.log.entries().filter((entry) => String(entry.msg).includes("没有意见指着")),
+      ).toEqual([]);
+    } finally {
       await app.queue.service.shutdown();
       await app.sessions.service.shutdown();
     }

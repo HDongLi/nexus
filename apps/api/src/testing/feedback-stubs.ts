@@ -1,3 +1,4 @@
+import type { Db } from "@nexus/db";
 import type { FeedbackRepo, PostRow, QueuePort } from "@nexus/feedback";
 import { createFeedbackRepo } from "@nexus/feedback";
 import { createQueueRepo, type QueueRepo, type QueueService } from "@nexus/queue";
@@ -118,4 +119,36 @@ export function repoWhosePostWritesFail(): FeedbackRepo {
     ...real,
     insertPost: (ex, row) => real.insertPost(ex, { ...row, kind: "not-a-kind" as PostRow["kind"] }),
   };
+}
+
+/**
+ * 「提交成了、回执丢了」的库句柄（2026-12-03 T-0103，审查复核二探针七 2c 的搭法）：包一层 transaction——
+ * 真的事务提交之后、把结果交回来之前查一次这条意见，已是已进队列就抛一次（只抛这一次，保证落在改意见的那个事务上）。
+ * 真库上要到这一种，得连接恰好在提交之后、回话之前断掉；进程内的库提交和回话是同一次调用，到不了，只能这样演。
+ * 别的调用原样交给真库。整个应用都拿到这个句柄：入队那个事务提交后意见还是待分拣，不会被它拦下。
+ */
+export function dbThatLosesReceiptOnce(real: Db, itemId: string): { db: Db; thrown(): boolean } {
+  let armed = true;
+  let thrown = false;
+  const run = real.transaction.bind(real) as (...args: unknown[]) => Promise<unknown>;
+  const wrapped: Db = new Proxy(real, {
+    get(target, property) {
+      if (property === "transaction") {
+        return async (...args: unknown[]) => {
+          const result = await run(...args);
+          if (!armed) return result;
+          const row = (
+            await real.execute(sql`select status from feedback_items where id = ${itemId}`)
+          ).rows[0] as { status: string } | undefined;
+          if (row?.status !== "queued") return result;
+          armed = false;
+          thrown = true;
+          throw new Error("桩：事务提交成了、回执丢了");
+        };
+      }
+      const value: unknown = Reflect.get(target, property);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  return { db: wrapped, thrown: () => thrown };
 }

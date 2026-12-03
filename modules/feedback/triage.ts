@@ -45,6 +45,8 @@ const okView = (view: FeedbackView | undefined): TriageResult =>
  * 「先入队、后改意见」有固有的两条缝（FB-24）：改意见那一步怎么没成，意见都不指着刚入的那条任务——写库抛错（回 500）
  * 和输给了几毫秒里驳回或追问它的人（回 409）都当场把那条任务取消（2026-12-03 T-0093 审查的观察 a 加复核，编排者定；
  * 原先留在队列里会被派发、做完照合入，见 orphans.ts）。分拣人再点一次，另起一条任务。
+ * 例外是「提交成了、回执丢了」（T-0103，审查复核二的观察三）：事务报错而意见其实已写成、正指着那条任务——先重读认出来，
+ * 不取消，当写成了往下走。
  * 进程死在两步之间的那一种，由启动对账兜底（settlement.ts）。
  */
 export async function accept(
@@ -122,10 +124,17 @@ export async function accept(
   try {
     changed = await recordAcceptance();
   } catch (err: unknown) {
-    // 改意见那一步写库抛错：意见没记下这次接受，刚入的那条任务就没有人指着——同一个请求里尽力取消（2026-12-03 复核留的，
-    // 编排者定）。不取消要等下一次启动才被清扫，这几秒里派发器就可能把它派出去。取消不成只记日志；错误照旧抛出去回 500。
-    await cancelOrphan(ctx, item.id, taskId, ORPHAN_REASONS.unwritten);
-    throw err;
+    // 事务报了错也可能是「提交成了、回执丢了」（真库上连接恰好在提交之后、回话之前断掉）：先重读一眼（2026-12-03 T-0103，
+    // 审查复核二的观察三）——意见已是已进队列且指着这条任务，就是写成了：不取消，当成功往下走（看一眼任务、照 200 回）。
+    // 不重读就取消，取消的是意见正指着的那条任务，收场的回调随即把意见退回待分拣，提交人看到一条「没做成」。
+    const fresh = await ctx.deps.repo.findById(db, item.id).catch(() => undefined);
+    if (fresh === undefined || fresh.status !== "queued" || fresh.taskId !== taskId) {
+      // 写库真的失败（回滚了）：意见没记下这次接受，刚入的那条任务就没有人指着——同一个请求里尽力取消（复核留的，
+      // 编排者定）。不取消要等下一次启动才被清扫，这几秒里派发器就可能把它派出去。取消不成只记日志；错误照旧抛出去回 500。
+      await cancelOrphan(ctx, item.id, taskId, ORPHAN_REASONS.unwritten);
+      throw err;
+    }
+    changed = fresh;
   }
   if (changed === undefined) {
     const fresh = await ctx.deps.repo.findById(db, item.id);
