@@ -323,4 +323,18 @@ describe("很长的文件名整包上传（规格 DJ-13；2026-12-03 审查 D-06
     await stage.tick();
     expect((await jobRow(db(), row.id))?.status).toBe("done");
   }, 30_000);
+
+  it("名字是 .nexus 在 Windows 上的短名 NEXUS~1：换成 upload.bin 存下、照常派完成，工程拿到的路径以它结尾（2026-12-04 审查复核新出的问题 1）", async () => {
+    // 开着短名的 Windows 卷上，往 <交接目录>/NEXUS~1 传文件就是往平台的子目录 .nexus 上写：原先派工失败、重试还是这样。
+    const reply = await stage.alice.upload({ app: "demo-app", filename: "NEXUS~1" }, "abc");
+    expect(reply.status, JSON.stringify(reply.body)).toBe(200);
+    const row = await lastJob();
+    expect(row).toMatchObject({ filename: "upload.bin", status: "queued", reason: "" });
+    expect(await sizeOf(stagingFile(row))).toBe(3);
+    const calls = stage.project.calls.length;
+    await stage.tick();
+    expect(await jobRow(db(), row.id)).toMatchObject({ status: "done" });
+    expect(stage.project.calls).toHaveLength(calls + 1);
+    expect(String(stage.project.lastBody("ingest")?.staged_path)).toMatch(/\/upload\.bin$/u);
+  }, 30_000);
 });

@@ -50,6 +50,20 @@ export function executorErrorFacts(err: ExecutorError): {
   return { kind: err.kind, exitCode: err.exitCode };
 }
 
+/**
+ * 平台自己出的错进日志时的样子（2026-12-04 审查复核新出的问题 2，口径同 D-09）：系统错误留 code、syscall，别的留类名；
+ * 消息、路径、调用栈都不进日志——收口时改名没成、平台的文件系统出错时，原始错误里是暂存盘上的位置（任务卡第 7 条）。
+ */
+export function errorFacts(err: unknown): Record<string, unknown> {
+  if (!(err instanceof Error)) return {};
+  const { code, syscall } = err as { code?: unknown; syscall?: unknown };
+  return {
+    name: err.name,
+    ...(typeof code === "string" || typeof code === "number" ? { code } : {}),
+    ...(typeof syscall === "string" ? { syscall } : {}),
+  };
+}
+
 /** 一步的中文名（句子里用）。 */
 export type StepName = "mkdir" | "upload" | "request" | "stat" | "download";
 const STEP_LABEL: Record<StepName, string> = {

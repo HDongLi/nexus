@@ -11,6 +11,7 @@ import {
   sessionDataFile,
   sizeOf,
 } from "./staging.ts";
+import { errorFacts } from "./sentences.ts";
 import { sweepSessions } from "./sweeper.ts";
 import type { Caller, DataJobsContext } from "./shared.ts";
 
@@ -158,7 +159,11 @@ export function finish(
     } catch (err: unknown) {
       // 改名没成多半是文件名在这台平台的暂存盘上存不下（净化已按字节截断，剩下的限制是文件系统自己的）：回 400、会话留着，
       // 不回 500、不把会话卡在半截（2026-12-03 审查 D-06）。数据文件没动过，放弃或换名重传都在客户端手里。
-      ctx.deps.log.warn({ err, sessionId: sid }, "收口时把数据文件挪进工单目录没有成");
+      // 日志里只记 code、syscall、类名：原始错误的消息、路径、调用栈里都是暂存根下的位置（2026-12-04 审查复核新出的问题 2）。
+      ctx.deps.log.warn(
+        { ...errorFacts(err), sessionId: sid },
+        "收口时把数据文件挪进工单目录没有成",
+      );
       await removeJobDir(stagingRoot, jobId);
       return { kind: "move_failed" } as const;
     }

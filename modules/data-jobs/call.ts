@@ -24,6 +24,7 @@ import {
   PLATFORM_STEP_SENTENCE,
   TARGET_MOVED_SENTENCE,
   executorErrorFacts,
+  errorFacts,
   stepFailure,
   verdictOfCall,
   type StepName,
@@ -64,10 +65,14 @@ export async function runJob(
   } catch (err: unknown) {
     // 关停：命令被平台自己收掉了，这条工单的状态留给启动对账（规格 DJ-55）。
     if (control.stopping() || control.signal.aborted) return;
-    // 没有专门一句的错（平台的库、文件系统出的）不说成是哪一步的服务器操作：原因只说平台自己的一步没有成，原文进日志。
+    // 没有专门一句的错（平台的库、文件系统出的）不说成是哪一步的服务器操作：原因只说平台自己的一步没有成；
+    // 日志里只记 code、syscall、类名（原始错误里有暂存盘上的路径，2026-12-04 审查复核新出的问题 2）。
     const failure =
       err instanceof JobFailure ? err : new JobFailure("unreachable", PLATFORM_STEP_SENTENCE);
-    ctx.deps.log.warn({ dataJobId: job.id, cause: failure.cause, err }, "这条工单没有成");
+    ctx.deps.log.warn(
+      { ...errorFacts(err), dataJobId: job.id, cause: failure.cause },
+      "这条工单没有成",
+    );
     await failJob(ctx, job, failure.cause, failure.sentence);
   }
 }

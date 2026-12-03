@@ -7,6 +7,7 @@ import {
   NO_TARGET_SENTENCES,
   TARGET_MOVED_SENTENCE,
   diskWriteSentence,
+  errorFacts,
   executorErrorFacts,
   shortReadSentence,
   stepFailure,
@@ -152,5 +153,32 @@ describe("审查修回来的两句和进日志的样子（2026-12-03 D-06、D-07
   it("领单之后绑定变了的那句：说请重试；收口改名没成的那句：说会话还在", () => {
     expect(TARGET_MOVED_SENTENCE).toContain("请重试");
     expect(FINISH_MOVE_FAILED_SENTENCE).toContain("会话还在");
+  });
+
+  it("平台自己出的错进日志只留 code、syscall、类名：消息、路径、调用栈都不在（2026-12-04 审查复核新出的问题 2）", () => {
+    const moved = Object.assign(
+      new Error(
+        "EPERM: operation not permitted, rename 'D:\\staging\\sessions\\ab\\data' -> 'D:\\staging\\jobs\\j\\a*b?'",
+      ),
+      {
+        code: "EPERM",
+        syscall: "rename",
+        path: "D:\\staging\\sessions\\ab\\data",
+        dest: "D:\\staging\\jobs\\j\\a*b?",
+      },
+    );
+    expect(errorFacts(moved)).toEqual({ name: "Error", code: "EPERM", syscall: "rename" });
+    // 数据库那一类的错只有 SQLSTATE 码，也留着；没有码的普通错只留类名；不是 Error 的什么都不留。
+    expect(errorFacts(Object.assign(new Error("duplicate key"), { code: "23505" }))).toEqual({
+      name: "Error",
+      code: "23505",
+    });
+    expect(errorFacts(new TypeError("x is not a function"))).toEqual({ name: "TypeError" });
+    expect(errorFacts("just a string")).toEqual({});
+    expect(errorFacts(undefined)).toEqual({});
+    // 码不是字符串也不是数字的（有的库把 code 放成对象）不留，免得把别的东西带进日志。
+    expect(errorFacts(Object.assign(new Error("x"), { code: { path: "/srv" } }))).toEqual({
+      name: "Error",
+    });
   });
 });

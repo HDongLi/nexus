@@ -1,5 +1,5 @@
 import type { DatabaseHandle } from "@nexus/db";
-import { stat } from "node:fs/promises";
+import { rm, stat, writeFile } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -210,4 +210,42 @@ describe("账本与暂存（规格 DJ-57）", () => {
     expect(await exists(artifact(stale.id, "stale.zip"))).toBe(false);
     expect(reborn.app.dataJobs.sweeper.state().scheduled).toBe(true);
   }, 120_000);
+});
+
+describe("平台自己的文件系统出错时的收场（2026-12-04 审查复核新出的问题 2）", () => {
+  it("工单目录下平台要建子目录的位置上摆着一个文件：派工时工单失败、原因一句人话；日志里只有 code、syscall 和工单编号，没有暂存根下的路径", async () => {
+    if (reborn === undefined) throw new Error("上面没有装出新应用");
+    await reborn.drain();
+    const upload = await reborn.alice.upload({ app: "demo-app", filename: "blocked.bin" }, "abc");
+    expect(upload.status, JSON.stringify(upload.body)).toBe(200);
+    const row = (await jobRows(db())).find((item) => item.filename === "blocked.bin");
+    const id = row?.id ?? "";
+    expect(await jobRow(db(), id)).toMatchObject({ status: "queued" });
+    // 步骤 ④ 要在工单目录下建 .nexus/：那个位置上是个文件就建不出来（Windows、Linux 都一样）。
+    const blocker = join(stage.stagingRoot, "jobs", id, ".nexus");
+    await writeFile(blocker, "x");
+    try {
+      const calls = reborn.project.calls.length;
+      await reborn.tick();
+      const failed = await jobRow(db(), id);
+      expect(failed).toMatchObject({ status: "failed", server_name: "app-host" });
+      expect(failed?.reason).toContain("平台处理这条工单时自己的一步没有成");
+      // 导入先送文件（③）、再建子目录（④）、才调工程（⑤）：工程那一步没走到。
+      expect(reborn.project.calls).toHaveLength(calls);
+      const logged = reborn.app.log
+        .entries()
+        .filter((entry) => entry.dataJobId === id && entry.level === 40);
+      expect(logged.length).toBeGreaterThanOrEqual(1);
+      expect(logged.at(-1)).toMatchObject({
+        code: "EEXIST",
+        syscall: "mkdir",
+        cause: "unreachable",
+      });
+      for (const entry of reborn.app.log.entries())
+        if (entry.dataJobId === id)
+          expect(JSON.stringify(entry), String(entry.msg)).not.toContain(stage.stagingRoot);
+    } finally {
+      await rm(blocker, { force: true });
+    }
+  }, 30_000);
 });

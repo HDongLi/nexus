@@ -57,9 +57,15 @@ export function truncateUtf8(name: string, maxBytes: number): string {
  * 文件名净化（规格 DJ-13，纯函数）：只取最后一段（反斜杠也算分隔符），去掉首尾空白，不含控制字符，
  * 至多 255 个 UTF-8 字节（在码点边界上切）；净化后是空的、只剩点的、含控制字符的、恰是平台保留的 .nexus 的用 fallback。
  */
-/** 是不是平台保留的那个子目录名：不分大小写、去掉尾部的点再比（Windows 上 `.NEXUS.` 和 `.nexus` 是同一个名字）。 */
+/**
+ * 是不是平台保留的那个子目录名：不分大小写、去掉尾部的点再比（Windows 上 `.NEXUS.` 和 `.nexus` 是同一个名字）；
+ * 它在 Windows 上的短名 `NEXUS~1` 这一族（`nexus~` 后面跟数字）也算（2026-12-04 审查复核新出的问题 1）——
+ * 开着短名的卷上，往 `<交接目录>/NEXUS~1` 传文件就是往 `.nexus` 这个子目录上写，工单失败、重试还是这样。
+ * 本机实测（系统盘）：`NEXUS~1`、`nexus~1` 撞上；`NEXUS`、`.nexus~1`、`NEXUS~2`（目录自己是 ~1 时）是别的名字。
+ */
+const RESERVED_NAME = /^(\.nexus|nexus~\d+)$/u;
 export function isReservedName(name: string): boolean {
-  return name.replace(/\.+$/u, "").toLowerCase() === REQUEST_DIR;
+  return RESERVED_NAME.test(name.replace(/\.+$/u, "").toLowerCase());
 }
 
 export function sanitizeFilename(raw: string | undefined, fallback = FALLBACK_NAME): string {

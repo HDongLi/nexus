@@ -80,6 +80,29 @@ describe("文件名净化（规格 DJ-13）", () => {
       expect(isReservedName(raw), raw).toBe(false);
     }
   });
+
+  it("Windows 上 .nexus 的短名 NEXUS~1 这一族也不给上传的文件用（nexus~ 后面跟数字，不分大小写、尾部的点不算；2026-12-04 审查复核新出的问题 1）", () => {
+    for (const raw of ["NEXUS~1", "nexus~1", "Nexus~2", "NEXUS~1.", " nexus~10 "]) {
+      expect(sanitizeFilename(raw), JSON.stringify(raw)).toBe(FALLBACK_NAME);
+    }
+    for (const raw of ["NEXUS~1", "nexus~1", "Nexus~2", "NEXUS~1."]) {
+      expect(isReservedName(raw), JSON.stringify(raw)).toBe(true);
+    }
+    // 不是这个短名的不动：NEXUS、.nexus~1、nexus~a、nexus~、anexus~1、NEXUS~1.txt 都是普通名字
+    //（本机系统盘实测：目录自己是 NEXUS~1 时，这些名字各是各的文件）。
+    for (const raw of [
+      "NEXUS",
+      ".nexus~1",
+      "nexus~a",
+      "nexus~",
+      "anexus~1",
+      "nexus1",
+      "NEXUS~1.txt",
+    ]) {
+      expect(sanitizeFilename(raw), raw).toBe(raw);
+      expect(isReservedName(raw), raw).toBe(false);
+    }
+  });
 });
 
 describe("路径", () => {

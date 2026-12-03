@@ -6,6 +6,7 @@ import { createRealTimers, type Timers } from "@nexus/timers";
 import type { ZodType } from "zod";
 import { payloadSchemas } from "./events.ts";
 import { createDataJobsRepo, type DataJobsRepo } from "./repo.ts";
+import { errorFacts } from "./sentences.ts";
 
 /**
  * 数据工单模块的共享形状：依赖、上下文、时长与上限的缺省（设计 09「文件怎么分」的 shared.ts、「配置」，2026-12-03 T-0089）。
@@ -148,7 +149,7 @@ export interface DataJobsContext {
     payload: unknown,
     traceId: string | undefined,
   ): Promise<EventRecord>;
-  /** 一条工单的一步出了执行器之外、或没有专门一句的错时，底层原因连同工单编号写进日志（规格 DJ-05）。 */
+  /** 一条工单的一步出了执行器之外、或没有专门一句的错时，底层原因的 code、syscall、类名连同工单编号写进日志（规格 DJ-05）。 */
   report(dataJobId: string, err: unknown): void;
   /**
    * 叫醒派工器一拍（规格 DJ-10、DJ-19、DJ-26、DJ-40）。派工器要这个上下文来跑一拍，装成之后由 index.ts 把它换上；
@@ -199,7 +200,8 @@ export function createDataJobsContext(deps: ResolvedDataJobsDeps): DataJobsConte
       );
     },
     report(dataJobId, err) {
-      deps.log.error({ err, dataJobId }, "这条工单的一步没有成");
+      // 只记 code、syscall、类名：原始错误里有暂存盘上的路径（2026-12-04 审查复核新出的问题 2，口径同 D-09）。
+      deps.log.error({ ...errorFacts(err), dataJobId }, "这条工单的一步没有成");
     },
     wake: () => undefined,
   };

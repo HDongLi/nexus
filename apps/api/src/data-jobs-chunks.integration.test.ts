@@ -299,6 +299,13 @@ describe("很长的文件名（规格 DJ-13；2026-12-03 审查 D-06：上限按
       });
       expect(await jobRows(db())).toHaveLength(jobs);
       expect((await readdir(join(stage.stagingRoot, "jobs"))).sort()).toEqual(dirs);
+      // 日志里那一行只带 code、syscall 和会话编号：消息、路径、调用栈都不在（2026-12-04 审查复核新出的问题 2）。
+      const logged = stage.app.log
+        .entries()
+        .filter((entry) => entry.sessionId === sid && entry.level === 40);
+      expect(logged).toHaveLength(1);
+      expect(logged[0]).toMatchObject({ code: expect.any(String), syscall: "rename" });
+      expect(JSON.stringify(logged)).not.toContain(stage.stagingRoot);
       expect(await stage.alice.abortSession(sid)).toMatchObject({
         status: 200,
         body: { ok: true },

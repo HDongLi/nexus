@@ -106,8 +106,8 @@ describe("交接路径", () => {
     expect(() => handoffDirOf("/srv/apps;rm", P, J)).toThrow("应用根目录");
     expect(() => handoffFileOf("/srv/x", "a/b.pdf")).toThrow("文件名");
     expect(() => handoffFileOf("/srv/x", "..")).toThrow("文件名");
-    // 平台保留的子目录名 .nexus 不给上传的文件用（2026-12-03 审查 D-01）。
-    for (const name of [".nexus", ".NEXUS", ".nexus..."])
+    // 平台保留的子目录名 .nexus 不给上传的文件用（2026-12-03 审查 D-01），它在 Windows 上的短名 NEXUS~1 这一族也是（2026-12-04）。
+    for (const name of [".nexus", ".NEXUS", ".nexus...", "NEXUS~1", "nexus~2."])
       expect(() => handoffFileOf("/srv/x", name)).toThrow("文件名");
   });
 
