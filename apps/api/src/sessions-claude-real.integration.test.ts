@@ -5,8 +5,15 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDatabase, type TestApp } from "./testing/kit.ts";
 import { projectRoots } from "./testing/projects.ts";
-import { SESSIONS, entryRows, projectFor, sessionOf, stageSessions } from "./testing/sessions.ts";
-import { idleStatusStream, withTimeout } from "./testing/claude.ts";
+import {
+  SESSIONS,
+  entryRows,
+  projectFor,
+  sessionOf,
+  sessionsEvents,
+  stageSessions,
+} from "./testing/sessions.ts";
+import { idleStatusStream, stopSettled, withTimeout } from "./testing/claude.ts";
 
 /**
  * 真件实弹（2026-12-02 T-0068，设计 04b「验证」）：本机装着真的 Claude Code、设了 NEXUS_TEST_CLAUDE=1 才跑，持续集成不设。
@@ -270,12 +277,15 @@ describe.skipIf(skipReason !== undefined)("真件实弹：真的 Claude Code 经
       const stopAt = performance.now();
       const stopped = await post(s.app, SESSIONS.stop(s.projectId, s.sessionId), s.cookie);
       expect(stopped.status).toBe(200);
+      // 落定为什么不等退出码见 stopSettled：POSIX 上人停的退出码是 null（Windows 上经 .cmd 垫片强杀是 1）。
       const stoppedSession = await until(
         "进程落定",
-        async () => {
-          const session = await sessionState(s);
-          return session.status === "stopped" && session.lastExit?.code !== null;
-        },
+        async () =>
+          stopSettled(
+            await sessionState(s),
+            await sessionsEvents(database.db, "sessions.session.stopped"),
+            s.sessionId,
+          ),
         30_000,
       ).then(() => sessionState(s));
       console.log(

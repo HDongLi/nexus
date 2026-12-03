@@ -104,6 +104,28 @@ export async function waitUntil(
   }
 }
 
+/**
+ * 「人停的收尾走完了」：状态是 stopped、原因是人停的，并且这个会话的 stopped 事件已经发出——它排在收尾序列里、
+ * 进程退出之后，到了就是走完了。
+ * **不能拿退出码当判据**（2026-12-03 持续集成 #93 实弹：T-0068 合并后 Linux 上三条红，各等了 20 秒）：停止路由先把
+ * 状态和原因落库；退出码是收尾序列补的，而「请退」在 Windows 上是经 cmd.exe 的垫片整棵树强杀、退出码是 1，
+ * 在 POSIX 上是 SIGTERM——进程被信号结束时 Node 给的退出码是 null，等多久都是 null。
+ */
+export function stopSettled(
+  session: { status?: unknown; lastExit?: { reason?: unknown } | null },
+  stopped: ReadonlyArray<{
+    subject: string | null;
+    payload: { sessionId?: unknown; reason?: unknown };
+  }>,
+  sessionId: string,
+): boolean {
+  return (
+    session.status === "stopped" &&
+    session.lastExit?.reason === "person" &&
+    stopped.some((event) => event.subject === sessionId && event.payload.reason === "person")
+  );
+}
+
 export async function postJson(
   app: TestApp,
   path: string,

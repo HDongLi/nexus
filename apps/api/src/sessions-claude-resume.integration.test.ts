@@ -10,6 +10,7 @@ import {
   getJson,
   launchesIn,
   postJson,
+  stopSettled,
   waitUntil,
 } from "./testing/claude.ts";
 import { call, createTestDatabase, dumpWarnings, type TestApp } from "./testing/kit.ts";
@@ -122,15 +123,14 @@ const startAndWaitRunning = async (s: Setup, body: Record<string, unknown> = {})
 const stopAndWait = async (s: Setup): Promise<void> => {
   const stopped = await post(s.app, SESSIONS.stop(s.projectId, s.sessionId), s.cookie);
   expect(stopped.status).toBe(200);
-  // 停止路由先把状态落库、退出码等进程真的死了再补：等退出码有了，收尾序列（发 stopped 事件）也就走完了。
-  await until("会话 stopped（人停的）且进程落定", async () => {
-    const session = await sessionState(s);
-    return (
-      session.status === "stopped" &&
-      session.lastExit?.reason === "person" &&
-      session.lastExit?.code !== null
-    );
-  });
+  // 停止路由先把状态落库；收尾序列在进程退出之后才发 stopped 事件——它到了才算落定（为什么不等退出码见 stopSettled）。
+  await until("会话 stopped（人停的）且进程落定", async () =>
+    stopSettled(
+      await sessionState(s),
+      await sessionsEvents(database.db, "sessions.session.stopped"),
+      s.sessionId,
+    ),
+  );
 };
 
 const send = async (s: Setup, text: string): Promise<void> => {

@@ -23,6 +23,7 @@ import {
   launchesIn,
   postJson,
   readJsonl,
+  stopSettled,
   waitUntil,
 } from "./testing/claude.ts";
 
@@ -293,14 +294,14 @@ describe("打断与停止", () => {
       await until("工作态为真", async () => (await sessionState(s)).working === true);
       const stopped = await post(s.app, SESSIONS.stop(s.projectId, s.sessionId), s.cookie);
       expect(stopped.status).toBe(200);
-      await until("进程收场（人停的）", async () => {
-        const session = await sessionState(s);
-        return (
-          session.status === "stopped" &&
-          session.lastExit?.reason === "person" &&
-          session.lastExit?.code !== null
-        );
-      });
+      // 落定为什么不等退出码见 stopSettled：POSIX 上人停的退出码是 null。
+      await until("进程收场（人停的）", async () =>
+        stopSettled(
+          await sessionState(s),
+          await sessionsEvents(database.db, "sessions.session.stopped"),
+          s.sessionId,
+        ),
+      );
       const launches = await readJsonl(join(s.notebook, "launches.jsonl"));
       const pid = launches.find((row) => row.cwd === s.workspace)?.pid;
       const events = await readJsonl(join(s.notebook, "events.jsonl"));
