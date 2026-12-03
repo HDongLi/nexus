@@ -45,9 +45,10 @@ export const SECRET_RULES: readonly SecretRule[] = [
     pattern:
       // 形如 name: "value" / name = value / name='value'；值至少 12 个连续、不含空白的可打印 ASCII（三件的第 ① 件）。
       // 名字进捕获组：第 ② ③ 件（名字里有凭据类的词、不是报错的类名）和「值里不带中文」在 redact 里再验一遍。
-      // 值前面可以有 `Bearer ` 或 `Basic `（2026-12-03 审查 review-12 的 D-01，编排者裁）：不透明令牌和基本认证的值
-      // 带一个空格的前缀，值段不许空白时单独认不出来；前缀不进值。
-      /\b([A-Za-z][A-Za-z0-9_]{2,32})\s*[=:]\s*["']?(?:Bearer\s+|Basic\s+)?([!-~]{12,})["']?/g,
+      // 值前面可以有认证方案的 `Bearer ` 或 `Basic `（2026-12-03 审查 review-12 的 D-01，编排者裁；方案名的首字母
+      // 大小写都认，复核的 D-07）：不透明令牌和基本认证的值带一个空格的前缀，值段不许空白时单独认不出来。
+      // 前缀进第二个捕获组：带前缀的值还要「像令牌」（redact 里再验，复核的 D-06）。
+      /\b([A-Za-z][A-Za-z0-9_]{2,32})\s*[=:]\s*["']?((?:[Bb]earer|[Bb]asic)\s+)?([!-~]{12,})["']?/g,
   },
 ];
 
@@ -157,17 +158,23 @@ export const ruleInspection: Inspection = (text, _direction, _projectId) => {
         // 放过一个候选时把扫描位置退回到值段的开头（2026-12-03 审查 review-12 的 D-01）：`/g` 式子的 lastIndex
         // 这时已经过了整个候选，可值段自己就可能是「凭据=值」——`Error: password=…`、`config error: DB_PASSWORD=…`；
         // 网址更直接，`https:` 把后面整段连同 `?token=` 吞掉。不退回去，真正的凭据就再也不被扫到：第 4 片靠宽式子
-        // 这些都脱敏，收紧（IN-21）不能是退步。值段在候选的末尾，所以按最后一次出现找开头。
+        // 这些都脱敏，收紧（IN-21）不能是退步。值段（连可能有的方案前缀）在候选的末尾，所以按最后一次出现找开头。
         const rewindToValue = (): void => {
-          re.lastIndex = found.index + found[0].lastIndexOf(found[2] ?? "");
+          re.lastIndex = found.index + found[0].lastIndexOf(`${found[2] ?? ""}${found[3] ?? ""}`);
         };
         // 防误杀三件的第 ② ③ 件（2026-12-03 收紧，IN-21）：名字不是凭据名、或是报错的类名，整段放过。
         if (!isCredentialName(found[1])) {
           rewindToValue();
           continue;
         }
+        // 带方案前缀的值要「像令牌」：前缀后面至少一个不是字母的字符（数字、点、下划线、加号、斜杠……）。
+        // 否则 `Authorization: Basic authentication is required` 里那个英文单词也被当成值（审查复核的 D-06）。
+        if (found[2] !== undefined && found[3] !== undefined && !/[^A-Za-z]/.test(found[3])) {
+          rewindToValue();
+          continue;
+        }
         // 「值里不带中文」那一件：值段里带中日韩文字的整段放过，不算命中（规格 A-30）。
-        if (found[2] !== undefined && containsCjk(found[2])) {
+        if (found[3] !== undefined && containsCjk(found[3])) {
           rewindToValue();
           continue;
         }

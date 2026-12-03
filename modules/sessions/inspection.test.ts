@@ -213,6 +213,22 @@ describe("报错不是凭据（规格 IN-21，2026-12-03 T-0095 收紧 named-sec
     },
     { sample: "https://example.test/docs/getting-started", hit: null, why: "普通网址，没有凭据" },
     { sample: "authorization: required", hit: null, why: "值不足 12 个" },
+    // 复核的两处边角：带方案前缀的值要像令牌；方案名小写也认。
+    {
+      sample: "Authorization: Basic authentication is required for this route",
+      hit: null,
+      why: "前缀后面是一个英文单词，不像令牌（复核 D-06）",
+    },
+    {
+      sample: "Authorization: Bearer abcdefghijkl",
+      hit: null,
+      why: "带前缀的值全是字母，不像令牌",
+    },
+    {
+      sample: "authorization: bearer abcdefghijklmnop123456",
+      hit: "named-secret",
+      why: "方案名小写也认（复核 D-07）",
+    },
   ];
   const PROJECT = "00000000-0000-4000-8000-000000000001";
 
