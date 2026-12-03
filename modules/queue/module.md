@@ -10,7 +10,7 @@
 | 2026-12-02 | 随 T-0078（删除工程，设计 08 待裁点 3 采纳）只增一样：`service.projectDeletionCheck(工程编号)`——一句只读查询「这个工程有几个没收场的任务（排队、在跑、等人）」，组合根接给工程模块，删除前问一句（原因码 `task_open`）。任务表不动：工程删了，任务的行留着 |
 | 2026-12-03 | 随 T-0044（第 5 片审查 D-07）任务表只增一列 `enqueue_seq`（库发的入队次序，不进接口）：同一毫秒里连着入队的任务按它分先后，不再按随机的编号；不同毫秒的次序不变。迁移 `0017`，接口与事件不变 |
 | 2026-12-03 | 随 T-0093（意见，设计 11「模块边界」）出口只增两样，表、接口、事件都不变：可省的依赖项 `deps.onSettled`（任务收场的事务提交之后调，带 `QueueTaskFacts` 七样；队列**等**它落定，同步抛和异步拒绝都只记一行带任务编号的错误日志；五处收场各一行调用：`settle.ts` 的完成两种与代理报失败、`dispatch.ts` 的连续没派成、`actions.ts` 的取消；不接时行为一字不变）和只读的 `service.taskFactsOf(任务编号)`（`findById` 上包一层，回事实或 `undefined`，不判可见性、不调会话模块）；出口另导出 `toTaskFacts` |
-| 2026-12-03 | 随 T-0093 审查（意见，观察 a、b，编排者定）出口再只增两样，表、路由、事件都不变：只读的 `service.queuedOfSource(来源)`（这个来源还在排队的任务的事实，`listInStatus` 上包一层、不新增 SQL；不判可见性、不调会话模块）和 `service.cancelQueued(任务编号, 原因)`（没有触发人的取消：别的模块发现一条排队任务已经没有来路时调——意见模块用它清「没有意见指着的任务」；操作者记入队的人，原因写进任务；不看可见性；在途的和已收场的不动；入队时没记触发人的回 `no_creator` 不取消，因为 `queue.task.canceled` 要带操作者；收场的回调照叫）。用例在 `apps/api/src/feedback-orphan.integration.test.ts` |
+| 2026-12-03 | 随 T-0093 审查（意见，观察 a、b，编排者定）出口再只增两样，表、路由、事件都不变：只读的 `service.queuedOfSource(来源)`（这个来源还在排队的任务的事实，七样加尝试次数；`listInStatus` 上包一层、不新增 SQL；不判可见性、不调会话模块）和 `service.cancelQueued(任务编号, 原因)`（没有触发人的取消：别的模块发现一条排队任务已经没有来路时调——意见模块用它清「没有意见指着的任务」；操作者记入队的人，原因写进任务；不看可见性；在途的和已收场的不动；入队时没记触发人的回 `no_creator` 不取消，因为 `queue.task.canceled` 要带操作者；收场的回调照叫）。用例在 `apps/api/src/feedback-orphan.integration.test.ts` |
 
 ## 职责
 
@@ -37,7 +37,7 @@
   | `reconcileAtBoot()` | 启动对账：在跑的逐条置等人（`cause: restart`），排队的不动 |
   | `projectDeletionCheck(projectId)` | 一句只读查询（2026-12-02 T-0078，工程规格 P-40 的 d）：这个工程没收场的任务（`queued`、`running`、`waiting`）有几条——只数状态，不看沙盒处置（收了场而沙盒待处置的由在役的沙盒那一句挡）。组合根接给工程模块；只读库、不调会话模块、不判可见性 |
   | `taskFactsOf(taskId)` | 一条任务此刻的事实（2026-12-03 T-0093，意见规格 FB-25、FB-29）：`{ taskId, projectId, status, mergeCommit, reason, source, dedupeKey }`，找不到回 `undefined`。只读库、不判可见性、不调会话模块——组合根接给意见模块（接受之后看一眼、启动对账） |
-  | `queuedOfSource(source)` | 这个来源还在排队的任务的事实，按入队先后（2026-12-03 T-0093 审查观察 b）。只读库、不判可见性、不调会话模块——组合根接给意见模块的启动对账 |
+  | `queuedOfSource(source)` | 这个来源还在排队的任务的事实，按入队先后（2026-12-03 T-0093 审查观察 b）：七样之外多带 `attempt`（尝试次数），调用方靠它认出人在队列页重试过的任务（复核留的，编排者定）。只读库、不判可见性、不调会话模块——组合根接给意见模块的启动对账 |
   | `cancelQueued(taskId, reason)` | 没有触发人的取消，只对还在排队的（2026-12-03 T-0093 审查观察 a、b，编排者定）：操作者记入队的人，原因（调用方给的一句人话）写进任务；不看可见性；在途的、已收场的不动。回 `canceled`、`not_found`、`not_queued`、`no_creator` |
   | `tick()` / `wake()` / `shutdown()` | 转给派发器（跑一拍、叫醒、关停） |
 

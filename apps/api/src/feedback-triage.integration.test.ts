@@ -316,7 +316,7 @@ describe("驳回、追问、内部备注（FB-19、FB-20、FB-21）与状态闸�
 });
 
 describe("先入队、后改意见（FB-24）", () => {
-  it("意见模块的仓储在写入后抛错：回 500，回滚后意见仍待分拣、事件不多、队列里有一条任务；再接受一次 200，taskId 是刚才那条，任务数仍是一", async () => {
+  it("意见模块的仓储在写入后抛错：回 500，回滚后意见仍待分拣、事件不多；刚入的那条任务当场取消（原因写明）；再接受一次 200，另起一条任务，意见指着新的那条", async () => {
     const p = await person(stage, "fb24");
     const created = await submitItem(stage, p, "会炸的那条");
     const throwing = repoThatThrowsAfterWrite();
@@ -334,15 +334,22 @@ describe("先入队、后改意见（FB-24）", () => {
       expect(await postRows(db(), created.id)).toEqual([]);
       expect(await feedbackEventCount(db())).toBe(eventsBefore);
       expect(await queueTaskCount(db())).toBe(tasksBefore + 1);
-      // 再点一次接受：判重键命中，回同一条任务，意见这才置已进队列，任务数仍是一。
+      // 刚入的那条任务在同一个请求里当场取消（2026-12-03 复核，编排者定）：行留着，已是已取消。
+      const canceled = (
+        await db().execute(
+          sql`select id, status, reason from queue_tasks where project_id = ${p.projectId}`,
+        )
+      ).rows[0] as { id: string; status: string; reason: string } | undefined;
+      expect(canceled).toMatchObject({
+        status: "canceled",
+        reason: "意见那边没有记下这次接受，这次接受作废",
+      });
+      // 再点一次接受：已取消的那条不算在途，判重不命中，另起一条新任务，意见这才置已进队列、指着新的那条。
       const again = await triage(app.app, stage.admin.cookie, created.id, "accept");
       expect(again.status, dumpWarnings(app)).toBe(200);
-      const taskId = (
-        await db().execute(sql`select id from queue_tasks where project_id = ${p.projectId}`)
-      ).rows[0] as { id: string } | undefined;
-      expect(item(again).taskId).toBe(taskId?.id);
+      expect(item(again).taskId).not.toBe(canceled?.id);
       expect(item(again).status).toBe("queued");
-      expect(await queueTaskCount(db())).toBe(tasksBefore + 1);
+      expect(await queueTaskCount(db())).toBe(tasksBefore + 2);
       expect(item(again).posts).toHaveLength(1);
       expect(await feedbackEvents(db(), "feedback.item.accepted", created.id)).toHaveLength(1);
     } finally {

@@ -11,6 +11,9 @@ import { pino, type LoggerOptions } from "pino";
  *
  * 装在日志器上（main.ts 和测试的 memoryLog），不散在各个记日志的地方：全平台的 `log.error({ err }, …)` 一处管到，
  * 没有漏掉的。别的错照 pino 的缺省走（带堆栈和 message），已有断言它们的用例不受影响。
+ *
+ * 只管最外层的 err：查询错若被包在另一个错的 cause 里，参数仍会进日志（缺省的序列化会把 cause 的 message 拼进去）；
+ * 仓里现在没有这种代码（2026-12-03 复核，编排者定，记在这里）。
  */
 
 /** SQL 文本里先出现的那张表：insert into "x"、update "x"、from "x"、delete from "x"（drizzle 生成的写法，名字带双引号）。 */

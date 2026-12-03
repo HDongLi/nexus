@@ -270,7 +270,8 @@ describe("同一个事务（FB-37）", () => {
           expect(outcome.err, label).toBeInstanceOf(Error);
         }
         const after = await snapshot();
-        // 接受是「先入队、后改意见」（规格 FB-24）：入队那一步在意见的事务之外，回滚的只有意见这一头，任务留在队列里。
+        // 接受是「先入队、后改意见」（规格 FB-24）：入队那一步在意见的事务之外，回滚的只有意见这一头；
+        // 任务的行留在队列表里（同一个请求里当场取消，已是已取消），所以任务数多一。
         expect(after, label).toEqual(
           enqueuesFirst ? { ...before, tasks: before.tasks + 1 } : before,
         );

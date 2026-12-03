@@ -17,8 +17,8 @@ import {
 import { orderForList } from "./order.ts";
 import { reconcileAtBoot } from "./reconcile.ts";
 import type { TaskRow } from "./repo.ts";
-import type { Caller, QueueContext, QueueTaskFacts } from "./shared.ts";
-import { toTaskFacts } from "./shared.ts";
+import type { Caller, QueueContext, QueueQueuedFacts, QueueTaskFacts } from "./shared.ts";
+import { toQueuedFacts, toTaskFacts } from "./shared.ts";
 
 /**
  * 队列模块的门面（设计 05「文件怎么分」）：两扇门的入队、清单、读单条、四个动作、对账、跑一拍、关停。
@@ -96,9 +96,9 @@ export interface QueueService {
   /**
    * 某个来源的、还在排队的任务（2026-12-03 T-0093 审查的观察 b，编排者定）：只读库、不判可见性、不调会话模块——
    * 问的人是别的模块（意见模块启动对账：找没有意见指着的任务），同 taskFactsOf 的口径。不新增 SQL：listInStatus 上包一层。
-   * 按入队先后。
+   * 按入队先后。事实七样之外多带尝试次数（attempt）：调用方靠它认出人在队列页重试过的任务（复核留的，编排者定）。
    */
-  queuedOfSource(source: string): Promise<QueueTaskFacts[]>;
+  queuedOfSource(source: string): Promise<QueueQueuedFacts[]>;
   /**
    * 平台取消一条还在排队的任务（同上，观察 a、b）：没有触发人——操作者记入队的人，原因（调用方给的一句人话）写进任务；
    * 不看可见性；在途的（在跑、等人）和已收场的不动；入队时没记触发人的不取消。
@@ -180,7 +180,7 @@ export function createQueueService(ctx: QueueContext, dispatcher: Dispatcher): Q
     },
     async queuedOfSource(source) {
       const rows = await repo.listInStatus(db, ["queued"]);
-      return rows.filter((row) => row.source === source).map(toTaskFacts);
+      return rows.filter((row) => row.source === source).map(toQueuedFacts);
     },
     cancelQueued: (taskId, reason) => cancelQueued(ctx, taskId, reason),
     tick: () => dispatcher.runTick(),

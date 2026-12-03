@@ -3,6 +3,7 @@ import type { InspectionHit } from "@nexus/sessions";
 import { ITEM_ACCEPTED, ITEM_NOTED, ITEM_QUESTIONED, ITEM_REJECTED } from "./events.ts";
 import { viewOf } from "./items.ts";
 import { ORPHAN_REASONS, cancelOrphan } from "./orphans.ts";
+import type { ItemRow } from "./repo.ts";
 import { acceptedAnswer } from "./sentences.ts";
 import { decide, statusOf } from "./state.ts";
 import { dedupeKeyOf, textProblem } from "./schemas.ts";
@@ -41,9 +42,9 @@ const okView = (view: FeedbackView | undefined): TriageResult =>
 
 /**
  * 接受进队列：先入队、后改意见，写完看一眼（设计 11 的八步）。
- * 「先入队、后改意见」有固有的两条缝，都是 FB-24 接受了的：改意见那一步写库失败，意见仍待分拣、任务已在队列里，
- * 分拣人再点一次判重键命中、回同一条任务；改意见时输给了几毫秒里驳回或追问它的人——刚入的那条任务没有人指着，
- * 当场取消（2026-12-03 T-0093 审查的观察 a，编排者定；原先留在队列里会被派发、做完照合入，见 orphans.ts）。
+ * 「先入队、后改意见」有固有的两条缝（FB-24）：改意见那一步怎么没成，意见都不指着刚入的那条任务——写库抛错（回 500）
+ * 和输给了几毫秒里驳回或追问它的人（回 409）都当场把那条任务取消（2026-12-03 T-0093 审查的观察 a 加复核，编排者定；
+ * 原先留在队列里会被派发、做完照合入，见 orphans.ts）。分拣人再点一次，另起一条任务。
  * 进程死在两步之间的那一种，由启动对账兜底（settlement.ts）。
  */
 export async function accept(
@@ -92,30 +93,40 @@ export async function accept(
   const now = ctx.now();
   const slug = (await ctx.deps.slugOf(item.projectId)) ?? "（工程已删除）";
   const answer = acceptedAnswer(slug, taskId);
-  const changed = await db.transaction(async (tx) => {
-    const row = await ctx.deps.repo.transition(tx, item.id, "pending", {
-      status: "queued",
-      taskId,
-      updatedAt: now,
+  const recordAcceptance = () =>
+    db.transaction(async (tx) => {
+      const row = await ctx.deps.repo.transition(tx, item.id, "pending", {
+        status: "queued",
+        taskId,
+        updatedAt: now,
+      });
+      if (row === undefined) return undefined;
+      await ctx.deps.repo.insertPost(tx, {
+        id: randomUUID(),
+        itemId: item.id,
+        kind: "answer",
+        createdById: caller.id,
+        text: answer,
+        at: now,
+      });
+      await ctx.emit(
+        tx,
+        ITEM_ACCEPTED,
+        item.id,
+        { itemId: item.id, projectId: item.projectId, taskId, actorId: caller.id },
+        traceId,
+      );
+      return row;
     });
-    if (row === undefined) return undefined;
-    await ctx.deps.repo.insertPost(tx, {
-      id: randomUUID(),
-      itemId: item.id,
-      kind: "answer",
-      createdById: caller.id,
-      text: answer,
-      at: now,
-    });
-    await ctx.emit(
-      tx,
-      ITEM_ACCEPTED,
-      item.id,
-      { itemId: item.id, projectId: item.projectId, taskId, actorId: caller.id },
-      traceId,
-    );
-    return row;
-  });
+  let changed: ItemRow | undefined;
+  try {
+    changed = await recordAcceptance();
+  } catch (err: unknown) {
+    // 改意见那一步写库抛错：意见没记下这次接受，刚入的那条任务就没有人指着——同一个请求里尽力取消（2026-12-03 复核留的，
+    // 编排者定）。不取消要等下一次启动才被清扫，这几秒里派发器就可能把它派出去。取消不成只记日志；错误照旧抛出去回 500。
+    await cancelOrphan(ctx, item.id, taskId, ORPHAN_REASONS.unwritten);
+    throw err;
+  }
   if (changed === undefined) {
     const fresh = await ctx.deps.repo.findById(db, item.id);
     if (fresh === undefined) return { kind: "not_found", message: MESSAGES.noItem };

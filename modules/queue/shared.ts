@@ -67,6 +67,12 @@ export interface QueueTaskFacts {
 export type QueueSettledFacts = QueueTaskFacts & { status: "done" | "failed" | "canceled" };
 
 /**
+ * 还在排队的任务的事实（2026-12-03 T-0093 复核，编排者定）：七样之外多带尝试次数——只读查询 queuedOfSource 回的是它，
+ * 调用方靠它认出人在队列页重试过的任务（attempt 大于 1），清扫没有来路的任务时不碰。别的出口不带这一样。
+ */
+export type QueueQueuedFacts = QueueTaskFacts & { attempt: number };
+
+/**
  * 时长与上限（设计 05「配置」的表；数值都是初值，没有实测依据，规格「未确定」）。
  */
 export interface QueueTuning {
@@ -245,6 +251,11 @@ export function toTaskFacts(row: TaskRow): QueueTaskFacts {
     source: row.source,
     dedupeKey: row.dedupeKey ?? "",
   };
+}
+
+/** 一行还在排队的任务翻成事实，多带尝试次数：只读查询 queuedOfSource 用。 */
+export function toQueuedFacts(row: TaskRow): QueueQueuedFacts {
+  return { ...toTaskFacts(row), attempt: row.attempt };
 }
 
 /**
