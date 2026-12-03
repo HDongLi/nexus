@@ -1,6 +1,6 @@
 import { pino, type Logger } from "pino";
 import { composeApp } from "./compose.ts";
-import { openDatabase } from "./database.ts";
+import { HOLDER_SERVICE, openDatabase } from "./database.ts";
 import { checkDeployKey } from "./deploy-key.ts";
 import { assistantsSeedProblem, gitLimitsOf, loadConfig } from "./config.ts";
 import { listenWithFallback, type Listening } from "./listen.ts";
@@ -39,7 +39,8 @@ async function main(): Promise<void> {
     });
   }
 
-  const database = await openDatabase(config);
+  // 开库前先拿数据目录的占位锁，锁里记着「服务」：被拒的人（多半是建账号脚本）照它知道该停谁（2026-12-03 T-0045）。
+  const database = await openDatabase(config, { holder: HOLDER_SERVICE });
   log.info({ database: database.kind }, "数据库就绪");
 
   // 模块怎么接在一起只有一份，在 compose.ts 里；测试用的也是它。

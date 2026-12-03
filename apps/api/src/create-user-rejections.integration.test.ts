@@ -98,20 +98,17 @@ describe.concurrent("建账号脚本：被拒的时候（规格 I-47、I-48）",
   );
 
   it(
-    "库正被另一个进程打开：拒，说清原因和怎么办，不去动库",
+    "库正被另一个进程打开：拒，说清是谁占着、怎么办，不去动库",
     async () => {
       const dataDir = await dirs.fresh();
       expect(
         (await runCreateUser(["--username", "alice", "--password-stdin"], `${PASSWORD}\n`, dataDir))
           .code,
       ).toBe(0);
-      // 这边把库拿着，相当于服务还在跑
-      const holder = await createDatabase({ dataDir: join(dataDir, "pgdata") });
-      // 等它真的开起来：进程内的库是惰性启动的，首条查询跑完才算开着，postmaster.pid 这时才落盘——
-      // 脚本拒绝认的就是这个文件。不等的话脚本可能抢在它前面查到「没人拿着」（2026-11-30 实弹：
-      // 四条并跑后验收头一轮红在这里——同一个主线程同时伺候另外三条用例，开库被拖慢；
-      // 串跑时主线程空着，一直盖着这个缝）。
-      await userRows(holder.db);
+      // 这边把库拿着，相当于服务还在跑。createDatabase 一回来占位锁就在了，不用再等库真的开起来——
+      // 原先脚本认的是 postmaster.pid，那个要等首条查询之后才落盘（2026-11-30 实弹：四条并跑后这一条红在
+      // 那道缝上）；2026-12-03 T-0045 起判的是占位锁，开库之前就落盘，没有那道缝。
+      const holder = await createDatabase({ dataDir: join(dataDir, "pgdata"), holder: "service" });
       try {
         const run = await runCreateUser(
           ["--username", "mallory", "--password-stdin"],
@@ -122,7 +119,9 @@ describe.concurrent("建账号脚本：被拒的时候（规格 I-47、I-48）",
         expect(run.stdout).toBe("");
         expect(run.stderr).toContain("正被另一个进程打开");
         expect(run.stderr).toContain("先停服务再建号");
-        expect(run.stderr).toContain("postmaster.pid");
+        // 说清是谁：拿着库的这一个进程（这里就是测试进程自己）
+        expect(run.stderr).toContain(`进程 ${String(process.pid)}`);
+        // 拿着的人不受影响，库里还是一行
         expect(await userRows(holder.db)).toHaveLength(1);
       } finally {
         await holder.close();

@@ -1,6 +1,6 @@
 import { createDatabase, runMigrations, type DatabaseHandle } from "@nexus/db";
-import { spawn } from "node:child_process";
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { spawn, type ChildProcess } from "node:child_process";
+import { access, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { migrationsFolder } from "../database.ts";
@@ -113,6 +113,127 @@ export async function openCreated(
   await runMigrations(database, migrationsFolder);
   const api = await boot({ db: database.db });
   return { database, api };
+}
+
+export async function fileExists(path: string): Promise<boolean> {
+  return access(path).then(
+    () => true,
+    () => false,
+  );
+}
+
+/** 库自己的 pid 文件：进程内的库开着的时候在，PGlite 写、PGlite 删。只用来断言「库落盘了没有」。 */
+export function pidFile(dataDir: string): string {
+  return join(dataDir, "pgdata", "postmaster.pid");
+}
+
+/**
+ * 数据目录的占位锁（2026-12-03 T-0045，实现在 packages/db/src/lock.ts）：开库之前先建、关库时删，
+ * 文件里记着谁在占着。用例直接读写它——「别的机器留下的」「建账号脚本正占着」这类现场自己造，
+ * 比起真进程快，也不靠掐时间。
+ */
+export function dataDirLockFile(dataDir: string): string {
+  return join(dataDir, "pgdata.lock");
+}
+
+export interface LockRecord {
+  token: string;
+  pid: number;
+  host: string;
+  holder: string;
+  startedAt: string;
+}
+
+/** 盘上那份占位锁写的什么；没有这个文件回 undefined。 */
+export async function readLock(dataDir: string): Promise<LockRecord | undefined> {
+  let text: string;
+  try {
+    text = await readFile(dataDirLockFile(dataDir), "utf8");
+  } catch {
+    return undefined;
+  }
+  return JSON.parse(text) as LockRecord;
+}
+
+/** 照持有者落下来的样子手写一份占位锁。 */
+export async function writeLock(dataDir: string, record: LockRecord): Promise<void> {
+  await writeFile(dataDirLockFile(dataDir), `${JSON.stringify(record)}\n`);
+}
+
+export interface ApiRun {
+  child: ChildProcess;
+  pid: number;
+  /** 到此刻为止标准输出的每一行（启动日志是 JSON，一行一条）。 */
+  lines(): string[];
+  stderr(): string;
+  /** 进程退出了就是退出码，还没退出是 undefined。 */
+  exitCode(): number | null | undefined;
+  /** 进程退出时兑现成退出码。 */
+  closed: Promise<number | null>;
+}
+
+/** 起一个真的后端进程（同 `node src/main.ts`）。环境变量里和这件事无关的项抹掉，开发者本机的设置不渗进来。 */
+export function startApi(dataDir: string, extraEnv: Record<string, string> = {}): ApiRun {
+  const env: NodeJS.ProcessEnv = { ...process.env, DATA_DIR: dataDir, ...extraEnv };
+  for (const name of ["DATABASE_URL", "PUBLIC_ORIGIN", "PASSWORD_MIN_LENGTH", "NODE_ENV"]) {
+    if (!(name in extraEnv)) delete env[name];
+  }
+  const child = spawn(process.execPath, ["src/main.ts"], {
+    cwd: API_DIR,
+    env,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let out = "";
+  let err = "";
+  let code: number | null | undefined;
+  child.stdout.setEncoding("utf8");
+  child.stderr.setEncoding("utf8");
+  child.stdout.on("data", (chunk: string) => {
+    out += chunk;
+  });
+  child.stderr.on("data", (chunk: string) => {
+    err += chunk;
+  });
+  return {
+    child,
+    pid: child.pid ?? 0,
+    lines: () => out.split(/\r?\n/).filter(Boolean),
+    stderr: () => err,
+    exitCode: () => code,
+    closed: new Promise((resolve) =>
+      child.on("close", (exitedWith) => {
+        code = exitedWith;
+        resolve(exitedWith);
+      }),
+    ),
+  };
+}
+
+/** 等后端打出 listening。它要是先退出了，或者等太久，把它说过的最后几行一起报出来（证据先行）。 */
+export async function untilListening(run: ApiRun): Promise<number> {
+  const deadline = performance.now() + 40_000;
+  const evidence = (): string => `${run.lines().slice(-8).join("\n")}\n${run.stderr()}`;
+  const line = (): string | undefined =>
+    run.lines().find((entry) => entry.includes('"msg":"listening"'));
+  while (line() === undefined) {
+    if (run.exitCode() !== undefined)
+      throw new Error(`后端没起来就退出了（${String(run.exitCode())}）：\n${evidence()}`);
+    if (performance.now() > deadline) throw new Error(`等不到后端起来：\n${evidence()}`);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return (JSON.parse(line() ?? "{}") as { port?: number }).port ?? 0;
+}
+
+/** 停掉后端并等它退出。Windows 上这一下就是强行结束，后端走不了收尾。 */
+export async function stopApi(run: ApiRun): Promise<void> {
+  if (run.exitCode() === undefined) run.child.kill();
+  await run.closed;
+}
+
+/** 强行结束后端：哪个系统上都不走收尾，和服务被任务管理器结束、控制台窗口被关掉一样。 */
+export async function hardKillApi(run: ApiRun): Promise<void> {
+  if (run.exitCode() === undefined) run.child.kill("SIGKILL");
+  await run.closed;
 }
 
 /** 库里有多少账号、多少条建号事件。 */

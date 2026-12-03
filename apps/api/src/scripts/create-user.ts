@@ -4,9 +4,7 @@ import {
   createIdentityService,
   type CreateUserRejection,
 } from "@nexus/identity";
-import { access } from "node:fs/promises";
-import { join } from "node:path";
-import { openDatabase, pgliteDataDir } from "../database.ts";
+import { HOLDER_CREATE_USER, openDatabase } from "../database.ts";
 import { loadConfig } from "../config.ts";
 
 /**
@@ -23,8 +21,11 @@ import { loadConfig } from "../config.ts";
  * 2 用法不对。
  *
  * 开发库是进程内的 PGlite，一次只能被一个进程打开。服务在跑的时候建号，这里会照样打印「created」，
- * 服务那边却永远认不出这个账号（2026-11-27 实测：两个进程各看各的库）。所以开库之前先看数据目录里
- * 有没有别的进程留下的 postmaster.pid，有就拒。连真库（设了 DATABASE_URL）时没有这回事。口令不进命令行参数，不进标准输出、标准错误和日志（规格 I-47）：这个脚本不写任何日志。
+ * 服务那边却永远认不出这个账号（2026-11-27 实测：两个进程各看各的库）。所以开库要拿数据目录的占位锁
+ * （openDatabase 里做，2026-12-03 T-0045 起服务也拿同一把）：拿不到就拒，报的是谁占着——哪台机器、
+ * 哪个进程号、什么时候起的。原先看的是 postmaster.pid，可库一被 new 就开始开、那个文件三四秒后才落盘，
+ * 服务刚起的那几秒这个脚本会以为没人占着（审查 D-11）。连真库（设了 DATABASE_URL）时不落锁，没有这回事。
+ * 口令不进命令行参数，不进标准输出、标准错误和日志（规格 I-47）：这个脚本不写任何日志。
  */
 
 const USAGE = [
@@ -74,26 +75,6 @@ async function readFirstLine(): Promise<string> {
   return text.split(/\r?\n/, 1)[0] ?? "";
 }
 
-async function assertEmbeddedDbFree(
-  config: Pick<ReturnType<typeof loadConfig>, "DATABASE_URL" | "DATA_DIR">,
-): Promise<void> {
-  if (config.DATABASE_URL !== undefined) return;
-  const marker = join(pgliteDataDir(config), "postmaster.pid");
-  // PGlite 开着库的时候这个文件在，正常退出时删掉。它第一行写的是一个假的过程号，查不出那个进程还在不在，
-  // 所以只看文件在不在。
-  if (
-    !(await access(marker).then(
-      () => true,
-      () => false,
-    ))
-  )
-    return;
-  throw new Error(
-    `库正被另一个进程打开，多半是服务还在跑（${marker} 还在）。先停服务再建号；` +
-      "服务确实没在跑的话，这是上次没有正常退出的残留，删掉这个文件再试",
-  );
-}
-
 function describeRejection(
   reason: CreateUserRejection,
   username: string,
@@ -120,8 +101,8 @@ async function main(): Promise<number> {
   if (password === "") throw new Error("标准输入是空的，没有读到口令");
 
   const config = loadConfig(process.env);
-  await assertEmbeddedDbFree(config);
-  const database = await openDatabase(config);
+  // 锁里记着「建账号脚本」：服务要是撞上这个脚本，报的是「等它跑完」，不是「停掉它」（2026-12-03 T-0045）。
+  const database = await openDatabase(config, { holder: HOLDER_CREATE_USER });
   try {
     const service = createIdentityService({
       db: database.db,
