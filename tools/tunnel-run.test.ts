@@ -5,7 +5,7 @@
 //
 // 怎么在没有 ssh 的机器上起「几条 ssh」：tunnel.ts 起进程只走 child_process.spawn("ssh", …)，所以用 --import
 // 给子进程预加载一个补丁，把 spawn("ssh") 改成起一个 node（有真的进程号、真的会退出、真的能被按进程树结束），
-// 按参数里的 -R / -L 决定它怎么活。每条假 ssh 把自己的进程号写进 pids 文件，退出后拿来核对「一个都不剩」。
+// 按参数里的 -R / -L 决定它怎么活。每条假 ssh 往 starts 文件追加一行「哪一条 第几次 进程号」，退出后拿进程号核对「一个都不剩」。
 // 「叫停」那一条只在类 Unix 上跑：Windows 上 Node 给子进程发信号等于直接结束它，子进程里的处理器收不到，
 // 「叫停 → ssh 自己退 → 不留子进程」这条链在 Windows 上要走同一个控制台的 Ctrl+C，那只能在真机上验
 // （README「放到服务器上」第 7 步，2026-12-02 真机上过了）。本机是 Windows、持续集成是 Linux：那条在后者上钉死，
@@ -48,12 +48,14 @@ const fs = require("node:fs");
 // node -e 模式下 argv 里没有脚本路径，ssh 的参数从下标 1 起。
 const args = process.argv.slice(1);
 const dir = process.env.FAKE_SSH_DIR;
-fs.appendFileSync(dir + "/pids", String(process.pid) + "\\n");
 const which = args.includes("-R") ? "reverse" : "forward-" + args[args.indexOf("-L") + 1].split(":")[1];
 const counter = dir + "/" + which;
 const attempt = (fs.existsSync(counter) ? Number(fs.readFileSync(counter, "utf8")) : 0) + 1;
 fs.writeFileSync(counter, String(attempt));
-fs.appendFileSync(dir + "/starts", which + " " + attempt + "\\n");
+// 标签和进程号一次追加写成一行（2026-12-03）。原来分两个文件各追加一行、测试按行号配对：三条假 ssh 几乎同时起，
+// 两个文件的行序会错位，「反向隧道」于是对上一条第一次起来就该退出的转发的进程号——持续集成 #102 实弹
+// （文档提交红在这一条：「reverse 1 该活着」）。一次 O_APPEND 写一小行不会被打断，行内自带进程号就没有配对这回事。
+fs.appendFileSync(dir + "/starts", which + " " + attempt + " " + String(process.pid) + "\\n");
 if (which !== "reverse" && attempt <= 1) process.exit(255);
 setInterval(() => {}, 1000);
 `;
@@ -88,6 +90,24 @@ async function waitFor(
   }
   // 等不到时把守护进程说过的话一并报出来：没起来的话原因就在这里，不用再去复现一遍。
   assert.fail(`${what}：等了 ${String(ms)} 毫秒没等到\n${evidence()}`);
+}
+
+/** starts 文件里的一行：哪一条（反向隧道或某条转发）、第几次、进程号。 */
+interface Started {
+  label: string;
+  pid: number;
+}
+
+/** 读 starts 文件；文件还没生成就当空。 */
+async function readStarts(dir: string): Promise<Started[]> {
+  const text = await readFile(join(dir, "starts"), "utf8").catch(() => "");
+  return text
+    .split("\n")
+    .filter((line) => line !== "")
+    .map((line) => {
+      const [which, attempt, pid] = line.split(" ");
+      return { label: `${which ?? ""} ${attempt ?? ""}`, pid: Number(pid ?? 0) };
+    });
 }
 
 /** 起一个带假 ssh 的 tunnel.ts，等两条转发各断一次、退避 5 秒后被拉回来。回守护进程和它 home 的目录。 */
@@ -131,8 +151,11 @@ async function startTunnelWithFakeSsh(): Promise<{
     await waitFor(
       "两条转发各断一次、被拉回来第二次",
       async () => {
-        const starts = await readFile(join(dir, "starts"), "utf8").catch(() => "");
-        return /forward-12022 2\n/u.test(starts) && /forward-13080 2\n/u.test(starts);
+        const started = await readStarts(dir);
+        return (
+          started.some((one) => one.label === "forward-12022 2") &&
+          started.some((one) => one.label === "forward-13080 2")
+        );
       },
       20_000,
       () => `守护进程说：\n${heard}`,
@@ -157,8 +180,7 @@ async function assertIndependence(dir: string, logFile: string): Promise<void> {
   // 不带「转发」前缀的分隔线是反向隧道的：邻居各断了一回，它一次都没被重拉。
   const reverseStarts = log.match(/^\S+ ===== 第 \d+ 次连 ssh =====$/gmu) ?? [];
   assert.equal(reverseStarts.length, 1, `反向隧道被连了 ${String(reverseStarts.length)} 次`);
-  const starts = await readFile(join(dir, "starts"), "utf8");
-  assert.deepEqual(starts.trimEnd().split("\n").sort(), [
+  assert.deepEqual((await readStarts(dir)).map((one) => one.label).sort(), [
     "forward-12022 1",
     "forward-12022 2",
     "forward-13080 1",
@@ -175,15 +197,10 @@ test("真起 tunnel.ts：一条转发断了只重拉它自己，反向隧道和�
     // 只查这三个，不反过来断言「第一次起来的那两个已经不在」：它们退出这件事日志里已经有「ssh 退出：退出码 255」；
     // 而 Windows 上进程号会被很快回收再分给别的进程，整批测试并行跑时机器在不停地起进程，
     // 拿一个五秒前退出的进程号去查，可能查到一个刚拿到同一个号的新进程（2026-12-02 实弹：单跑三次绿、整批跑红一回，多出活的 1 个）。
-    const pids = (await readFile(join(dir, "pids"), "utf8"))
-      .split("\n")
-      .filter((line) => line !== "")
-      .map(Number);
-    assert.equal(pids.length, 5);
-    // pids 和 starts 都是每条假 ssh 启动时写的，同一行号就是同一个进程。
+    const started = await readStarts(dir);
+    assert.equal(started.length, 5);
     // 两条转发谁先起不保证（两个常驻几乎同时开始），所以只认「每条标签都在」、按标签找进程号，不钉顺序。
-    const labels = (await readFile(join(dir, "starts"), "utf8")).trimEnd().split("\n");
-    assert.deepEqual([...labels].sort(), [
+    assert.deepEqual(started.map((one) => one.label).sort(), [
       "forward-12022 1",
       "forward-12022 2",
       "forward-13080 1",
@@ -192,7 +209,7 @@ test("真起 tunnel.ts：一条转发断了只重拉它自己，反向隧道和�
     ]);
     const living = ["reverse 1", "forward-12022 2", "forward-13080 2"];
     for (const label of living) {
-      const pid = pids[labels.indexOf(label)] ?? 0;
+      const pid = started.find((one) => one.label === label)?.pid ?? 0;
       assert.equal(await isAlive(pid), true, `${label}（进程 ${String(pid)}）该活着`);
     }
   } finally {
@@ -208,10 +225,7 @@ test(
     const { dir, daemon, logFile } = await startTunnelWithFakeSsh();
     try {
       await assertIndependence(dir, logFile);
-      const pids = (await readFile(join(dir, "pids"), "utf8"))
-        .split("\n")
-        .filter((line) => line !== "")
-        .map(Number);
+      const pids = (await readStarts(dir)).map((one) => one.pid);
       const closed = new Promise<number | null>((resolve) =>
         daemon.once("close", (code) => resolve(code)),
       );
