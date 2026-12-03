@@ -361,7 +361,9 @@ describe("不留永生线程、平台关停（规格 DJ-54、DJ-55）", () => {
       expect(
         busy,
         `平时 ${idle.toFixed(1)} 毫秒，挂着时 ${busy.toFixed(1)} 毫秒`,
-      ).toBeLessThanOrEqual(idle * 2);
+        // 毫秒级的倍数上界在满载的持续集成机上必偶发（#119 实弹：平时 7.7、挂着 17.0，超 1.6 毫秒——仍是"没被挡住"，真挡住是秒级）。
+        // 2026-12-04 编排者：给绝对余量，意图不变（挂着的那条不拖累读清单）。
+      ).toBeLessThanOrEqual(Math.max(idle * 2, idle + 20));
       const started = performance.now();
       await stage.stop();
       const took = performance.now() - started;
