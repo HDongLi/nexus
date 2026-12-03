@@ -28,7 +28,6 @@ import { wireDeploy } from "./deploy-module.ts";
 import { onTaskSettledFor, wireFeedback } from "./feedback-module.ts";
 import { wireProjectDocs } from "./project-docs-module.ts";
 import { wireDataJobs } from "./data-jobs-module.ts";
-import { wireDeploy } from "./deploy-module.ts";
 import { wireSessions } from "./sessions-module.ts";
 import { gitDeps } from "./git-module.ts";
 import { clientIp } from "./http/client-ip.ts";

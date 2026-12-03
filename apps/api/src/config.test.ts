@@ -43,6 +43,9 @@ describe("工程文档的总目录（规格 PD-06，2026-12-03 T-0091）", () =>
       loadConfig({ PROJECT_DOCS_ROOT: "/srv/docs", DATA_DIR: "/elsewhere" }).PROJECT_DOCS_ROOT,
     ).toBe("/srv/docs");
     expect(() => loadConfig({ PROJECT_DOCS_ROOT: "" })).toThrow(/PROJECT_DOCS_ROOT/);
+  });
+});
+
 describe("数据工单暂存盘的根目录（数据工单规格 DJ-57；设计 09「配置」，2026-12-03 T-0089）", () => {
   it("不配就是 <DATA_DIR>/data-jobs；数据目录挪了它跟着挪", () => {
     expect(loadConfig({}).DATA_JOBS_ROOT).toBe(join(".data", "data-jobs"));

@@ -84,6 +84,9 @@ describe("边缘模板的 /api/ 一段（规格 PD-18；设计 10「配置」）
     expect(bytes(directive(api, "client_max_body_size") ?? "0")).toBeGreaterThanOrEqual(
       DEFAULT_TUNING.chunkMaxBytes,
     );
+  });
+});
+
 describe("边缘模板的数据工单两段（数据工单规格 DJ-67、DJ-72；设计 09「认证两边」，2026-12-03 T-0089）", () => {
   it("/api/datajobs：转给和 /api/ 同一个上游，HTTP/1.1，请求和响应都不缓冲，请求体不设限（0），读写超时不低于 600 秒", async () => {
     const text = await readFile(TEMPLATE, "utf8");

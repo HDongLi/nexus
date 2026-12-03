@@ -282,10 +282,11 @@ export function versionMismatch(
   );
 }
 
-/** 预检的七种原因各一句人话（规格 RL-35、RL-67：不能发的几种原因逐条显示）。 */
+/** 预检的八种原因各一句人话（规格 RL-35、RL-67：不能发的几种原因逐条显示）。2026-12-04 T-0089 并入时补第八种。 */
 export const REASON_SENTENCES: Record<PreflightReason, string> = {
   binding_disabled: "这条绑定已停用，恢复后才能发布",
   release_in_flight: "这个工程或这台服务器上有发布还在跑，等它收场再发",
+  data_job_in_flight: "这个工程有一条数据工单在跑，等它收场再发",
   unconfigured: "平台没有配齐：没有部署钥匙、这台服务器没有连接档案，或者没有填应用根目录",
   declaration_missing: "要发的提交里没有部署声明 nexus.deploy.json",
   declaration_invalid: "要发的提交里部署声明不合形：检查启动命令、监听端口和迁移的三样",
