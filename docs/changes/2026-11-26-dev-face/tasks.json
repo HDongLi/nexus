@@ -2875,5 +2875,61 @@
       "apps/api/src/testing/feedback-stubs.ts",
       "apps/api/src/feedback-orphan.integration.test.ts"
     ]
+  },
+  {
+    "id": "T-0105",
+    "title": "审查：第 8 片前半（意见）——页面 T-0094，对着设计 11 的「页面」「端到端」两节独立复验",
+    "domain": "docs",
+    "depends_on": ["T-0094"],
+    "scope": [
+      "docs/changes/2026-11-26-dev-face/review-11b-feedback-page.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "设计 11「页面」一节逐条：三块（两个计数、带筛选的清单、点开的一条）、四个动作与两下确认、时间线与内部备注、侧栏徽章、四种失败句子的翻译、三种空态；「端到端」一节（规格 FB-44 的走查）每步对得上",
+      "任务卡 T-0094 的验收七条逐条核对（整套 L3 那条本机不跑，注明交持续集成）",
+      "对抗性检查：非管理员直敲地址零条管理请求；取失败的三种空态不冒充「还没有」；409（别人刚改了它）与接受撞 404（工程已删）；在途时重复点与两下确认；必填与超长；徽章取失败不画、不冒充零；窄窗口；全程没有原生弹窗与脚本异常",
+      "实现代理列的「和设计 11 不一样的五处」逐条裁定（保留并落勘误，或要改）",
+      "范围外的发现只整理不修：接受成功后约 0.7 秒打开队列页，工程详情偶发 500（四轮里一轮，那一刻队列在同一个裸仓上派发或合入）——把证据写成一段（请求号、时机、推断与实锤的边界），本机能复现就复现一次，给 T-0107 当起点",
+      "页面代码红线：取数走生成的客户端、没有数值写的颜色字号圆角、单文件不过 400 行、错误常显、文案是人话",
+      "每道论断有验证：本机能复现的都复现（截图走查、单元测试、单跑端到端 feedback.spec.ts，它要真等两段限频约 4 分钟）；缺陷按中、低分级，各带修法建议；拿不准的列入「没验的」；报告落 review-11b-feedback-page.md",
+      "pnpm gate:l0 绿（范围一步用 --base <实现提交> 单跑）；全文不含内部名称与真实账号名"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/spec/feedback.md",
+      "docs/changes/2026-11-26-dev-face/design-11-feedback.md",
+      "docs/changes/2026-11-26-dev-face/review-11-feedback.md",
+      "apps/web/src/lib/feedback.ts",
+      "apps/web/src/lib/use-feedback.ts",
+      "apps/web/src/components/feedback/feedback-row.tsx",
+      "apps/web/e2e/feedback.spec.ts"
+    ]
+  },
+  {
+    "id": "T-0107",
+    "title": "缺陷：接受意见后立刻打开队列页，工程详情偶发 500——读裸仓最新提交（readHead）那一刻队列正在同一个裸仓上派发或合入；先复现拿到 git 的原话，再定修法",
+    "domain": "projects",
+    "depends_on": ["T-0105"],
+    "scope": [
+      "modules/projects/**",
+      "apps/api/src/projects-*.integration.test.ts",
+      "apps/api/src/testing/projects*.ts",
+      "docs/changes/2026-11-26-dev-face/design-02-projects.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "复现先行：在本机把 500 打出来（队列在派发或合入时并发读工程详情），记下 git 的原话与退出码；复现脚本留在测试夹具里",
+      "按证据定修法并实现：读不出最新提交时是重试、等锁、还是换一种读法（比如不经工作区的 git log --bare 之外的途径）；规格 P-25、P-26 说「读不出就回 500」，改了行为就同步改规格与设计 02",
+      "改坏就红：去掉修法，复现用例必须红；复原后绿；既有工程与队列的集成一条断言不改",
+      "pnpm gate:l0 绿；pnpm --filter @nexus/projects 与 @nexus/api 类型检查通过"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/spec/projects.md",
+      "docs/changes/2026-11-26-dev-face/review-11b-feedback-page.md",
+      "modules/projects/repository.ts",
+      "apps/api/src/testing/projects.ts"
+    ]
   }
 ]
