@@ -85,7 +85,16 @@ export const UI_OPTIONS: OptionGroup = { flags: ["--ui"], valued: ["--ui-host", 
  */
 export const PROJECT_OPTIONS: OptionGroup = { flags: [], valued: ["--project"] };
 
-/** 从参数里摘掉一组选项（`--选项 值` 写法连值一起摘，`--选项=值` 写法自己就是一个词），其余原样留着，先后不变。 */
+/**
+ * 一个开关后面跟一串名字（不是只跟一个值）的选项。照 @playwright/test 1.65.1 的 program.js，只有 `--project <project-name...>`
+ * 这一个：`--project chromium chromium-platform` 是它帮助里的写法，两个名字都算它的值。
+ */
+const LIST_VALUED = new Set(["--project"]);
+
+/**
+ * 从参数里摘掉一组选项，其余原样留着，先后不变：`--选项 值` 写法连值一起摘；`--project a b` 这种一串名字的一直摘到
+ * 下一个选项；`--选项=值` 写法自己就是一个词。
+ */
 export function withoutOptions(args: readonly string[], group: OptionGroup): string[] {
   const out: string[] = [];
   for (let index = 0; index < args.length; index++) {
@@ -96,7 +105,18 @@ export function withoutOptions(args: readonly string[], group: OptionGroup): str
     const valued = group.valued.find(is);
     if (valued !== undefined) {
       // `--project x`：后面的 x 是它的值，不是过滤词。
-      if (arg === valued) index += 1;
+      if (arg === valued) {
+        index += 1;
+        // `--project a b`：名字一直摘到下一个选项（审查 T-0104 收口 R-06，2026-12-04：只摘第一个名字，第二个被当成
+        // 文件过滤词留了下来，正式跑的第一趟 No tests found、退出码 1；对账那一步是原样交给 Playwright 的，所以认得）。
+        if (LIST_VALUED.has(valued)) {
+          let next = args[index + 1];
+          while (next !== undefined && !next.startsWith("-")) {
+            index += 1;
+            next = args[index + 1];
+          }
+        }
+      }
       continue;
     }
     out.push(arg);

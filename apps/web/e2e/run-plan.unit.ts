@@ -104,7 +104,28 @@ describe("摘选项", () => {
       "-g",
       "自检",
     ]);
-    expect(withoutOptions(["--project", PLATFORM, "login.spec.ts"], PROJECT_OPTIONS)).toEqual([
+    // 过滤词写在项目前面才对（`login.spec.ts --project chromium-platform`）；反过来写，紧跟其后的词 Playwright 也当成项目名，见下一条。
+    expect(withoutOptions(["login.spec.ts", "--project", PLATFORM], PROJECT_OPTIONS)).toEqual([
+      "login.spec.ts",
+    ]);
+  });
+
+  it("一个开关跟两个名字（Playwright 帮助里的写法 `--project chromium chromium-platform`，R-06）：名字一直摘到下一个选项", () => {
+    expect(withoutOptions(["--project", MAIN, PLATFORM, "--list"], PROJECT_OPTIONS)).toEqual([
+      "--list",
+    ]);
+    expect(withoutOptions(["--project", MAIN, PLATFORM], PROJECT_OPTIONS)).toEqual([]);
+    expect(withoutOptions(["--project", MAIN, PLATFORM, "-g", "自检"], PROJECT_OPTIONS)).toEqual([
+      "-g",
+      "自检",
+    ]);
+    // 口径同 Playwright：紧跟在 `--project` 后面的词都算项目名。`--project chromium login.spec.ts` 在对账那一步就是红的
+    // （2026-12-04 实测：`Project(s) "login.spec.ts" not found`），这里也一摘到底，不给它漏成过滤词。
+    expect(withoutOptions(["--project", MAIN, "login.spec.ts"], PROJECT_OPTIONS)).toEqual([]);
+  });
+
+  it("只跟一个值的选项不多摘：`--ui-host h` 后面那个词是过滤词，留着", () => {
+    expect(withoutOptions(["--ui-host", "h", "login.spec.ts"], UI_OPTIONS)).toEqual([
       "login.spec.ts",
     ]);
   });
