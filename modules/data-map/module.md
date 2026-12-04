@@ -89,7 +89,7 @@
 
 ## 拥有的表
 
-迁移 `apps/api/drizzle/0021_data_map.sql`（drizzle-kit 生成，`--name data_map`）。
+迁移 `apps/api/drizzle/0022_data_map.sql`（drizzle-kit 生成，`--name data_map`；实现时是 0021，2026-12-04 并入主干时主干已有 T-0089 的 `0021_data_jobs`，顺延为 0022，SQL 逐字相同）。
 
 | 表 | 存什么 |
 |---|---|

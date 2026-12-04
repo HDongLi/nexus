@@ -189,7 +189,13 @@ export { createDeployRepo } from "./repo.ts";
 export type { BindingRow, DeployedTarget, DeployRepo, LogRow, ReleaseRow } from "./repo.ts";
 export { createDeployService } from "./service.ts";
 export { toRelease } from "./bindings.ts";
-export type { DeployService, LogPage, ReleaseDetailShape, ReleasePage, ReleaseShape } from "./service.ts";
+export type {
+  DeployService,
+  LogPage,
+  ReleaseDetailShape,
+  ReleasePage,
+  ReleaseShape,
+} from "./service.ts";
 // 2026-12-04 T-0097（设计 13「模块边界」，只增）：接口上一条绑定的形状；远端数据根目录的拼法与名字
 // （应用根目录和工程编号的式子只写一处——取码、服务单元、数据地图三处都从它拿）。
 export type { BindingShape } from "./bindings.ts";
@@ -197,11 +203,6 @@ export { DATA_DIR_NAME, dataRootOf, projectDirOf } from "./remote.ts";
 export { DEFAULT_TUNING, LIMITS } from "./shared.ts";
 export type { Caller, DeployDeps, DeployLog, DeployTuning } from "./shared.ts";
 export { deployBindings, deployReleaseLogs, deployReleases } from "./schema.ts";
-// 2026-12-04 T-0097（设计 13「模块边界」，只增）：接口上一条绑定的形状；权威库的挑法（纯函数，给单元测试和数据地图对照）；
-// 远端工程目录、数据根目录的拼法（应用根目录和工程编号的式子只写一处——取码、服务单元、数据地图三处都从它拿）。
-export type { BindingShape } from "./bindings.ts";
-export { deployedTargetOf } from "./authority.ts";
-export { DATA_DIR_NAME, dataRootOf, projectDirOf } from "./remote.ts";
 export {
   AUTO_BLOCKED,
   BINDING_CREATED,

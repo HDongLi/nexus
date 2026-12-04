@@ -1,7 +1,7 @@
 import type { ProjectDataShape } from "@nexus/data-map";
 import type { DatabaseHandle, Db } from "@nexus/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { bindingIdOf } from "./testing/deploy-tables.ts";
+import { bindingIdOf, bindingRow } from "./testing/deploy-tables.ts";
 import { declaration, type DeployStage, stageDeploy } from "./testing/deploy-stage.ts";
 import { fresh, ownHost } from "./testing/deploy-flow.ts";
 import {
@@ -137,6 +137,34 @@ describe("由绑定推（规格 DM-20、DM-21）", () => {
     ]);
     // 推导不落库、不发事件。
     expect(await dataMapEventCount(db())).toBe(0);
+  }, 120_000);
+
+  it("两条在同一时刻发成：权威库取绑定编号小的那台（DM-20 并列取小，只在理论上出现、只为结果确定）", async () => {
+    const bound = await projectWithTwoServers("dm20tie");
+    const bindingA = bindingIdOf(await stage.chief.bind(bound.projectId, bound.serverA));
+    const bindingB = bindingIdOf(await stage.chief.bind(bound.projectId, bound.serverB));
+    // 先正常发成第一条（等它收场），再把表拨回它发成的那一刻发第二条：两条的 deployed_at 逐字相同
+    //（合并 T-0097 的 2026-12-04 用例——并列的挑法住在 repo 那一句的次序第二键 id ASC 里，
+    // 数据工单派工与数据地图权威库共用这一把尺子；拨负数是集成测试的时钟本来就支持的事）。
+    releaseOk(await stage.alice.release(bindingA));
+    await stage.settled();
+    const rowA = await bindingRow(db(), bindingA);
+    const at = rowA?.deployed_at;
+    if (typeof at !== "string" || at === "") throw new Error("第一条没有记下发成时刻");
+    stage.clock.tick(new Date(at).getTime() - stage.clock.now().getTime());
+    releaseOk(await stage.alice.release(bindingB));
+    await stage.settled();
+    // 前提的自证：两条的发成时刻确实相同。
+    const rowB = await bindingRow(db(), bindingB);
+    expect(rowB?.deployed_at).toBe(at);
+    const winnerIsA = bindingA < bindingB;
+    const data = await dataOf(bound.projectId);
+    expect(data.authority).toEqual({
+      state: "single",
+      serverId: winnerIsA ? bound.serverA : bound.serverB,
+      serverName: winnerIsA ? bound.nameA : bound.nameB,
+    });
+    expect(data.locations.every((location) => location.paths.length === 2)).toBe(true);
   }, 120_000);
 });
 

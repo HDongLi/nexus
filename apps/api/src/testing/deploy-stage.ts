@@ -35,43 +35,17 @@ import { TEST_IDENTITY } from "./sandboxes.ts";
  * 等条件用 whenIdle 加拨表（设计 06b「验证」），不睡固定时长。
  */
 
-// ---- 路由小抄 ----
-
-export const DEPLOY = {
-  bindings: "/api/v1/bindings",
-  binding: (id: string): string => `/api/v1/bindings/${id}`,
-  disable: (id: string): string => `/api/v1/bindings/${id}/disable`,
-  enable: (id: string): string => `/api/v1/bindings/${id}/enable`,
-  preflight: (id: string): string => `/api/v1/bindings/${id}/releases/preflight`,
-  release: (id: string): string => `/api/v1/bindings/${id}/releases`,
-  rollback: (id: string): string => `/api/v1/bindings/${id}/rollback`,
-  releases: "/api/v1/releases",
-  detail: (id: string): string => `/api/v1/releases/${id}`,
-  log: (id: string): string => `/api/v1/releases/${id}/log`,
-} as const;
-
-export const SERVERS = {
-  list: "/api/v1/servers",
-  settings: (id: string): string => `/api/v1/servers/${id}/settings`,
-} as const;
-export const PROJECTS = { list: "/api/v1/projects" } as const;
-
-/** 请求只带页面开发服务器的 Host（同 kit 的 call）。 */
-export const HOST = { host: "127.0.0.1:4261" } as const;
-
-/** 一台像样的服务器的连接档案和应用根目录（设计 06b 的例子）。 */
-export const PROFILE = { user: "deploy", host: "10.0.0.1", port: 22 } as const;
-export const APP_ROOT = "/srv/apps";
-
-/** 一份部署声明（设计 06b「部署声明」的例子）：不带构建、不带迁移；extra 并进去改写。 */
-export function declaration(extra: Record<string, unknown> = {}): string {
-  return JSON.stringify({
-    start: "node dist/main.js",
-    port: 8080,
-    healthPath: "/api/health",
-    ...extra,
-  });
-}
+// ---- 路由小抄（2026-12-04 拆去 deploy-endpoints.ts：本文件过了 400 行，铁律 8；这里原样转出，引用方不用改）----
+export {
+  APP_ROOT,
+  DEPLOY,
+  HOST,
+  PROFILE,
+  PROJECTS,
+  SERVERS,
+  declaration,
+} from "./deploy-endpoints.ts";
+import { APP_ROOT, DEPLOY, PROFILE, SERVERS } from "./deploy-endpoints.ts";
 
 // ---- 现场 ----
 
