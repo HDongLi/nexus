@@ -138,7 +138,22 @@ export interface ReceiptPage {
 const PROBE_BATCH_LIMIT = 25;
 
 /**
- * 读回执（A-63）：只回看得见的工程的（逐条问 canSeeProject，管理员天然全量）；after 游标升序、
+ * 一份回执的工程这个人看不看得见：非管理员问工程模块的公开判定（规格 G-32）；管理员不问、一律看得见。
+ * 2026-12-04（T-0097，规格 A-83）：工程删掉之后回执还在库里（P-47、RL-59 的勘误：历史比工程活得久），
+ * 可工程模块对删掉的工程回谁都看不见——管理员的清单里那一行也要在（行上由页面写「工程已删除」），
+ * 所以管理员这一半不再问工程在不在。非管理员照旧逐条问，删掉的工程他的清单里没有。
+ * 过滤和 hasMore 的探测两处都只问这一个谓词（原先各写一遍 canSeeProject）。
+ */
+function receiptVisible(
+  deps: Pick<SessionsContext["deps"], "canSeeProject">,
+  caller: Caller,
+  projectId: string,
+): Promise<boolean> {
+  return caller.isAdmin ? Promise.resolve(true) : deps.canSeeProject(caller, projectId);
+}
+
+/**
+ * 读回执（A-63）：只回看得见的工程的（逐条问 receiptVisible，管理员全量——含已删工程的，A-83）；after 游标升序、
  * 每次至多 200 条；nextAfter 是这批最后一条的序号；hasMore 说明后面还有没有看得见的。
  * 旧系统「回最后 200 条、游标按全量算」导致中间永远取不到的形状不进新版。
  */
@@ -165,7 +180,7 @@ export async function listReceipts(
     for (const row of batch) {
       cursor = row.seq;
       if (receipts.length >= RECEIPT_PAGE_MAX) break;
-      if (!(await deps.canSeeProject(caller, row.projectId))) continue;
+      if (!(await receiptVisible(deps, caller, row.projectId))) continue;
       receipts.push(row);
     }
     if (receipts.length >= RECEIPT_PAGE_MAX || batch.length < RECEIPT_PAGE_MAX) break;
@@ -181,7 +196,7 @@ export async function listReceipts(
       probeCursor = batch[batch.length - 1]?.seq ?? probeCursor;
       let visible = false;
       for (const row of batch) {
-        if (await deps.canSeeProject(caller, row.projectId)) {
+        if (await receiptVisible(deps, caller, row.projectId)) {
           visible = true;
           break;
         }

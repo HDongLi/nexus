@@ -138,6 +138,23 @@ describe("validateDeclaration（表驱动）", () => {
       "start",
     ]);
   });
+
+  // 2026-12-04 T-0097（数据地图规格 DM-10 裁决题 1：数据声明另立文件 nexus.data.json，部署声明的校验一个字不改）。
+  it("部署声明不认数据声明：仓库里带不带 nexus.data.json、部署声明里多写一个 data 段，校验的结果和以前一样", () => {
+    const plain = validateDeclaration(JSON.stringify(FULL));
+    expect(plain.ok).toBe(true);
+    // 数据声明并进部署声明的写法（裁决没选的那一条）不合形：部署声明是严格对象，没有 data 这一项。
+    const withData = validateDeclaration(
+      JSON.stringify({
+        ...FULL,
+        data: { paths: [{ path: "data/app.db", kind: "file", note: "" }] },
+      }),
+    );
+    expect(withData.ok).toBe(false);
+    // 从裸仓读部署声明只读它自己那个文件，命令里不会出现数据声明的文件名（各读各的）。
+    expect(DECLARATION_FILE).toBe("nexus.deploy.json");
+    expect(JSON.stringify(FULL)).not.toContain("nexus.data.json");
+  });
 });
 
 /** 一个只会按脚本回话的 git 执行器：记下每条命令的参数，按次序回预先备好的结局。 */

@@ -102,7 +102,9 @@ describe("发起与发成（规格 RL-36、RL-39、RL-46、RL-47）", () => {
     ).toBe(true);
 
     // 远端：建目录、解开、切换、写单元、重启、健康检查、收尾；没有丢弃。
+    // 2026-12-04 T-0097（规格 DM-14）：取码那一步先多建一个数据根目录，所以 mkdir 多一次。
     expect(scriptsSince(stage, at)).toEqual([
+      "mkdir",
       "mkdir",
       "fetch",
       "switch",

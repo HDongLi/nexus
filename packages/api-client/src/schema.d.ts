@@ -1272,6 +1272,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/data-map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 数据地图
+         * @description 每个看得见的工程一张：权威库那一句、每处落点的声明、声明的每条路径在不在/多大/多久前改的、完整性检查的发现、备份这一地。只读库：不连服务器、不跑 git。按短名升序；只含看得见工程、也看得见服务器的落点。generatedAt 是最近一轮测量开始的时刻，一轮都没跑过是空串。给了 projectId 只回那一个工程，看不见和不存在回得一样。
+         */
+        get: operations["getDataMap"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/data-map/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 让下一轮测量立刻开始
+         * @description 不等结果，立刻回 202；一轮正在跑时不再排第二轮，也回 202。结果照旧从读接口取。只踢测量轮，完整性检查按自己的节拍来。没有请求体。
+         */
+        post: operations["refreshDataMap"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/inspection/status": {
         parameters: {
             query?: never;
@@ -11968,6 +12008,258 @@ export interface operations {
             };
             /** @description 找不到 */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
+    getDataMap: {
+        parameters: {
+            query?: {
+                projectId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 数据地图 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        generatedAt: string | "";
+                        projects: {
+                            /** Format: uuid */
+                            projectId: string;
+                            slug: string;
+                            displayName: string;
+                            authority: {
+                                /** @enum {string} */
+                                state: "single" | "none";
+                                serverId: string | "";
+                                serverName: string;
+                            };
+                            locations: {
+                                /** Format: uuid */
+                                bindingId: string;
+                                /** Format: uuid */
+                                serverId: string;
+                                serverName: string;
+                                enabled: boolean;
+                                deployedCommit: "" | string;
+                                deployedAt: string | "";
+                                isAuthority: boolean;
+                                measuredAt: string | "";
+                                problem: string;
+                                declaration: {
+                                    /** @enum {string} */
+                                    source: "deployed" | "missing" | "invalid" | "unreadable" | "not_deployed";
+                                    commit: "" | string;
+                                    paths: {
+                                        path: string;
+                                        /** @enum {string} */
+                                        kind: "file" | "dir";
+                                        note: string;
+                                    }[];
+                                    reason: string;
+                                };
+                                paths: {
+                                    path: string;
+                                    /** @enum {string} */
+                                    kind: "file" | "dir";
+                                    /** @enum {string} */
+                                    state: "present" | "missing" | "unreadable";
+                                    isDir: boolean;
+                                    size: number | null;
+                                    modifiedAt: string | "";
+                                    sidecars: {
+                                        wal: {
+                                            size: number;
+                                            /** Format: date-time */
+                                            modifiedAt: string;
+                                        } | null;
+                                        shm: {
+                                            size: number;
+                                            /** Format: date-time */
+                                            modifiedAt: string;
+                                        } | null;
+                                        journal: {
+                                            size: number;
+                                            /** Format: date-time */
+                                            modifiedAt: string;
+                                        } | null;
+                                    } | null;
+                                    reason: string;
+                                }[];
+                                audit: {
+                                    checkedAt: string | "";
+                                    findings: {
+                                        name: string;
+                                        sizeBytes: number;
+                                    }[];
+                                    reason: string;
+                                };
+                                backup: {
+                                    count: number;
+                                    latestAt: string | "";
+                                    latestSize: number;
+                                    lastFailedAt: string | "";
+                                } | null;
+                            }[];
+                        }[];
+                    };
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有登录，或登录已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 找不到 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
+    refreshDataMap: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 排上了 */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        ok: true;
+                    };
+                };
+            };
+            /** @description 没有登录，或登录已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有权限 */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

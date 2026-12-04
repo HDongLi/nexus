@@ -1,0 +1,31 @@
+{
+  "name": "@nexus/data-map",
+  "version": "0.0.0",
+  "private": true,
+  "description": "数据地图：工程的数据在哪儿、有多大、新不新——数据声明、每处落点的测量、完整性检查（审计）、权威库的推导、备份来源的形状",
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@hono/zod-openapi": "^1.6.3",
+    "@nexus/contracts": "workspace:*",
+    "@nexus/db": "workspace:*",
+    "@nexus/deploy": "workspace:*",
+    "@nexus/http-kit": "workspace:*",
+    "@nexus/projects": "workspace:*",
+    "@nexus/servers": "workspace:*",
+    "@nexus/timers": "workspace:*",
+    "drizzle-orm": "^0.45.4",
+    "hono": "^4.13.22",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "vitest": "5.1.1"
+  }
+}

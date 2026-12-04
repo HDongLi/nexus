@@ -59,7 +59,9 @@ describe("切换命令没有带回退出码 0：先问一次「当前」再定�
         "pending",
       ]);
       // 远端：切换（回执丢了）→ 问一次「当前」→ 确认上一版的目录在 → 切回 → 重启 → 健康检查；没有丢弃。
+      // （2026-12-04 T-0097，规格 DM-14：取码前先建数据根目录，mkdir 多一次。）
       expect(scriptsSince(stage, at)).toEqual([
+        "mkdir",
         "mkdir",
         "fetch",
         "switch",
@@ -108,7 +110,15 @@ describe("切换命令没有带回退出码 0：先问一次「当前」再定�
         failure_kind: "untouched",
       });
       expect(row?.reason).toBe("切换没有成，线上没动");
-      expect(scriptsSince(stage, at)).toEqual(["mkdir", "fetch", "switch", "readlink", "discard"]);
+      // （2026-12-04 T-0097，规格 DM-14：取码前先建数据根目录，mkdir 多一次。）
+      expect(scriptsSince(stage, at)).toEqual([
+        "mkdir",
+        "mkdir",
+        "fetch",
+        "switch",
+        "readlink",
+        "discard",
+      ]);
       const server = stage.fake.host(host);
       expect(server.current).toBe(`releases/${firstRelease}`);
       expect(server.dirs.has(`${APP_ROOT}/${projectId}/releases/${id}`)).toBe(false);
@@ -140,7 +150,8 @@ describe("切换命令没有带回退出码 0：先问一次「当前」再定�
       const reason = `切换的结果没有确认（连不上这台服务器）：${HEAVY}`;
       expect(row?.reason).toBe(reason);
       // 只问了那一次；没有丢弃、没有切回（线上是哪一版都不知道，不能盲动）。
-      expect(scriptsSince(stage, at)).toEqual(["mkdir", "fetch", "switch", "readlink"]);
+      // （2026-12-04 T-0097，规格 DM-14：取码前先建数据根目录，mkdir 多一次。）
+      expect(scriptsSince(stage, at)).toEqual(["mkdir", "mkdir", "fetch", "switch", "readlink"]);
       const server = stage.fake.host(host);
       expect(server.current).toBe(`releases/${id}`);
       expect(server.dirs.has(`${APP_ROOT}/${projectId}/releases/${id}`)).toBe(true);

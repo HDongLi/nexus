@@ -60,6 +60,18 @@ export const fetchStep: StepFn = async (ctx, job, control, budget) => {
       control.signal,
     );
     if (made.exitCode !== 0) throw new StepFailure("服务器上建不了发布目录");
+    // 建数据根目录（设计 13 裁决 1，2026-12-04 T-0097）：发布目录之外、和 releases 并列的一层，发布换了它不换。
+    // 服务单元里 NEXUS_DATA_ROOT 指过去，所以它要从服务第一次启动起就在，工程不用自己建；量的时候它不在，
+    // 声明的每条路径照实是 missing（规格 DM-14、DM-35）。建不成算取码失败：线上没动，和建发布目录同一个口径。
+    const dataMade = await runRemote(
+      ctx,
+      job,
+      SCRIPTS.mkdir,
+      [job.paths.dataRoot],
+      budget.remaining(),
+      control.signal,
+    );
+    if (dataMade.exitCode !== 0) throw new StepFailure("服务器上建不了数据根目录");
     await ctx.deps.executor.upload(job.connection, tarPath, job.paths.incomingPath, {
       timeoutMs: budget.remaining(),
       signal: control.signal,

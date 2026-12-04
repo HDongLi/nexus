@@ -114,6 +114,18 @@ export interface DeployDeps {
   tuning?: Partial<Omit<DeployTuning, "stepTimeoutMs">> & {
     stepTimeoutMs?: Partial<Record<StepName, number>>;
   };
+  /**
+   * 发成那一刻的回调（2026-12-04 T-0097，设计 13 裁决 3；只增、可省）：在发成的事务提交**之后**调用——正常发成和
+   * 启动对账判成 recovered 的两条路都经它——不等待，抛错只记日志，发布的成败不看它（同会话模块 onMerged 的接法）。
+   * 组合根把数据地图模块的「发成即量」接进来（规格 DM-31、DM-64 的「15 秒内」要它）；不接时数据地图等下一轮。
+   */
+  onReleaseSucceeded?(input: {
+    releaseId: string;
+    bindingId: string;
+    projectId: string;
+    serverId: string;
+    commit: string;
+  }): void;
 }
 
 /** 拨好缺省值的依赖：各用例文件从这里拿，不各自写 `deps.x ?? 常量`。 */

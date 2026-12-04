@@ -13,6 +13,8 @@ import type { Composed } from "./compose.ts";
  *   main.ts 的 `server.closeAllConnections()` 本来也会让在途的请求走「客户端断开」那一路，这一步是兜底。
  * - 发布模块排下一个（设计 06b 的平台关停）：先停探测、再停在途的发布（在跑的命令可能正连着服务器），
  *   清定时器、中止命令、至多等 2 秒，不改任何发布记录的状态——线上是哪一版留给启动对账（规格 RL-51）。
+ * - 数据地图排在发布之后（设计 13 的平台关停，2026-12-04 T-0097）：它的在跑的轮和发成即量也正连着服务器，
+ *   清两个定时器、中止在跑的命令、至多等 2 秒，不改任何落点的状态（规格 DM-31：关停后定时器队列是空的）。
  * - 安检模块排下一个（设计 12 的平台关停，2026-12-03 T-0095）：它在途的调用是出站的 HTTP，和发布正在连服务器是同一类；
  *   排着的问一次丢掉、在途的中止、探活的定时器清掉，至多等 2 秒，什么都不记。它可能正要写会话模块的轨迹，所以排在会话模块之前。
  * - 数据工单模块排在发布模块之后（设计 09 的平台关停，2026-12-03 T-0089）：清派工器和清扫的定时器、
@@ -28,6 +30,8 @@ export async function shutdownApp(
 ): Promise<void> {
   await composed.projects.git.shutdown();
   await composed.deploy.service.shutdown();
+  // 数据地图排在发布之后（设计 13 的平台关停，2026-12-04 T-0097）：在跑的测量、审计、发成即量可能正连着服务器。
+  await composed.dataMap.service.shutdown();
   await composed.inspection.service.shutdown();
   // 工程文档排在发布之后（设计 10 的平台关停，2026-12-03 T-0091）：清清扫的定时器、等在跑的那一轮至多 2 秒，不改任何记录。
   await composed.projectDocs.service.shutdown();

@@ -47,6 +47,8 @@ export interface BootOptions {
   servers?: ComposeInput["servers"];
   /** 发布模块的可替换件：执行器、仓储、定时器、时长（规格 RL-27、RL-62 的验收缝）。 */
   deploy?: ComposeInput["deploy"];
+  /** 数据地图模块的可替换件：执行器、仓储、定时器、调参、备份来源（规格 DM-30、DM-31、DM-36、DM-50 的验收缝；2026-12-04 T-0097）。 */
+  dataMap?: ComposeInput["dataMap"];
   /** 配置项 INSPECTION_MODEL_CREDENTIAL：模型层的凭据（规格 IN-10）。 */
   inspectionModelCredential?: string | undefined;
   /** 安检模块的可替换件：仓储、定时器、时长与上限（规格 IN-12、IN-16、IN-27 的验收缝）。 */

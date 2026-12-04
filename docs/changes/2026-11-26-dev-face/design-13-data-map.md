@@ -480,3 +480,38 @@ ALTER TABLE data_map_locations ADD CONSTRAINT data_map_locations_binding_id_depl
 9. A-86 的文案：a——改成「还有回执没加载完」。
 
 另：平台没配部署钥匙时两个定时轮照约（和验活「没钥匙不约」相反）——采纳，理由同稿：规格 DM-33 的验收要把「没配钥匙」如实写到每一处的 `problem` 上；没钥匙时一轮立刻结束，代价可以不计。
+
+## 实现后的勘误（T-0097 实现时记下，2026-12-04）
+
+后端那张卡（T-0097）实现时和本文不一样的地方，逐条记在这里；正文不改，由编排者决定哪些回写。模块卡在 `modules/data-map/module.md`。
+
+**发布模块那一侧**
+
+1. **出口多导出的不止 `projectDirOf`**：数据根目录的拼法 `dataRootOf(appRoot, projectId)` 和目录名常量 `DATA_DIR_NAME`（`data`）放在发布模块（服务器上的布局归它），`remotePaths` 多一项 `dataRoot`；数据地图从它的出口转出来用。
+2. **`service.ts` 守 300 行的上限**：`toRelease` 挪去新文件 `release-view.ts`；权威库的推导做成纯函数 `deployedTargetOf(绑定行)` 放新文件 `authority.ts`，输入是仓储现成的 `listBindings(db, { projectId })`、不另写 SQL（表驱动的单元测试在发布模块）。设计 09 说的那条查询本卡自己加了（T-0089 不在这张卡的工作树里；先合并的留、后合并的去重）。
+3. **既有断言的改动比「验证」一节写的多**：那里只点了 `deploy-steps` 里取码那一条。实际 `deploy-steps` 那一处按首末位置断言、不用改；按次序断言远端脚本的有六处，各多一个 `"mkdir"`（`deploy-release` 一处、`deploy-failures` 两处、`deploy-switch-receipt` 三处，都带了日期的注释）。发布模块的单元测试另有三处：`unit.test.ts` 重写成钉单元全文（多了那一行）、`remote.test.ts` 里 `remotePaths` 的期望多 `dataRoot`、`declaration.test.ts` 加一条「部署声明不认数据声明」。
+4. **`ComposeInput.deploy.onReleaseSucceeded` 可以给 `null`**：是「不接」的测试缝（验「数据地图不知道这次发成」）；缺省接到数据地图的发成即量。
+
+**数据地图模块**
+
+5. **审计命令里的两张清单用单元分隔符（`\u001f`）隔开**，脚本里换成行再逐行比——本文写的是换行隔开。带换行的参数在 Windows 的 MSYS 外壳上会被拆成几个参数（2026-12-04 实弹），Linux 的 ssh 不拆；真脚本要在开发机上也对得上真目录跑得通，所以不用换行（名字里本来不许有控制字符）。
+6. **两支脚本的工具**是 `stat`、`du`、`grep`、`cut`、`tr`、`basename`、`dirname`——本文列的 `readlink` 没用上；脚本里不出现 `${`（`String.raw` 的模板串里它是插值），参数的拆分交给 `cut`、`basename`、`dirname`。
+7. **量文件的判法**（「行为」一节的表没写到这一层；拿真脚本对真目录跑出来的，见 `apps/api/src/data-map-probe.integration.test.ts`）：在（`test -e`）但读不了（`test -r`）、或最近的在的祖先目录进不去，是 `unreadable` + `permission`；不在、且祖先目录进得去才是 `missing`。**不能拿 stat 成不成判在不在**：stat 只要父目录可进就量得出大小（读不了的文件会被报成 present），进不去的父目录下的路径 stat 量不出（会被报成 missing）。
+8. **目录的修改时刻照规格给**（DM-32「目录型路径只报在不在和目录本身的修改时刻」）：本文表格里写的是目录的时刻空着。字节那一格目录照旧是空的。
+9. **量不到的那一轮也换 `declaration`**（本文「表」一节写的是只换 `problem`）：声明是从发成的提交来的、不从服务器来——连不上时也如实写，回退、发了新版之后声明跟着走，不必等量成才换；`paths` 和 `measured_at` 照旧不动。
+10. **审计命令自己非零退出的一句**是「完整性检查的命令在这台服务器上没有跑成」——本文写的是「加执行器那一句」，可执行器对这一种结局没有现成的句子（测量用的是自己的「量文件的命令…没有跑成」）。超时的那句跟着各自的时限（10 秒、30 秒）。「当前」在但读不了也回一行 `unreadable`（和单个目录量不到同一句）。
+11. **`data_map_rounds.id` 是 integer**（本文写 smallint——drizzle 的生成器给的是 integer，一行一列，无妨）。迁移号是 `0021_data_map`。
+12. **一个工程也看不见的人读地图是 200 加空的 `projects`**（本文「读路径」第 1 步只写了给了 `projectId` 的情形）：实现时先做成了「空清单也走 404」，集成测试抓到后改掉，单元测试钉住。
+13. **日志里的编号是轮次编号**：规格 DM-06 说「底层输出连同请求号写日志」；两个定时轮和发成即量是后台工作，202 不回任何编号，日志带的是 `roundId`。读接口不跑命令，没有可对应的原文。
+14. **借来的 `createKeepalive` 自己会记两句话**（整轮抛了、读不出该不该约），原话是服务器模块的「验活」：数据地图的两个轮经一层包着记，前面带「测量轮：」「审计轮：」。
+15. **假的数据服务器叫 `createFakeDataServer`**（本文写 `createFakeDataExecutor`）；组合根在假执行器的场合给它 `base`、`worldFile`、`now`，不给 `timers`（它只用注入的定时器演 `timeout`，集成测试的现场自己给）。
+
+**测试怎么分**
+
+16. 集成文件和「验证」表的落点不完全一样（单文件 400 行的上限，拆了三处）：`data-map-declaration`（DM-10 到 DM-14，含数据根目录）和 `data-map-rounds`（一轮怎么跑、只读别人、读接口只读库）是从 `data-map-measure` 拆出来的，`data-map-callback`（发成那一刻的回调、量到一半关停）是从 `data-map-lifecycle` 拆出来的。按规格条目：DM-04 在 `data-map-guards`；DM-30 在 `data-map-rounds`；DM-07 在 `data-map-rounds` 和 `data-map-events` 两处；DM-31 分在 `data-map-lifecycle`（两个定时轮）、`data-map-rounds`（一轮、只读）、`data-map-callback`（回调、关停）三处。A-83 另开一个文件 `sessions-receipts-deleted-project.integration.test.ts`（本文写加进 `sessions-receipts`，那个文件已贴着行数上限）；两个暗号的用例加在 `testing/sessions-fake-task-mode.integration.test.ts` 文末。多一个单元文件 `read.test.ts`（读路径的拼法）。平台关停那一条加在 `shutdown.integration.test.ts` 文末（同 T-0091 的先例，上面两条的断言没动）。
+17. **拿真脚本跑的探测测试在 Windows 开发机上跑了三条**（Git 自带的 `sh`、`stat`、`du` 在；判的是能力不是平台）：量文件、完整性检查各一条，外加发布模块的收尾脚本不碰数据根目录那一条；权限不够的两条按平台跳过。规格 DM-14 落真目录那一条在本机跑了前一半（数据根目录是和 `releases`、`current` 并列的真目录）；「再发一版之后文件还在」那一步要先改名盖住已有的符号链接，本机盖不住，留给 Linux 的持续集成。
+
+**没做的、留给后面的**
+
+18. 模块卡里没有「实测」一节：读接口和刷新的 p95、一轮的用时没有量（设计「预算」一节说实现时记进模块卡；这张卡没有排量测，待补——量测文件归 `pnpm gate:perf`）。
+19. `pnpm contracts -- --check` 在提交之前是红的（它和 `HEAD` 比，产物还没提交）；重生成两遍不再有差异，已验。

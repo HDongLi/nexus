@@ -22,7 +22,10 @@
  *   FAKE_BLOCKED   交 blocked 回执；再带 FAKE_ASK 就加一个 ask（要人裁决的事）
  *   FAKE_FAILED    交 failed 回执
  *   FAKE_ASK       给 blocked 回执加一个 ask；单独出现也算暗号，交一份不带 ask 的 done（「只交 done 不提交」的场景）
+ *   FAKE_PLATFORM  回执的受众是 platform（给平台的），缺省是 user（2026-12-04 T-0097 加，规格 A-81 的走查要「只交 platform」）
+ *   FAKE_TEXT      回执带一段固定的全文 text（2026-12-04 T-0097 加，规格 A-82、A-90 的走查要「点开看全文」）
  *   都不是 blocked 也不是 failed 就交 done；FAKE_COMMIT 和别的暗号可以同带（提交一次再交 failed/blocked）。
+ *   两个新暗号只增：消息里不带它们时回执的形状一个字不变（第 5 片的既有用例全绿就是证据）。
  * 回执照平台的说明交（设计 05「派发」里那段常量说的四件事）：POST 到它环境里 NEXUS_API_BASE 的
  * /api/v1/receipts，带 NEXUS_SESSION_CREDENTIAL。交不上去不崩：往轨迹里说一声原因，等回执的测试看得到。
  * 回执在一轮结束（turn_end）之后才交：平台的「不在处理中」判在合入之前（规格 Q-23）。
@@ -66,12 +69,14 @@ let turnOpen = false;
 let messagesSeen = 0;
 let commits = 0;
 
-/** 消息里带了哪些暗号（任务模式）。 */
+/** 消息里带了哪些暗号（任务模式）。platform、fullText 是 2026-12-04（T-0097）只增的两个。 */
 interface TaskSignal {
   commit: boolean;
   blocked: boolean;
   failed: boolean;
   ask: boolean;
+  platform: boolean;
+  fullText: boolean;
 }
 
 /** 带了任一暗号才回它；一个都没有回 undefined——照旧回声。 */
@@ -81,12 +86,25 @@ function taskSignalOf(text: string): TaskSignal | undefined {
     blocked: text.includes("FAKE_BLOCKED"),
     failed: text.includes("FAKE_FAILED"),
     ask: text.includes("FAKE_ASK"),
+    platform: text.includes("FAKE_PLATFORM"),
+    fullText: text.includes("FAKE_TEXT"),
   };
-  return signal.commit || signal.blocked || signal.failed || signal.ask ? signal : undefined;
+  return signal.commit ||
+    signal.blocked ||
+    signal.failed ||
+    signal.ask ||
+    signal.platform ||
+    signal.fullText
+    ? signal
+    : undefined;
 }
 
 /** 受阻时要人裁决的那一件事：标题、不少于两个选项、键（规格 A-61 的形状）。 */
 const ASK = { key: "next", title: "下一步怎么走", options: ["按原计划继续", "换个思路重来"] };
+
+/** FAKE_TEXT 带的那段全文：固定的一段，不带路径、不带凭据（回执出方向也过检查件，A-30）。 */
+const FULL_TEXT =
+  "假助手附的一段全文：任务里改了哪两个文件、跑过什么、还有什么没做，都写在这一段里。";
 
 /**
  * git 说「没有东西可提交」的那句话在 stdout（stderr 是空的），各版本、各情形的措辞有出入，三种都认。
@@ -186,6 +204,9 @@ async function runTask(signal: TaskSignal): Promise<void> {
     status,
     report,
     ...(signal.ask && status === "blocked" ? { asks: [ASK] } : {}),
+    // 两个新暗号（2026-12-04 T-0097）：不带时这两个键不出现，回执的形状和以前一字不差（受众缺省是 user）。
+    ...(signal.platform ? { audience: "platform" } : {}),
+    ...(signal.fullText ? { text: FULL_TEXT } : {}),
   });
 }
 

@@ -30,6 +30,11 @@ export interface DeployOptions {
   timers?: Timers;
   /** 时长的替换：七步的时限、探测的节拍、总时限这些时限类的要求才拨。 */
   tuning?: DeployDeps["tuning"];
+  /**
+   * 发成那一刻的回调（2026-12-04 T-0097，设计 13 裁决 3）：组合根把数据地图的「发成即量」接进来；集成测试换成记数的、抛错的桩。
+   * null 是不接（模块那一头是可省的字段）。
+   */
+  onReleaseSucceeded?: DeployDeps["onReleaseSucceeded"] | null;
 }
 
 export interface DeployWiringInput {
@@ -95,6 +100,10 @@ export function wireDeploy(
     timers: input.deploy?.timers ?? createRealTimers(),
     ...(input.deploy?.repo === undefined ? {} : { repo: input.deploy.repo }),
     ...(input.deploy?.tuning === undefined ? {} : { tuning: input.deploy.tuning }),
+    // 回调是「叫醒」：数据地图对发成的那条绑定量一次，不等待（设计 13 裁决 3）。不给或给了 null 就不接，数据地图等下一轮。
+    ...(input.deploy?.onReleaseSucceeded
+      ? { onReleaseSucceeded: input.deploy.onReleaseSucceeded }
+      : {}),
     log: input.log,
     ...clock,
   });

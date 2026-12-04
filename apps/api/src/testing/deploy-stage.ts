@@ -1,4 +1,5 @@
 import type { Db } from "@nexus/db";
+import { createFakeDataServer, type FakeDataServer } from "@nexus/data-map";
 import type {
   DeployDeps,
   DeployRepo,
@@ -148,6 +149,10 @@ export interface DeployStageOptions {
   assistants?: ComposeInput["seedAssistants"];
   /** 给了就把队列的定时器也接到现场的假队列上、时长换成给的：走真派发的用例要它（deploy-queue）。 */
   queueTuning?: NonNullable<ComposeInput["queue"]>["tuning"];
+  /** 数据地图模块的可替换件（2026-12-04 T-0097）：给了原样传；执行器不给是数据服务器套着假执行器；定时器恒是现场的假队列（给了也盖掉）。 */
+  dataMap?: ComposeInput["dataMap"];
+  /** 发成那一刻的回调（2026-12-04 T-0097）：换成记数的、抛错的桩；null 是不接。缺省接到数据地图的「发成即量」。 */
+  onReleaseSucceeded?: NonNullable<ComposeInput["deploy"]>["onReleaseSucceeded"];
 }
 
 export interface DeployStage {
@@ -155,6 +160,8 @@ export interface DeployStage {
   db: Db;
   /** 假服务器：线上状态、收到的命令、编排表。 */
   fake: FakeServerExecutor;
+  /** 数据服务器（2026-12-04 T-0097）：每个落点的路径长什么样、发布目录顶层有什么；数据地图的两支脚本收到的命令记在它这里。 */
+  dataFake: FakeDataServer;
   /** 服务器模块的假执行器（验活、验证连接走的那个）。 */
   base: FakeExecutor;
   clock: Clock;
@@ -209,6 +216,8 @@ export async function stageDeploy(db: Db, options: DeployStageOptions = {}): Pro
       ...(options.scriptFile === undefined ? {} : { scriptFile: options.scriptFile }),
       ...(options.script === undefined ? {} : { script: options.script }),
     });
+  // 数据服务器套在同一个假执行器外面（2026-12-04 T-0097）：数据地图的两支脚本归它演，认不出的交给底下的假执行器。
+  const dataFake = createFakeDataServer({ base: base.executor, now: time.now, timers });
   const app = await boot({
     db,
     clock: time,
@@ -238,6 +247,15 @@ export async function stageDeploy(db: Db, options: DeployStageOptions = {}): Pro
       timers,
       ...(options.repo === undefined ? {} : { repo: options.repo }),
       ...(options.tuning === undefined ? {} : { tuning: options.tuning }),
+      ...(options.onReleaseSucceeded === undefined
+        ? {}
+        : { onReleaseSucceeded: options.onReleaseSucceeded }),
+    },
+    // 后写的盖掉先写的：定时器恒是现场的假队列，不认给的。
+    dataMap: {
+      ...options.dataMap,
+      executor: options.dataMap?.executor ?? dataFake.executor,
+      timers,
     },
   });
   const person = async (username: string, isAdmin = false): Promise<Person> => {
@@ -316,6 +334,7 @@ export async function stageDeploy(db: Db, options: DeployStageOptions = {}): Pro
     app,
     db,
     fake,
+    dataFake,
     base,
     clock: time,
     timers,
@@ -326,7 +345,11 @@ export async function stageDeploy(db: Db, options: DeployStageOptions = {}): Pro
     carol: await person("carol"),
     chief: await person("chief", true),
     person,
-    settled: () => app.deploy.runner.whenIdle(),
+    settled: async () => {
+      await app.deploy.runner.whenIdle();
+      // 发成那一刻的回调是发布事务之外、不等待的：等它触发的「发成即量」也落地（2026-12-04 T-0097）。
+      await app.dataMap.service.whenIdle();
+    },
     async runRound() {
       await app.deploy.prober.runRound();
       await app.deploy.runner.whenIdle();
@@ -336,6 +359,7 @@ export async function stageDeploy(db: Db, options: DeployStageOptions = {}): Pro
       timers.fire();
       await app.deploy.prober.whenIdle();
       await app.deploy.runner.whenIdle();
+      await app.dataMap.service.whenIdle();
     },
     async pushFiles(projectId, files, remove = []) {
       const tmp = await mkdtemp(join(tmpdir(), "nexus-deploy-main-"));
@@ -363,6 +387,7 @@ export async function stageDeploy(db: Db, options: DeployStageOptions = {}): Pro
       // 数据工单模块排在最前（同 shutdown.ts 的次序，2026-12-03 T-0089）：它的清扫那一只定时器也要清掉。
       await app.dataJobs.service.shutdown();
       await app.deploy.service.shutdown();
+      await app.dataMap.service.shutdown();
       await app.servers.service.shutdown();
       await app.queue.service.shutdown();
       await app.sessions.service.shutdown();

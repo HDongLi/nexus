@@ -7,6 +7,7 @@
 | 2026-11-29 | 由模块模板生成。下面每一节都要填实，填不出来的那一节就是还没想清楚的地方 |
 | 2026-11-30 | 随开发面重置第 6 片第二波（T-0052）填实：十二条路由、三张表、部署声明、七步与两种失败、时限、探测与待发布、自动发布、一键回退、启动对账与关停、十个事件、假服务器。以[规格](../../docs/spec/release.md) RL-22 到 RL-59、RL-60 到 RL-63 里归发布模块的部分为准，落在哪见[设计 06b](../../docs/changes/2026-11-26-dev-face/design-06b-deploy.md) |
 | 2026-12-02 | 随 T-0078（删除工程）改两处约束、只增一个只读查询：`deploy_bindings.project_id` 改成随工程删（`ON DELETE CASCADE`——停用的绑定跟着工程走，启用中的在删除前就被工程模块挡了）；`deploy_releases.project_id` 去掉外键、列照旧（发布历史比工程活得久，规格 RL-59 的勘误）。迁移 `0014_deploy_project_deletion`。`service.projectDeletionCheck(工程编号)`：启用中的绑定几条、没结束的发布几次，组合根接给工程模块（工程规格 P-40）。发布记录的可见性对管理员不再问工程在不在（工程删了之后管理员照旧看得到它的历史，P-46）。见[设计 08](../../docs/changes/2026-11-26-dev-face/design-08-project-deletion.md) |
+| 2026-12-04 | 随 T-0097（数据地图后端）出口只增几样、有改两处，见[设计 13](../../docs/changes/2026-11-26-dev-face/design-13-data-map.md)：`listAllBindings()`（全部绑定、不判可见性）、`deployedTargetOf(projectId)`（权威库：最近一次发成的启用绑定，和设计 09 同一把尺子）、`DeployDeps.onReleaseSucceeded?`（发成那一刻的可选回调）、导出 `projectDirOf` 和新加的 `dataRootOf`、`DATA_DIR_NAME`。有改：服务单元多一行 `Environment=NEXUS_DATA_ROOT=<数据根目录>`（裁决 1）；取码那一步在建发布目录之后多建一个数据根目录。合并时与主干 T-0089 去重：`toRelease` 留在 `bindings.ts`（主干先落的拆法），权威库的挑法留 repo 的那一句 SQL、按 DM-20 在次序里补「时刻相同取绑定编号小」——分支的 `authority.ts`、`release-view.ts` 退役 |
 | 2026-12-03 | 随 T-0089（数据工单，发布规格 RL-35、RL-38）只增两样：一句只读查询 `service.deployedTargetOf(工程编号)`——最近一次发成的那条启用中的绑定（绑定编号、服务器编号、声明里的端口），组合根接给数据工单模块派工用，本模块不读工单表；预检第八个原因码 `data_job_in_flight`（依赖里接了 `runningDataJobs` 才问，问出来大于 0 就拦；发起回 409 同码）。`toRelease`（接口上 Release 十四键的翻法）从 `service.ts` 挪到 `bindings.ts`（前者贴着 300 行的线），出口不变 |
 
 ## 职责
@@ -36,7 +37,8 @@
   | `getRelease(caller, id)`、`readLog(caller, id, after)` | 读一条（带七步）、按游标读日志（一页 200 行） |
   | `onMerged(projectId, commit)` | 合入成功那一刻的组合根接线（会话模块的 `onMerged` 接过来）：重算待发布、查自动发布。关停之后不接 |
   | `projectDeletionCheck(projectId)` | 一句只读查询（2026-12-02 T-0078，工程规格 P-40）：这个工程启用中的绑定几条、没结束的发布（`running`）几次。组合根接给工程模块，删除前问；不跑 git、不调执行器、不判可见性。停用的绑定上有在途的发布也算（RL-24：停用之后发布照常跑完） |
-  | `deployedTargetOf(projectId)` | 一句只读查询（2026-12-03 T-0089）：这个工程最近一次发成的那条启用中的绑定在哪台服务器、声明里的端口是多少；没有回 undefined。组合根接给数据工单模块，本模块不问它任何事 |
+  | `listAllBindings()`、`deployedTargetOf(projectId)` | 2026-12-04 T-0097（数据地图规格 DM-07、DM-20）：前者是仓储现成的 `listBindings(db, {})` 翻成接口形状，不过滤调用者、停用的和没发成过的都要——数据地图的两个定时轮用；后者是这个工程最近一次发成的启用中的绑定 `{ bindingId, serverId, port }`（`deployed_at` 最新的，相同的取绑定编号小的；一条都没有回 `undefined`）——数据地图的权威库和数据工单（设计 09）同一把尺子。都只读库 |
+  | `onReleaseSucceeded`（依赖上的可省回调） | 2026-12-04 T-0097（设计 13 裁决 3）：发成的事务提交**之后**调用（正常发成和启动对账判成 recovered 的两条路都经它），带 `releaseId`、`bindingId`、`projectId`、`serverId`、`commit`；不等待，同步抛错和回的许诺拒绝都只记一行日志（带发布编号）——发布的成败不看它。组合根把它接到数据地图的发成即量；`ComposeInput.deploy.onReleaseSucceeded` 给 `null` 是不接 |
   | `reconcileAtBoot()` | 听端口之前：原始输出的日志轮换一遍，再处置每条在途的发布 |
   | `start()`、`shutdown()`、`whenIdle()`、`state()` | 启动后看一眼要不要约第一轮探测；关停先停探测再停在途的发布、不改任何发布记录的状态 |
 
@@ -59,7 +61,7 @@
 
   五条 admin 的非管理员被访问闸拦在处理函数之前（403）；九条按编号的看不见和不存在回同一句话、同一个 404。
 
-- 也从出口出门的（别的模块和应用只准 import `index.ts`）：契约 `deployContract`、五个失败码 `deployErrorCodes`、仓储 `createDeployRepo`、门面 `createDeployService`、`DEFAULT_TUNING`、`LIMITS`、三张表、十个事件名与 `STEPS`、`DECLARATION_FILE`、`renderUnit`、`digestOf`、十一支远端脚本 `SCRIPTS` 与 `remoteCommand`、`scriptOf`、`unitNameOf`、几个枚举式子、假服务器 `createFakeServerExecutor`、真目录那半 `createFakeFiles` 与 `probeFakeFiles`。
+- 也从出口出门的（别的模块和应用只准 import `index.ts`）：契约 `deployContract`、五个失败码 `deployErrorCodes`、仓储 `createDeployRepo`、门面 `createDeployService`、`DEFAULT_TUNING`、`LIMITS`、三张表、十个事件名与 `STEPS`、`DECLARATION_FILE`、`renderUnit`、`digestOf`、十一支远端脚本 `SCRIPTS` 与 `remoteCommand`、`scriptOf`、`unitNameOf`、几个枚举式子、假服务器 `createFakeServerExecutor`、真目录那半 `createFakeFiles` 与 `probeFakeFiles`；2026-12-04 起另有远端路径的拼法 `projectDirOf`、`dataRootOf`（数据根目录：工程目录下的 `data`，`DATA_DIR_NAME`）、`remotePaths` 里的 `dataRoot`、接口形状 `ReleaseShape`、`ReleaseDetailShape`、`BindingShape`、`DeployedTarget`，纯函数 `deployedTargetOf(绑定行)`。
 
 ## 文件
 
@@ -69,7 +71,8 @@
 | `routes.ts` | 十二条路由的声明，纯数据 |
 | `schemas.ts`、`declaration.ts` | 请求与回应的形状（Binding 十六键、Release 十四键、Preflight 七键）、上限；部署声明的式子、从裸仓读声明、读一个提交的三样 |
 | `codes.ts`、`events.ts` | 五个失败码；十个事件与 payload 形状（严格对象，发出前过形状）、七步的常量 |
-| `service.ts` | 门面，只做分派 |
+| `service.ts` | 门面，只做分派（2026-12-04 T-0097 之后只做分派：`toRelease` 挪去了 `release-view.ts`，为的是守住 300 行的上限） |
+| `release-view.ts`、`authority.ts` | 发布记录翻成接口上的形状（纯函数）；权威库的推导 `deployedTargetOf`（纯函数，表驱动单元测试）——2026-12-04 T-0097 拆出来的两个文件 |
 | `deletion.ts` | 工程模块删除前要的那一句只读查询 `projectDeletionCheck`（2026-12-02）：两句计数并行问 |
 | `bindings.ts` | 建绑定、开关、停用恢复、移除、可见性、翻成接口上的形状；`toRelease`（Release 十四键的翻法，2026-12-03 从 `service.ts` 挪来） |
 | `preflight.ts`、`release.ts` | 预检的七种原因和迁移的预告；发起的事务（核对现状再写） |
@@ -95,7 +98,7 @@
 
 | 步 | 做什么 | 时限 |
 |---|---|---|
-| 取码 | `git archive` 把那个提交导成包、算 sha256、`executor.upload` 传到服务器、在服务器上核对散列解开到 `releases/<编号>`。平台这边的包用完就删 | 120 秒 |
+| 取码 | `git archive` 把那个提交导成包、算 sha256、`executor.upload` 传到服务器、在服务器上核对散列解开到 `releases/<编号>`。平台这边的包用完就删。2026-12-04 起（T-0097，设计 13 裁决 1）在建发布目录之后多建一个**数据根目录** `<应用根目录>/<工程编号>/data`（建不了是这一步失败「服务器上建不了数据根目录」）；声明的数据路径相对它解析，发布换了它不换 | 120 秒 |
 | 构建 | 声明里有 `build` 才跑，在发布目录里；没有就跳过 | 600 秒 |
 | 迁移 | 声明里有迁移三样才跑：先 `list`（一行一个名字），空就跳过，不空 `apply`，执行了哪几个写进步骤日志；没有就跳过 | 600 秒 |
 | 切换 | 先删残留的临时链接，再新建临时链接、一次改名指到新目录（`current` 任何时刻指的都是完整的目录）。命令没有带回退出码 0 时先问一次「当前」指向哪再定处置（审查 D-02） | 30 秒 |
@@ -201,6 +204,9 @@
 - **对账把在走的那一步记成没跑完**（审查 D-04）：记成成功的那条也记（单开一个事务先写，写完平台就关停的话这条还停在 running，下次启动再对一遍）。四种落到记录上的处置都写绑定的最近一条发布。
 - **恢复一条绑定，健康回 `unknown`、清 `health_checked_at`**（审查 D-05）；没发成过的绑定探不到，回到 `not_deployed`，不然会永远停在待探测。
 - **部署声明的四样命令去掉空白后必须非空**（审查 06b 的观察）：加在四样共用的式子上，不只 `start`——构建、迁移的命令只写空白会「什么都没做却算通过」。
+- **服务单元多一行 `Environment=NEXUS_DATA_ROOT`、取码多建一个目录**（2026-12-04 T-0097，设计 13 裁决 1）：数据地图规格要求工程的数据放在发布目录之外的一个固定目录里，应用要找得到它。设计 06b「平台不注入任何环境变量」管的是**应用自己的配置和秘密**，平台自己的目录不在此列（数据地图规格裁决题 2 划的线）。这一行排在 `WorkingDirectory` 之后；单元全文的散列跟着变，每条绑定下一次发布会重写一次单元（「声明变了就重写」是现成的逻辑）。数据根目录的拼法 `dataRootOf(appRoot, projectId)` 是纯函数，`remotePaths` 里多一项 `dataRoot`。部署声明对带不带 `nexus.data.json` 的校验结果相同（两份声明各读各的，`declaration.test.ts` 加了一条钉住）。
+- **取码那一步多一次 `mkdir` 之后**，既有集成测试里按次序断言远端脚本的六处断言各多一个 `"mkdir"`（`deploy-release`、`deploy-failures` 两处、`deploy-switch-receipt` 三处；`deploy-steps` 那一处按首末位置断言，不用改）——2026-12-04 T-0097 实弹：设计 13 只点了 `deploy-steps` 一处。
+- **`deployedTargetOf` 是纯函数**（`authority.ts`）：输入仓储现成的 `listBindings(db, { projectId })`，不另写 SQL——「启用、发成过、按时间取最新、并列取编号小的」只写这一处，数据地图和数据工单共用。
 
 ## 实测
 
@@ -260,7 +266,7 @@
 ## 不做什么
 
 - 不登记服务器、不连服务器、不存钥匙：只拿服务器模块给的执行器和连接档案。读它的表、import 它的内部文件都不做。
-- 不替工程写部署配置、不注入环境变量、不替工程记迁移执行到哪了：声明随提交走，待执行什么由工程的命令自己管。
+- 不替工程写部署配置、不注入应用自己的环境变量、不替工程记迁移执行到哪了：声明随提交走，待执行什么由工程的命令自己管。（2026-12-04 起服务单元里多一行 `Environment=NEXUS_DATA_ROOT`——那是平台自己的目录，不是应用的配置，见上一节。）
 - 不读平台所在用户的 ssh 配置、不装钩子、不开任何供平台来探的接口：自动发布由平台在进程内触发。
 - 不自己读环境变量、不自己起线程：七步是一条异步的状态机，定时器（总时限的、探测的、关停等待用的）都经构造参数 `timers` 登记在模块里、关停时清掉。
 - 不把看不见和不存在的回应分开，不在任何回应、事件、日志行里带连接档案、应用根目录、命令的原始输出、服务器上的路径。

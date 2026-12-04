@@ -138,7 +138,39 @@ export async function succeedRelease(
       LIMITS.logKeep,
     );
   });
+  notifyReleaseSucceeded(ctx, release, binding.id);
   await pruneReleaseLogs(ctx, release.projectId);
+}
+
+/**
+ * 发成那一刻叫一声（2026-12-04 T-0097，设计 13 裁决 3）：事务已提交，不等待；回调抛错只记日志，
+ * 发布照样是成功的（规格 DM-31「量不成不影响发布结果」）。接的是组合根：数据地图模块在发布模块之后才建（同 onMerged 的接法）。
+ * 回调按形状回 void；实现要是回了一个会拒绝的 Promise，也在这里接住——发布的事务之外不许留没人接的拒绝。
+ */
+function notifyReleaseSucceeded(
+  ctx: DeployContext,
+  release: ReleaseJob["release"],
+  bindingId: string,
+): void {
+  const callback = ctx.deps.onReleaseSucceeded;
+  if (callback === undefined) return;
+  const input = {
+    releaseId: release.id,
+    bindingId,
+    projectId: release.projectId,
+    serverId: release.serverId,
+    commit: release.commit,
+  };
+  try {
+    const returned = callback(input) as unknown;
+    if (returned instanceof Promise) {
+      void returned.catch((err: unknown) => {
+        ctx.deps.log.error({ err, releaseId: release.id }, "发成那一刻的回调没有跑完");
+      });
+    }
+  } catch (err) {
+    ctx.deps.log.error({ err, releaseId: release.id }, "发成那一刻的回调没有跑完");
+  }
 }
 
 /**

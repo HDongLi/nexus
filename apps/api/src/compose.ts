@@ -1,4 +1,5 @@
 import { createEventLog } from "@nexus/event-log";
+import { dataMapContract, type DataMapModule } from "@nexus/data-map";
 import { feedbackContract, type FeedbackModule } from "@nexus/feedback";
 import { createIdentityModule, createIdentityRepo, identityContract } from "@nexus/identity";
 import {
@@ -24,6 +25,7 @@ import { dataJobsContract, type DataJobsModule } from "@nexus/data-jobs";
 import { deployContract, type DeployModule } from "@nexus/deploy";
 import { projectDocsContract } from "@nexus/project-docs";
 import { createApp } from "./app.ts";
+import { wireDataMap } from "./data-map-module.ts";
 import { wireDeploy } from "./deploy-module.ts";
 import { onTaskSettledFor, wireFeedback } from "./feedback-module.ts";
 import { wireProjectDocs } from "./project-docs-module.ts";
@@ -43,6 +45,7 @@ export type {
   Composed,
   ComposeInput,
   DataJobsOptions,
+  DataMapOptions,
   DeployOptions,
   InspectionOptions,
   ProjectDocsOptions,
@@ -240,6 +243,9 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
   // 发布模块（2026-11-30 T-0052 接线，设计 06b「文件怎么分」）：接线和可替换件在 deploy-module.ts。
   // 启动对账在服务器模块启动之后、听端口之前（设计 06b「启动对账」）：对每条在途的发布问一次服务器「当前」指向哪；
   // 然后看一眼有没有启用的绑定，有就约第一轮探测——约的是 60 秒之后的事，不拖启动。
+  // 发成那一刻的回调（2026-12-04 T-0097，设计 13 裁决 3）接到数据地图的「发成即量」：数据地图在发布模块之后才建，
+  // 所以是一个稍后才装好的闭包（同 onMerged 的接法）；测试换了桩就走桩，null 是不接。
+  let dataMap: DataMapModule | undefined;
   const built = wireDeploy(
     {
       db: input.db,
@@ -249,13 +255,38 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
       serversExecutor: input.serversExecutor,
       git: input.projects?.git ?? createGitRunner(),
       ...clock,
-      ...(input.deploy === undefined ? {} : { deploy: input.deploy }),
+      deploy: {
+        ...input.deploy,
+        onReleaseSucceeded:
+          input.deploy?.onReleaseSucceeded === null
+            ? undefined
+            : (input.deploy?.onReleaseSucceeded ??
+              ((released) => void dataMap?.service.onReleaseSucceeded(released))),
+      },
     },
     { servers, projects, eventLog, dataJobsOf: () => dataJobs },
   );
   deploy = built;
   await built.service.reconcileAtBoot();
   await built.service.start();
+
+  // 数据地图（2026-12-04 T-0097 接线，设计 13「模块边界」）：接线和可替换件在 data-map-module.ts；对发布模块只问三条只读查询。
+  // 排在发布模块之后、听端口之前：看一眼有没有发成过的绑定，有就约两个定时器的第一轮——约的是 60 秒之后的事，不拖启动。
+  const dataMapBuilt = wireDataMap(
+    {
+      db: input.db,
+      log: input.log,
+      projectsRoot: input.projectsRoot,
+      dataDir: input.dataDir,
+      serversExecutor: input.serversExecutor,
+      git: input.projects?.git ?? createGitRunner(),
+      ...clock,
+      ...(input.dataMap === undefined ? {} : { dataMap: input.dataMap }),
+    },
+    { servers, projects, deploy: built },
+  );
+  dataMap = dataMapBuilt;
+  await dataMapBuilt.service.start();
 
   // 工程文档（2026-12-03 T-0091 接线，设计 10「组合根怎么接」）：对工程模块只问 canSee（规格 PD-42）。
   // 启动时跑一轮清扫再约下一轮（规格 PD-39），排在发布模块之后、听端口之前。
@@ -281,6 +312,7 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
       { name: projectDocsContract.name, bindings: projectDocs.bindings },
       // 两族路由都绑在数据工单模块的 bindings 里：页面一族在 /api/v1 下，兼容面九条在 /api/datajobs 下（三道闸另挂）。
       { name: dataJobsContract.name, bindings: jobs.bindings },
+      { name: dataMapContract.name, bindings: dataMapBuilt.bindings },
     ],
     verify: createIdentityVerifier(identity),
     publicOrigin: input.publicOrigin,
@@ -302,6 +334,7 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
     feedback,
     projectDocs,
     dataJobs: jobs,
+    dataMap: dataMapBuilt,
     bootId,
   };
 }

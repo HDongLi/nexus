@@ -257,9 +257,11 @@ describe("远端路径只由三样拼成", () => {
   const P = "0123abcd-1111-2222-3333-444444444444";
   const R = "87654321-8888-7777-6666-555555555555";
 
-  it("发布目录、中转包、「当前」、服务单元的位置", () => {
+  it("发布目录、数据根目录、中转包、「当前」、服务单元的位置", () => {
     expect(remotePaths("/srv/apps", P, R)).toEqual({
       projectDir: `/srv/apps/${P}`,
+      // 2026-12-04 T-0097（设计 13）：多一项数据根目录，和 releases 并列的一层，发布目录之外。
+      dataRoot: `/srv/apps/${P}/data`,
       releaseDir: `/srv/apps/${P}/releases/${R}`,
       incomingPath: `/srv/apps/${P}/releases/${R}.incoming`,
       currentLink: `/srv/apps/${P}/current`,

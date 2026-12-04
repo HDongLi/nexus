@@ -20,11 +20,13 @@ import type { InspectionModule } from "@nexus/inspection";
 import type { SessionsModule } from "@nexus/sessions";
 import type { ServersModule } from "@nexus/servers";
 import type { SystemModule } from "@nexus/system";
+import type { DataMapModule } from "@nexus/data-map";
 import type { DeployModule } from "@nexus/deploy";
 import type { ProjectDocsModule } from "@nexus/project-docs";
 import type { DataJobsModule } from "@nexus/data-jobs";
 import type { Logger } from "pino";
 import type { createApp } from "./app.ts";
+import type { DataMapOptions as DataMapWiringOptions } from "./data-map-module.ts";
 import type { DeployOptions as DeployWiringOptions } from "./deploy-module.ts";
 import type { FeedbackOptions } from "./feedback-module.ts";
 import type { ProjectDocsOptions as ProjectDocsWiringOptions } from "./project-docs-module.ts";
@@ -66,6 +68,8 @@ export type InspectionOptions = InspectionWiringOptions;
 export type ProjectDocsOptions = ProjectDocsWiringOptions;
 /** 数据工单模块的可替换件（规格 DJ-55、DJ-62 的验收缝）：形状和接线都在 data-jobs-module.ts。 */
 export type DataJobsOptions = DataJobsWiringOptions;
+/** 数据地图模块的可替换件（规格 DM-30、DM-31、DM-36、DM-50 的验收缝；2026-12-04 T-0097）：形状和接线都在 data-map-module.ts。 */
+export type DataMapOptions = DataMapWiringOptions;
 
 export interface ComposeInput {
   db: Db;
@@ -127,6 +131,8 @@ export interface ComposeInput {
   inspection?: InspectionOptions;
   /** 意见模块的可替换件。不给就是真的。 */
   feedback?: FeedbackOptions;
+  /** 数据地图模块的可替换件（2026-12-04 T-0097）：执行器、仓储、定时器、调参、备份来源。不给就是真的（备份来源不接）。 */
+  dataMap?: DataMapOptions;
 }
 
 export interface Composed {
@@ -143,6 +149,7 @@ export interface Composed {
   feedback: FeedbackModule;
   projectDocs: ProjectDocsModule;
   dataJobs: DataJobsModule;
+  dataMap: DataMapModule;
   /** 这一轮启动的编号，把这一轮的日志和事件串起来。 */
   bootId: string;
 }

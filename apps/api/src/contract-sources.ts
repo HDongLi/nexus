@@ -1,3 +1,4 @@
+import { dataMapContract } from "@nexus/data-map";
 import { identityContract } from "@nexus/identity";
 import { inspectionContract } from "@nexus/inspection";
 import { feedbackContract } from "@nexus/feedback";
@@ -23,6 +24,7 @@ export function contractSources(): ContractSource[] {
     queueContract,
     serversContract,
     deployContract,
+    dataMapContract,
     inspectionContract,
     feedbackContract,
     projectDocsContract,

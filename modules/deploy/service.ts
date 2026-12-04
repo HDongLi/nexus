@@ -113,8 +113,14 @@ export interface DeployService {
     projectId: string,
   ): Promise<{ enabledBindings: number; runningReleases: number }>;
   /**
+   * 全部绑定，不过滤调用者（2026-12-04 T-0097，设计 13「模块边界」；规格 DM-07 点名的那一条）：停用的、没发成过的都要。
+   * 数据地图的后台两个定时轮用；没有路由走它。每项同 listBindings 回的那一种。只读库。
+   */
+  listAllBindings(): Promise<BindingShape[]>;
+  /**
    * 这个工程最近一次发成的启用中的绑定（2026-12-03 T-0089 只增，设计 09「模块边界」）：数据工单模块派工前经组合根
-   * 来问，自己不读绑定表。只读库、不跑 git、不调执行器；没有回 undefined。
+   * 来问，自己不读绑定表；数据地图（T-0097，DM-20）的权威库也用这一条——两条路一把尺子。只读库、不跑 git、
+   * 不调执行器；没有回 undefined。并列（发成时刻相同）取绑定编号小的：repo 那一句的次序，见 DM-20。
    */
   deployedTargetOf(projectId: string): Promise<DeployedTarget | undefined>;
 }
@@ -276,6 +282,9 @@ export function createDeployService(ctx: DeployContext, parts: DeployParts): Dep
       return { ...runner.state(), probing: probe.running, scheduled: probe.scheduled };
     },
     projectDeletionCheck: (projectId) => projectDeletionCheck(ctx, projectId),
+    listAllBindings: async () => (await repo.listBindings(db, {})).map(toBinding),
+    // 2026-12-04 T-0097 合并去重：权威库留主干这一条 SQL 查询（数据工单 T-0089 先落地），分支的纯函数
+    // authority.ts 退役；repo 那一句按 DM-20 补「时刻相同取绑定编号小」，数据工单派工与数据地图共用一把尺子。
     deployedTargetOf: (projectId) => repo.deployedTargetOf(db, projectId),
   };
 }

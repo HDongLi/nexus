@@ -99,6 +99,7 @@ export async function boot(options: BootOptions): Promise<TestApp> {
     ...(options.serversExecutor === undefined ? {} : { serversExecutor: options.serversExecutor }),
     ...(options.servers === undefined ? {} : { servers: options.servers }),
     ...(options.deploy === undefined ? {} : { deploy: options.deploy }),
+    ...(options.dataMap === undefined ? {} : { dataMap: options.dataMap }),
     ...(options.inspectionModelCredential === undefined
       ? {}
       : { inspectionModelCredential: options.inspectionModelCredential }),

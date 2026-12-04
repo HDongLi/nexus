@@ -21,6 +21,7 @@
     "@hono/zod-openapi": "^1.6.3",
     "@nexus/contracts": "workspace:*",
     "@nexus/data-jobs": "workspace:*",
+    "@nexus/data-map": "workspace:*",
     "@nexus/db": "workspace:*",
     "@nexus/deploy": "workspace:*",
     "@nexus/event-log": "workspace:*",

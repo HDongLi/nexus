@@ -1,7 +1,8 @@
 import type { DatabaseHandle, Db } from "@nexus/db";
 import { platformCaller, type SandboxRow } from "@nexus/sessions";
+import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createTestDatabase, type TestApp } from "./kit.ts";
+import { call, createTestDatabase, type TestApp } from "./kit.ts";
 import { projectRoots } from "./projects.ts";
 import {
   bareMain,
@@ -112,6 +113,31 @@ async function waitTurnEnds(row: SandboxRow): Promise<void> {
   await until(database.db, "本轮结束", async () => {
     return (await app.sessions.service.sandboxSnapshot(row.id))?.session?.working === false;
   });
+}
+
+/** 一个会话的回执各是给谁的、带不带全文（receiptRowsOf 的小抄不选 text 这一列）。 */
+async function receiptTextsOf(
+  sessionId: string,
+): Promise<Array<{ audience: string; text: string | null }>> {
+  const rows = await database.db.execute(
+    sql`select audience, text from receipts where session_id = ${sessionId} order by seq`,
+  );
+  return rows.rows as unknown as Array<{ audience: string; text: string | null }>;
+}
+
+/** 这个工程的人读某一栏（A-81：两个受众各读各的）。 */
+async function inboxOf(
+  projectId: string,
+  cookie: string,
+  audience: "user" | "platform",
+): Promise<unknown[]> {
+  const reply = await call(
+    app.app,
+    `/api/v1/receipts?audience=${audience}&projectId=${projectId}`,
+    { cookie },
+  );
+  expect(reply.status).toBe(200);
+  return (reply.body as { receipts: unknown[] }).receipts;
 }
 
 describe("任务模式：带暗号才照办", () => {
@@ -253,6 +279,42 @@ describe("任务模式：带暗号才照办", () => {
       .split(" ");
     expect(parents).toEqual([mainAfterFirst, tip]);
   }, 120_000);
+
+  // 2026-12-04 T-0097 只增的两个暗号（规格 A-81、A-82、A-90 的走查要「只交 platform」「点开看全文」）：
+  // 带了才有那两个键；上面的既有用例一条没改，就是「不带时回执的形状一字不变」的证据。
+  it("FAKE_PLATFORM 加 FAKE_BLOCKED、FAKE_ASK：交的是给平台的那一份（audience 是 platform）、受阻、带一个 ask；「完工报告」那一栏读不到它", async () => {
+    const p = await newProject(h, "task-platform");
+    const row = await task(p, "tk-platform");
+    await send(row, "FAKE_BLOCKED FAKE_ASK FAKE_PLATFORM 只交给平台");
+    await waitReceipts(row.sessionId, 1);
+    expect((await receiptRowsOf(db(), row.sessionId))[0]).toMatchObject({
+      audience: "platform",
+      status: "blocked",
+      asks: [{ key: "next", title: "下一步怎么走", options: ["按原计划继续", "换个思路重来"] }],
+    });
+    expect(await inboxOf(p.projectId, p.cookie, "user")).toEqual([]);
+    expect(await inboxOf(p.projectId, p.cookie, "platform")).toHaveLength(1);
+    await waitTurnEnds(row);
+  }, 60_000);
+
+  it("FAKE_TEXT：回执带一段固定的全文；不带这两个暗号的回执照旧——没有全文、受众是 user", async () => {
+    const p = await newProject(h, "task-text");
+    const row = await task(p, "tk-text");
+    await send(row, "FAKE_BLOCKED FAKE_TEXT 附全文");
+    await waitReceipts(row.sessionId, 1);
+    expect(await receiptTextsOf(row.sessionId)).toEqual([
+      {
+        audience: "user",
+        text: "假助手附的一段全文：任务里改了哪两个文件、跑过什么、还有什么没做，都写在这一段里。",
+      },
+    ]);
+    await waitTurnEnds(row);
+    const plain = await task(p, "tk-text-plain");
+    await send(plain, "FAKE_ASK 不带新暗号");
+    await waitReceipts(plain.sessionId, 1);
+    expect(await receiptTextsOf(plain.sessionId)).toEqual([{ audience: "user", text: null }]);
+    await waitTurnEnds(plain);
+  }, 60_000);
 });
 
 describe("任务模式：不带暗号照旧回声，缺省不开", () => {

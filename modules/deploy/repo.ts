@@ -1,5 +1,5 @@
 import type { Executor, Tx } from "@nexus/db";
-import { and, desc, eq, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, sql, type SQL } from "drizzle-orm";
 import type { Declaration } from "./declaration.ts";
 import { deployBindings, deployReleaseLogs } from "./schema.ts";
 import type {
@@ -85,8 +85,10 @@ export interface BindingRepo {
    */
   /**
    * 这个工程最近一次发成的启用中的绑定（设计 09「模块边界」的 deployedTargetOf，2026-12-03 T-0089 只增）：
-   * `WHERE project_id = $1 AND enabled AND deployed_commit <> '' ORDER BY deployed_at DESC LIMIT 1`，端口取那一版
+   * `WHERE project_id = $1 AND enabled AND deployed_commit <> '' ORDER BY deployed_at DESC, id ASC LIMIT 1`，端口取那一版
    * 记在绑定上的部署声明。只读库、不跑 git、不调执行器；没有这样的绑定回 undefined——这不是错。
+   * 次序里的 `id ASC` 是 2026-12-04 T-0097 按 DM-20 补的「发成时刻相同取绑定编号小」——只在理论上出现，只为结果确定；
+   * 数据工单派工（DJ-46）和数据地图权威库（DM-20）共用这一把尺子。
    */
   deployedTargetOf(ex: Executor, projectId: string): Promise<DeployedTarget | undefined>;
   countEnabledBindings(ex: Executor, projectId: string): Promise<number>;
@@ -239,7 +241,8 @@ const bindingQueries = (): BindingRepo => ({
           sql`${deployBindings.deployedCommit} <> ''`,
         ),
       )
-      .orderBy(desc(deployBindings.deployedAt))
+      // 次序的第二键（id 升序）是 DM-20 的并列取小：同一时刻发成的两条，权威库落在编号小的上（T-0097，2026-12-04）。
+      .orderBy(desc(deployBindings.deployedAt), asc(deployBindings.id))
       .limit(1);
     const row = rows[0];
     if (row === undefined) return undefined;

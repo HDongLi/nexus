@@ -17,10 +17,24 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** 应用根目录：`/` 开头，只许字母数字和 `._-/`，不含 `..`（服务器模块已收窄过，这里再判一遍）。 */
 const APP_ROOT = /^\/(?:[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*)?$/;
 
+/**
+ * 数据根目录在工程目录里的那一段（设计 13「数据根目录」，2026-12-04 T-0097）：和 `releases` 并列的一层 `data`。
+ * 发布换了它不换；声明的数据路径相对它解析（规格 DM-14）。式子只写在这一处：取码一步建它、服务单元把它交给应用、
+ * 数据地图模块量它，三处都从 `dataRootOf` 拿。
+ */
+export const DATA_DIR_NAME = "data";
+
+/** 数据根目录：`<appRoot>/<projectId>/data`。应用根目录和工程编号先过 projectDirOf 的校验。 */
+export function dataRootOf(appRoot: string, projectId: string): string {
+  return `${projectDirOf(appRoot, projectId)}/${DATA_DIR_NAME}`;
+}
+
 /** 远端路径只由三样拼成：应用根目录、工程编号、发布编号（都在本机校验过，到了服务器上不再拼别的）。 */
 export interface RemotePaths {
   /** `<appRoot>/<projectId>` */
   projectDir: string;
+  /** `<appRoot>/<projectId>/data`：数据根目录，发布目录之外（设计 13）。 */
+  dataRoot: string;
   /** `<appRoot>/<projectId>/releases/<releaseId>/`：发布目录，建好后不再改。 */
   releaseDir: string;
   /** 上传的中转包：解开核对后删。 */
@@ -55,6 +69,7 @@ export function remotePaths(appRoot: string, projectId: string, releaseId: strin
   const unitName = unitNameOf(projectId);
   return {
     projectDir,
+    dataRoot: dataRootOf(appRoot, projectId),
     releaseDir: `${projectDir}/releases/${releaseId}`,
     incomingPath: `${projectDir}/releases/${releaseId}.incoming`,
     currentLink: `${projectDir}/current`,

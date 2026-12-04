@@ -63,7 +63,9 @@ describe("切换之后失败（规格 RL-45）", () => {
       });
       expect(row?.reason).toBe(NOT_BACK("健康检查"));
       // 走到健康检查就停：之后没有切回、没有重启、没有收尾。
+      // （2026-12-04 T-0097，规格 DM-14：取码前先建数据根目录，mkdir 多一次。）
       expect(scriptsSince(stage, at)).toEqual([
+        "mkdir",
         "mkdir",
         "fetch",
         "switch",
@@ -109,8 +111,9 @@ describe("切换之后失败（规格 RL-45）", () => {
         failure_kind: "switched_back",
       });
       expect(row?.reason).toBe(`健康检查没有成，已切回上一版（${head.slice(0, 7)}），线上是上一版`);
-      // 声明没变：两次都不重写服务单元。
+      // 声明没变：两次都不重写服务单元。（2026-12-04 T-0097，规格 DM-14：取码前先建数据根目录，mkdir 多一次。）
       expect(scriptsSince(stage, at)).toEqual([
+        "mkdir",
         "mkdir",
         "fetch",
         "switch",
