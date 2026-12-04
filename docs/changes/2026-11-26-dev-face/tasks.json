@@ -2992,5 +2992,35 @@
       "apps/web/src/lib/use-project-docs.ts",
       "apps/web/e2e/project-docs.spec.ts"
     ]
+  },
+  {
+    "id": "T-0110",
+    "title": "审查：第 7 片（数据工单）——页面 T-0090，对着设计 09 的「页面」「端到端」两节独立复验",
+    "domain": "docs",
+    "depends_on": ["T-0090"],
+    "scope": [
+      "docs/changes/2026-11-26-dev-face/review-09b-data-jobs-page.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "设计 09「页面（T-0090）」一节逐条：两块、一行工单的内容、取走直链、取消与重试各点一下（DJ-79）、staging_gone 后按钮点不动旁常显、失败常显带重取、两种空态；「端到端（DJ-81）」的六步走查每步对得上",
+      "任务卡 T-0090 的验收六条逐条核对（整套 L3 那条本机不跑，注明交持续集成）",
+      "对抗性检查：看不见的工程 404 卡；在途时重复点取消/重试；取走直链的中文名与断续续传；5 秒轮询与动作后重取；清单取失败的常显；窄窗口折一列；全程没有原生弹窗与脚本异常",
+      "实现代理列的「和设计 09 不一样的十处」逐条裁定（保留并落勘误，或要改）；它自己定的几处（字节数 KiB 口径与别的页不一致、staging_gone 两句并存、第三种空态等）给结论",
+      "两条后端观察只整理不修：大请求体在读完正文前被拒（400/409）时浏览器看到连接重置（与 review-10b 观察 a 同族——写清两边证据、合并成一条给后端的移交）；未复现的 409 跟随回探挂起记备查（写清试过什么）",
+      "页面代码红线：取数走生成的客户端、直链字面量收在一处并用 paths 类型钉住、没有数值写的颜色字号圆角、单文件不过 400 行、错误常显、文案是人话",
+      "每道论断有验证：本机能复现的都复现（截图走查、单元测试、单跑端到端 data-jobs.spec.ts，私有 TEMP 起）；缺陷按中、低分级，各带修法建议；拿不准的列入「没验的」；报告落 review-09b-data-jobs-page.md",
+      "pnpm gate:l0 绿（范围一步以待审提交为基线单跑）；全文不含内部名称与真实账号名"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/spec/data-jobs.md",
+      "docs/changes/2026-11-26-dev-face/design-09-data-jobs.md",
+      "docs/changes/2026-11-26-dev-face/review-09-data-jobs.md",
+      "docs/changes/2026-11-26-dev-face/review-10b-project-docs-page.md",
+      "apps/web/src/lib/data-jobs.ts",
+      "apps/web/src/lib/use-data-jobs.ts",
+      "apps/web/e2e/data-jobs.spec.ts"
+    ]
   }
 ]
