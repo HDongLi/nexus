@@ -233,7 +233,16 @@ export async function resumeAfterClosing(
       });
     });
     // 断点就是盘上此刻的字节数，不预设数。
-    const landed = await probeDoc(again, projectId, name);
+    // 但关页面后服务端还在收尾在途分片的正文（2026-12-04 CI #121 偶发实弹：探完之后盘上又多落了
+    // 320406/190464 字节，续传第一片的偏移按真实字节数走、比这份快照大）——先探到稳定
+    // （隔 250ms 两次一致）再定快照；产品行为没错，错的是测试拿了张还在变的快照。
+    let landed = await probeDoc(again, projectId, name);
+    for (let attempt = 0; attempt < 20; attempt++) {
+      await again.waitForTimeout(250);
+      const next = await probeDoc(again, projectId, name);
+      if (next === landed) break;
+      landed = next;
+    }
     expect(landed).toBeGreaterThanOrEqual(CHUNK);
     expect(landed).toBeLessThan(size);
     await openDocs(again, projectId);
