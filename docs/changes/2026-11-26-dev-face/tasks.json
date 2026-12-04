@@ -3050,5 +3050,23 @@
       "modules/data-map/module.md",
       "modules/deploy/module.md"
     ]
+  },
+  {
+    "id": "T-0112",
+    "title": "后端：兼容面写路由在回绝前先读完请求体——大请求体（768 KiB 起）带着错查询串被早拒时，浏览器拿到的是连接重置/502 而不是那句人话（review-09b 观察 (一)：@hono/node-server 回应后只排空 500ms 就断，正文还在路上；兼容面一片上限 1 MiB，照契约分片的工程网页会系统性撞上）",
+    "domain": "api",
+    "depends_on": ["T-0089"],
+    "scope": ["modules/data-jobs/**", "apps/api/**"],
+    "acceptance": [
+      "分片/整包的写路由：查询串不合（错偏移 409、多键 400）时先把请求体读完再回绝（一片至多 1 MiB，边读边丢），或经代理层等价解决；实测 768 KiB 与 1 MiB 带错查询串的请求体都能拿到状态码和失败体（review-09b 探针 P11 的现场可复现）",
+      "回探 GET 紧跟被拒 POST 的 300 秒挂起（review-09b 观察 (二)，未复现）：修完顺带按其「再查条件」验一次（同一条 keep-alive 连接、带负载），不再现则记档关闭",
+      "README 接入说明写明限制与修法；@hono/node-server 升级若带可配排空超时，评估换掉常量路径",
+      "单元与集成覆盖：错查询串 + 大请求体拿到人话；既有小请求体路径回归全绿"
+    ],
+    "context": [
+      "docs/changes/2026-11-26-dev-face/review-09b-data-jobs-page.md（「两条后端观察」一节）",
+      "docs/spec/data-jobs.md（DJ-15、DJ-81）",
+      "modules/data-jobs/（兼容面写路由）"
+    ]
   }
 ]
