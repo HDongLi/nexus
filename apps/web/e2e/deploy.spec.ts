@@ -93,7 +93,9 @@ test.describe.serial("服务器页的发布", () => {
       const head = scene.head;
       await expect(row(page).getByText("未发布", { exact: true })).toBeVisible();
       // 健康检查让假服务器多等 6 秒：进度区「在走」的样子看得见。
-      await setFakeScript([{ step: "health", okAfterMs: 6000 }]);
+      // 条目带 host 只编排自己这台：整套端到端并行时，别份 spec（如数据工单）的发布别被这张表拖住
+      // （review-09b 观察 (c)，2026-12-04；不带 host 的条目对所有主机生效）。
+      await setFakeScript([{ host: scene.host, step: "health", okAfterMs: 6000 }]);
       await arm(row(page), "发布");
       await preflightShown(row(page), "发布");
       const card = confirmCard(row(page), "发布");
@@ -179,7 +181,9 @@ test.describe.serial("服务器页的发布", () => {
       await openWithSession(page, testInfo);
       await pushFiles(scene.project.id, { "README.md": "# 第三版\n" }, "第三版");
       // 健康检查挂到它 60 秒的时限（按超时失败）；挂住的时候把编排撤掉，自动回退那一段的健康检查读到的是全 ok。
-      await setFakeScript([{ step: "health", outcome: "timeout" }]);
+      // 条目带 host 只挂自己这台：不带 host 的条目对所有主机生效，整套并行时别份 spec 的发布会被
+      // 这条「健康检查超时」误伤（review-09b 观察 (c)，2026-12-04——数据工单那份的现场靠一次发成）。
+      await setFakeScript([{ host: scene.host, step: "health", outcome: "timeout" }]);
       await arm(row(page), "发布");
       await preflightShown(row(page), "发布");
       await confirm(page, row(page), "发布");
@@ -244,7 +248,8 @@ test.describe.serial("服务器页的发布", () => {
       );
       // 没人点过发布：进度区要自己盯上它。假服务器发一条只要两三秒，而在途清单没有在途时 5 秒才问一次；
       // 让健康检查多等 12 秒，这条「在跑」的窗口才稳稳落进两次询问之间。
-      await setFakeScript([{ step: "health", okAfterMs: 12_000 }]);
+      // 同上：带 host 只拖自己这台（review-09b 观察 (c)，2026-12-04）。
+      await setFakeScript([{ host: scene.host, step: "health", okAfterMs: 12_000 }]);
       await advanceThroughQueue(page, "发布走查二");
       // 得知默认分支前移之后 60 秒内发起（规格 RL-53），页面 2 秒内跟上（RL-68）；给规格的时限加一轮余量。
       await expect(progress(page)).toContainText("自动", { timeout: 90_000 });

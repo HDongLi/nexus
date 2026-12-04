@@ -49,10 +49,11 @@ import { watchForMistakes } from "./watch.ts";
 const stamp = Date.now().toString(36);
 
 /** 这一轮（这一次尝试）的现场：第一步建好，后面的用例接着用。 */
-export const scene: { project: DeployProject; serverName: string; head: string } = {
+export const scene: { project: DeployProject; serverName: string; head: string; host: string } = {
   project: { id: "", slug: "", displayName: "" },
   serverName: "",
   head: "",
+  host: "",
 };
 
 /**
@@ -83,6 +84,7 @@ export async function setup(page: Page, testInfo: TestInfo): Promise<void> {
   scene.project = project;
   scene.serverName = serverName;
   scene.head = head;
+  scene.host = host;
 }
 
 /** 登录、建现场、回到服务器页，等到这一行在。 */
