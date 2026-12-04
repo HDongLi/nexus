@@ -94,14 +94,14 @@ function failureOf<T>(outcome: Outcome<T> | undefined): Explanation | null {
 }
 
 function DataPage({ projectId, project }: { projectId: string; project: ProjectDetail }) {
-  const { list, pendingId, failures, stagingGone, act } = useDataJobs(projectId);
+  const { list, pendingIds, failures, stagingGone, act } = useDataJobs(projectId);
   const jobs = list.data?.ok === true ? list.data.data.dataJobs : undefined;
   const split = jobs === undefined ? undefined : splitJobs(jobs);
   // 取失败如实说（规格 DJ-79）：不显示成「还没有」。
   const listFailure = failureOf(list.data);
   const loading = split === undefined && listFailure === null;
   const listProps = {
-    pendingId,
+    pendingIds,
     failures,
     stagingGone,
     onAction: (job: DataJob, action: DataJobAction): void => void act(job, action),

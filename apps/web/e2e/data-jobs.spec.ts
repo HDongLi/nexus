@@ -124,7 +124,8 @@ test.describe.serial("数据页", () => {
     await expect(row).toBeVisible({ timeout: 5_000 });
     timed(testInfo, "分片收口到面板出现这一行", shown);
     await expect(row).toContainText("完成", { timeout: 20_000 });
-    await expect(row).toContainText("已收 1.5 MiB，申报 1.5 MiB");
+    // 字节数走会话页那一支 formatSize（2026-12-04 审查 D-05，口径 ③）：1.5 MiB 写作「1.5 MB」。
+    await expect(row).toContainText("已收 1.5 MB，申报 1.5 MB");
     expect(
       the()
         .site.calls.filter((item) => item.kind === "ingest")
@@ -214,9 +215,11 @@ test.describe.serial("数据页", () => {
     expect(the().site.calls.some((item) => item.staged?.toString("utf8") === "cancel me")).toBe(
       false,
     );
-    // 在跑的取消不了（规格 DJ-37）：那一行没有「取消」；已取消的给「重试」。
+    // 在跑的取消不了（规格 DJ-37）：那一行没有「取消」。
     await expect(jobRow(page, "挡路的.bin").getByRole("button", { name: /^取消/ })).toHaveCount(0);
-    await expect(queued.getByRole("button", { name: "重试 要取消的.bin" })).toBeEnabled();
+    // 已取消的导入不给「重试」（2026-12-04 审查 D-01，编排者裁定）：取消时暂存里的文件已删，点了必被拒。
+    // 上面已等到这一行写着「已取消」（重试和它是同一帧按状态画出来的），这里断言那一行上没有重试按钮。
+    await expect(queued.getByRole("button", { name: "重试 要取消的.bin" })).toHaveCount(0);
     the().site.release("ingest");
     await expect(jobRow(page, "挡路的.bin")).toContainText("完成", { timeout: 15_000 });
     cleanSite();
@@ -313,11 +316,12 @@ test.describe.serial("数据页", () => {
     const clean = watchForMistakes(page);
     await signIn(page);
     await openData(page, the().projectId);
-    // 一条带着「重试」的行（已取消的）量位置；一条带着「取走」的行也要在。
+    // 一条带着动作的行量位置：用 5b 那条失败的导入（「重试」按钮点不动但还在行上，量得到位置）。原先用已取消的导入，
+    // 审查 D-01 之后那一行没有按钮了。一条带着「取走」的行也要在。
     await expect(
-      jobRow(page, "要取消的.bin").getByRole("button", { name: "重试 要取消的.bin" }),
+      jobRow(page, "暂存没了.bin").getByRole("button", { name: "重试 暂存没了.bin" }),
     ).toBeVisible();
-    await walkthroughNarrow(page, "要取消的.bin");
+    await walkthroughNarrow(page, "暂存没了.bin");
     await expect(
       jobRow(page, "年报.xlsx").getByRole("link", { name: "取走 年报.xlsx" }),
     ).toBeVisible();

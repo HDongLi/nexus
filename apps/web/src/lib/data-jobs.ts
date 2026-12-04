@@ -2,6 +2,9 @@ import type { paths } from "@nexus/api-client";
 import type { Outcome } from "./api.ts";
 import { explainFailure, type Explanation } from "./failure.ts";
 import { isProjectId, type ProjectDetail } from "./projects.ts";
+// 字节数全站一支（2026-12-04 T-0090 审查 D-05，口径 ③）：原先这里自己有一支写 KiB/MiB/GiB，和会话页、文档页的 KB/MB 只差单位名。
+// sessions.ts 只依赖 projects.ts，不引这一片，不成环（同 lib/queue.ts 引它的先例）。
+import { formatSize } from "./sessions.ts";
 
 type ListOk = NonNullable<
   paths["/api/v1/projects/{projectId}/data-jobs"]["get"]["responses"][200]
@@ -82,25 +85,7 @@ export function splitJobs(jobs: readonly DataJob[]): { open: DataJob[]; settled:
 }
 
 /**
- * 字节数给人看的写法：B、KiB、MiB、GiB（按 1024 进位，设计 09「页面」的例子「已收 1.2 MiB，申报 3 MiB」）。
- * 一位小数，整的不带零头；不满 1 KiB 按字节说。
- */
-export function formatDataSize(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes < 0) return "0 B";
-  if (bytes < 1024) return `${String(bytes)} B`;
-  const units = ["KiB", "MiB", "GiB"] as const;
-  let value = bytes / 1024;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit += 1;
-  }
-  const rounded = Math.round(value * 10) / 10;
-  return `${Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1)} ${units[unit]}`;
-}
-
-/**
- * 一行里「已收和申报」那一句（设计 09「页面」的「一行」）：
+ * 一行里「已收和申报」那一句（设计 09「页面」的「一行」；字节数走会话页那一支 formatSize，审查 D-05）：
  * 导入——「已收 X」，申报了长度再加「，申报 Y」（申报是 0 就只说已收）；导出完成后是成品大小；
  * 导出没完成的没有数可说，回空串、这一行不画。
  */
@@ -108,12 +93,10 @@ export function jobBytesLine(
   job: Pick<DataJob, "kind" | "status" | "size" | "declaredBytes">,
 ): string {
   if (job.kind === "ingest") {
-    const received = `已收 ${formatDataSize(job.size)}`;
-    return job.declaredBytes > 0
-      ? `${received}，申报 ${formatDataSize(job.declaredBytes)}`
-      : received;
+    const received = `已收 ${formatSize(job.size)}`;
+    return job.declaredBytes > 0 ? `${received}，申报 ${formatSize(job.declaredBytes)}` : received;
   }
-  return job.status === "done" ? `成品 ${formatDataSize(job.size)}` : "";
+  return job.status === "done" ? `成品 ${formatSize(job.size)}` : "";
 }
 
 /** 派给了哪台：派出去了（serverName 非空）才说；还没派或派不出去时回空串、不显示（设计 09「页面」）。 */
@@ -141,17 +124,21 @@ export function attemptLabel(job: Pick<DataJob, "attempt">): string {
 export type DataJobAction = "cancel" | "retry";
 
 /**
- * 一个状态下给哪些操作（设计 09「页面」的「取消」「重试」）：收件中、排队——取消；失败、已取消——重试；
+ * 一个状态下给哪些操作（设计 09「页面」的「取消」「重试」）：收件中、排队——取消；失败——重试；
  * 在跑和完成没有（在跑的取消不了，规格 DJ-37）。取消、重试都点一下（规格 DJ-79，裁决 5）。
+ * 已取消的导入不给「重试」（2026-12-04 T-0090 审查 D-01，编排者裁定）：后端取消一条导入时就把暂存里的文件删了，
+ * 重试导入先查这个文件、不在回 409 data_jobs_staging_gone——这个按钮点了永远是被拒。那一行已经写着「已取消」，什么都不画。
+ * 已取消的导出照旧给「重试」：重试导出不查暂存，是通的。
  */
-export function jobActions(job: Pick<DataJob, "status">): DataJobAction[] {
+export function jobActions(job: Pick<DataJob, "status" | "kind">): DataJobAction[] {
   switch (job.status) {
     case "receiving":
     case "queued":
       return ["cancel"];
     case "failed":
-    case "canceled":
       return ["retry"];
+    case "canceled":
+      return job.kind === "ingest" ? [] : ["retry"];
     case "running":
     case "done":
       return [];

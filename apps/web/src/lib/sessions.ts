@@ -151,11 +151,16 @@ export function mergeEntries(existing: readonly Entry[], incoming: readonly Entr
   return [...bySeq.values()].sort((a, b) => a.seq - b.seq);
 }
 
-/** 附件大小给人看的写法：不满 1 KB 按字节说，往后按 KB、MB，一位小数封顶。 */
+/**
+ * 附件大小给人看的写法：不满 1 KB 按字节说，往后按 KB、MB、GB，一位小数封顶。
+ * GB 一档是 2026-12-04（T-0090 审查 D-05）补的：数据工单页的导出成品、分片上传的文件上得了 GiB，原先一过 1 GiB 就显示成「1024.0 MB」。
+ * 这一档照 MB 一档的规矩（1024 进位、固定一位小数），上面两档的行为没动；全站的字节数都走这一个函数（数据页原先自己的一支已并入）。
+ */
 export function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
 }
 
 /** 沙盒九态给人看的一对：色和词（A-48 的次序是后端的事，这里只管说人话）。 */

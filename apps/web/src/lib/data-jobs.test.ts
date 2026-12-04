@@ -4,7 +4,6 @@ import {
   dataJobsGate,
   dataJobsKeys,
   downloadUrl,
-  formatDataSize,
   isOpenJob,
   jobActions,
   jobBytesLine,
@@ -19,6 +18,7 @@ import {
 } from "./data-jobs.ts";
 import { NETWORK_FAILURE } from "./failure.ts";
 import type { ProjectDetail } from "./projects.ts";
+import { formatSize } from "./sessions.ts";
 
 const PROJECT = "1a2b3c4d-5e6f-4a5b-8c9d-0e1f2a3b4c5d";
 
@@ -73,44 +73,47 @@ describe("状态徽章的口径（规格 DJ-78 的中文状态）", () => {
 });
 
 describe("行内容怎么拼（设计 09「页面」的「一行」）", () => {
-  it("字节数按 1024 进位说：B、KiB、MiB、GiB，一位小数、整的不带零头", () => {
+  it("字节数走会话页那一支 formatSize：KB/MB/GB、1024 进位（审查 D-05，口径 ③）", () => {
+    // 这一支自己的用例在 sessions.test.ts；这里钉的是数据页和它一字不差、不再有第二支。
     expect(
       [
-        [0, "0 B"],
-        [512, "512 B"],
-        [1023, "1023 B"],
-        [1024, "1 KiB"],
-        [1536, "1.5 KiB"],
-        [10 * 1024, "10 KiB"],
-        [1.2 * 1024 * 1024, "1.2 MiB"],
-        [3 * 1024 * 1024, "3 MiB"],
-        [1024 * 1024 * 1024, "1 GiB"],
-      ].map(([bytes]) => formatDataSize(bytes as number)),
+        0,
+        512,
+        1023,
+        1024,
+        1536,
+        10 * 1024,
+        1.2 * 1024 * 1024,
+        3 * 1024 * 1024,
+        1024 * 1024 * 1024,
+      ].map((bytes) => formatSize(bytes)),
     ).toEqual([
       "0 B",
       "512 B",
       "1023 B",
-      "1 KiB",
-      "1.5 KiB",
-      "10 KiB",
-      "1.2 MiB",
-      "3 MiB",
-      "1 GiB",
+      "1.0 KB",
+      "1.5 KB",
+      "10 KB",
+      "1.2 MB",
+      "3.0 MB",
+      "1.0 GB",
     ]);
-    expect(formatDataSize(-1)).toBe("0 B");
-    expect(formatDataSize(Number.NaN)).toBe("0 B");
   });
 
   it("已收和申报：导入说了已收，申报了长度才加申报；导出完成后是成品大小，没完成没有数可说", () => {
     expect(jobBytesLine(job({ size: 1.2 * 1024 * 1024, declaredBytes: 3 * 1024 * 1024 }))).toBe(
-      "已收 1.2 MiB，申报 3 MiB",
+      "已收 1.2 MB，申报 3.0 MB",
     );
     expect(jobBytesLine(job({ size: 512, declaredBytes: 0 }))).toBe("已收 512 B");
     expect(
       jobBytesLine(
         job({ kind: "export", status: "done", size: 2 * 1024 * 1024, declaredBytes: 0 }),
       ),
-    ).toBe("成品 2 MiB");
+    ).toBe("成品 2.0 MB");
+    // 成品过了 1 GiB 说 GB，不再是「1024.0 MB」。
+    expect(jobBytesLine(job({ kind: "export", status: "done", size: 1024 ** 3 }))).toBe(
+      "成品 1.0 GB",
+    );
     expect(jobBytesLine(job({ kind: "export", status: "failed", size: 0 }))).toBe("");
     expect(jobBytesLine(job({ kind: "export", status: "queued", size: 0 }))).toBe("");
   });
@@ -136,14 +139,18 @@ describe("行内容怎么拼（设计 09「页面」的「一行」）", () => {
 
 describe("一个状态下给哪些操作（设计 09「页面」的「取消」「重试」「取走」）", () => {
   it.each([
-    ["receiving", ["cancel"]],
-    ["queued", ["cancel"]],
-    ["running", []],
-    ["done", []],
-    ["failed", ["retry"]],
-    ["canceled", ["retry"]],
-  ] as const)("%s → %j", (status, actions) => {
-    expect(jobActions(job({ status }))).toEqual(actions);
+    ["ingest", "receiving", ["cancel"]],
+    ["ingest", "queued", ["cancel"]],
+    ["ingest", "running", []],
+    ["ingest", "done", []],
+    ["ingest", "failed", ["retry"]],
+    // 已取消的导入不给「重试」（2026-12-04 T-0090 审查 D-01）：取消时暂存里的文件已删，点了必被拒；已取消的导出照给。
+    ["ingest", "canceled", []],
+    ["export", "canceled", ["retry"]],
+    ["export", "failed", ["retry"]],
+    ["export", "done", []],
+  ] as const)("%s %s → %j", (kind, status, actions) => {
+    expect(jobActions(job({ kind, status }))).toEqual(actions);
   });
 
   it("取走只给已完成的导出", () => {

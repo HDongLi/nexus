@@ -142,11 +142,22 @@ describe("脱敏与附件的给人看的写法", () => {
     expect(redactedCount([])).toBe(0);
   });
 
-  it("附件大小：字节、KB、MB 三档", () => {
+  it("附件大小：字节、KB、MB、GB 四档（GB 一档 2026-12-04 T-0090 审查 D-05 补）", () => {
     expect(formatSize(512)).toBe("512 B");
     expect(formatSize(1024)).toBe("1.0 KB");
     expect(formatSize(20 * 1024)).toBe("20 KB");
     expect(formatSize(3 * 1024 * 1024 + 100 * 1024)).toBe("3.1 MB");
+    // GB 一档：1 GiB 整是一档，照 MB 一档带一位小数；过档照 1024 进位，不是 1000。
+    const MIB = 1024 * 1024;
+    const GIB = 1024 * MIB;
+    expect(formatSize(GIB)).toBe("1.0 GB");
+    expect(formatSize(1.5 * GIB)).toBe("1.5 GB");
+    expect(formatSize(3 * GIB)).toBe("3.0 GB");
+    expect(formatSize(1024 * GIB)).toBe("1024.0 GB");
+    // 跨档边界：判档看原始字节数、显示再四舍五入——是这一支原有的规矩（10239 字节显示「10.0 KB」、1 MiB 前一个字节显示「1024 KB」），GB 一档照此。
+    expect(formatSize(MIB - 1)).toBe("1024 KB");
+    expect(formatSize(MIB)).toBe("1.0 MB");
+    expect(formatSize(GIB - 1)).toBe("1024.0 MB");
   });
 });
 
