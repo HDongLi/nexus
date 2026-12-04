@@ -172,12 +172,17 @@ const webPort = await freePort(apiPort + 1);
 // 安检的走查要把模型层的地址填成仓里的假模型层（设计 12「端到端」，2026-12-03 T-0096）。它由 playwright.config.ts
 // 当第三个服务起，端口在这里探一次（接在页面端口后面，同一个理由），经环境带进去。
 const modelPort = await freePort(webPort + 1);
+// 数据页的走查要把「工程的网页」挂在页面自己的源下的一个子路径（设计 09「端到端」，2026-12-04 T-0090）：
+// 那个服务由小抄在 Playwright 的工人里起（e2e/data-jobs-kit.ts），页面服务器的开发代理把子路径转给它（vite.config.ts）。
+// 端口在这里探一次（接在模型层端口后面，同一个理由），经环境带进去：两头读的是同一个变量。
+const projectPort = await freePort(modelPort + 1);
 
 const env = {
   ...process.env,
   E2E_API_PORT: String(apiPort),
   E2E_WEB_PORT: String(webPort),
   E2E_MODEL_PORT: String(modelPort),
+  E2E_PROJECT_PORT: String(projectPort),
   E2E_DATA_DIR: dataDir,
 };
 let status = 1;

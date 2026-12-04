@@ -1,11 +1,10 @@
 import { Button, buttonClass } from "@nexus/ui-kit";
 import { Link } from "@tanstack/react-router";
-import { FolderOpen, Pencil } from "lucide-react";
+import { Database, FolderOpen, Pencil } from "lucide-react";
 
 /**
  * 工程详情页抬头右侧的动作位（2026-12-03 T-0092 起单做成一个组件：详情页的路由文件已经三百多行，铁律 8）。
- * 「文档」是次要按钮，看得见这个工程的人都有（设计 10「落点」）；「改显示名」只有创建者和管理员看得到（规格 P-29）。
- * 数据页的入口以后也加在这里，两片各加各的。
+ * 「文档」「数据」是次要按钮，看得见这个工程的人都有（设计 10、设计 09 的「落点」）；「改显示名」只有创建者和管理员看得到（规格 P-29）。
  */
 export function ProjectDetailActions({
   projectId,
@@ -25,6 +24,14 @@ export function ProjectDetailActions({
       >
         <FolderOpen />
         文档
+      </Link>
+      <Link
+        to="/projects/$projectId/data"
+        params={{ projectId }}
+        className={buttonClass({ variant: "secondary" })}
+      >
+        <Database />
+        数据
       </Link>
       {canEdit ? (
         <Button onClick={onEdit}>

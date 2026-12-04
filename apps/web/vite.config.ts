@@ -6,6 +6,11 @@ import { defineConfig } from "vite";
 // 开发时接口由开发服务器转给后端，页面与接口同源（任务书 §3.4：默认同源反代）。
 // API_PROXY 和 WEB_PORT 由仓根的 tools/dev.ts 传进来：它先探端口，再同时拉起前后端。
 const apiProxy = process.env.API_PROXY ?? "http://127.0.0.1:4260";
+// 数据页的端到端（设计 09「端到端」，2026-12-04 T-0090）：「工程的网页」是一个真的 HTTP 服务（e2e/data-jobs-site.ts，
+// 小抄在 Playwright 的工人里起），挂在页面自己的源下的一个子路径——和边缘模板的形状一一对应
+// （工程在平台来源下的子路径、/api/ 是平台的）。端口由 e2e/run.ts 探一次经 E2E_PROJECT_PORT 传进来；
+// 平时开发不给这个变量，这一条代理就不存在。子路径和 e2e/data-jobs-kit.ts 的 SITE_PATH 是同一个。
+const projectSitePort = process.env.E2E_PROJECT_PORT;
 
 export default defineConfig({
   plugins: [
@@ -26,6 +31,14 @@ export default defineConfig({
       // 页面自己的源加 /git/<短名>.git，开发时页面的源是这台页面服务器，所以也要转给后端。
       // 访问令牌在 Authorization 头里，代理原样透传；请求体和响应都是打包数据，不缓冲。
       "/git": { target: apiProxy, changeOrigin: false },
+      ...(projectSitePort === undefined
+        ? {}
+        : {
+            "/apps/e2e-project": {
+              target: `http://127.0.0.1:${projectSitePort}`,
+              changeOrigin: false,
+            },
+          }),
     },
   },
   build: {

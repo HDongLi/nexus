@@ -22,6 +22,7 @@ import { Route as ProjectsProjectIdRouteImport } from './routes/projects/$projec
 import { Route as ServersIndexRouteImport } from './routes/servers/index'
 import { Route as SessionsIndexRouteImport } from './routes/sessions/index'
 import { Route as SessionsProjectIdRouteImport } from './routes/sessions/$projectId'
+import { Route as ProjectsProjectIdDataRouteImport } from './routes/projects/$projectId_.data'
 import { Route as ProjectsProjectIdDocsRouteImport } from './routes/projects/$projectId_.docs'
 import { Route as ProjectsProjectIdQueueRouteImport } from './routes/projects/$projectId_.queue'
 
@@ -90,6 +91,11 @@ const SessionsProjectIdRoute = SessionsProjectIdRouteImport.update({
   path: '/sessions/$projectId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ProjectsProjectIdDataRoute = ProjectsProjectIdDataRouteImport.update({
+  id: '/projects/$projectId_/data',
+  path: '/projects/$projectId/data',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ProjectsProjectIdDocsRoute = ProjectsProjectIdDocsRouteImport.update({
   id: '/projects/$projectId_/docs',
   path: '/projects/$projectId/docs',
@@ -115,6 +121,7 @@ export interface FileRoutesByFullPath {
   '/projects/': typeof ProjectsIndexRoute
   '/servers/': typeof ServersIndexRoute
   '/sessions/': typeof SessionsIndexRoute
+  '/projects/$projectId/data': typeof ProjectsProjectIdDataRoute
   '/projects/$projectId/docs': typeof ProjectsProjectIdDocsRoute
   '/projects/$projectId/queue': typeof ProjectsProjectIdQueueRoute
 }
@@ -132,6 +139,7 @@ export interface FileRoutesByTo {
   '/projects': typeof ProjectsIndexRoute
   '/servers': typeof ServersIndexRoute
   '/sessions': typeof SessionsIndexRoute
+  '/projects/$projectId/data': typeof ProjectsProjectIdDataRoute
   '/projects/$projectId/docs': typeof ProjectsProjectIdDocsRoute
   '/projects/$projectId/queue': typeof ProjectsProjectIdQueueRoute
 }
@@ -150,6 +158,7 @@ export interface FileRoutesById {
   '/projects/': typeof ProjectsIndexRoute
   '/servers/': typeof ServersIndexRoute
   '/sessions/': typeof SessionsIndexRoute
+  '/projects/$projectId_/data': typeof ProjectsProjectIdDataRoute
   '/projects/$projectId_/docs': typeof ProjectsProjectIdDocsRoute
   '/projects/$projectId_/queue': typeof ProjectsProjectIdQueueRoute
 }
@@ -169,6 +178,7 @@ export interface FileRouteTypes {
     | '/projects/'
     | '/servers/'
     | '/sessions/'
+    | '/projects/$projectId/data'
     | '/projects/$projectId/docs'
     | '/projects/$projectId/queue'
   fileRoutesByTo: FileRoutesByTo
@@ -186,6 +196,7 @@ export interface FileRouteTypes {
     | '/projects'
     | '/servers'
     | '/sessions'
+    | '/projects/$projectId/data'
     | '/projects/$projectId/docs'
     | '/projects/$projectId/queue'
   id:
@@ -203,6 +214,7 @@ export interface FileRouteTypes {
     | '/projects/'
     | '/servers/'
     | '/sessions/'
+    | '/projects/$projectId_/data'
     | '/projects/$projectId_/docs'
     | '/projects/$projectId_/queue'
   fileRoutesById: FileRoutesById
@@ -221,6 +233,7 @@ export interface RootRouteChildren {
   ProjectsIndexRoute: typeof ProjectsIndexRoute
   ServersIndexRoute: typeof ServersIndexRoute
   SessionsIndexRoute: typeof SessionsIndexRoute
+  ProjectsProjectIdDataRoute: typeof ProjectsProjectIdDataRoute
   ProjectsProjectIdDocsRoute: typeof ProjectsProjectIdDocsRoute
   ProjectsProjectIdQueueRoute: typeof ProjectsProjectIdQueueRoute
 }
@@ -318,6 +331,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SessionsProjectIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/projects/$projectId_/data': {
+      id: '/projects/$projectId_/data'
+      path: '/projects/$projectId/data'
+      fullPath: '/projects/$projectId/data'
+      preLoaderRoute: typeof ProjectsProjectIdDataRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/projects/$projectId_/docs': {
       id: '/projects/$projectId_/docs'
       path: '/projects/$projectId/docs'
@@ -349,6 +369,7 @@ const rootRouteChildren: RootRouteChildren = {
   ProjectsIndexRoute: ProjectsIndexRoute,
   ServersIndexRoute: ServersIndexRoute,
   SessionsIndexRoute: SessionsIndexRoute,
+  ProjectsProjectIdDataRoute: ProjectsProjectIdDataRoute,
   ProjectsProjectIdDocsRoute: ProjectsProjectIdDocsRoute,
   ProjectsProjectIdQueueRoute: ProjectsProjectIdQueueRoute,
 }

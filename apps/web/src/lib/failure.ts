@@ -8,11 +8,12 @@ import {
   orderBlockers,
 } from "./delete-blocked.ts";
 import { type FailureDetails } from "./failure-details.ts";
+import { dataJobsFailure } from "./data-jobs-failure.ts";
 import { projectDocsFailure } from "./project-docs-failure.ts";
 
 // 响应里 details 的认形状在 failure-details.ts（2026-12-02 T-0069 拆出去，为了这个文件不超 400 行，同 delete-blocked.ts 的做法）。
-// 工程文档的七句在 project-docs-failure.ts（2026-12-03 T-0092，同一个理由）：explainFailure 开头先问它。
-// 这里原样再交出去：页面、api.ts 和测试都只认 failure.ts 这一个出口，import 不用改。
+// 工程文档的七句在 project-docs-failure.ts（2026-12-03 T-0092，同一个理由）；数据工单的六句在 data-jobs-failure.ts（2026-12-04 T-0090）：
+// explainFailure 开头先问它们。这里原样再交出去：页面、api.ts 和测试都只认 failure.ts 这一个出口，import 不用改。
 export {
   detailsOf,
   type FailureDetails,
@@ -99,6 +100,10 @@ export function explainFailure(failure: ApiFailure, details: FailureDetails = {}
   // 工程文档的码先问它那一张表（设计 10「失败翻译」）：认得就是它说的；不认得（含上传队列内部处理的两个 409）接着往下翻。
   const docs = projectDocsFailure(failure);
   if (docs !== undefined) return docs;
+  // 数据工单的六句同上（设计 09「失败翻译」，2026-12-04 T-0090）：其中 data_job_in_flight 是发布模块预检的码，两句并存——
+  // 确认卡里逐条显示的那句在 lib/deploy.ts 的 REASON_SENTENCES，这里是发起那一下被拒（409）时接住的那一句。
+  const dataJobs = dataJobsFailure(failure);
+  if (dataJobs !== undefined) return dataJobs;
   switch (failure.code) {
     case "auth_invalid_credentials":
       return { title: "用户名或口令不对", detail: "检查一下再试。" };
