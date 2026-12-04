@@ -29,7 +29,6 @@ import {
   panel,
   pathNav,
   readDoc,
-  resumeAfterClosing,
   rememberStage,
   searchList,
   seedDocsStage,
@@ -40,6 +39,7 @@ import {
   treeNav,
   uploadRow,
 } from "./project-docs-kit.ts";
+import { resumeAfterClosing } from "./project-docs-resume.ts";
 import { signIn } from "./sign-in.ts";
 import { watchForMistakes } from "./watch.ts";
 
