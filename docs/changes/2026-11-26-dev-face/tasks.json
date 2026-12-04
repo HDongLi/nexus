@@ -3022,5 +3022,33 @@
       "apps/web/src/lib/use-data-jobs.ts",
       "apps/web/e2e/data-jobs.spec.ts"
     ]
+  },
+  {
+    "id": "T-0111",
+    "title": "审查：第 9 片前半（数据地图）——后端 T-0097，对着规格 DM-01 到 DM-64 与设计 13 独立复验",
+    "domain": "docs",
+    "depends_on": ["T-0097"],
+    "scope": [
+      "docs/changes/2026-11-26-dev-face/review-13-data-map.md",
+      "docs/changes/2026-11-26-dev-face/tasks.json"
+    ],
+    "acceptance": [
+      "规格 DM-01 到 DM-64 里归后端的每一条逐条有结论和证据：两条路由的访问级别与形状（projectId 多一个键回 400、看不见和不存在同一个 404）、八种读路径的拼法、声明五种 source 各一句、权威库的并列取小（DM-20 到 DM-22 含回退两种）、测量轮与审计轮的次序与互斥、量不到与不在的区分、备份四键、不发事件、响应不外漏",
+      "任务卡 T-0097 的验收十条逐条核对，含发布模块三处有改、A-83 的集成、两个暗号、契约测试 data-map-contract 钉住的几条",
+      "对抗性检查：非管理员打刷新；看不见工程的人读地图与点名取；绑定删掉落点不在；声明坏形各分支；平台没配部署钥匙；假执行器挂起 10 秒内收场；改坏就红（挑关键的做几处）",
+      "实现代理列的 19 条勘误逐条核对是否与代码一致；它自己定的缺省调参（60 秒/5 分钟/并发 4/阈值 100MB 等）只记不裁",
+      "两支远端脚本逐行读：不含 ${、参数拼法安全、白名单、在 Git 自带 sh 上的行为；真脚本探测跳过的两条与 DM-14 的后半留给 Linux——写进「没验的」",
+      "每道论断有验证：读码之外能在本机复现的都复现（断言原文、实测数字）；缺陷按中、低分级，各带修法建议；拿不准的列入「没验的」；报告落 review-13-data-map.md",
+      "pnpm gate:l0 绿（范围一步以待审提交为基线单跑）；全文不含内部名称与真实账号名"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/spec/data-map.md",
+      "docs/spec/release.md",
+      "docs/changes/2026-11-26-dev-face/design-13-data-map.md",
+      "docs/changes/2026-11-26-dev-face/design-06b-deploy.md",
+      "modules/data-map/module.md",
+      "modules/deploy/module.md"
+    ]
   }
 ]
