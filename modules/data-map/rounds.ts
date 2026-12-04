@@ -11,15 +11,20 @@ import type { DataMapContext, Round } from "./shared.ts";
  *
  *   测量轮：每轮结束后约 60 秒下一轮；每轮开始先写 data_map_rounds.started_at（generatedAt 的出处）。
  *   审计轮：每轮结束后约 5 分钟；不写 started_at。
- * 约不约只看「有没有发成过的绑定」（一条 EXISTS，停用的也算）——和验活「没钥匙不约」相反：这里要把「没配钥匙」
- * 如实写到每一处的 problem 上，没钥匙时一轮立刻结束，代价可以不计（编排者裁决）。调用点：启动后、发成即量之后、
- * 每一轮结束后（createKeepalive 自己重估）。
+ * 约不约只看「有没有发成过的绑定」（停用的也算）：问发布模块出口上的全量绑定清单 allBindings，不读别家的表
+ * （2026-12-04 审查 D-04，ADR 0006 决定 1：模块之间只认调出口、订事件、引用约束三种关系；原先仓储里有一条对发布模块
+ * 绑定表的 EXISTS）——和验活「没钥匙不约」相反：这里要把「没配钥匙」如实写到每一处的 problem 上，没钥匙时一轮立刻结束，
+ * 代价可以不计（编排者裁决）。调用点：启动后、发成即量之后、每一轮结束后（createKeepalive 自己重估）。
  * 一轮里只量发成过的绑定，按服务器归组，每台服务器至多开一次执行器；服务器走有界池（裁决 4，缺省 4）。
  */
 
 /** 发成过的绑定才量、才审计：没发成过的上面还没有这个工程的数据（规格 DM-31）。 */
 export const deployedOnly = (bindings: readonly BindingShape[]): BindingShape[] =>
   bindings.filter((binding) => binding.deployedCommit !== "");
+
+/** 有发成过的绑定吗（停用的也算）：两个定时轮约不约看它，和一轮量谁是同一把尺子。 */
+export const anyDeployed = (bindings: readonly BindingShape[]): boolean =>
+  deployedOnly(bindings).length > 0;
 
 export function groupByServer(bindings: readonly BindingShape[]): Map<string, BindingShape[]> {
   const byServer = new Map<string, BindingShape[]>();
@@ -75,7 +80,8 @@ const roundLog = (
 
 export function createRounds(ctx: DataMapContext): Rounds {
   const { db, repo, timers, tuning, log } = ctx.deps;
-  const shouldRun = (): Promise<boolean> => repo.hasDeployedBindings(db);
+  // 约不约只问发布模块的清单，不问仓储（2026-12-04 审查 D-04）：读的是一张小表，不值得为它再开一条查别家表的路。
+  const shouldRun = async (): Promise<boolean> => anyDeployed(await ctx.deps.allBindings());
 
   async function runMeasure(round: Round, only: readonly BindingShape[]): Promise<void> {
     const cache: DeclarationCache = new Map();

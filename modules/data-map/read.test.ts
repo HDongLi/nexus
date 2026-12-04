@@ -92,7 +92,6 @@ function staged(world: World): Stage {
       (world.rows ?? []).filter((candidate) => ids.includes(candidate.bindingId)),
     roundStartedAt: async () => world.startedAt ?? null,
     markRoundStarted: async () => undefined,
-    hasDeployedBindings: async () => true,
     recordMeasured: async () => undefined,
     recordAudited: async () => undefined,
   };

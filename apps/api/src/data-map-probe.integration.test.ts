@@ -1,99 +1,33 @@
-import {
-  AUDIT_SCRIPT,
-  AUDIT_WHITELIST,
-  LIST_SEPARATOR,
-  MEASURE_SCRIPT,
-  SCRIPT_ARG0,
-  auditOf,
-  parseAuditOutput,
-  parseMeasureOutput,
-  toDataStates,
-  type DataPath,
-} from "@nexus/data-map";
-import { SCRIPTS } from "@nexus/deploy";
-import { execFile } from "node:child_process";
-import {
-  chmod,
-  mkdir,
-  mkdtemp,
-  readFile,
-  readdir,
-  rm,
-  symlink,
-  utimes,
-  writeFile,
-} from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { MEASURE_SCRIPT, parseMeasureOutput, toDataStates, type DataPath } from "@nexus/data-map";
+import { chmod, mkdir, symlink, utimes } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { capability } from "./testing/deploy-flow.ts";
+import {
+  EPOCH,
+  EPOCH_ISO,
+  file,
+  hasPosixTools,
+  posix,
+  probeDir,
+  run,
+} from "./testing/data-map-probe-kit.ts";
 
 /**
- * 两支远端脚本拿系统的 POSIX 外壳对着真目录跑（设计 13「验证」；AGENTS.md 2026-11-30 的教训：假件演的是脚本的规矩，
+ * 量文件的远端脚本拿系统的 POSIX 外壳对着真目录跑（设计 13「验证」；AGENTS.md 2026-11-30 的教训：假件演的是脚本的规矩，
  * 脚本本身要真跑过才算数）。这台机器有 sh、stat、du 才跑，否则跳过（Windows 开发机上有 Git 自带的那几个，会跑）；
- * 权限不够的那条只在类 Unix 上跑（Windows 的 chmod 管不住 sh 的 test）。不连任何服务器、不要数据库。
+ * 权限不够的那条只在类 Unix 上跑（Windows 的 chmod 管不住 sh 的 test），符号链接那条在建不了链接的机器上跳过。
+ * 不连任何服务器、不要数据库。完整性检查的脚本和收尾脚本在 data-map-audit-probe
+ * （2026-12-04 审查 D-01、D-03 各补一条之后这个文件过了 400 行，照铁律 8 拆成两个）。
  */
 
-/** 起得来、三个工具都在才算跑得了：模块加载时问一次（describe.skipIf 要在收集用例时就知道）。 */
-function canRun(command: string, args: string[]): Promise<boolean> {
-  return new Promise((resolve) => {
-    execFile(command, args, { timeout: 20_000, windowsHide: true }, (error) =>
-      resolve(error === null),
-    );
-  });
-}
-const hasPosixTools =
-  (await canRun("sh", ["-c", "stat -c '%s %Y' . && du -sk ."])) &&
-  (await canRun("du", ["-sk", "."]));
-
-const EPOCH = 1_700_000_000;
-const EPOCH_ISO = new Date(EPOCH * 1000).toISOString();
-
-/** 跑一支脚本：参数照执行器拼命令的形状（sh -c 脚本、$0、位置参数）。远端的退出码原样带回。 */
-function run(
-  script: string,
-  args: string[],
-  cwd: string,
-): Promise<{ code: number; stdout: string; stderr: string }> {
-  return new Promise((resolve, reject) => {
-    execFile(
-      "sh",
-      ["-c", script, SCRIPT_ARG0, ...args],
-      { timeout: 30_000, windowsHide: true, encoding: "utf8", cwd },
-      (error, stdout, stderr) => {
-        // 起不来、超时都算没跑成；远端的退出码原样带回。
-        if (error && typeof error.code !== "number") {
-          reject(error);
-          return;
-        }
-        resolve({ code: error ? (error.code as number) : 0, stdout, stderr });
-      },
-    );
-  });
-}
-
-/** 一律给正斜杠：Windows 的临时目录路径交给 sh 也要它认得。 */
-const posix = (path: string): string => path.split("\\").join("/");
-
-let root: string;
-const dir = (...parts: string[]): string => join(root, ...parts);
-
-async function file(path: string, content: string, mtimeEpoch = EPOCH): Promise<void> {
-  await mkdir(join(path, ".."), { recursive: true });
-  await writeFile(path, content, "utf8");
-  const at = new Date(mtimeEpoch * 1000);
-  await utimes(path, at, at);
-}
-
-beforeAll(async () => {
-  root = await mkdtemp(join(tmpdir(), "nexus-data-map-probe-"));
-}, 30_000);
-
-afterAll(async () => {
-  await rm(root, { recursive: true, force: true }).catch(() => undefined);
-});
+const probe = probeDir("nexus-data-map-measure-probe-");
+const dir = probe.dir;
 
 describe.skipIf(!hasPosixTools)("量文件的脚本（规格 DM-32 到 DM-34）", () => {
+  beforeAll(() => probe.make(), 30_000);
+  afterAll(() => probe.drop());
+
   it("两处落点五条路径：库文件带侧车、目录、不在的、声明是文件实际是目录、另一个库文件带回滚日志——十三格的行解析后逐字段对上", async () => {
     // 数据根目录是 one：声明里的路径相对它（data/app.db、files/pdfs、looks-dir.db 都在 one 之下）。
     const one = dir("measure", "one");
@@ -138,7 +72,7 @@ describe.skipIf(!hasPosixTools)("量文件的脚本（规格 DM-32 到 DM-34）"
         "file",
         "notes.sqlite3",
       ],
-      root,
+      dir(),
     );
     expect(ran.code, ran.stderr).toBe(0);
     const lines = parseMeasureOutput(ran.stdout, () => undefined);
@@ -241,7 +175,7 @@ describe.skipIf(!hasPosixTools)("量文件的脚本（规格 DM-32 到 DM-34）"
             "file",
             "data/vault/inner.db",
           ],
-          root,
+          dir(),
         );
         expect(ran.code, ran.stderr).toBe(0);
         const states = toDataStates(
@@ -262,132 +196,95 @@ describe.skipIf(!hasPosixTools)("量文件的脚本（规格 DM-32 到 DM-34）"
     },
     60_000,
   );
-});
 
-describe.skipIf(!hasPosixTools)("完整性检查的脚本（规格 DM-40、DM-41）", () => {
-  it("发布目录顶层：代码里的 src、白名单里的 node_modules、超过封顶的 models、过线的 logs、不够的 tmp、一个文件、一个指向大目录的链接——只报 models 和 logs；另一处「当前」不在回 nocurrent", async () => {
-    const app = dir("audit", "apps");
-    const current = join(app, "p-1", "current");
-    // models 300 KB（超过封顶）、logs 100 KB（过线、没到封顶）、src 和 node_modules 各 100 KB（代码里的、白名单里的）、tmp 2 KB（不够线）。
-    for (const name of ["src", "node_modules", "logs", "tmp"]) {
-      await file(
-        join(current, name, "blob.bin"),
-        name === "tmp" ? "t".repeat(2_000) : "x".repeat(100_000),
-      );
-    }
-    await file(join(current, "models", "blob.bin"), "x".repeat(300_000));
-    await file(join(current, "notes.txt"), "n".repeat(100_000));
-    let linked = true;
-    try {
-      await symlink(join(current, "models"), join(current, "big-link"), "dir");
-    } catch {
-      linked = false;
-    }
-    const threshold = 64 * 1024;
-    const cap = threshold * 4;
+  it("上一级是个普通文件（数据根目录里一个 afile，声明 afile/x.db）：这条路径不可能在——missing，不是「量不到」（审查 D-03）", async () => {
+    const spot = dir("measure-file-parent");
+    await file(join(spot, "afile"), "f\n");
+    const paths: DataPath[] = [
+      { path: "afile/x.db", kind: "file", note: "" },
+      { path: "afile", kind: "file", note: "" },
+    ];
     const ran = await run(
-      AUDIT_SCRIPT,
-      [
-        posix(app),
-        String(threshold),
-        String(cap),
-        AUDIT_WHITELIST.join(LIST_SEPARATOR),
-        "p-1",
-        ["README.md", "src"].join(LIST_SEPARATOR),
-        "p-2",
-        ["README.md"].join(LIST_SEPARATOR),
-      ],
-      root,
+      MEASURE_SCRIPT,
+      [posix(spot), "2", "file", "afile/x.db", "file", "afile"],
+      dir(),
     );
     expect(ran.code, ran.stderr).toBe(0);
-    const lines = parseAuditOutput(ran.stdout, cap, () => undefined);
-    const mine = auditOf(lines, 0, { checkedAt: "", findings: [], reason: "" }, "now");
-    expect(mine.reason).toBe("");
-    expect(mine.findings.map((finding) => finding.name)).toEqual(["models", "logs"]);
-    expect(mine.findings[0]?.sizeBytes, "超过封顶按封顶记").toBe(cap);
-    const logs = mine.findings[1]?.sizeBytes ?? 0;
-    expect(logs, "没到封顶的照 du 量的记").toBeGreaterThan(100_000);
-    expect(logs).toBeLessThanOrEqual(cap);
-    // 链接建得了的机器上：这一组只有 models、logs 两行——指向大目录的链接没被报（不跟随符号链接）。
-    if (linked) expect(lines.filter((line) => line.group === 0)).toHaveLength(2);
-    expect(
-      auditOf(
-        lines,
-        1,
-        { checkedAt: "before", findings: [{ name: "old", sizeBytes: 1 }], reason: "" },
-        "now",
-      ),
-    ).toEqual({
-      checkedAt: "before",
-      findings: [{ name: "old", sizeBytes: 1 }],
-      reason: "发布目录不在了，完整性检查没有做",
-    });
+    const states = toDataStates(
+      paths,
+      parseMeasureOutput(ran.stdout, () => undefined),
+      0,
+    );
+    // 最近的在的祖先（afile）不是目录：不在。afile 自己照常量得到（在的分支里祖先一定是目录，不受影响）。
+    expect(states.map((state) => [state.state, state.reason])).toEqual([
+      ["missing", ""],
+      ["present", ""],
+    ]);
+    expect(states[1]?.size).toBe(2);
   }, 60_000);
 
-  it.skipIf(process.platform === "win32")(
-    "一个顶层目录量不到（不可读）：回一行 unreadable、不进发现；别的照常",
+  it.skipIf(!capability.canSymlink)(
+    "声明路径是符号链接（建不了符号链接的机器跳过）：大小、修改时刻、侧车都是目标的，不是链接自己的（审查 D-01）；悬空的链接是 missing",
     async () => {
-      const app = dir("audit-perm", "apps");
-      const current = join(app, "p-1", "current");
-      await file(join(current, "models", "blob.bin"), "x".repeat(100_000));
-      await mkdir(join(current, "sealed"), { recursive: true });
-      await chmod(join(current, "sealed"), 0o000);
-      const threshold = 64 * 1024;
-      const cap = threshold * 4;
-      try {
-        const ran = await run(
-          AUDIT_SCRIPT,
-          [
-            posix(app),
-            String(threshold),
-            String(cap),
-            AUDIT_WHITELIST.join(LIST_SEPARATOR),
-            "p-1",
-            "README.md",
-          ],
-          root,
-        );
-        expect(ran.code, ran.stderr).toBe(0);
-        const mine = auditOf(
-          parseAuditOutput(ran.stdout, cap, () => undefined),
-          0,
-          { checkedAt: "", findings: [], reason: "" },
-          "now",
-        );
-        expect(mine).toEqual({
-          checkedAt: "now",
-          findings: [{ name: "models", sizeBytes: 100 * 1024 }],
-          reason: "有的目录量不到（权限不够）",
-        });
-      } finally {
-        await chmod(join(current, "sealed"), 0o755).catch(() => undefined);
-      }
+      const spot = dir("measure-link");
+      // 把库挪到别处、数据根目录里原地留一个链接的样子：目标 10 字节、时刻是 EPOCH+7；绝对目标的链接和相对目标的链接各一条。
+      await file(join(spot, "moved", "real.db"), "0123456789", EPOCH + 7);
+      await file(join(spot, "moved", "real.db-wal"), "w", EPOCH + 8);
+      await symlink(join(spot, "moved", "real.db"), join(spot, "link.db"), "file");
+      await symlink("moved/real.db", join(spot, "rel-link.db"), "file");
+      // 侧车自己也是一条链接（三个侧车和主文件走同两个量函数，都得跟链接）。
+      await symlink(join(spot, "moved", "real.db-wal"), join(spot, "link.db-wal"), "file");
+      await symlink(join(spot, "nowhere.db"), join(spot, "dangling.db"), "file");
+      const paths: DataPath[] = [
+        { path: "link.db", kind: "file", note: "" },
+        { path: "rel-link.db", kind: "file", note: "" },
+        { path: "dangling.db", kind: "file", note: "" },
+      ];
+      const ran = await run(
+        MEASURE_SCRIPT,
+        [posix(spot), "3", "file", "link.db", "file", "rel-link.db", "file", "dangling.db"],
+        dir(),
+      );
+      expect(ran.code, ran.stderr).toBe(0);
+      const states = toDataStates(
+        paths,
+        parseMeasureOutput(ran.stdout, () => undefined),
+        0,
+      );
+      const target = {
+        state: "present",
+        isDir: false,
+        size: 10,
+        modifiedAt: new Date((EPOCH + 7) * 1000).toISOString(),
+      };
+      const sidecars = {
+        wal: { size: 1, modifiedAt: new Date((EPOCH + 8) * 1000).toISOString() },
+        shm: null,
+        journal: null,
+      };
+      // 不带 -L 时量到的是链接自己：大小是目标路径那串字符的长度、时刻是建链接的时刻（审查实测：目标 10 字节，脚本报 52）。
+      // 相对目标的那条没建侧车的链接：侧车不在，三个格都是 null。
+      expect(states).toEqual([
+        { path: "link.db", kind: "file", ...target, sidecars, reason: "" },
+        {
+          path: "rel-link.db",
+          kind: "file",
+          ...target,
+          sidecars: { wal: null, shm: null, journal: null },
+          reason: "",
+        },
+        {
+          path: "dangling.db",
+          kind: "file",
+          state: "missing",
+          isDir: false,
+          size: null,
+          modifiedAt: "",
+          sidecars: { wal: null, shm: null, journal: null },
+          reason: "",
+        },
+      ]);
     },
     60_000,
   );
 });
-
-describe.skipIf(!(hasPosixTools && capability.canSymlink))(
-  "收尾脚本不碰数据根目录（规格 DM-14；发布模块的收尾脚本拿真 sh 跑；建不了符号链接的机器跳过）",
-  () => {
-    it("发布目录 r1、r2（当前指 r2）、半成品 r3，数据根目录里应用写了一个文件：收尾留 r2 和点名的 r1、删 r3 和剩下的中转包；data 下那个文件一个字节没动", async () => {
-      const projectDir = dir("prune", "apps", "p-1");
-      const releases = join(projectDir, "releases");
-      for (const name of ["r1", "r2", "r3"]) await file(join(releases, name, "f"), name);
-      await file(join(releases, "r5.incoming"), "tar");
-      await file(
-        join(projectDir, "data", "kept.txt"),
-        "written by the app after the first release\n",
-      );
-      await symlink("releases/r2", join(projectDir, "current"), "dir");
-      const ran = await run(SCRIPTS.prune, [posix(projectDir), "releases/r1"], root);
-      expect(ran.code, ran.stderr).toBe(0);
-      expect(ran.stdout.trim().split("\n").sort()).toEqual(["removed r3", "removed r5.incoming"]);
-      expect((await readdir(releases)).sort()).toEqual(["r1", "r2"]);
-      expect(await readFile(join(projectDir, "data", "kept.txt"), "utf8")).toBe(
-        "written by the app after the first release\n",
-      );
-      expect((await readdir(projectDir)).sort()).toEqual(["current", "data", "releases"]);
-    }, 60_000);
-  },
-);

@@ -136,6 +136,58 @@ describe("量什么、怎么量（规格 DM-32、DM-33、DM-34）", () => {
     expect(JSON.stringify(location.paths)).not.toContain("主库");
   }, 60_000);
 
+  it("声明路径在服务器上是个符号链接（2026-12-04 审查 D-01）：脚本的规矩是量目标——编排在数据服务器上的真脚本那一行（目标 10 字节、目标的时刻、侧车经链接也是目标的）读回就是目标的", async () => {
+    const spot = await deployed(stage, "dm32-link", dataDeclaration([["data/app.db", "file"]]));
+    // 真脚本（stat -L）对「app.db → 10 字节、时刻 T 的文件；app.db-wal → 1 字节、时刻 T+1」回的那一行，照 data-map-probe
+    // 在建得了链接的机器上的实跑抄。不带 -L 时头两格是目标路径那串字符的长度和建链接的时刻——这里钉的是平台该记下什么。
+    const target = 1_700_000_007;
+    const row = [
+      "0",
+      "0",
+      "present",
+      "file",
+      "10",
+      String(target),
+      "1",
+      String(target + 1),
+      "",
+      "",
+      "",
+      "",
+      "",
+    ].join("\t");
+    stage.dataFake.script.push({
+      host: spot.host.host,
+      script: "measure",
+      outcome: "ok",
+      stdout: `${row}\n`,
+    });
+    stage.clock.tick(60_000);
+    await measureRound(stage);
+    stage.dataFake.script.pop();
+    const location = locationOf(
+      projectOf(await readMap(stage, stage.alice, spot.projectId), spot.projectId),
+      spot.bindingId,
+    );
+    expect(location.problem).toBe("");
+    expect(location.paths).toEqual([
+      {
+        path: "data/app.db",
+        kind: "file",
+        state: "present",
+        isDir: false,
+        size: 10,
+        modifiedAt: new Date(target * 1000).toISOString(),
+        sidecars: {
+          wal: { size: 1, modifiedAt: new Date((target + 1) * 1000).toISOString() },
+          shm: null,
+          journal: null,
+        },
+        reason: "",
+      },
+    ]);
+  }, 60_000);
+
   it("平台没配部署钥匙：每处 problem 含「钥匙」、执行器一次没调、measuredAt 空串；声明照样读到（deployed）；审计那一侧 reason 含「没量成」和「钥匙」", async () => {
     let runs = 0;
     const unkeyed: Executor = {

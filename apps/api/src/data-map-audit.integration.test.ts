@@ -140,7 +140,8 @@ describe("审计什么、怎么判长出来的（规格 DM-40、DM-41）", () =>
       { name: "huge", sizeBytes: 400 * MB },
       { name: "mid", sizeBytes: 150 * MB },
     ]);
-    expect(audit.reason).toBe("有的目录量不到（权限不够）");
+    // 2026-12-04 审查 D-02：这一句现在也说「或名字带控制字符」——脚本对那种目录同样回一行 unreadable。
+    expect(audit.reason).toBe("有的目录量不到（权限不够，或名字带控制字符）");
   }, 60_000);
 
   it("审计命令的参数：应用根目录、阈值、封顶（四倍）、白名单、工程编号和发成那个提交顶层的名字（真 git 读的）；清单之间用单元分隔符", async () => {
@@ -258,6 +259,66 @@ describe("发现给谁看、怎么没的（规格 DM-42、DM-44）", () => {
       reason: "发布目录不在了，完整性检查没有做",
     });
   }, 60_000);
+
+  it("审计命令回了读不懂的输出（2026-12-04 审查 D-02）：整段读不懂只换 reason、发现和 checkedAt 留着上一轮的，和「没有发现」分得开；一行好的一行横幅：发现照给、reason 说有的结果读不懂；从没量成过就读不懂：checkedAt 空串、findings 空、reason 有话；原文只进日志", async () => {
+    const spot = await placed(stage, "dm44-garble", [{ name: "models", sizeBytes: 300 * MB }]);
+    const first = await auditOf(stage, spot);
+    // 两行登录横幅那样的话：不是空的，一行都读不出。
+    const banner = "dz-banner-host: welcome to this server\nLast login: yesterday\n";
+    const garbled = {
+      host: spot.host.host,
+      script: "audit" as const,
+      outcome: "ok" as const,
+      stdout: banner,
+    };
+    stage.dataFake.script.push(garbled);
+    await reaudit(stage);
+    expect(await auditOf(stage, spot)).toEqual({
+      checkedAt: first.checkedAt,
+      findings: first.findings,
+      reason: "完整性检查的命令回了读不懂的结果",
+    });
+    // 一行好的加一行横幅：发现照这一轮的给，reason 里说有的结果读不懂，checkedAt 更新。
+    stage.dataFake.script.pop();
+    stage.dataFake.script.push({
+      ...garbled,
+      stdout: `0\tfinding\tmodels\t${String(300 * MB)}\n${banner}`,
+    });
+    await reaudit(stage);
+    const partial = await auditOf(stage, spot);
+    expect(partial.checkedAt).toBe(stage.clock.now().toISOString());
+    expect(partial.findings).toEqual(first.findings);
+    expect(partial.reason).toContain("有的结果读不懂");
+    // 换回好了：reason 清空、发现照旧。
+    stage.dataFake.script.pop();
+    await reaudit(stage);
+    expect(await auditOf(stage, spot)).toEqual({
+      checkedAt: stage.clock.now().toISOString(),
+      findings: first.findings,
+      reason: "",
+    });
+    // 从没量成过就读不懂：和「真的没有发现」（reason 空串）分得开。
+    const host = ownHost("dm44-garble-fresh");
+    stage.dataFake.script.push({ host: host.host, script: "audit", outcome: "ok", stdout: banner });
+    const fresh = await deployed(stage, "dm44-garble-fresh", TWO_PATHS, host);
+    stage.dataFake.script.pop();
+    expect(await auditOf(stage, fresh)).toEqual({
+      checkedAt: "",
+      findings: [],
+      reason: "完整性检查的命令回了读不懂的结果",
+    });
+    // 原文只进日志（带着这一轮的编号），回应里一个字没有。
+    const logged = stage.app.log
+      .entries()
+      .filter((entry) => entry.level === 40)
+      .map((entry) => JSON.stringify(entry));
+    expect(logged.some((line) => line.includes("dz-banner-host") && line.includes("roundId"))).toBe(
+      true,
+    );
+    expect(JSON.stringify(await readMap(stage, stage.alice, spot.projectId))).not.toContain(
+      "dz-banner-host",
+    );
+  }, 120_000);
 
   it("发成那个提交的顶层名字读不出来（git 执行器换成失败桩）：这一处的 reason 说清单读不出来、发现留着、不进命令；同一轮里别的服务器照常", async () => {
     const real = createGitRunner();

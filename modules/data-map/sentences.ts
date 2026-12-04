@@ -45,7 +45,14 @@ export const AUDIT_SENTENCES = {
   commandFailed: "完整性检查的命令在这台服务器上没有跑成",
   noCurrent: "发布目录不在了，完整性检查没有做",
   namesUnreadable: "这一版的文件清单读不出来，完整性检查没有做",
-  partiallyUnreadable: "有的目录量不到（权限不够）",
+  partiallyUnreadable: "有的目录量不到（权限不够，或名字带控制字符）",
+  /**
+   * 命令成了、输出不是空的却一行都读不出（服务器的外壳往标准输出里说话了）：只换 reason，发现和 checkedAt 留着上一轮的
+   * （2026-12-04 审查 D-02：原先按「量成了、没有发现」记，上一轮的发现被清掉，和真的没有发现分不出来）。
+   */
+  unreadableOutput: "完整性检查的命令回了读不懂的结果",
+  /** 有行读不懂、其余读出了：加在 reason 里，发现照这一轮的给（审查 D-02）。 */
+  someUnreadable: "有的结果读不懂",
 } as const;
 
 /**

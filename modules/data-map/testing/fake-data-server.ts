@@ -141,7 +141,10 @@ const epochOf = (value: number | string | undefined, now: Date): number =>
       ? Math.floor(now.getTime() / 1000)
       : Math.floor(new Date(value).getTime() / 1000);
 
-/** 一个侧车那两格：在就是「大小⇥时刻」，不在是一个制表符（两格都空）——和 MEASURE_SCRIPT 的 nexus_sidecar 一个规矩。 */
+/**
+ * 一个侧车那两格：在就是「大小⇥时刻」，不在是一个制表符（两格都空）——和 MEASURE_SCRIPT 用 nexus_size、nexus_mtime
+ * 量 `-wal` 等三个侧车、由 nexus_row 排成格的规矩一样（2026-12-04 审查：原注释写的是脚本里没有的 nexus_sidecar）。
+ */
 function sidecarFields(sidecar: FakeSidecar | null | undefined, now: Date): string {
   if (sidecar === undefined || sidecar === null) return "\t";
   return `${String(sidecar.size)}\t${String(epochOf(sidecar.modifiedAt, now))}`;

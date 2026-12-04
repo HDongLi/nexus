@@ -1,12 +1,23 @@
-import { describe, expect, it } from "vitest";
-import { auditOf, parseAuditOutput } from "./audit.ts";
-import { authorityOf } from "./read.ts";
-import { pooled, deployedOnly, groupByServer } from "./rounds.ts";
+import type { Db } from "@nexus/db";
 import type { BindingShape } from "@nexus/deploy";
+import { createFakeClockTimers } from "@nexus/timers";
+import { describe, expect, it } from "vitest";
+import { auditOf, parseAuditOutput, whollyUnreadable } from "./audit.ts";
+import { authorityOf } from "./read.ts";
+import type { DataMapRepo } from "./repo.ts";
+import {
+  anyDeployed,
+  createRounds,
+  deployedOnly,
+  groupByServer,
+  pooled,
+  type Rounds,
+} from "./rounds.ts";
 import { AUDIT_SENTENCES } from "./sentences.ts";
+import { createDataMapContext, DEFAULT_TUNING, type ResolvedDataMapDeps } from "./shared.ts";
 
 /**
- * 审计输出的读法、一处落点的 audit 怎么拼、权威库怎么推、有界的池（规格 DM-40 到 DM-44、DM-20、DM-31 的纯函数那一半）。
+ * 审计输出的读法、一处落点的 audit 怎么拼、权威库怎么推、有界的池、两个定时轮约不约（规格 DM-40 到 DM-44、DM-20、DM-31 的纯函数那一半）。
  * 不碰数据库、不起进程。
  */
 
@@ -97,6 +108,37 @@ describe("auditOf（规格 DM-44 勘误）", () => {
       { name: "mine", sizeBytes: 60 },
     ]);
   });
+
+  it("有行读不懂、其余读出了（2026-12-04 审查 D-02）：findings 和 checkedAt 照这一轮的给，reason 里说有的结果读不懂；和量不到的那句并排", () => {
+    const lines = parseAuditOutput(
+      "0\tfinding\tbig\t900\n0\tunreadable\tlocked\n",
+      CAP,
+      () => undefined,
+    );
+    expect(auditOf(lines, 0, previous, "2026-12-04T00:00:00.000Z", 2)).toEqual({
+      checkedAt: "2026-12-04T00:00:00.000Z",
+      findings: [{ name: "big", sizeBytes: 900 }],
+      reason: "有的目录量不到（权限不够，或名字带控制字符）；有的结果读不懂",
+    });
+    // 只有被丢的行、这一组一行都没读出：也是「没有发现」加那一句，不是干净的「没有发现」。
+    expect(auditOf([], 0, previous, "2026-12-04T00:00:00.000Z", 1)).toEqual({
+      checkedAt: "2026-12-04T00:00:00.000Z",
+      findings: [],
+      reason: "有的结果读不懂",
+    });
+  });
+
+  it("整段读不懂（审查 D-02）：输出不是空的却一行都没读出才算；空输出、只有空行的输出是真的没有发现", () => {
+    expect(whollyUnreadable("Welcome to this server\n", [])).toBe(true);
+    expect(whollyUnreadable(" \n\n", [])).toBe(false);
+    expect(whollyUnreadable("", [])).toBe(false);
+    expect(
+      whollyUnreadable(
+        "0\tfinding\tmodels\t1\n",
+        parseAuditOutput("0\tfinding\tmodels\t1\n", CAP, () => undefined),
+      ),
+    ).toBe(false);
+  });
 });
 
 const binding = (
@@ -184,5 +226,75 @@ describe("一轮怎么分组、怎么并发", () => {
     expect(peak).toBe(2);
     expect(done.sort()).toEqual(["a", "b", "d", "e"]);
     expect(failed).toEqual(["c"]);
+  });
+});
+
+describe("两个定时轮约不约（规格 DM-31；2026-12-04 审查 D-04）", () => {
+  /** 装一对定时轮：绑定清单是调用方的那一份（每次问都拿它此刻的样子）；仓储的桩只有自己两张表的那几问。 */
+  function staged(bindings: BindingShape[], asked: string[]): Rounds {
+    const repo: DataMapRepo = {
+      locationsOf: async () => [],
+      roundStartedAt: async () => null,
+      markRoundStarted: async () => undefined,
+      recordMeasured: async () => undefined,
+      recordAudited: async () => undefined,
+    };
+    const deps: ResolvedDataMapDeps = {
+      db: {} as Db,
+      repo,
+      timers: createFakeClockTimers().timers,
+      visibleProjects: async () => [],
+      visibleBindings: async () => [],
+      allBindings: async () => {
+        asked.push("allBindings");
+        return [...bindings];
+      },
+      deployedTargetOf: async () => undefined,
+      servers: { connectionOf: async () => undefined, factsOf: async () => undefined },
+      executor: {
+        configured: true,
+        run: () => Promise.reject(new Error("约不约不碰执行器")),
+        upload: () => Promise.reject(new Error("约不约不传文件")),
+      },
+      git: { run: () => Promise.reject(new Error("约不约不跑 git")) },
+      repoPathOf: (projectId) => projectId,
+      log: { warn: () => undefined, error: () => undefined },
+      now: () => new Date("2026-12-04T00:00:00.000Z"),
+      tuning: DEFAULT_TUNING,
+    };
+    return createRounds(createDataMapContext(deps));
+  }
+
+  it("anyDeployed：只有没发成过的绑定是假、空的是假；有一条发成过就是真——停用的也算", () => {
+    const notYet = { ...binding("cccc", "p1", "s1"), deployedCommit: "" };
+    expect(anyDeployed([])).toBe(false);
+    expect(anyDeployed([notYet])).toBe(false);
+    expect(anyDeployed([notYet, { ...binding("dddd", "p1", "s1"), enabled: false }])).toBe(true);
+  });
+
+  it("约不约只问发布模块的全量绑定清单 deps.allBindings，不问仓储：没有发成过的绑定两个轮都不约，有就各约一只，没了再收掉", async () => {
+    const notYet = { ...binding("cccc", "p1", "s1"), deployedCommit: "" };
+    const asked: string[] = [];
+    const none = staged([notYet], asked);
+    await none.measure.sync();
+    await none.audit.sync();
+    expect(asked).toEqual(["allBindings", "allBindings"]);
+    expect(none.measure.state()).toEqual({ scheduled: false, running: false });
+    expect(none.audit.state()).toEqual({ scheduled: false, running: false });
+    await none.shutdown();
+
+    // 清单是活的：重估时再问一次，拿的是此刻的绑定。
+    const list = [notYet, binding("dddd", "p1", "s2")];
+    const some = staged(list, []);
+    await some.measure.sync();
+    await some.audit.sync();
+    expect(some.measure.state()).toEqual({ scheduled: true, running: false });
+    expect(some.audit.state()).toEqual({ scheduled: true, running: false });
+    list.pop();
+    await some.measure.sync();
+    await some.audit.sync();
+    expect(some.measure.state()).toEqual({ scheduled: false, running: false });
+    expect(some.audit.state()).toEqual({ scheduled: false, running: false });
+    await some.shutdown();
   });
 });

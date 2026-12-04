@@ -1,5 +1,4 @@
 import type { Executor, Tx } from "@nexus/db";
-import { deployBindings } from "@nexus/deploy";
 import { eq, inArray, sql } from "drizzle-orm";
 import { dataMapLocations, dataMapRounds, type LocationRow } from "./schema.ts";
 import type { AuditShape, DataStateShape, DeclarationShape } from "./schemas.ts";
@@ -7,6 +6,8 @@ import { PENDING_REASON } from "./sentences.ts";
 
 /**
  * 本模块唯一写 SQL 的地方（铁律 4）。做成接口是为了能单独换成假的来测用例。每个方法都收一个执行者：连接池，或调用方打开的事务。
+ * 只碰自己的两张表：别家的表不在这儿查（ADR 0006 决定 1；2026-12-04 审查 D-04 拿掉了对发布模块绑定表的一条 EXISTS，
+ * 「有没有发成过的绑定」改问发布模块出口上的全量绑定清单——查询归表的主人，同 projectDeletionCheck 的先例）。
  *
  * 写法只有两种，都走 `INSERT … ON CONFLICT (binding_id) DO UPDATE`（设计 13「表」：一条绑定一行、没有历史）：
  *   测量成了——paths、measured_at、declaration、problem 整个换掉，audit 不碰；
@@ -41,8 +42,6 @@ export interface DataMapRepo {
   roundStartedAt(ex: Executor): Promise<Date | null>;
   /** 每轮开始写一次：只有一行（id 恒为 1）。 */
   markRoundStarted(ex: Executor, at: Date): Promise<void>;
-  /** 有发成过的绑定吗（停用的也算）：两个定时轮约不约看它。 */
-  hasDeployedBindings(ex: Executor): Promise<boolean>;
   /** 测量一轮的结果：一台服务器上的落点一次写完。 */
   recordMeasured(tx: Tx, rows: readonly LocationWrite[], at: Date): Promise<void>;
   /** 审计一轮的结果：一台服务器上的落点一次写完，只动 audit。 */
@@ -62,7 +61,7 @@ const pendingDeclaration = (commit: string): DeclarationShape => ({
 
 function createLocationRepo(): Pick<
   DataMapRepo,
-  "locationsOf" | "roundStartedAt" | "markRoundStarted" | "hasDeployedBindings"
+  "locationsOf" | "roundStartedAt" | "markRoundStarted"
 > {
   return {
     async locationsOf(ex, bindingIds) {
@@ -84,13 +83,6 @@ function createLocationRepo(): Pick<
         .insert(dataMapRounds)
         .values({ id: 1, startedAt: at })
         .onConflictDoUpdate({ target: dataMapRounds.id, set: { startedAt: at } });
-    },
-    async hasDeployedBindings(ex) {
-      const result = await ex.execute(
-        sql`select exists (select 1 from ${deployBindings} where ${deployBindings.deployedCommit} <> '') as has`,
-      );
-      const has = (result.rows as Array<{ has: unknown }>)[0]?.has;
-      return has === true || has === "t" || has === 1;
     },
   };
 }

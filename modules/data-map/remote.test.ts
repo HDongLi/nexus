@@ -112,6 +112,34 @@ describe("两支脚本常量", () => {
     expect(LIST_SEPARATOR).toBe("\u001f");
   });
 
+  it("量文件的脚本里每一处 stat 都带 -L，最近的在的祖先不是目录就算不在（2026-12-04 审查 D-01、D-03）", () => {
+    // GNU 的 stat 不带 -L 量的是链接自己（大小是目标路径那串字符的长度）；真脚本的那一条在 data-map-probe，建不了链接的机器跳过，
+    // 所以这里再钉一遍脚本原文——哪台机器上都跑得到。
+    const stats = MEASURE_SCRIPT.match(/\bstat [^|\n]*/g) ?? [];
+    expect(stats).toHaveLength(2);
+    for (const stat of stats) expect(stat.startsWith("stat -L -c '%s %Y' "), stat).toBe(true);
+    expect(MEASURE_SCRIPT).not.toMatch(/\bstat -c\b/);
+    // 上一级是个普通文件：这条路径不可能在。先看是不是目录、再看可不可进。
+    expect(MEASURE_SCRIPT).toContain('[ ! -d "$d" ] || [ -x "$d" ]');
+  });
+
+  it("完整性检查的脚本对名字带控制字符的顶层目录不量，回一行名字空着的 unreadable，在白名单和代码名单之前（2026-12-04 审查 D-02）", () => {
+    // 这种名字进了 finding 那一行会把行搅乱（Windows 上建不出这样的目录，钉的是脚本原文）。
+    const lines = AUDIT_SCRIPT.split("\n");
+    const guard = lines.findIndex((line) =>
+      line.includes('if [ "$(printf \'%s\' "$name" | tr -d \'[:cntrl:]\')" != "$name" ]; then'),
+    );
+    expect(guard, "脚本里找得到这一道判断").toBeGreaterThan(0);
+    expect(lines[guard + 1]?.trim()).toBe("printf '%s\\tunreadable\\t\\n' \"$n\"");
+    expect(lines[guard + 2]?.trim()).toBe("continue");
+    expect(guard).toBeLessThan(
+      lines.findIndex((line) => line.includes('nexus_listed "$name" "$whitelist"')),
+    );
+    expect(guard).toBeGreaterThan(
+      lines.findIndex((line) => line.includes('[ -d "$e" ] || continue')),
+    );
+  });
+
   it("白名单恰是规格 DM-41 的十二个名字；封顶是阈值的四倍", () => {
     expect([...AUDIT_WHITELIST]).toEqual([
       ".git",
