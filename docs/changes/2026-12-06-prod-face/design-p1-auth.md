@@ -23,9 +23,9 @@
 
 ```
 浏览器 / 边缘 nginx
-  ├─ GET /api/auth/check?app=<slug> ──▶ accessGuard(user) ──▶ identity (oidc-bindings.ts)
-  │                                                              └─ 注入回调 resolveAppAccess(caller, slug)
-  │                                                                 (apps/api/src/compose.ts 接 projects.service.canSeeBySlug)
+  ├─ GET /api/auth/check?app=<slug> ──▶ noStore ──▶ accessGuard(user) ──▶ identity (oidc-bindings.ts)
+  │                                                                          └─ 注入回调 resolveAppAccess(caller, slug)
+  │                                                                             (apps/api/src/compose.ts 组合 projects.service.bySlug + canSee)
   ├─ GET /api/v1/auth/oidc/{status,signin,callback} (+ /signin-oidc)
   ├─ POST /api/v1/auth/oidc/logout
   └─ GET /api/v1/identity/oidc-links & POST /api/v1/identity/sso-absorb
@@ -39,17 +39,16 @@
 ```
 
 - **严格单向依赖（`apps → modules → packages`）**：
-  - `modules/identity` **零 import** `modules/projects`（守住 ADR 0006 无环铁律）。`IdentityModuleDeps` 新增两个可选字段：
+  - `modules/identity` **零 import** `modules/projects`（守住 ADR 0006 无环铁律）。`IdentityModuleDeps` 新增可选字段：
     - `oidc?: OidcRuntimeConfig`（未配置时为 `undefined`，OIDC 功能关闭）；
     - `oidcClient?: OidcHttpClient`（缺省为 `createOidcHttpClient()`，测试注入内存桩）；
     - `faceMode?: FaceMode`（`"all" | "dev" | "prod"`，缺省 `"all"`）；
-    - `resolveAppAccess?: (caller: AuthCheckCaller, slug: string) => Promise<boolean>`（由 `apps/api/src/compose.ts` 接入 `projects.service.canSeeBySlug(caller, slug)`）。
-  - `modules/projects` 仅在出口新增一条纯只读方法 `service.canSeeBySlug(caller, slug): Promise<boolean>`（内部按 `slug` 查 `projects.id` 后复用既有 `canSee(caller, projectId)`，不增表、不改路由）。
+    - `resolveAppAccess?: (caller: AuthCheckCaller, slug: string) => Promise<boolean>`（由 `apps/api/src/compose.ts` 直接组合 `modules/projects` 已有的 `projects.service.bySlug(slug)` 与 `projects.service.canSee(caller, found.id)` 注入——**不改动 `modules/projects` 任何文件**，与 P2 的任务范围零重叠）。
 - **单文件 ≤ 400 行、`service.ts` ≤ 300 行拆分计划**：
 
 | 文件 | 职责（均 ≤ 400 行） |
 |---|---|
-| `modules/identity/oidc-routes.ts` | 纯数据路由声明（铁律 5），导出 `prodAuthContract`（`name: "prod-auth"`）与 `prodAuthCompatContract`（`name: "prod-auth-compat"`，含 `GET /api/auth/check` 与 `GET /signin-oidc`） |
+| `modules/identity/oidc-routes.ts` | 纯数据路由声明（铁律 5），导出 `prodAuthContract`（`name: "prod-auth"`）与 `prodAuthCompatContract`（`name: "prod-auth-compat"`，含 `GET /api/auth/check` 与 `GET /signin-oidc`，共 7 组路由 / 8 条 OpenAPI 操作） |
 | `modules/identity/oidc-schemas.ts` | 严格 Zod 形状：`oidcStatusSchema`、`authCheckResponseSchema`、`oidcLogoutSchema`、`oidcLinkViewSchema`、`absorbRequestSchema`、`absorbResultSchema` |
 | `modules/identity/oidc-codes.ts` | 新增错误码常量：`oidcNotConfigured`、`oidcAbsorbSourceInvalid`、`oidcTargetAlreadyLinked`；回调跳转封闭错误枚举 `OIDC_CALLBACK_ERRORS` |
 | `modules/identity/oidc-events.ts` | 4 个事件常量与严格 payload 校验器（`identity.oidc.login.succeeded`、`identity.oidc.login.failed`、`identity.oidc.auto-claimed`、`identity.oidc.absorbed`） |
@@ -57,10 +56,10 @@
 | `modules/identity/oidc-repo.ts` | 两张新表的全部 SQL（状态票插入/有界驱逐/原子 `DELETE ... RETURNING`、外部绑定 CRUD、并号事务内迁移） |
 | `modules/identity/oidc-service.ts` | `startSignin`、`completeCallback`、`logoutWithOidc`、`checkAppAccess`、`listOidcLinks`（纯函数 `computePkce`、`sanitizeNextPath`、`resolveEndpoints`、`deriveEffectiveRole` 独立导出单测） |
 | `modules/identity/oidc-absorb.ts` | `absorbOidcAccount` 用例（单一事务内护栏校验、迁移 `links` 与 `group_members`、吊销源会话与令牌、删源账号、`isForeignKeyViolation` 翻译 `identity_user_has_projects`） |
-| `modules/identity/oidc-bindings.ts` | `prodAuthBindings(...)`：把 7 条路由声明绑定到用例 |
+| `modules/identity/oidc-bindings.ts` | `prodAuthBindings(...)`：把 7 组路由（8 条 OpenAPI 操作）声明绑定到用例 |
 | `modules/identity/testing/fake-oidc.ts` | 单元测试与集成测试用内存 OIDC 客户端桩（可编排发现成功/失败、换票结果、`userinfo` 字段、错误与超时） |
 | `apps/api/src/config.ts` | 新增 `NEXUS_FACE_MODE` 与 `OIDC_*` 环境变量校验 |
-| `apps/api/src/app.ts` / `compose.ts` | 中间件路径循环增挂 `/api/auth/check`、`/signin-oidc`；按 `NEXUS_FACE_MODE` 条件挂载模块集合 |
+| `apps/api/src/app.ts`、`compose.ts`、`feedback-module.ts`、`shutdown.ts` | 中间件增挂 `noStore` 与 `/api/auth/check`、`/signin-oidc`；按 `NEXUS_FACE_MODE` 隔离 HTTP 路由与后台任务，保留只读服务门面并安全关停 |
 
 ## 契约（OpenAPI 3.1）
 
@@ -153,14 +152,19 @@ export const identityOidcStates = pgTable(
 | `OIDC_RELAY_BASE` | 可选 URL | 仅用于后端到后端的 `token`/`userinfo` 通道，不影响浏览器 `authorize`/`logout`（PA-12、PA-20） |
 | `OIDC_AUTO_CLAIM_NON_ADMIN` | 布尔，缺省 `false` | 显式为真时仅对非管理员无绑定本地账号自动认领，管理员永不自动认领（PA-18） |
 
-## 组合根与面模式隔离（`apps/api/src/compose.ts` & `app.ts`）
+## 组合根与面模式隔离（`apps/api/src/compose.ts`、`app.ts`、`feedback-module.ts`、`shutdown.ts`）
 
-1. **`app.ts` 中间件挂载**：将 `"/api/auth/check"` 与 `"/signin-oidc"` 加入 `originGuard`、`accessGuard`、`jsonBodyGuard` 保护路径列表，确保未声明路由 404、`GET /api/auth/check` 先过 `accessGuard(user)`、`POST` 写路由全过 `originGuard`。
-2. **`compose.ts` 按 `NEXUS_FACE_MODE` 装配**：
-   - `all`：挂载全量模块（默认，兼容全部既有测试与单机部署）；
-   - `prod`：仅挂载生产面所需模块（`system`、`identity` + `prodAuthBindings`、只读工程可见性查询供内部回调与 `portal`、`feedback`、`data-jobs`、`data-map`、`backup`、`ai-gateway`），**不挂载** `sessions`、`queue`、`project-docs`、`servers`、`deploy`、`inspection` 与 `/git/*`（且不启动它们的后台定时器与对账任务，彻底隔离权限域与资源面，PA-24）；
-   - `dev`：挂载开发面模块，不挂载 `/api/auth/check`。
-   - 注：在 `prod` 模式下，`projects` 的写路由（建/改/删工程）同样不挂载，仅保留 `GET /api/v1/projects`（用户意见页选工程）与内部可见性查询。
+1. **`app.ts` 中间件顺序与 `PA-05` `Cache-Control: no-store`**：
+   - 将 `"/api/auth/check"` 与 `"/signin-oidc"` 加入 `originGuard`、`accessGuard`、`jsonBodyGuard` 保护路径列表，确保未声明路由 404、`GET /api/auth/check` 先过 `accessGuard(user)`、`POST` 写路由全过 `originGuard`。
+   - **关键细节（`PA-05`、`PA-12`、`PA-15`）**：`accessGuard` 先于路由处理函数执行，而 `apps/api/src/http/identity-verifier.ts` 拦截未登录直接返回 401 时不附带 `Cache-Control` 头。因此必须在 `accessGuard` **之前**为 `"/api/auth/check"`、`"/api/v1/auth/oidc/signin"`、`"/api/v1/auth/oidc/callback"`、`"/signin-oidc"` 挂载轻量的 `noStore` 中间件（`await next(); c.res.headers.set("Cache-Control", "no-store");`），保证 401、403、302、200 全部分支均携带 `Cache-Control: no-store`。
+2. **`compose.ts` 按 `NEXUS_FACE_MODE` 装配（HTTP 暴露面隔离 + 内部只读依赖不断链）**：
+   - `all`（默认）：挂载全量 HTTP `bindings`、`/git/*` 与全部后台定时器/对账，兼容全部既有测试与单机部署。
+   - `prod`：
+     - **HTTP 暴露面与开发面后台任务隔离**：**不挂载** `sessions`、`queue`、`project-docs`、`servers`、`deploy`、`inspection` 的 HTTP `bindings`、`projects` 的写路由（建/改/删工程）以及 `/git/*`（全部由 `accessGuard` 回 404），且**不启动**开发面的后台循环与对账（不调用 `sessions.reconcileAtBoot`/`startAttachmentCleanupTimer`、`queue.reconcileAtBoot`/`wake`、`inspection.service.start`、`projectDocs.sweeper`、`servers.service.startKeepalive`、`deploy.service.reconcileAtBoot`/`start`）。
+     - **内部只读门面保留接线**：`projects`（保留 `GET /api/v1/projects`、`GET/PUT /api/v1/groups/{groupId}/projects` 与内部 `bySlug`/`canSee`/`slugOf`/`list`）、`servers`（提供 `connectionOf`、`factsOf`、`executor`）与 `deploy`（提供只读查询 `listBindings`、`listAllBindings`、`deployedTargetOf`）的对象实例仍在组合根中构造，供 `portal`、`data-jobs`、`data-map`、`backup` 正常运作，但 `servers` 与 `deploy` 的 HTTP 路由不挂上路由器。
+     - **`feedback` 的 `QueuePort` 处置**：`wireFeedback` 支持在 `prod` 模式下接收只读停用桩 `disabledQueuePort`（`taskFactsOf` 回 `undefined`、`queuedOfSource` 回 `[]`、`cancelQueued` 空操作、`enqueueInternal` 抛出不可用错误），不调用 `feedback.service.reconcileAtBoot()`，且 `prod` 模式不挂载分拣「接受进队列」路由（`POST /api/v1/feedback/{feedbackId}/accept` 回 404，保留用户侧 4 条路由与管理员读/驳回/追问/备注），避免生产面依赖开发面任务队列。
+     - **`Composed` 与 `shutdown.ts`**：保持 `Composed` 既有字段类型兼容（或在 `prod` 模式下仅按已启动句柄调用 `shutdown()`；未启动的 `keepalive`/`runner` 关停本就幂等为空操作，`shutdownApp` 对可选开发面模块统一做安全收尾，不抛异常）。
+   - `dev`：挂载开发面模块，不挂载 `GET /api/auth/check`。
 
 ## 界面设计（遵循 ADR 0004）
 
@@ -179,12 +183,12 @@ export const identityOidcStates = pgTable(
 
 | 任务卡 | 严格 `scope`（互不相交） | 依赖 |
 |---|---|---|
-| **W2-P1-BE**（后端） | `modules/identity/**`、`modules/projects/{index,service,repo}.ts`、`apps/api/drizzle/*_oidc_auth.sql`、`apps/api/drizzle/meta/**`、`apps/api/src/{config,app,compose,compose-types,contract-sources}.ts`、`apps/api/src/prod-auth-*.test.ts`、`packages/api-client/**` | 本设计定稿 |
+| **W2-P1-BE**（后端） | `modules/identity/**`、`apps/api/drizzle/*_oidc_auth.sql`、`apps/api/drizzle/meta/**`、`apps/api/src/{config,app,compose,compose-types,contract-sources,feedback-module,shutdown}.ts`、`apps/api/src/prod-auth-*.test.ts`、`packages/api-client/**` | 本设计定稿 |
 | **W2-P1-FE**（前端） | `apps/web/src/routes/{login,people}.tsx`、`apps/web/src/components/{account-menu,people/*}.tsx`、`apps/web/src/lib/{oidc,failure}.ts`、`apps/web/e2e/prod-auth.spec.ts` | `W2-P1-BE` 契约合入 |
 
 | 规格条款 | 单元测试 | 集成测试（PGlite + 真路由） | 契约测试 | 端到端（Playwright） |
 |---|---|---|---|---|
-| PA-01..04 | — | 旧路径 404、伪造头/回环 401、400 严格入参 | 7 路由 `x-auth`、`cookieSession` 唯一性、既有测试不破 | — |
+| PA-01..04 | — | 旧路径 404、伪造头/回环 401、400 严格入参 | 7 组路由（8 条 OpenAPI 操作）`x-auth`、`cookieSession` 唯一性、既有测试不破 | — |
 | PA-05..09 | 角色推导（含 `nx_as_user=1` 只降不升） | `auth/check` 401/403/200、无 `app` 探活、续期 `Set-Cookie` | `X-Nexus-User`/`Role` 响应头声明 | — |
 | PA-10..20 | 配置校验、PKCE S256、防开放重定向、端点解析与中继分离、发现缓存 | 完整 PKCE 回调建号、单次消费防重放、有界驱逐、撞名 `-2`、管理员护栏、停用拦截、错误封闭枚举、SSO 登出分义 | 无 `secret`/`verifier`/`token` 泄漏 | 登录页 OIDC 按钮显隐与错误 `Notice`、SSO 登出跳转 |
 | PA-21..22 | — | 并号成功（双门并存+组合并+源会话失效）、5 类护栏 409、事件回滚 | `oidc-links` 与 `sso-absorb` 形状 | 人员页并号两步确认与列表刷新 |

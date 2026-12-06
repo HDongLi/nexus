@@ -25,7 +25,8 @@
 浏览器 ──会话 cookie──▶ accessGuard ──▶ modules/portal（4 条路由）
                                          ├─ 写：portal_app_entries（FK projects.id ON DELETE CASCADE）
                                          ├─ 写：EventLog.emit（portal.entry.updated，同事务）
-                                         ├─ 只读注入：projects.service.{list, listAll, exists, groupCoverageByProject}
+                                         ├─ 只读注入：projects.service.{list, slugOf, groupCoverageByProject}
+                                         │            （管理员 caller 调 list 返回全量工程；slugOf 兼判存在并取短名）
                                          ├─ 只读注入：deploy.service.{listAllBindings, deployedTargetOf}
                                          └─ 只读注入：servers.service.factsOf
 ```
@@ -208,7 +209,7 @@ export const portalAppEntries = pgTable(
 
 - **布局**：`PageHeader`（标题「应用大厅」、简介「你有权访问的已上线应用」、右侧操作：管理员见「普通用户视角预览」切换钮 + 「生产管理台」链接钮、全员见刷新钮）+ `PageBody`（`wide`，最大宽 1120px）。
 - **状态提示条**：
-  - 若 URL 带 `forbidden=1`，页顶常显 `Notice`（`tone="warn"`）：「你没有访问那个应用的权限；如需使用请联系管理员授权」。
+  - 若 URL 带 `forbidden=1`，页顶常显 `Notice`（`tone="info"`，`title="没有访问权限"`，复用 `packages/ui-kit/src/notice.tsx` 既有 `"info" | "error" | "success"` 三档）：「你没有访问那个应用的权限；如需使用请联系管理员授权」。
   - 若管理员开启了普通用户视角预览（写入同源 `nx_as_user=1; Path=/; SameSite=Lax; Max-Age=86400`），页顶常显提示条「当前正以普通用户视角预览托管应用」+「退出预览」按钮。
 - **卡片网格**：`grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3`（768px 以下自动单列，无横向溢出）。每张卡片使用 `rounded-card border border-border bg-card p-5 shadow-soft`：
   - 顶部行：图标（按 `icon` 查静态 Lucide 映射表，空则渲染 `avatar` / 首字圆章）+ 标题（`displayName || slug`，`text-body font-semibold`）+ 健康 `StatusBadge`（`healthy` 正常、`unhealthy`/`stopped`/`unreachable` 异常、`unknown` 未知）；

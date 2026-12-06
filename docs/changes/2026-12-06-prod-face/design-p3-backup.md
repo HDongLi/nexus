@@ -38,8 +38,8 @@
 ```
 
 - **严格无环验证**：
-  - `backup` 导入 `data-map` 的纯函数/类型（`validateDataDeclaration`、`DATA_DECLARATION_FILE`、`looksLikeDatabase`、`BackupSummary`），而 `data-map` 对 `backup` **零 import**；组合根（`apps/api/src/compose.ts`）先构造 `backup`，再把 `backup.service.backupSummaryOf` 作为 `BackupSource` 传进 `wireDataMap`。`pnpm run arch` 完全合规。
-  - **组合根接线要点（`apps/api/src/compose.ts` & `backup-module.ts`）**：
+  - `backup` 导入 `data-map` 出口导出的纯函数/类型（`validateDataDeclaration`、`DATA_DECLARATION_FILE`、`looksLikeDatabase`、`BackupSummary`——需在 `modules/data-map/index.ts` 补一行只增转出 `export { DATABASE_SUFFIXES, looksLikeDatabase } from "./schemas.ts";`，守住铁律 3 不伸手进内部文件），而 `data-map` 对 `backup` **零 import**；组合根（`apps/api/src/compose.ts`）先构造 `backup`，再把 `backup.service.backupSummaryOf` 作为 `BackupSource` 传进 `wireDataMap`。`pnpm run arch` 完全合规。
+  - **组合根接线要点（`apps/api/src/compose.ts`、`data-map-module.ts` & `backup-module.ts`）**：
     ```ts
     const backup = wireBackup(
       {
@@ -63,17 +63,18 @@
         /* 既有字段不变 */
         dataMap: {
           ...input.dataMap,
-          // 测试显式传 backup 桩时优先用桩；未传时默认接真实备份模块（DM-50）
+          // 测试显式传 backup: null 模拟「未接入备份」，传桩则用桩；未传时默认接真实备份模块（DM-50）。
+          // null 在此处归一为 undefined 再进入 createDataMapModule，与 DataMapDeps["backup"] 类型对齐。
           backup:
-            input.dataMap?.backup === undefined
-              ? (q) => backup.service.backupSummaryOf(q)
-              : input.dataMap.backup,
+            input.dataMap?.backup === null
+              ? undefined
+              : (input.dataMap?.backup ?? ((q) => backup.service.backupSummaryOf(q))),
         },
       },
       { servers, projects, deploy: built },
     );
     ```
-  - **现有 `data-map` 集成测试零回归**：`data-map-backup.integration.test.ts` 中显式传了 `dataMap: { backup: stub }` 的用例继续命中桩；测试「未接入备份」的用例只需传 `dataMap: { backup: undefined }` 或把 `backup: null` 明确约定为测试关闭缝，在 `design` 里记明 `DataMapOptions.backup?: BackupSource | null`（`null` 表示显式不接），确保所有既有 `data-map` 测试零破坏！
+  - **现有 `data-map` 集成测试零回归**：`DataMapOptions.backup` 放宽为 `DataMapDeps["backup"] | null`（`wireDataMap` 同样把 `null` 归一为 `undefined`）：`data-map-backup.integration.test.ts` 中显式传 `backup: stub` 的用例继续命中桩，验证「未接入备份（`backup: null`）」的用例传 `dataMap: { backup: null }`，确保既有 `data-map` 测试零破坏！
 - **单文件 ≤ 400 行、`service.ts` ≤ 300 行拆分计划**：
 
 | 文件 | 职责（均 ≤ 400 行） |
@@ -93,6 +94,7 @@
 | `modules/backup/shared.ts` | `BackupDeps`、`BackupTuning`、`DEFAULT_TUNING`、安全人话表 `sentences` |
 | `modules/backup/testing/fake-backup-server.ts` | 假备份服务器（套在 `FakeExecutor` 上，识别本模块两支脚本并按编排表返回成功/不存在/权限不足/失败/超时） |
 | `modules/backup/*.test.ts` | 脚本静态安全断言、输出解析、新鲜度纯函数、调度算时纯函数、保留轮换纯函数单测 |
+| `modules/data-map/index.ts` | 只增 1 行出口转出：`export { DATABASE_SUFFIXES, looksLikeDatabase } from "./schemas.ts";`（铁律 3：不伸进内部文件） |
 
 ## 契约（OpenAPI 3.1）
 
@@ -276,7 +278,7 @@ export const backupArtifacts = pgTable(
 
 | 任务卡 | 严格 `scope`（互不相交） | 依赖 |
 |---|---|---|
-| **W2-P3-BE**（后端） | `modules/backup/**`、`apps/api/drizzle/*_backup.sql`、`apps/api/drizzle/meta/**`、`apps/api/src/{backup-module,data-map-module,compose,compose-types,config,contract-sources,shutdown}.ts`、`apps/api/src/backup-*.test.ts`、`packages/api-client/**` | 本设计定稿 |
+| **W2-P3-BE**（后端） | `modules/backup/**`、`modules/data-map/index.ts`（只增转出 `DATABASE_SUFFIXES` 与 `looksLikeDatabase`）、`apps/api/drizzle/*_backup.sql`、`apps/api/drizzle/meta/**`、`apps/api/src/{backup-module,data-map-module,compose,compose-types,config,contract-sources,shutdown}.ts`、`apps/api/src/backup-*.test.ts`、`packages/api-client/**` | 本设计定稿 |
 | **W2-P3-FE**（前端） | `apps/web/src/components/backup/**`、`apps/web/src/lib/backup*.ts`、`apps/web/src/routes/prod.tsx`（仅挂载备份 `Panel`）、`apps/web/e2e/backup.spec.ts` | `W2-P3-BE` 契约与 `W2-P2-FE` `/prod` 壳合入 |
 
 | 规格条款 | 单元测试 | 集成测试（PGlite + 真路由） | 契约测试 | 端到端（Playwright） |
