@@ -8,6 +8,7 @@ import {
   DEDUPE_MAX_CODEPOINTS,
   SOURCE_PATTERN,
   TASK_TEXT_MAX_CODEPOINTS,
+  hasNul,
   prioritySchema,
   trimmedLength,
 } from "./schemas.ts";
@@ -56,11 +57,17 @@ export function validateEnqueue(input: EnqueueCore): string | undefined {
   if (input.source === API_SOURCE || !SOURCE_PATTERN.test(input.source)) {
     return "来源要是模块名（小写字母、数字、短横线），不能自称 api";
   }
+  if (hasNul(input.text)) {
+    return "任务说明不能含空字符";
+  }
   const length = trimmedLength(input.text);
   if (length < 1 || length > TASK_TEXT_MAX_CODEPOINTS) {
     return `任务说明要在 1 到 ${String(TASK_TEXT_MAX_CODEPOINTS)} 个码点之间`;
   }
   if (input.dedupeKey !== undefined) {
+    if (hasNul(input.dedupeKey)) {
+      return "判重键不能含空字符";
+    }
     const size = [...input.dedupeKey].length;
     if (size < 1 || size > DEDUPE_MAX_CODEPOINTS) {
       return `判重键要在 1 到 ${String(DEDUPE_MAX_CODEPOINTS)} 个码点之间`;

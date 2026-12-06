@@ -159,9 +159,29 @@ describe("入队体的形状校验（规格 Q-02、Q-08、Q-12）", () => {
       ["20001 个字符", { text: "x".repeat(TASK_TEXT_MAX_CODEPOINTS + 1) }],
       ["判重键超长", { ...ok, dedupeKey: "k".repeat(DEDUPE_MAX_CODEPOINTS + 1) }],
       ["判重键是空串", { ...ok, dedupeKey: "" }],
+      ["任务说明含空字符", { text: "a\u0000b" }],
+      ["任务说明只有空字符", { text: "\u0000" }],
+      ["任务说明空白夹空字符", { text: " \u0000 " }],
+      ["判重键含空字符", { ...ok, dedupeKey: "k\u00001" }],
+      ["判重键只有空字符", { ...ok, dedupeKey: "\u0000" }],
     ];
     for (const [label, body] of bad) {
       expect(enqueueTaskRequest.safeParse(body).success, label).toBe(false);
+    }
+  });
+
+  it("含空字符（U+0000）的报错挂在对应字段上，并说清不能含空字符（2026-12-06 review-11-feedback D-03）", () => {
+    const badText = enqueueTaskRequest.safeParse({ text: "前缀\u0000后缀" });
+    expect(badText.success).toBe(false);
+    if (!badText.success) {
+      expect(badText.error.issues[0]?.path).toEqual(["text"]);
+      expect(badText.error.issues[0]?.message).toContain("空字符");
+    }
+    const badKey = enqueueTaskRequest.safeParse({ ...ok, dedupeKey: "key\u00001" });
+    expect(badKey.success).toBe(false);
+    if (!badKey.success) {
+      expect(badKey.error.issues[0]?.path).toEqual(["dedupeKey"]);
+      expect(badKey.error.issues[0]?.message).toContain("空字符");
     }
   });
 

@@ -1,7 +1,14 @@
 import { Hono } from "hono";
 import type { AppEnv } from "@nexus/http-kit";
 import { describe, expect, it } from "vitest";
-import { compatDrainOnReject, drainBody, parseContentLength } from "./compat-drain.ts";
+import {
+  compatDrainOnReject,
+  DEFAULT_PROJECT_DOCS_DRAIN_MAX_BYTES,
+  drainBody,
+  drainOnReject,
+  parseContentLength,
+  projectDocsChunkDrainOnReject,
+} from "./compat-drain.ts";
 
 /** 造一条按块吐出的 Web ReadableStream，并记录读走了多少字节、是否被 cancel。 */
 function trackedStream(
@@ -194,5 +201,140 @@ describe("compatDrainOnReject 中间件（T-0112）", () => {
     const sOther = trackedStream([new Uint8Array(256)]);
     expect((await app.fetch(streamRequest("/api/other", sOther.stream))).status).toBe(400);
     expect(sOther.stats().readBytes).toBe(0);
+  });
+});
+
+describe("projectDocsChunkDrainOnReject 与通用 drainOnReject（2026-12-06 design-10 遗留 a）", () => {
+  const CHUNK_PATH =
+    "/api/v1/projects/00000000-0000-4000-8000-000000000001/docs/uploads/00000000-0000-4000-8000-000000000002/chunks";
+  const FINISH_PATH =
+    "/api/v1/projects/00000000-0000-4000-8000-000000000001/docs/uploads/00000000-0000-4000-8000-000000000002/finish";
+
+  function makeDocsApp(maxBytes = 4096) {
+    const app = new Hono<AppEnv>();
+    app.use("*", projectDocsChunkDrainOnReject({ maxBytes, timeoutMs: 1000 }));
+    app.post("/api/v1/projects/:projectId/docs/uploads/:uploadId/chunks", (c) => {
+      const status = Number(c.req.query("status") ?? "409");
+      return c.json({ ok: status < 400 }, status as 200 | 400 | 404 | 409 | 413 | 500);
+    });
+    app.put("/api/v1/projects/:projectId/docs/uploads/:uploadId/chunks", (c) =>
+      c.json({ ok: false }, 409),
+    );
+    app.post("/api/v1/projects/:projectId/docs/uploads/:uploadId/finish", (c) =>
+      c.json({ ok: false }, 409),
+    );
+    return app;
+  }
+
+  function makeStreamReq(
+    method: string,
+    path: string,
+    stream: ReadableStream<Uint8Array>,
+    headers: Record<string, string> = {},
+  ) {
+    return new Request(`http://127.0.0.1${path}`, {
+      method,
+      headers,
+      body: stream,
+      duplex: "half",
+    } as RequestInit);
+  }
+
+  it("缺省排空上限覆盖 8 MiB 分片（9 MiB）", () => {
+    expect(DEFAULT_PROJECT_DOCS_DRAIN_MAX_BYTES).toBe(9 * 1024 * 1024);
+  });
+
+  it("POST 工程文档分片回 409 / 400 / 404 时排空未读正文；回 413 不排空（守住 PD-18 快门）", async () => {
+    const app = makeDocsApp();
+    for (const status of [409, 400, 404]) {
+      const s = trackedStream([new Uint8Array(512), new Uint8Array(512)]);
+      const r = await app.fetch(makeStreamReq("POST", `${CHUNK_PATH}?status=${status}`, s.stream));
+      expect(r.status, String(status)).toBe(status);
+      expect(s.stats(), String(status)).toEqual({
+        readBytes: 1024,
+        canceled: false,
+        finished: true,
+      });
+    }
+    const s413 = trackedStream([new Uint8Array(512)]);
+    const req413 = makeStreamReq("POST", `${CHUNK_PATH}?status=413`, s413.stream, {
+      "content-length": "512",
+    });
+    let bodyTouched = false;
+    Object.defineProperty(req413, "body", {
+      get() {
+        bodyTouched = true;
+        return s413.stream;
+      },
+    });
+    const r413 = await app.fetch(req413);
+    expect(r413.status).toBe(413);
+    expect(bodyTouched).toBe(false);
+    expect(s413.stats().readBytes).toBe(0);
+  });
+
+  it("申报 Content-Length 超上限时不碰 c.req.raw.body / bodyUsed；200、500、非 POST、非 chunks 路径不排空", async () => {
+    const app = makeDocsApp(1024);
+    const sOver = trackedStream([new Uint8Array(512)]);
+    const reqOver = makeStreamReq("POST", CHUNK_PATH, sOver.stream, {
+      "content-length": "2048",
+    });
+    let bodyTouched = false;
+    let bodyUsedTouched = false;
+    Object.defineProperty(reqOver, "body", {
+      get() {
+        bodyTouched = true;
+        return sOver.stream;
+      },
+    });
+    Object.defineProperty(reqOver, "bodyUsed", {
+      get() {
+        bodyUsedTouched = true;
+        return false;
+      },
+    });
+    expect((await app.fetch(reqOver)).status).toBe(409);
+    expect(bodyTouched).toBe(false);
+    expect(bodyUsedTouched).toBe(false);
+    expect(sOver.stats().readBytes).toBe(0);
+
+    for (const [label, method, path] of [
+      ["200", "POST", `${CHUNK_PATH}?status=200`],
+      ["500", "POST", `${CHUNK_PATH}?status=500`],
+      ["PUT", "PUT", CHUNK_PATH],
+      ["finish", "POST", FINISH_PATH],
+    ] as const) {
+      const s = trackedStream([new Uint8Array(256)]);
+      await app.fetch(makeStreamReq(method, path, s.stream));
+      expect(s.stats().readBytes, label).toBe(0);
+    }
+  });
+
+  it("通用 drainOnReject 按自定义方法、路径和 skipStatuses 工作", async () => {
+    const app = new Hono<AppEnv>();
+    app.use(
+      "*",
+      drainOnReject({
+        methods: ["PUT"],
+        matchPath: (path) => path === "/custom/upload",
+        skipStatuses: [422],
+        maxBytes: 2048,
+        timeoutMs: 1000,
+      }),
+    );
+    app.put("/custom/upload", (c) =>
+      c.json({ ok: false }, Number(c.req.query("s") ?? "409") as 409 | 422),
+    );
+    const s409 = trackedStream([new Uint8Array(300)]);
+    expect(
+      (await app.fetch(makeStreamReq("PUT", "/custom/upload?s=409", s409.stream))).status,
+    ).toBe(409);
+    expect(s409.stats().readBytes).toBe(300);
+
+    const s422 = trackedStream([new Uint8Array(300)]);
+    expect(
+      (await app.fetch(makeStreamReq("PUT", "/custom/upload?s=422", s422.stream))).status,
+    ).toBe(422);
+    expect(s422.stats().readBytes).toBe(0);
   });
 });

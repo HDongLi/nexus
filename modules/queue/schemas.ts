@@ -67,11 +67,13 @@ export const enqueueInspectionSchema = z.strictObject({
 /**
  * 入队的请求体是严格对象（规格 Q-02）：多一个键（source、status、createdById……）一律 400——
  * 谁入的、从哪来的、现在什么状态，由平台记，不由请求自报。
- * text 原样收，去首尾空白是用例的事（两扇门共用同一条规矩）；这里只按去掉首尾空白后的长度把关。
+ * text 原样收，去首尾空白是用例的事（两扇门共用同一条规矩）；这里只按去掉首尾空白后的长度把关，
+ * 并拦下 U+0000 空字符（Postgres text 列拒收空字符，拦成 400 不炸 500；2026-12-06 review-11-feedback D-03）。
  */
 export const enqueueTaskRequest = z.strictObject({
   text: z
     .string()
+    .refine((text) => !hasNul(text), "任务说明不能含空字符")
     .refine((text) => trimmedLength(text) >= 1, "任务说明不能是空的")
     .refine(
       (text) => trimmedLength(text) <= TASK_TEXT_MAX_CODEPOINTS,
@@ -80,6 +82,7 @@ export const enqueueTaskRequest = z.strictObject({
   priority: prioritySchema.optional(),
   dedupeKey: z
     .string()
+    .refine((key) => !hasNul(key), "判重键不能含空字符")
     .refine(
       (key) => codepoints(key) >= 1 && codepoints(key) <= DEDUPE_MAX_CODEPOINTS,
       `判重键要在 1 到 ${String(DEDUPE_MAX_CODEPOINTS)} 个码点之间`,
@@ -103,4 +106,9 @@ export const taskParams = z.strictObject({ projectId: uuid, taskId: uuid });
 /** 一段文本去掉首尾空白之后的码点数（规格 Q-08 的数法）。 */
 export function trimmedLength(text: string): number {
   return codepoints(text.trim());
+}
+
+/** 文本是否包含 U+0000 空字符（Postgres text 列拒收空字符；2026-12-06 review-11-feedback D-03）。 */
+export function hasNul(value: string): boolean {
+  return value.includes("\u0000");
 }

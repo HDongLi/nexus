@@ -255,6 +255,9 @@ describe("平台内那扇门的入参校验（规格 Q-10、Q-11）", () => {
     expect(validateEnqueue({ ...ok, dedupeKey: "k".repeat(129) })).toContain("判重键");
     expect(validateEnqueue({ ...ok, createdById: "not-a-uuid" })).toContain("账号的编号");
     expect(validateEnqueue({ ...ok, createdById: null })).toBeUndefined();
+    expect(validateEnqueue({ ...ok, text: "a\u0000b" })).toContain("空字符");
+    expect(validateEnqueue({ ...ok, text: "\u0000" })).toContain("空字符");
+    expect(validateEnqueue({ ...ok, dedupeKey: "k\u00001" })).toContain("空字符");
   });
 });
 

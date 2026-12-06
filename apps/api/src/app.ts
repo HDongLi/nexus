@@ -5,7 +5,7 @@ import type { Logger } from "pino";
 import { API_INFO, contractSources } from "./contract-sources.ts";
 import { buildOpenApiDocument } from "./contract.ts";
 import { accessGuard, type AccessVerifier } from "./http/access-guard.ts";
-import { compatDrainOnReject } from "./http/compat-drain.ts";
+import { compatDrainOnReject, projectDocsChunkDrainOnReject } from "./http/compat-drain.ts";
 import { docRoute } from "./http/doc-route.ts";
 import { errorHandler, notFound, validationHook } from "./http/errors.ts";
 import { jsonBodyGuard } from "./http/json-body.ts";
@@ -73,12 +73,17 @@ export function createApp(deps: AppDeps) {
     api.use(path, access);
     api.use(path, jsonGuard);
   }
-  // 兼容面写路由早拒排空（2026-12-06 T-0112，review-09b 观察 (一)/(二)）：挂在 origin 与 access 之后，
-  // 只对已登录的 POST /api/datajobs 与 /api/datajobs/chunk 在 4xx 时有界排空未读正文，免得底层 500ms 断连。
+  // 兼容面与工程文档分片写路由早拒排空（2026-12-06 T-0112，review-09b 观察 (一)/(二)；design-10 遗留 a）：
+  // 挂在 origin 与 access 之后（未登录 401、跨来源 403 绝不读正文，守住 I-35），
+  // 对已登录的大请求体分片路由在 4xx 早拒时有界排空未读正文，免得底层 500ms 断连。
   const compatDrain = compatDrainOnReject();
   for (const path of ["/api/datajobs", "/api/datajobs/chunk"]) {
     api.use(path, compatDrain);
   }
+  api.use(
+    `${API_PREFIX}/projects/:projectId/docs/uploads/:uploadId/chunks`,
+    projectDocsChunkDrainOnReject(),
+  );
   if (deps.git !== undefined) {
     // 先查凭据再查形状和可见性（规格 GA-13）：闸挂在整段前缀上，/git 本身也要过它，所以两条路径各挂一次。
     const git = deps.git;
