@@ -2,6 +2,7 @@ import { InlineCode, StatusBadge } from "@nexus/ui-kit";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { useState } from "react";
 import {
+  auditReasonText,
   backupInfo,
   declarationInfo,
   deploySummary,
@@ -59,7 +60,7 @@ function AuditSection({ audit }: { audit: DataLocation["audit"] }) {
         </div>
       ) : null}
       {audit.reason !== "" ? (
-        <p className="text-caption text-warning">完整性检查没量成：{audit.reason}</p>
+        <p className="text-caption text-warning">{auditReasonText(audit.reason)}</p>
       ) : null}
     </div>
   );

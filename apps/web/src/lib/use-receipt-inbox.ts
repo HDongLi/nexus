@@ -10,6 +10,7 @@ import {
   RECEIPTS_POLL_MS,
   type ColumnState,
   type CursorStore,
+  type FetchReceiptPage,
   type ReceiptAudience,
 } from "./receipt-inbox.ts";
 import { useCurrentUser, useExpireSession } from "./session.ts";
@@ -17,30 +18,54 @@ import { useCurrentUser, useExpireSession } from "./session.ts";
 /**
  * 全应用一份的回执收件箱存储与轮询（设计 13「回执收件箱」，规格 A-84 到 A-89，2026-12-06 T-0098）。
  * 侧栏徽章和回执页共用同一份状态（useSyncExternalStore）：登录挂载侧栏后启动 30 秒轮询，
- * 标签页隐藏时不轮询、回到前台立刻重取；切换账号时清零并按新账号编号读各自的本地游标。
+ * 标签页隐藏时不轮询、回到前台立刻重取；切换账号或全部订阅者卸载时清零，
+ * 下次按账号编号重读各自的本地游标并立刻拉一轮。
  */
 
 export interface ReceiptInboxSnapshot {
   userId: string;
   user: ColumnState;
   platform: ColumnState;
-  /** 某次轮询拿到 401 时递增，挂着的组件据此把人送回登录页。 */
-  authExpiredSeq: number;
+  /** 某次轮询拿到 401 时置真，由挂着的组件经 consumeAuthExpired 一次性消费后送回登录页。 */
+  authExpired: boolean;
 }
 
-class ReceiptInboxStore {
-  private readonly cursorStore: CursorStore = createBrowserCursorStore();
-  private readonly listeners = new Set<() => void>();
-  private snapshot: ReceiptInboxSnapshot = {
+export interface ReceiptInboxStoreDeps {
+  cursorStore?: CursorStore;
+  fetchPage?: FetchReceiptPage;
+  pollMs?: number;
+  isVisible?: () => boolean;
+}
+
+function emptySnapshot(): ReceiptInboxSnapshot {
+  return {
     userId: "",
     user: emptyColumnState(),
     platform: emptyColumnState(),
-    authExpiredSeq: 0,
+    authExpired: false,
   };
+}
+
+export class ReceiptInboxStore {
+  private readonly cursorStore: CursorStore;
+  private readonly fetchPage: FetchReceiptPage;
+  private readonly pollMs: number;
+  private readonly checkVisible: () => boolean;
+  private readonly listeners = new Set<() => void>();
+  private snapshot: ReceiptInboxSnapshot = emptySnapshot();
   private timer: ReturnType<typeof setInterval> | null = null;
   private visibilityBound = false;
   private inFlight = false;
   private generation = 0;
+
+  constructor(deps: ReceiptInboxStoreDeps = {}) {
+    this.cursorStore = deps.cursorStore ?? createBrowserCursorStore();
+    this.fetchPage = deps.fetchPage ?? fetchReceiptPage;
+    this.pollMs = deps.pollMs ?? RECEIPTS_POLL_MS;
+    this.checkVisible =
+      deps.isVisible ??
+      (() => typeof document === "undefined" || document.visibilityState !== "hidden");
+  }
 
   getSnapshot = (): ReceiptInboxSnapshot => this.snapshot;
 
@@ -49,32 +74,47 @@ class ReceiptInboxStore {
     this.syncRuntime();
     return () => {
       this.listeners.delete(listener);
+      // 2026-12-06 审查回归：全部订阅者卸载（SPA 退出或跳去登录页）时清零内存态，
+      // 避免同一账号 SPA 重新登录后跳过重读 localStorage 游标与立即轮询。
+      if (this.listeners.size === 0) {
+        this.resetState();
+      }
       this.syncRuntime();
     };
   };
 
-  /** 绑定当前登录人：换了账号或退出时重置两栏状态、递增代际号以丢弃在途旧响应。 */
+  /** 绑定当前登录人：换了账号、退出或清除残留失效标记时重置两栏状态、递增代际号以丢弃在途旧响应。 */
   bindUser(userId: string): void {
-    if (this.snapshot.userId === userId) return;
+    if (this.snapshot.userId === userId && !this.snapshot.authExpired) return;
     this.generation += 1;
     this.inFlight = false;
     this.snapshot = {
       userId,
       user: emptyColumnState(),
       platform: emptyColumnState(),
-      authExpiredSeq: this.snapshot.authExpiredSeq,
+      authExpired: false,
     };
     this.emit();
     this.syncRuntime();
-    if (userId !== "" && this.listeners.size > 0 && this.isVisible()) {
-      void this.pollNow();
-    }
   }
 
-  /** 立即拉一轮两栏（只增不重复，正在拉时跳过）。 */
+  /**
+   * 一次性消费 401 会话失效标记（2026-12-06 审查回归）：
+   * 仅首次调用返回 true，同时清零 authExpired、userId 与两栏状态并停掉轮询，
+   * 避免同一渲染里多处订阅者重复跳转，也避免 SPA 重新登录后再次触发踢回登录页。
+   */
+  consumeAuthExpired(): boolean {
+    if (!this.snapshot.authExpired) return false;
+    this.resetState();
+    this.syncRuntime();
+    this.emit();
+    return true;
+  }
+
+  /** 立即拉一轮两栏（只增不重复，正在拉或已标记会话过期时跳过）。 */
   async pollNow(): Promise<void> {
     const userId = this.snapshot.userId;
-    if (userId === "" || this.inFlight) return;
+    if (userId === "" || this.inFlight || this.snapshot.authExpired) return;
     const gen = this.generation;
     this.inFlight = true;
     try {
@@ -83,8 +123,8 @@ class ReceiptInboxStore {
         ? maxSeqOf(this.snapshot.platform.items)
         : 0;
       const [userResult, platformResult] = await Promise.all([
-        drainReceiptPages(fetchReceiptPage, "user", startUser),
-        drainReceiptPages(fetchReceiptPage, "platform", startPlatform),
+        drainReceiptPages(this.fetchPage, "user", startUser),
+        drainReceiptPages(this.fetchPage, "platform", startPlatform),
       ]);
       if (gen !== this.generation || this.snapshot.userId !== userId) return;
       const authExpired =
@@ -108,10 +148,9 @@ class ReceiptInboxStore {
         userId,
         user: nextUser,
         platform: nextPlatform,
-        authExpiredSeq: authExpired
-          ? this.snapshot.authExpiredSeq + 1
-          : this.snapshot.authExpiredSeq,
+        authExpired,
       };
+      if (authExpired) this.syncRuntime();
       this.emit();
     } finally {
       if (gen === this.generation) this.inFlight = false;
@@ -134,16 +173,24 @@ class ReceiptInboxStore {
     this.emit();
   }
 
+  private resetState(): void {
+    this.generation += 1;
+    this.inFlight = false;
+    this.snapshot = emptySnapshot();
+  }
+
   private emit(): void {
     for (const listener of this.listeners) listener();
   }
 
   private isVisible(): boolean {
-    return typeof document === "undefined" || document.visibilityState !== "hidden";
+    return this.checkVisible();
   }
 
   private onVisibilityChange = (): void => {
-    if (this.listeners.size === 0 || this.snapshot.userId === "") return;
+    if (this.listeners.size === 0 || this.snapshot.userId === "" || this.snapshot.authExpired) {
+      return;
+    }
     if (this.isVisible()) {
       this.startTimer();
       void this.pollNow();
@@ -156,7 +203,7 @@ class ReceiptInboxStore {
     if (this.timer !== null) return;
     this.timer = setInterval(() => {
       if (this.isVisible()) void this.pollNow();
-    }, RECEIPTS_POLL_MS);
+    }, this.pollMs);
   }
 
   private stopTimer(): void {
@@ -166,7 +213,8 @@ class ReceiptInboxStore {
   }
 
   private syncRuntime(): void {
-    const active = this.listeners.size > 0 && this.snapshot.userId !== "";
+    const active =
+      this.listeners.size > 0 && this.snapshot.userId !== "" && !this.snapshot.authExpired;
     if (active) {
       if (!this.visibilityBound && typeof document !== "undefined") {
         document.addEventListener("visibilitychange", this.onVisibilityChange);
@@ -192,7 +240,7 @@ const inboxStore = new ReceiptInboxStore();
 
 /**
  * 订阅全应用回执收件箱。任何组件（侧栏徽章、回执页）拿到同一份快照；
- * 401 会话过期时走平台统一的 useExpireSession 送回登录页。
+ * 401 会话过期时先消费标记再走平台统一的 useExpireSession 送回登录页。
  */
 export function useReceiptInbox() {
   const me = useCurrentUser();
@@ -205,8 +253,10 @@ export function useReceiptInbox() {
   }, [userId]);
 
   useEffect(() => {
-    if (snapshot.authExpiredSeq > 0 && userId !== "") expire();
-  }, [snapshot.authExpiredSeq, userId, expire]);
+    if (snapshot.authExpired && userId !== "" && inboxStore.consumeAuthExpired()) {
+      expire();
+    }
+  }, [snapshot.authExpired, userId, expire]);
 
   const markAllRead = useCallback((audience: ReceiptAudience): void => {
     inboxStore.markAllRead(audience);

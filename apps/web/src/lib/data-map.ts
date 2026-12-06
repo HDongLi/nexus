@@ -127,12 +127,10 @@ export function declarationInfo(
     case "missing":
       return { tone: "neutral", text: "这一版没有声明数据路径" };
     case "invalid":
+      // 2026-12-06 审查回归：后端 sentences.ts 已回完整人话（如「这一版的数据声明不合形」），不再叠前缀。
       return {
         tone: "fail",
-        text:
-          declaration.reason !== ""
-            ? `这一版的数据声明不合形：${declaration.reason}`
-            : "这一版的数据声明不合形",
+        text: declaration.reason !== "" ? declaration.reason : "这一版的数据声明不合形",
       };
     case "unreadable":
       return {
@@ -142,6 +140,15 @@ export function declarationInfo(
     case "not_deployed":
       return { tone: "neutral", text: "还没有发成过" };
   }
+}
+
+/**
+ * 审计没量成的提示句（2026-12-06 审查回归）：
+ * 后端 sentences.ts 已带「完整性检查…」前缀时直接照显，避免拼出重复前缀；其余短因补上前导语。
+ */
+export function auditReasonText(reason: string): string {
+  if (reason === "") return "";
+  return reason.startsWith("完整性检查") ? reason : `完整性检查没量成：${reason}`;
 }
 
 /** 一条路径的在不在状态（DM-34、DM-61）：三种样子，「量不到」绝不当成「不存在」。 */

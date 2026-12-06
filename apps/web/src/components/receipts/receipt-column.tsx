@@ -28,8 +28,8 @@ export function ReceiptColumn({
 }: ReceiptColumnProps) {
   const unread = unreadCountOf(column);
   const unreadLabel = formatColumnUnread(column);
-  // 展示时把最新收到的放在最上，方便直接扫到刚交的回执；内部清单保持按 seq 升序。
-  const ordered = [...column.items].reverse();
+  // 规格 A-89 / 设计 13：按 seq 升序展示，新的在下（2026-12-06 审查回归）。
+  const items = column.items;
 
   return (
     <Panel
@@ -64,7 +64,7 @@ export function ReceiptColumn({
           tone="error"
           title="拉取失败"
           requestId={column.failure.requestId}
-          {...(ordered.length > 0 ? { className: "mb-3" } : {})}
+          {...(items.length > 0 ? { className: "mb-3" } : {})}
         >
           {column.failure.detail}
         </Notice>
@@ -74,11 +74,11 @@ export function ReceiptColumn({
         <p className="text-ink-2">正在取回执……</p>
       ) : null}
 
-      {column.loaded && ordered.length === 0 ? <p className="text-ink-2">还没有回执</p> : null}
+      {column.loaded && items.length === 0 ? <p className="text-ink-2">还没有回执</p> : null}
 
-      {ordered.length > 0 ? (
+      {items.length > 0 ? (
         <ItemList aria-label={`${title}清单`} className="space-y-2.5">
-          {ordered.map((receipt) => (
+          {items.map((receipt) => (
             <ReceiptRow
               key={receipt.seq}
               receipt={receipt}

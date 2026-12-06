@@ -30,7 +30,7 @@ export function PathRows({ paths, declared }: PathRowsProps) {
       className="divide-y divide-border rounded-control border border-border"
       aria-label="数据路径"
     >
-      {paths.map((entry) => {
+      {paths.map((entry, index) => {
         const state = pathStateInfo(entry.state);
         const mismatch = kindMismatchLabel(entry);
         const sidecars = sidecarsLine(entry.sidecars);
@@ -39,7 +39,7 @@ export function PathRows({ paths, declared }: PathRowsProps) {
         const sizeText = !entry.isDir && entry.size !== null ? formatBytes(entry.size) : "";
         return (
           <li
-            key={entry.path}
+            key={`${entry.path}:${String(index)}`}
             className="flex flex-col gap-1.5 px-3 py-2.5 md:flex-row md:items-start md:justify-between md:gap-4"
           >
             <div className="min-w-0 flex-1 space-y-1">

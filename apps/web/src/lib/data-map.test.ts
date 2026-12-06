@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   BACKUP_STALE_MS,
+  auditReasonText,
   authorityLine,
   backupInfo,
   declarationInfo,
@@ -125,9 +126,19 @@ describe("data-map helpers", () => {
       tone: "neutral",
       text: "这一版没有声明数据路径",
     });
+    expect(
+      declarationInfo({ source: "invalid", paths: [], reason: "这一版的数据声明不合形" }),
+    ).toEqual({
+      tone: "fail",
+      text: "这一版的数据声明不合形",
+    });
+    expect(declarationInfo({ source: "invalid", paths: [], reason: "" })).toEqual({
+      tone: "fail",
+      text: "这一版的数据声明不合形",
+    });
     expect(declarationInfo({ source: "invalid", paths: [], reason: "缺少 paths" })).toEqual({
       tone: "fail",
-      text: "这一版的数据声明不合形：缺少 paths",
+      text: "缺少 paths",
     });
     expect(
       declarationInfo({
@@ -143,6 +154,19 @@ describe("data-map helpers", () => {
       tone: "neutral",
       text: "还没有发成过",
     });
+  });
+
+  it("auditReasonText avoids duplicating the audit prefix when backend already provides it", () => {
+    expect(auditReasonText("")).toBe("");
+    expect(auditReasonText("完整性检查没有量成：连不上这台服务器")).toBe(
+      "完整性检查没有量成：连不上这台服务器",
+    );
+    expect(auditReasonText("完整性检查的命令回了读不懂的结果")).toBe(
+      "完整性检查的命令回了读不懂的结果",
+    );
+    expect(auditReasonText("有的目录量不到（权限不够，或名字带控制字符）")).toBe(
+      "完整性检查没量成：有的目录量不到（权限不够，或名字带控制字符）",
+    );
   });
 
   it("pathStateInfo distinguishes present, missing, and unreadable", () => {
