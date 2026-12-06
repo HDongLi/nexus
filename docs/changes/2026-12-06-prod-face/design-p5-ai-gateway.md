@@ -48,7 +48,7 @@ Postgres (5 张表)                EventLog (12 类事件)       @nexus/timers  
 | `apps/web` | `@nexus/api-client`、`@nexus/contracts`、`@nexus/ui-kit` | 绝不 import 任何 `modules/*` |
 
 - **为什么不依赖 `modules/projects`**：应用令牌的 `appSlug` 既可以是托管工程短名，也可以是尚未注册的外部工具或跨机服务名（沿用 `prod.html:1738` 的事实）；管理页面「签发应用令牌」弹窗的候选下拉直接由前端组合调用现有 `GET /api/v1/projects`（遵循 ADR 0006 决定 6「页面要两家的数据，由页面组合」）。
-- **为什么不修改 `packages/http-kit` 的 `AppEnv`**：`aiGatewayRelayGuard` 将认证通过的 `AuthenticatedGatewayApp` 写入模块私有 `WeakMap<Request, AuthenticatedGatewayApp>`（以 Hono 的 `c.req.raw` 为键，请求结束自动回收），`packages/http-kit` 保持零业务耦合。
+- **为什么不修改 `packages/http-kit` 的 `AppEnv`**：`aiGatewayRelayGuard` 将认证通过的 `AuthenticatedGatewayApp` 写入模块私有 `WeakMap<object, AuthenticatedGatewayApp>`（以 Hono 单请求 `Context` 实例 `c` 为键，请求结束自动回收；不以 `c.req.raw` 为键，因为下方 `hono/body-limit` 在分块传输时会重建 `c.req.raw`），`packages/http-kit` 保持零业务耦合。
 
 ### 文件拆分（单文件均 ≤ 400 行，`service.ts` ≤ 300 行）
 
@@ -87,18 +87,22 @@ Postgres (5 张表)                EventLog (12 类事件)       @nexus/timers  
 ### 组合根与运行配置（`apps/api`）
 
 1. **接线文件 `apps/api/src/ai-gateway-module.ts`**（照 `inspection-module.ts`）：导出 `AiGatewayOptions`（测试缝：`repo?`、`usageRepo?`、`timers?`、`env?`、`tuning?`、`limits?`）与 `wireAiGateway`。
-2. **环境变量 `apps/api/src/config.ts`**（仅运行参数，绝不列具体供应商密钥名）：
+2. **环境变量 `apps/api/src/config.ts` 与 `apps/api/src/main.ts`**（仅运行参数，绝不列具体供应商密钥名）：
    - `AI_GATEWAY_CONCURRENCY`: 整数 `1..128`，缺省 `4`（全局同时在途上游中继上限）。
    - `AI_GATEWAY_RELAY_TIMEOUT_SECONDS`: 整数 `10..3600`，缺省 `600`（单次中继总超时，秒）。
    - `AI_GATEWAY_MAX_BODY_MIB`: 整数 `1..128`，缺省 `20`（单次 POST 中继请求体上限，MiB；对齐边缘 nginx `/api/` 的 `24m`）。
    - `AI_GATEWAY_USAGE_RETENTION_DAYS`: 整数 `7..3650`，缺省 `90`（用量明细保留天数）。
+   - **`main.ts` 显式透传**：`apps/api/src/main.ts` 在调用 `composeApp({ ... })` 时把上述 4 项换算成 `aiGatewayLimits`（同 `gitLimitsOf(config)` 的先例）显式传入，避免生产进程漏接配置；测试入口 `apps/api/src/testing/{boot-options,kit}.ts` 同步增加可选 `aiGateway` 与 `aiGatewayLimits` 字段。
    - **上游密钥读取**：组合根传入只读查询器 `env: (name) => process.env[name]`（经白名单规则校验仅访问 `^AI_GATEWAY_KEY_[A-Z0-9_]{1,64}$`，测试可通过 `AiGatewayOptions.env` 注入隔离字典，无需污染全局 `process.env`）。
-3. **请求中间件挂载顺序 `apps/api/src/app.ts`**：
-   - 在 `/api/v1/*` 上维持 `originGuard` → `accessGuard`；紧接其后、在 `jsonBodyGuard` **之前**，针对 `/api/v1/ai-gateway/capabilities` 与 `/api/v1/ai-gateway/relay/*` 挂载 `deps.aiGatewayRelayGuard`：
-     1. 仅放行已被 `accessGuard` 放行的声明路由（未知子路径早在 `accessGuard` 即回 404）。
-     2. 校验 `Authorization: Bearer <token>`（零正文读取即拦 401 `ai_gateway_token_invalid`，守住 `I-35` 与 `GW-29`）。
-     3. 对 POST 请求查 `Content-Length` 并在需要时做有界读取保护，超 `AI_GATEWAY_MAX_BODY_MIB` 立回 413 `ai_gateway_payload_too_large`（免得 `jsonBodyGuard` 解析超大体）。
-     4. 将认证结果存入模块私有 `WeakMap<Request, AuthenticatedGatewayApp>`，再进入 `jsonBodyGuard` 与路由处理函数。
+3. **请求中间件挂载顺序 `apps/api/src/app.ts`**（须拆开现有 71–75 行的单循环）：
+   - 现有 `apps/api/src/app.ts` 把 `origin`、`access`、`jsonGuard` 放在同一个 `for` 循环中依次挂载；接入本模块时拆成两段，使 `aiGatewayRelayGuard` 严格夹在 `accessGuard` 之后、`jsonBodyGuard` **之前**：
+     - 第一段：对 `[`${API_PREFIX}/*`, "/api/datajobs", "/api/datajobs/*"]` 挂载 `origin` 与 `access`；
+     - 插入段：若 `deps.aiGatewayRelayGuard !== undefined`，对 `["/api/v1/ai-gateway/capabilities", "/api/v1/ai-gateway/relay/*"]` 挂载 `deps.aiGatewayRelayGuard`；
+     - 第二段：对 `[`${API_PREFIX}/*`, "/api/datajobs", "/api/datajobs/*"]` 挂载 `jsonGuard`。
+   - `aiGatewayRelayGuard` 内部严格按以下三步执行（保证非破坏性读体，不触发 `Body has already been read`）：
+     1. 仅承接已被 `accessGuard` 放行的已声明路由（未知子路径已在 `accessGuard` 回 404）。先校验 `Authorization: Bearer <token>`，失败立回 401 `ai_gateway_token_invalid`，**零正文读取**（守住 `I-35` 与 `GW-29`）。
+     2. 仅对 `POST` 中继请求调用 Hono 内置 `bodyLimit({ maxSize: maxBodyBytes, onError: (c) => fail(c, 413, aiGatewayErrorCodes.payloadTooLarge, ...) })`（来自 `hono/body-limit`，已在 `hono ^4.13.22` 内置）：带 `Content-Length` 且无 `Transfer-Encoding` 时零读取直接快拒 413；分块传输（无 `Content-Length`）时有界读取，超限即回 413，未超限时由 `bodyLimit` 执行 `c.req.raw = new Request(c.req.raw, { body })` 无损回放请求体，确保后续 `jsonBodyGuard`（`await c.req.json()`）与 `@hono/zod-openapi` 校验器正常读取而不报 `Body has already been read`。
+     3. 存入模块私有 `WeakMap<object, AuthenticatedGatewayApp>`（键为 Hono `Context` 实例 `c`，不受 `bodyLimit` 替换 `c.req.raw` 影响），放行进入 `jsonBodyGuard` 与路由处理函数。
 4. **契约来源 `apps/api/src/contract-sources.ts`**：加入 `aiGatewayContract`（标签 `ai-gateway`，19 条 `admin`）与 `aiGatewayRelayContract`（标签 `ai-gateway-relay`，6 条 `public`）。
 5. **启动与关停顺序**：
    - `compose.ts`：建好 `eventLog` 后装配 `aiGateway`，在听端口前执行 `await aiGateway.service.start()`（幂等补齐 `ai_gateway_config` 单行、装载内存快照、非阻塞唤醒首轮巡检、预约每日留存清扫定时，启动不被上游耗时阻塞）。
@@ -139,12 +143,12 @@ Postgres (5 张表)                EventLog (12 类事件)       @nexus/timers  
 |---|---|---|---|---|
 | `GET /api/v1/ai-gateway/capabilities` | `getAiGatewayCapabilities` | 无 | 200 `capabilitiesSchema` | 401, 500 |
 | `GET /api/v1/ai-gateway/relay/models` | `relayAiGatewayModels` | 无 | 200 `relayModelsSchema` | 401, 502, 503, 504, 500 |
-| `POST /api/v1/ai-gateway/relay/chat/completions` | `relayAiGatewayChatCompletions` | `relayBodySchema`（JSON） | 200 JSON 或 `text/event-stream` | 400, 401, 413, 429, 502, 503, 504, 500 |
-| `POST /api/v1/ai-gateway/relay/embeddings` | `relayAiGatewayEmbeddings` | `relayBodySchema`（JSON） | 200 JSON | 400, 401, 413, 429, 502, 503, 504, 500 |
-| `POST /api/v1/ai-gateway/relay/completions` | `relayAiGatewayCompletions` | `relayBodySchema`（JSON） | 200 JSON 或 `text/event-stream` | 400, 401, 413, 429, 502, 503, 504, 500 |
-| `POST /api/v1/ai-gateway/relay/responses` | `relayAiGatewayResponses` | `relayBodySchema`（JSON） | 200 JSON 或 `text/event-stream` | 400, 401, 413, 429, 502, 503, 504, 500 |
+| `POST /api/v1/ai-gateway/relay/chat/completions` | `relayAiGatewayChatCompletions` | `relayBodySchema`（JSON） | 200 JSON 或 `text/event-stream` | 400, 401, 403, 413, 429, 502, 503, 504, 500 |
+| `POST /api/v1/ai-gateway/relay/embeddings` | `relayAiGatewayEmbeddings` | `relayBodySchema`（JSON） | 200 JSON | 400, 401, 403, 413, 429, 502, 503, 504, 500 |
+| `POST /api/v1/ai-gateway/relay/completions` | `relayAiGatewayCompletions` | `relayBodySchema`（JSON） | 200 JSON 或 `text/event-stream` | 400, 401, 403, 413, 429, 502, 503, 504, 500 |
+| `POST /api/v1/ai-gateway/relay/responses` | `relayAiGatewayResponses` | `relayBodySchema`（JSON） | 200 JSON 或 `text/event-stream` | 400, 401, 403, 413, 429, 502, 503, 504, 500 |
 
-*(注：`packages/http-kit/src/responses.ts` 的 `REASONS` 补三行中文描述：`413: "请求体超过上限"`、`502: "上游服务不可达"`、`504: "等待上游服务超时"`，使生成的 OpenAPI 文档清晰可读。)*
+*(注：4 条 POST 中继位于 `/api/v1/*` 下的 `originGuard` 之后，跨源浏览器若带异源 `Origin` 会被回 `403 csrf_origin_mismatch`（无 `Origin` 的服务端/SDK 调用直接放行），故声明纳入 `403`。`packages/http-kit/src/responses.ts` 的 `REASONS` 另补三行中文描述：`413: "请求体超过上限"`、`502: "上游服务不可达"`、`504: "等待上游服务超时"`，使生成的 OpenAPI 文档清晰可读。)*
 
 ### 核心 Zod 形状（`schemas.ts` 与 `schemas-relay.ts`）
 
@@ -692,7 +696,7 @@ export const relayBodySchema = z.looseObject({
 
 | 任务 | 所有者方向 | 依赖 | 严格 `scope` | 产出与完成标准 |
 |---|---|---|---|---|
-| **W2-P5-BE** | 后端模块、迁移、契约与集成测试 | 本设计定稿 | `modules/ai-gateway/**`、`apps/api/drizzle/00XX_ai_gateway.sql`、`apps/api/src/{ai-gateway-module,app,compose,compose-types,config,contract-sources,shutdown}.ts`、`apps/api/src/ai-gateway-*.integration.test.ts`、`apps/api/src/ai-gateway-perf.perf.test.ts`、`apps/api/src/testing/ai-gateway-stage.ts`、`packages/http-kit/src/responses.ts`、`packages/api-client/**`、`infra/nginx/edge.conf.example` | `pnpm contracts` 一致、`pnpm verify` 全绿、50+ 集成与单测覆盖 `GW-01`–`GW-50`、独立审查通过 |
+| **W2-P5-BE** | 后端模块、迁移、契约与集成测试 | 本设计定稿 | `modules/ai-gateway/**`、`apps/api/package.json`、`pnpm-lock.yaml`、`apps/api/drizzle/00XX_ai_gateway.sql`、`apps/api/drizzle/meta/**`、`apps/api/src/{ai-gateway-module,app,compose,compose-types,config,contract-sources,main,shutdown}.ts`、`apps/api/src/ai-gateway-contract.test.ts`、`apps/api/src/ai-gateway-*.integration.test.ts`、`apps/api/src/ai-gateway-perf.perf.test.ts`、`apps/api/src/testing/{ai-gateway-stage,ai-gateway-proxy-child,boot-options,kit}.ts`、`packages/http-kit/src/responses.ts`、`packages/api-client/**`、`infra/nginx/edge.conf.example` | `pnpm contracts` 一致、`pnpm verify` 全绿、50+ 集成与单测覆盖 `GW-01`–`GW-50`、独立审查通过 |
 | **W2-P5-FE** | 管理页面 `/ai-gateway`、侧栏徽章与 E2E | `W2-P5-BE` 的契约产物（`@nexus/api-client`）落定后即并行开工 | `apps/web/src/routes/ai-gateway.tsx`、`apps/web/src/routeTree.gen.ts`、`apps/web/src/components/app-sidebar.tsx`、`apps/web/src/components/ai-gateway/**`、`apps/web/src/lib/{ai-gateway,ai-gateway.test,use-ai-gateway,failure}.ts`、`apps/web/e2e/ai-gateway.spec.ts`、`apps/web/playwright.config.ts`、`apps/web/e2e/run.ts` | `pnpm gate:l0` + `@nexus/web` `typecheck`/`test`/`build` + `ai-gateway.spec.ts` 全绿、ADR 0004 静态扫 0 违规 |
 
 *(Playwright 编排提示：`ai-gateway.spec.ts` 同样改动全平台配置，照 `inspection.spec.ts` 纳入 `chromium-platform` 串行项目并在 `webServer` 中拉起 `node modules/ai-gateway/testing/fake-upstream.ts` 独立进程，给 API 进程注入 `AI_GATEWAY_KEY_E2E` 测试变量，互不干扰并发主套件。)*
