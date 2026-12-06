@@ -523,3 +523,9 @@ ALTER TABLE data_map_locations ADD CONSTRAINT data_map_locations_binding_id_depl
 22. **最近的在的祖先不是目录就是不在**（D-03）：`nexus_enterable` 先看它是不是目录、再看可不可进；上一级是个普通文件的声明路径回 `missing`（原先跟着那个文件带不带执行位走）。
 23. **约不约问发布模块的 `allBindings`**（D-04）：「两个定时轮」一节写的「一条 `EXISTS`」拿掉了，仓储里没有对别家表的 SQL（ADR 0006 决定 1）。
 24. 第 18 条已补：模块卡有了「实测」一节，量测文件 `apps/api/src/data-map-perf.perf.test.ts`。探测文件补了两条之后过了 400 行，拆成 `data-map-probe`（量文件）和 `data-map-audit-probe`（完整性检查、收尾脚本），公用件 `testing/data-map-probe-kit.ts`。
+
+**实现后的勘误（页面这一侧，2026-12-06 T-0098）**
+
+25. **文件拆法**：数据地图页拆为 `lib/data-map.ts`（纯函数）与 `components/data-map/{project-card,location-block,path-rows}.tsx`、`routes/data-map.tsx`；回执页拆为 `lib/receipt-inbox.ts`（唯一调用 `GET /api/v1/receipts` 的纯逻辑，守住 A-80）、`lib/use-receipt-inbox.ts`（全应用 `useSyncExternalStore` 单例，30 秒轮询、后台暂停、`visibilitychange` 立刻重取、换账号清空状态）、`components/receipts/{nav-badge,receipt-column,receipt-row}.tsx`、`routes/receipts.tsx`，全部控制在 400 行内。
+26. **全站字节格式化统一**：数据地图里的文件与侧车大小复用 `lib/sessions.ts` 的 `formatSize`（1024 进位 KB/MB/GB，沿用 review-09b 口径 ③），与会话、工程文档、数据工单页一致。
+27. **数据地图与回执页端到端**：`apps/web/e2e/data-map.spec.ts`（6 条串行覆盖 9 步场景，含不可见服务器的独立用户组认领以对齐 RL-15）与 `apps/web/e2e/receipts.spec.ts`（2 条串行覆盖 A-80..A-90，含交完首份回执后废弃该沙盒释放每工程 2 个沙盒配额并顺带验证「沙盒已废弃」文案、窄屏先等侧栏抽屉异步滑出再校验无横向溢出）。
