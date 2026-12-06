@@ -385,6 +385,8 @@ export function createFakeDataServer(options: FakeDataOptions): FakeDataServer {
       },
       upload: (target, localPath, remotePath, runOptions) =>
         base.upload(target, localPath, remotePath, runOptions),
+      download: (target, remotePath, localPath, runOptions) =>
+        base.download(target, remotePath, localPath, runOptions),
     },
   };
 }

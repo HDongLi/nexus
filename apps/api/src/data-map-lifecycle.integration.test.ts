@@ -152,6 +152,7 @@ describe("两个定时轮（规格 DM-31）", () => {
           ? Promise.reject(new Error("dz-internal: not an executor error"))
           : (delegate as Executor).run(target, command, options),
       upload: () => Promise.reject(new Error("数据地图不传文件")),
+      download: () => Promise.reject(new Error("数据地图不取文件")),
     };
     const own = await ownStage({ dataMap: { executor: broken } });
     try {

@@ -149,6 +149,7 @@ describe("只读别人（规格 DM-07）", () => {
         return (delegate as Executor).run(target, command, options);
       },
       upload: () => Promise.reject(new Error("数据地图不传文件")),
+      download: () => Promise.reject(new Error("数据地图不取文件")),
     };
     const local = await localStage("recorded", { executor: recording });
     try {

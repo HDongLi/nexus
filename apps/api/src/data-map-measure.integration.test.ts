@@ -197,6 +197,7 @@ describe("量什么、怎么量（规格 DM-32、DM-33、DM-34）", () => {
         return Promise.reject(new Error("没钥匙不该碰执行器"));
       },
       upload: () => Promise.reject(new Error("没钥匙不该传文件")),
+      download: () => Promise.reject(new Error("没钥匙不该取文件")),
     };
     const local = await stageDeploy(db(), {
       dataDir: join(stage.dataDir, "nokey"),

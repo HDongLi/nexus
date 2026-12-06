@@ -122,6 +122,7 @@ function staged(world: World): Stage {
       configured: true,
       run: () => Promise.reject(new Error("读路径不碰执行器")),
       upload: () => Promise.reject(new Error("读路径不传文件")),
+      download: () => Promise.reject(new Error("读路径不取文件")),
     },
     git: { run: () => Promise.reject(new Error("读路径不跑 git")) },
     repoPathOf: (projectId) => projectId,
