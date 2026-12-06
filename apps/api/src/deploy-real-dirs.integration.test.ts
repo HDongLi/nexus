@@ -124,9 +124,10 @@ describe.skipIf(!realDirs)(
           expect(await currentTarget()).toBe(`releases/${second}`);
           expect(await readFile(join(firstDir, "README.md"), "utf8")).toBe("# v1\n");
           expect(await readFile(join(firstDir, "built.txt"), "utf8")).toBe("built\n");
-          // 碰「当前」的只有最后那一次改名：临时链接不见了。
+          // 碰「当前」的只有最后那一次改名：临时链接不见了。T-0097 起取码一步会建数据根目录 data（DM-14；2026-12-06 Linux CI 补齐）。
           expect((await readdir(localOf(files, projectDir))).sort()).toEqual([
             "current",
+            "data",
             "releases",
           ]);
         } finally {

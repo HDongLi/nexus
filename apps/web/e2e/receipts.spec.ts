@@ -30,77 +30,98 @@ test.describe.serial("回执收件箱走查（A-80..A-90）", () => {
   const title = `回执演示 ${stamp}`;
   let projectId = "";
 
-  test("1. 交三份回执、徽标与双栏展开、全部已读零请求且刷新保留", async ({ page }) => {
+  test("1. 交三份回执、徽标与双栏展开、全部已读零请求且刷新保留", async ({
+    browser,
+    page,
+    baseURL,
+  }) => {
     test.setTimeout(120_000);
-    const clean = watchForMistakes(page);
+    const cleanAdmin = watchForMistakes(page);
     await signIn(page, ACCOUNTS.main);
-
-    // 先把这一轮登录的基线游标建好（此时本测试的三份回执还没交）。
-    await openReceipts(page);
-    await expect(userColumn(page)).toBeVisible();
-    await expect(platformColumn(page)).toBeVisible();
 
     const project = await ensureProject(page, slug, title);
     projectId = project.id;
 
-    // 交三份回执：done+全文（交完后废弃沙盒释放配额，顺带验「沙盒已废弃」）、blocked+ask、platform。
-    await submitFakeReceipt(page, title, `done-${stamp}`, "FAKE_TEXT", "user");
-    await discardSandboxByTask(page, projectId, `done-${stamp}`);
-    await submitFakeReceipt(page, title, `blk-${stamp}`, "FAKE_BLOCKED FAKE_ASK", "user");
-    await submitFakeReceipt(page, title, `plat-${stamp}`, "FAKE_PLATFORM", "platform");
+    // 并行跑整套 E2E 时，queue.spec.ts 等用例也会给管理员产生回执（2026-12-06 Linux CI 实弹：徽标读到 4）。
+    // 建一个只看得见本工程的专属账号来跑本段，确保两栏和徽标数字只统计本工程这 3 份回执、不受并行用例干扰。
+    const actor = `rcpt_act_${stamp}`;
+    const actorPw = "actor-pass-1";
+    await ensureColleague(page, actor, actorPw, `rcpt-act-grp-${stamp}`, projectId);
+    cleanAdmin();
 
-    // 打开回执页：两栏各自到齐、侧栏徽标显示两栏未读之和 3。
-    await openReceipts(page);
-    await expect(receiptsNav(page)).toContainText("3", { timeout: 15_000 });
+    const ctxOptions = baseURL === undefined ? {} : { baseURL };
+    const ctx = await browser.newContext(ctxOptions);
+    const p = await ctx.newPage();
+    const clean = watchForMistakes(p);
+    try {
+      await signIn(p, { username: actor, password: actorPw });
 
-    const left = userColumn(page);
-    const right = platformColumn(page);
-    await expect(left).toContainText("未读 2");
-    await expect(right).toContainText("未读 1");
-    await expect(left).toContainText("沙盒已废弃");
-    await expect(left).toContainText(`blk-${stamp}`);
-    await expect(right).toContainText(`plat-${stamp}`);
+      // 先把这一轮登录的基线游标建好（此时本测试的三份回执还没交）。
+      await openReceipts(p);
+      await expect(userColumn(p)).toBeVisible();
+      await expect(platformColumn(p)).toBeVisible();
 
-    // 验受阻行：有 1 件事要裁决，点开看标题和选项（A-82）。
-    const askBtn = left.getByRole("button", { name: /有 1 件事要裁决/ }).first();
-    await expect(askBtn).toBeVisible();
-    await askBtn.click();
-    await expect(left).toContainText("下一步怎么走");
-    await expect(left).toContainText("按原计划继续");
+      // 交三份回执：done+全文（交完后废弃沙盒释放配额，顺带验「沙盒已废弃」）、blocked+ask、platform。
+      await submitFakeReceipt(p, title, `done-${stamp}`, "FAKE_TEXT", "user");
+      await discardSandboxByTask(p, projectId, `done-${stamp}`);
+      await submitFakeReceipt(p, title, `blk-${stamp}`, "FAKE_BLOCKED FAKE_ASK", "user");
+      await submitFakeReceipt(p, title, `plat-${stamp}`, "FAKE_PLATFORM", "platform");
 
-    // 验全文行：点开看假助手附的全文（FAKE_TEXT）。
-    const fullTextBtn = left.getByRole("button", { name: "全文" }).first();
-    await expect(fullTextBtn).toBeVisible();
-    await fullTextBtn.click();
-    await expect(left).toContainText("假助手附的一段全文");
+      // 打开回执页：两栏各自到齐、侧栏徽标显示两栏未读之和 3。
+      await openReceipts(p);
+      await expect(receiptsNav(p)).toContainText("3", { timeout: 15_000 });
 
-    // 点左栏「全部已读」：左栏清零，右栏和侧栏徽标剩 1，且全程零回执请求（A-86）。
-    const sent = recordRequests(page);
-    const beforeCount = sent.length;
-    await left.getByRole("button", { name: "全部已读" }).click();
-    await expect(left).toContainText("未读 0");
-    await expect(right).toContainText("未读 1");
-    await expect(receiptsNav(page)).toContainText("1");
-    const receiptCalls = sent
-      .slice(beforeCount)
-      .filter((item) => item.url.includes("/api/v1/receipts"));
-    expect(receiptCalls).toEqual([]);
+      const left = userColumn(p);
+      const right = platformColumn(p);
+      await expect(left).toContainText("未读 2");
+      await expect(right).toContainText("未读 1");
+      await expect(left).toContainText("沙盒已废弃");
+      await expect(left).toContainText(`blk-${stamp}`);
+      await expect(right).toContainText(`plat-${stamp}`);
 
-    // 刷新页面后游标保留：左栏仍 0，右栏仍 1。
-    await page.reload();
-    await expect(userColumn(page)).toContainText("未读 0", { timeout: 15_000 });
-    await expect(platformColumn(page)).toContainText("未读 1");
-    await expect(receiptsNav(page)).toContainText("1");
+      // 验受阻行：有 1 件事要裁决，点开看标题和选项（A-82）。
+      const askBtn = left.getByRole("button", { name: /有 1 件事要裁决/ }).first();
+      await expect(askBtn).toBeVisible();
+      await askBtn.click();
+      await expect(left).toContainText("下一步怎么走");
+      await expect(left).toContainText("按原计划继续");
 
-    // 窄屏（< 768px）两栏上下排、无横向溢出（先等侧栏抽屉异步滑出窗口左边再量，避免量在半路）。
-    await page.setViewportSize({ width: 430, height: 840 });
-    await expect
-      .poll(async () => (await page.locator("aside").first().boundingBox())?.x ?? 0, {
-        timeout: 10_000,
-      })
-      .toBeLessThanOrEqual(-240);
-    await expectFitsHorizontally(page);
-    clean();
+      // 验全文行：点开看假助手附的全文（FAKE_TEXT）。
+      const fullTextBtn = left.getByRole("button", { name: "全文" }).first();
+      await expect(fullTextBtn).toBeVisible();
+      await fullTextBtn.click();
+      await expect(left).toContainText("假助手附的一段全文");
+
+      // 点左栏「全部已读」：左栏清零，右栏和侧栏徽标剩 1，且全程零回执请求（A-86）。
+      const sent = recordRequests(p);
+      const beforeCount = sent.length;
+      await left.getByRole("button", { name: "全部已读" }).click();
+      await expect(left).toContainText("未读 0");
+      await expect(right).toContainText("未读 1");
+      await expect(receiptsNav(p)).toContainText("1");
+      const receiptCalls = sent
+        .slice(beforeCount)
+        .filter((item) => item.url.includes("/api/v1/receipts"));
+      expect(receiptCalls).toEqual([]);
+
+      // 刷新页面后游标保留：左栏仍 0，右栏仍 1。
+      await p.reload();
+      await expect(userColumn(p)).toContainText("未读 0", { timeout: 15_000 });
+      await expect(platformColumn(p)).toContainText("未读 1");
+      await expect(receiptsNav(p)).toContainText("1");
+
+      // 窄屏（< 768px）两栏上下排、无横向溢出（先等侧栏抽屉异步滑出窗口左边再量，避免量在半路）。
+      await p.setViewportSize({ width: 430, height: 840 });
+      await expect
+        .poll(async () => (await p.locator("aside").first().boundingBox())?.x ?? 0, {
+          timeout: 10_000,
+        })
+        .toBeLessThanOrEqual(-240);
+      await expectFitsHorizontally(p);
+      clean();
+    } finally {
+      await ctx.close();
+    }
   });
 
   test("2. 另一账号首开以最新为起点、e2e_other 看不到、500 保留已有行、删工程后显示工程已删除", async ({

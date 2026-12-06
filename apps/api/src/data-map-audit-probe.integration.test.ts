@@ -115,11 +115,14 @@ describe.skipIf(!hasPosixTools)("完整性检查的脚本（规格 DM-40、DM-41
       expect(lines).toHaveLength(2);
       expect(lines.map((line) => line.kind).sort()).toEqual(["finding", "unreadable"]);
       expect(lines.find((line) => line.kind === "unreadable")?.name).toBe("");
-      expect(auditOf(lines, 0, { checkedAt: "", findings: [], reason: "" }, "now")).toEqual({
-        checkedAt: "now",
-        findings: [{ name: "models", sizeBytes: 100 * 1024 }],
-        reason: "有的目录量不到（权限不够，或名字带控制字符）",
-      });
+      const mine = auditOf(lines, 0, { checkedAt: "", findings: [], reason: "" }, "now");
+      expect(mine.checkedAt).toBe("now");
+      expect(mine.reason).toBe("有的目录量不到（权限不够，或名字带控制字符）");
+      expect(mine.findings.map((finding) => finding.name)).toEqual(["models"]);
+      // ext4 等文件系统 du -sk 会把目录本身 4 KiB 块算进去（106496 vs 102400），同首条用例口径量区间（2026-12-06 Linux CI 实弹）。
+      const modelsBytes = mine.findings[0]?.sizeBytes ?? 0;
+      expect(modelsBytes).toBeGreaterThanOrEqual(100_000);
+      expect(modelsBytes).toBeLessThanOrEqual(cap);
     },
     60_000,
   );
@@ -154,11 +157,13 @@ describe.skipIf(!hasPosixTools)("完整性检查的脚本（规格 DM-40、DM-41
           { checkedAt: "", findings: [], reason: "" },
           "now",
         );
-        expect(mine).toEqual({
-          checkedAt: "now",
-          findings: [{ name: "models", sizeBytes: 100 * 1024 }],
-          reason: "有的目录量不到（权限不够，或名字带控制字符）",
-        });
+        expect(mine.checkedAt).toBe("now");
+        expect(mine.reason).toBe("有的目录量不到（权限不够，或名字带控制字符）");
+        expect(mine.findings.map((finding) => finding.name)).toEqual(["models"]);
+        // 同上：du -sk 含目录元数据块，Linux ext4 上 100 KB 文件所在目录报 104 KiB（106496 字节）。
+        const modelsBytes = mine.findings[0]?.sizeBytes ?? 0;
+        expect(modelsBytes).toBeGreaterThanOrEqual(100_000);
+        expect(modelsBytes).toBeLessThanOrEqual(cap);
       } finally {
         await chmod(join(current, "sealed"), 0o755).catch(() => undefined);
       }

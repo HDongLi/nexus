@@ -149,9 +149,10 @@ test.describe.serial("数据页", () => {
     const shown = Date.now();
     await page.bringToFront();
     const row = jobRow(page, "年报.xlsx");
-    await expect(row).toBeVisible({ timeout: 5_000 });
+    // 轮询周期本身是 5 秒，满载 Linux CI 上给足余量避免卡在第一拍边缘（2026-12-06）。
+    await expect(row).toBeVisible({ timeout: 15_000 });
     timed(testInfo, "请求导出到面板出现这一行", shown);
-    await expect(row).toContainText("导出", { timeout: 5_000 });
+    await expect(row).toContainText("导出", { timeout: 10_000 });
     await expect(row).toContainText("完成", { timeout: 20_000 });
     await expect(row).toContainText("派给了 数据演示机");
     const exported = (await readJobs(page)).find((item) => item.filename === "年报.xlsx");
@@ -205,7 +206,8 @@ test.describe.serial("数据页", () => {
     await uploadWhole(site, "要取消的.bin", Buffer.from("cancel me"));
     await page.bringToFront();
     const queued = jobRow(page, "要取消的.bin");
-    await expect(queued).toContainText("排队", { timeout: 5_000 });
+    // 轮询周期 5 秒，满载 CI 给 15 秒余量（2026-12-06）。
+    await expect(queued).toContainText("排队", { timeout: 15_000 });
     await queued.getByRole("button", { name: "取消 要取消的.bin" }).click();
     await expect(queued).toContainText("已取消", { timeout: 10_000 });
     await expect(

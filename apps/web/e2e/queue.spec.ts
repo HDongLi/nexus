@@ -342,11 +342,12 @@ test.describe.serial("队列页", () => {
   }, testInfo) => {
     test.setTimeout(180_000);
     const clean = watchForMistakes(page);
-    // 页面向回执接口发的每一个请求：2026-11-30（T-0043）起只许有「按序号取一份」那一种，不许从头翻整份清单。
+    // 页面向回执接口发的每一个请求只许按序号取（T-0043）；排除 T-0098 侧栏徽标无 projectId 的全应用轮询（2026-12-06）。
     const receiptRequests: string[] = [];
     page.on("request", (request) => {
       const url = request.url();
-      if (url.includes("/api/v1/receipts?")) receiptRequests.push(url);
+      if (url.includes("/api/v1/receipts?") && url.includes("projectId="))
+        receiptRequests.push(url);
     });
     await signIn(page);
     // 单独跑这一条时（-g）前面的用例没建工程：先建；整套跑的时候工程已经在了，直接进它的队列页。
