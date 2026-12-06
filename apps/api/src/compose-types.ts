@@ -28,6 +28,7 @@ import type { ServersModule } from "@nexus/servers";
 import type { SystemModule } from "@nexus/system";
 import type { DataMapModule } from "@nexus/data-map";
 import type { DeployModule } from "@nexus/deploy";
+import type { PortalModule } from "@nexus/portal";
 import type { ProjectDocsModule } from "@nexus/project-docs";
 import type { DataJobsModule } from "@nexus/data-jobs";
 import type { Logger } from "pino";
@@ -35,6 +36,7 @@ import type { createApp } from "./app.ts";
 import type { DataMapOptions as DataMapWiringOptions } from "./data-map-module.ts";
 import type { DeployOptions as DeployWiringOptions } from "./deploy-module.ts";
 import type { FeedbackOptions } from "./feedback-module.ts";
+import type { PortalOptions as PortalWiringOptions } from "./portal-module.ts";
 import type { ProjectDocsOptions as ProjectDocsWiringOptions } from "./project-docs-module.ts";
 import type { DataJobsOptions as DataJobsWiringOptions } from "./data-jobs-module.ts";
 import type { SessionsOptions as SessionsWiringOptions } from "./sessions-module.ts";
@@ -76,6 +78,8 @@ export type ProjectDocsOptions = ProjectDocsWiringOptions;
 export type DataJobsOptions = DataJobsWiringOptions;
 /** 数据地图模块的可替换件（规格 DM-30、DM-31、DM-36、DM-50 的验收缝；2026-12-04 T-0097）：形状和接线都在 data-map-module.ts。 */
 export type DataMapOptions = DataMapWiringOptions;
+/** 门户模块的可替换件（设计 P2，2026-12-06 W2-P2-BE）：形状和接线都在 portal-module.ts。 */
+export type PortalOptions = PortalWiringOptions;
 
 export interface ComposeInput {
   db: Db;
@@ -149,6 +153,8 @@ export interface ComposeInput {
   feedback?: FeedbackOptions;
   /** 数据地图模块的可替换件（2026-12-04 T-0097）：执行器、仓储、定时器、调参、备份来源。不给就是真的（备份来源不接）。 */
   dataMap?: DataMapOptions;
+  /** 门户模块的可替换件（2026-12-06 W2-P2-BE）：仓储。不给就是真的。 */
+  portal?: PortalOptions;
 }
 
 export interface Composed {
@@ -166,6 +172,7 @@ export interface Composed {
   projectDocs: ProjectDocsModule;
   dataJobs: DataJobsModule;
   dataMap: DataMapModule;
+  portal: PortalModule;
   /** 这一轮启动的编号，把这一轮的日志和事件串起来。 */
   bootId: string;
 }

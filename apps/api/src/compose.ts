@@ -24,11 +24,13 @@ import { createSystemModule, createSystemRepo, systemContract } from "@nexus/sys
 import { randomUUID } from "node:crypto";
 import { dataJobsContract, type DataJobsModule } from "@nexus/data-jobs";
 import { deployContract, type DeployModule } from "@nexus/deploy";
+import { portalContract } from "@nexus/portal";
 import { projectDocsContract } from "@nexus/project-docs";
 import { createApp } from "./app.ts";
 import { wireDataMap } from "./data-map-module.ts";
 import { wireDeploy } from "./deploy-module.ts";
 import { onTaskSettledFor, wireFeedback } from "./feedback-module.ts";
+import { wirePortal } from "./portal-module.ts";
 import { wireProjectDocs } from "./project-docs-module.ts";
 import { wireDataJobs } from "./data-jobs-module.ts";
 import { wireSessions } from "./sessions-module.ts";
@@ -49,6 +51,7 @@ export type {
   DataMapOptions,
   DeployOptions,
   InspectionOptions,
+  PortalOptions,
   ProjectDocsOptions,
   ProjectsOptions,
   QueueOptions,
@@ -314,6 +317,9 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
   const jobs = await wireDataJobs(input, { servers, projects, deploy: built, eventLog });
   dataJobs = jobs;
 
+  // 门户模块（2026-12-06 W2-P2-BE，设计 P2「模块边界」）：纯只读接线工程、发布、服务器与事件日志，无后台定时器。
+  const portal = wirePortal(input, { projects, deploy: built, servers, eventLog });
+
   const projectBindings = isProdFace
     ? projects.bindings.filter((binding) => PROD_PROJECT_OPS.has(binding.route.operationId ?? ""))
     : projects.bindings;
@@ -331,6 +337,7 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
       // 两族路由都绑在数据工单模块的 bindings 里：页面一族在 /api/v1 下，兼容面九条在 /api/datajobs 下（三道闸另挂）。
       { name: dataJobsContract.name, bindings: jobs.bindings },
       { name: dataMapContract.name, bindings: dataMapBuilt.bindings },
+      { name: portalContract.name, bindings: portal.bindings },
       ...(isProdFace
         ? []
         : [
@@ -367,6 +374,7 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
     projectDocs,
     dataJobs: jobs,
     dataMap: dataMapBuilt,
+    portal,
     bootId,
   };
 }

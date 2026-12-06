@@ -3,12 +3,17 @@
 #   <证书路径>、<私钥路径>   TLS 证书和私钥
 #   <页面静态目录>       apps/web/dist 拷过来的那个目录（README「放到服务器上」的「发页面」）
 #   <隧道落点端口>       反向隧道在边缘的落点 = server.json 里 tunnel.remotePort
+#   <上游地址>           平台后端上游地址（如 127.0.0.1:<隧道落点端口>）
+#   <工程短名>           托管应用对应的平台工程 slug
+#   <工程子路径>         托管应用对外挂载子路径（不带首尾 /，且不与平台保留前缀冲突）
+#   <应用上游>           托管应用后端地址（仅监听回环或内网，对外封死）
 #
 # 形态：浏览器 ──https──▶ 这里的 443 ──┬─ /                出页面的静态文件
+#                                     ├─ /signin-oidc     OIDC 标准回调路径，转到平台后端（PA-01、AP-11）
 #                                     ├─ /api/            转到 127.0.0.1:<隧道落点端口>，那是 Windows 上的后端经 ssh -R 落下来的地方
 #                                     ├─ /api/datajobs    转到同一个上游，请求体不缓冲、不设上限（数据工单的收件，设计 09，2026-12-03）
 #                                     ├─ /git/            转到同一个上游：同事在自己电脑上用 Git 克隆、推送（/git/<短名>.git）
-#                                     └─ /<工程子路径>/    某个工程自己的页面，挂在平台的同一来源下（数据工单规格 DJ-67 的部署前提）
+#                                     └─ /<工程子路径>/    托管应用：经 auth_request 调 /api/auth/check 鉴权并强制覆盖身份头（AP-11）
 # 真实的地址、域名一律不写进仓里。
 
 server {
@@ -122,23 +127,57 @@ server {
         client_max_body_size 520m;
     }
 
-    # 一个工程挂在平台同一来源下的一个子路径（每个工程抄一段；设计 09「认证两边」，数据工单规格 DJ-67、DJ-72）。
-    # 这样工程页面里调平台的 /api/datajobs… 是绝对路径，落在上面那一段，带的是平台的 cookie——工程调平台的契约才成立。
-    #   <工程子路径>   例：apps/demo/（不以 / 开头、以 / 结尾；不许用 api——根上的 /api/ 是平台的，工程自己的后端接口挂在它的子路径下）
-    #   <工程的上游>   边缘连得到这个工程的地址；工程的端口只在它那台服务器的回环上听（或对外封死），中间怎么接归环境的部署件
-    location /<工程子路径>/ {
-        proxy_pass http://<工程的上游>;
-
-        # 工程说的是 HTTP/1.1；nginx 缺省用 1.0 连上游。
+    # OIDC 标准回调路径：转到平台后端（规格 PA-01、AP-11，2026-12-06 W2-P2-BE）
+    location = /signin-oidc {
+        proxy_pass http://<上游地址>;
         proxy_http_version 1.1;
-
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
-        # 平台调工程数据接口时带的两个头（规格 DJ-72）：浏览器送来的一律盖成空，不透传。
-        # 工程要知道当前是谁，由环境的部署件在这里填它自己的取值——唯独不能把外面的原值带过去。
-        proxy_set_header X-Nexus-User "";
-        proxy_set_header X-Nexus-Role "";
+    }
+
+    # 未登录重定向到平台登录页，携带原相对路径供登录后回跳（规格 AP-11）
+    location @nx_login {
+        return 302 /login?next=$request_uri;
+    }
+
+    # 已登录但无权访问该应用：回到应用大厅并带无权提示（规格 AP-11）
+    location @nx_forbidden {
+        return 302 /apps?forbidden=1;
+    }
+
+    # 每个托管应用复制以下两段（替换 <工程短名>、<工程子路径>、<应用上游>；规格 DJ-67、DJ-72、PA-05 至 PA-08、AP-11）：
+    # 这样工程页面里调平台的 /api/datajobs… 是绝对路径，带的是平台同一来源的 cookie；
+    # 并且每次请求都由内部子请求向平台核验权限、由边缘强制覆盖 X-Nexus-User / X-Nexus-Role。
+    location = /_nxauth_<工程短名> {
+        internal;
+        proxy_pass http://<上游地址>/api/auth/check?app=<工程短名>;
+        proxy_http_version 1.1;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Original-URI $request_uri;
+    }
+
+    location /<工程子路径>/ {
+        auth_request /_nxauth_<工程短名>;
+        auth_request_set $nx_user $upstream_http_x_nexus_user;
+        auth_request_set $nx_role $upstream_http_x_nexus_role;
+
+        error_page 401 = @nx_login;
+        error_page 403 = @nx_forbidden;
+
+        proxy_pass http://<应用上游>/;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Prefix /<工程子路径>;
+        # 强制覆盖：浏览器伪造的同名头永远进不到应用后端（规格 PA-04、AP-11）
+        proxy_set_header X-Nexus-User $nx_user;
+        proxy_set_header X-Nexus-Role $nx_role;
     }
 }
 

@@ -1,5 +1,5 @@
 import type { Executor, Tx } from "@nexus/db";
-import { and, asc, desc, eq, inArray, or, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, or, sql, type SQL } from "drizzle-orm";
 import { projectGroups, projects } from "./schema.ts";
 import { SLUG_PATTERN } from "./slug.ts";
 
@@ -77,6 +77,11 @@ export interface ProjectRepo {
   replaceProjectsForGroup(tx: Tx, groupId: string, projectIds: string[]): Promise<void>;
   /** 给工程挂上组（建工程自动挂，规格 G-34）；已经挂上的忽略。 */
   insertProjectGroups(tx: Tx, groupId: string, projectIds: string[]): Promise<void>;
+  /**
+   * 每个工程被授权了几个用户组（2026-12-06 W2-P2-BE 只增，设计 P2「模块边界」）：
+   * 只含至少被 1 个组授权的工程；零组工程不在返回的 Map 中。只读库。
+   */
+  groupCoverageByProject(ex: Executor): Promise<Map<string, number>>;
 }
 
 export function createProjectsRepo(): ProjectRepo {
@@ -168,6 +173,15 @@ export function createProjectsRepo(): ProjectRepo {
         .insert(projectGroups)
         .values(projectIds.map((projectId) => ({ groupId, projectId })))
         .onConflictDoNothing();
+    },
+    async groupCoverageByProject(ex) {
+      const rows = await ex
+        .select({ projectId: projectGroups.projectId, count: sql<number>`count(*)::int` })
+        .from(projectGroups)
+        .groupBy(projectGroups.projectId);
+      const counts = new Map<string, number>();
+      for (const row of rows) counts.set(row.projectId, row.count);
+      return counts;
     },
   };
 }

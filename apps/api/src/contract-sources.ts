@@ -10,6 +10,7 @@ import { sessionsContract } from "@nexus/sessions";
 import { systemContract } from "@nexus/system";
 import { dataJobsCompatContract, dataJobsContract } from "@nexus/data-jobs";
 import { deployContract } from "@nexus/deploy";
+import { portalContract } from "@nexus/portal";
 import type { ApiInfo, ContractSource } from "./contract.ts";
 import { docContract } from "./http/doc-route.ts";
 import { VERSION } from "./version.ts";
@@ -27,6 +28,7 @@ export function contractSources(): ContractSource[] {
     serversContract,
     deployContract,
     dataMapContract,
+    portalContract,
     inspectionContract,
     feedbackContract,
     projectDocsContract,

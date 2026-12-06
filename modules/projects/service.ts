@@ -74,6 +74,11 @@ export interface ProjectsService {
    * 「这个短名是哪个工程」。只读库、不跑 git、不判可见性（看不看得见另问 canSee）；不在回 undefined。
    */
   bySlug(slug: string): Promise<{ id: string } | undefined>;
+  /**
+   * 每个工程被授权给了多少个用户组（2026-12-06 W2-P2-BE 只增，设计 P2「模块边界」）：
+   * 门户生产管理台计算「零组授权告警」用。只读库、不跑 git、不判可见性；未出现的工程即 0 个组。
+   */
+  groupCoverageByProject(): Promise<Map<string, number>>;
 }
 
 export function createProjectsService(deps: ProjectsServiceDeps): ProjectsService {
@@ -93,6 +98,7 @@ export function createProjectsService(deps: ProjectsServiceDeps): ProjectsServic
       const record = await ctx.deps.repo.findBySlug(ctx.deps.db, slug);
       return record === undefined ? undefined : { id: record.id };
     },
+    groupCoverageByProject: () => ctx.deps.repo.groupCoverageByProject(ctx.deps.db),
   };
 }
 

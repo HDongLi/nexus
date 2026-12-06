@@ -119,6 +119,13 @@ export function createFakeRepo(seed: ProjectRecord[] = []): FakeRepo {
         if (!groupVisible(projectId, [groupId])) state.groups.push({ groupId, projectId });
       }
     },
+    async groupCoverageByProject() {
+      const counts = new Map<string, number>();
+      for (const row of state.groups) {
+        counts.set(row.projectId, (counts.get(row.projectId) ?? 0) + 1);
+      }
+      return counts;
+    },
     async delete(_ex, id) {
       // 和真仓储一样：不在就回 false；在就删掉记录，关系表的行随外键跟着没（规格 P-42）。
       const index = state.projects.findIndex((project) => project.id === id);

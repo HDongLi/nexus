@@ -225,3 +225,26 @@ describe("改显示名和头像字（规格 P-29 到 P-33）", () => {
     ).toEqual([CHIEF.id]);
   });
 });
+
+describe("按工程聚合用户组覆盖数（设计 P2 groupCoverageByProject）", () => {
+  const GROUP_A = "40000000-0000-4000-8000-000000000001";
+  const GROUP_B = "40000000-0000-4000-8000-000000000002";
+
+  it("零组工程不在 Map 中，多组授权准确累计，替换后实时更新且零 git 调用", async () => {
+    const harness = await open({ seed: seed(), groupExists: async () => true });
+    expect([...(await harness.service.groupCoverageByProject()).entries()]).toEqual([]);
+
+    await harness.service.setGroupProjects(CHIEF.id, GROUP_A, [FIRST, SECOND_PROJECT]);
+    await harness.service.setGroupProjects(CHIEF.id, GROUP_B, [FIRST]);
+    const covered = await harness.service.groupCoverageByProject();
+    expect(covered.get(FIRST)).toBe(2);
+    expect(covered.get(SECOND_PROJECT)).toBe(1);
+    expect(covered.has(BOBS)).toBe(false);
+
+    await harness.service.setGroupProjects(CHIEF.id, GROUP_A, []);
+    const after = await harness.service.groupCoverageByProject();
+    expect(after.get(FIRST)).toBe(1);
+    expect(after.has(SECOND_PROJECT)).toBe(false);
+    expect(harness.git.calls).toEqual([]);
+  });
+});
