@@ -77,7 +77,13 @@ export type AppendResult =
   | { kind: "broken"; size: number };
 
 /**
- * 追加一片（规格 DJ-15 到 DJ-17）：拿到这条会话的互斥链才看盘；片先读进内存再追加，读到上限加一个字节就停。
+ * 一片超过上限时顺手排空的字节余量（2026-12-06 T-0112）：超过 chunkMaxBytes 后立刻释放内存、绝不落盘，
+ * 在此余量内把尾字节边读边丢，让客户端和反向代理稳定拿到 413 失败体而不是连接重置；超过余量即断。
+ */
+const OVERSIZE_DRAIN_HEADROOM = 1024 * 1024;
+
+/**
+ * 追加一片（规格 DJ-15 到 DJ-17）：拿到这条会话的互斥链才看盘；片先读进内存再追加，超过上限不落盘。
  */
 export function append(
   ctx: DataJobsContext,
@@ -98,19 +104,28 @@ export function append(
     if (onDisk !== offset) return { kind: "mismatch", onDisk } as const;
     const parts: Uint8Array[] = [];
     let total = 0;
+    let oversized = false;
     let broken = false;
+    const drainCap = tuning.chunkMaxBytes + OVERSIZE_DRAIN_HEADROOM;
     try {
       if (body !== null) {
         for await (const chunk of body) {
-          parts.push(chunk);
           total += chunk.byteLength;
-          if (total > tuning.chunkMaxBytes) break;
+          if (!oversized) {
+            if (total > tuning.chunkMaxBytes) {
+              oversized = true;
+              parts.length = 0;
+            } else {
+              parts.push(chunk);
+            }
+          }
+          if (oversized && total > drainCap) break;
         }
       }
     } catch {
       broken = true;
     }
-    if (total > tuning.chunkMaxBytes) return { kind: "too_large" } as const;
+    if (oversized) return { kind: "too_large" } as const;
     if (total > 0) await appendFile(path, concat(parts, total));
     if (broken) return { kind: "broken", size: onDisk + total } as const;
     return { kind: "ok", size: onDisk + total } as const;
