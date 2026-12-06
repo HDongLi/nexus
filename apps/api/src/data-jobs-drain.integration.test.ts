@@ -1,7 +1,7 @@
 import type { DatabaseHandle } from "@nexus/db";
-import { Agent, createServer, request as httpRequest, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
+import { Agent, type Server } from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { keepAliveCall, makeChunks, startStreamingProxy } from "./testing/drain-http.ts";
 import { codeOf, rawRequest } from "./testing/raw-http.ts";
 import { HOST, stageDataJobs, type DataJobsStage } from "./testing/data-jobs-stage.ts";
 import { listenOnLoopback, type Listener } from "./testing/git-stage.ts";
@@ -12,7 +12,8 @@ import { createTestDatabase } from "./testing/kit.ts";
  *
  * 起两层真 HTTP：后端真听回环端口 + 一层不缓冲请求体的流式反代（对标开发代理与边缘 nginx 的
  * proxy_request_buffering off），覆盖 768 KiB / 1 MiB 错偏移（409）、多键（400）、整包早拒（400/404）、
- * 略超单片上限（413）、慢速跨过 @hono/node-server 500ms 排空窗，以及同一条 keep-alive 连接紧跟回探 GET。
+ * 略超单片上限（413）、远超排尾余量（413 及时截断）、慢速跨过 @hono/node-server 500ms 排空窗、
+ * 未登录 401 与跨来源 403 不排空（I-35），以及同一条 keep-alive 连接紧跟回探 GET。
  */
 
 const KIB = 1024;
@@ -23,104 +24,6 @@ let database: DatabaseHandle;
 let stage: DataJobsStage;
 let listener: Listener;
 let proxy: { server: Server; port: number };
-
-/** 建一层不缓冲请求体的流式 HTTP 反代：上游一断连立刻回 502（与 Vite 开发代理一致）。 */
-function startStreamingProxy(upstreamPort: number): Promise<{ server: Server; port: number }> {
-  return new Promise((resolve, reject) => {
-    const server = createServer((req, res) => {
-      const upstream = httpRequest(
-        {
-          host: "127.0.0.1",
-          port: upstreamPort,
-          method: req.method,
-          path: req.url,
-          headers: req.headers,
-        },
-        (upRes) => {
-          res.writeHead(upRes.statusCode ?? 502, upRes.headers);
-          upRes.pipe(res);
-        },
-      );
-      upstream.on("error", (err) => {
-        if (!res.headersSent) {
-          res.writeHead(502, { "content-type": "text/plain" });
-          res.end(`proxy error: ${err.message}`);
-        } else {
-          res.destroy(err);
-        }
-      });
-      req.pipe(upstream);
-    });
-    server.on("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address() as AddressInfo;
-      resolve({ server, port: address.port });
-    });
-  });
-}
-
-function makeChunks(totalBytes: number, pieceBytes = 64 * KIB): Uint8Array[] {
-  const out: Uint8Array[] = [];
-  let left = totalBytes;
-  while (left > 0) {
-    const size = Math.min(left, pieceBytes);
-    out.push(new Uint8Array(size).fill(0x5a));
-    left -= size;
-  }
-  return out;
-}
-
-/** 用显式 keep-alive Agent 发一次请求并带回底层套接字引用，核对前后两次确实复用了同一条连接。 */
-function keepAliveCall(options: {
-  agent: Agent;
-  port: number;
-  method: "GET" | "POST";
-  path: string;
-  cookie: string;
-  body?: Uint8Array;
-}): Promise<{ status: number; text: string; socket: unknown; elapsedMs: number }> {
-  return new Promise((resolve, reject) => {
-    const started = performance.now();
-    const headers: Record<string, string> = {
-      host: HOST.host,
-      origin: ORIGIN,
-      cookie: options.cookie,
-      connection: "keep-alive",
-    };
-    if (options.body !== undefined) {
-      headers["content-type"] = "application/octet-stream";
-      headers["content-length"] = String(options.body.byteLength);
-    }
-    const req = httpRequest(
-      {
-        host: "127.0.0.1",
-        port: options.port,
-        method: options.method,
-        path: options.path,
-        headers,
-        agent: options.agent,
-      },
-      (res) => {
-        const parts: Buffer[] = [];
-        const socket = res.socket;
-        res.on("data", (chunk: Buffer) => parts.push(chunk));
-        res.on("end", () => {
-          resolve({
-            status: res.statusCode ?? 0,
-            text: Buffer.concat(parts).toString("utf8"),
-            socket,
-            elapsedMs: performance.now() - started,
-          });
-        });
-        res.on("error", reject);
-      },
-    );
-    req.setTimeout(5_000, () => req.destroy(new Error("keep-alive 请求超时")));
-    req.on("error", reject);
-    if (options.body !== undefined) req.write(options.body);
-    req.end();
-  });
-}
 
 async function openSession(): Promise<string> {
   const reply = await stage.alice.begin({ app: "demo-app", filename: "drain.bin" });
@@ -284,6 +187,45 @@ describe("兼容面写路由早拒排空（T-0112，review-09b 观察 (一)）",
     }
   }, 15_000);
 
+  it("远超单片与排尾余量（> drainCap = 2 MiB）：及时停止排空并回 413，盘上 0 字节（2026-12-06 T-0112 审查）", async () => {
+    const sid = await openSession();
+    try {
+      // 前 5 块共 2 MiB + 64 KiB（约 480ms 即越过 drainCap），后面再挂 20 块慢尾（全发完要 ~2.9 秒）：
+      // 服务端在越过 drainCap 后立刻取消流并回 413，不会白等后面 2.4 秒的慢尾。
+      const chunks = [
+        ...makeChunks(2 * MIB, 512 * KIB),
+        new Uint8Array(64 * KIB).fill(0x5a),
+        ...makeChunks(20 * 64 * KIB, 64 * KIB),
+      ];
+      const totalSize = chunks.reduce((sum, part) => sum + part.byteLength, 0);
+      const started = performance.now();
+      const reply = await rawRequest({
+        port: listener.port,
+        method: "POST",
+        path: `/api/datajobs/chunk?sid=${sid}&offset=0`,
+        headers: {
+          host: HOST.host,
+          origin: ORIGIN,
+          cookie: stage.alice.cookie,
+          "content-type": "application/octet-stream",
+          "content-length": String(totalSize),
+        },
+        chunks,
+        chunkDelayMs: 120,
+      });
+      expect(reply.status, reply.text).toBe(413);
+      expect(codeOf(reply).code).toBe("data_jobs_chunk_too_large");
+      expect(reply.sentAt).toBeUndefined();
+      expect(performance.now() - started).toBeLessThan(2_000);
+      expect(await stage.alice.probe(sid)).toMatchObject({
+        status: 200,
+        body: { ok: true, size: 0 },
+      });
+    } finally {
+      await stage.alice.abortSession(sid);
+    }
+  }, 15_000);
+
   it("未登录（401）不排空正文（守住 I-35）：慢发 1 MiB 立即回 401，不等正文发完", async () => {
     const started = performance.now();
     const reply = await rawRequest({
@@ -302,6 +244,29 @@ describe("兼容面写路由早拒排空（T-0112，review-09b 观察 (一)）",
     });
     expect(reply.status).toBe(401);
     expect(codeOf(reply).code).toBe("auth_required");
+    expect(performance.now() - started).toBeLessThan(800);
+  }, 10_000);
+
+  it("跨来源（403 csrf_origin_mismatch）不排空正文（守住 I-35）：慢发 1 MiB 立即回 403，不等正文发完", async () => {
+    const started = performance.now();
+    const reply = await rawRequest({
+      port: listener.port,
+      method: "POST",
+      path: "/api/datajobs?app=demo-app",
+      headers: {
+        host: HOST.host,
+        origin: "https://evil.example",
+        cookie: stage.alice.cookie,
+        "content-type": "application/octet-stream",
+        "content-length": String(MIB),
+      },
+      // 慢发要 ~1.6 秒；来源校验在排空之前，带有效登录态也应几十毫秒即回 403。
+      chunks: makeChunks(MIB, 64 * KIB),
+      chunkDelayMs: 100,
+    });
+    expect(reply.status).toBe(403);
+    expect(codeOf(reply).code).toBe("csrf_origin_mismatch");
+    expect(reply.sentAt).toBeUndefined();
     expect(performance.now() - started).toBeLessThan(800);
   }, 10_000);
 });
@@ -324,6 +289,8 @@ describe("同一条 keep-alive 连接：409 紧跟回探 GET 不挂起（review-
           const rejected = await keepAliveCall({
             agent,
             port,
+            host: HOST.host,
+            origin: ORIGIN,
             method: "POST",
             path: `/api/datajobs/chunk?sid=${sid}&offset=5`,
             cookie: stage.alice.cookie,
@@ -337,6 +304,8 @@ describe("同一条 keep-alive 连接：409 紧跟回探 GET 不挂起（review-
           const probed = await keepAliveCall({
             agent,
             port,
+            host: HOST.host,
+            origin: ORIGIN,
             method: "GET",
             path: `/api/datajobs/chunk?sid=${sid}`,
             cookie: stage.alice.cookie,

@@ -152,13 +152,28 @@ describe("compatDrainOnReject 中间件（T-0112）", () => {
     expect(s2.stats()).toEqual({ readBytes: 768, canceled: false, finished: true });
   });
 
-  it("明确申报 Content-Length 超过上限时不白排", async () => {
+  it("明确申报 Content-Length 超过上限时不白排，也不触发 c.req.raw.body / bodyUsed 惰性构造", async () => {
     const app = makeApp(1024);
     const s = trackedStream([new Uint8Array(512)]);
-    const r = await app.fetch(
-      streamRequest("/api/datajobs", s.stream, { "content-length": "999999999" }),
-    );
+    const req = streamRequest("/api/datajobs", s.stream, { "content-length": "999999999" });
+    let bodyTouched = false;
+    let bodyUsedTouched = false;
+    Object.defineProperty(req, "body", {
+      get() {
+        bodyTouched = true;
+        return s.stream;
+      },
+    });
+    Object.defineProperty(req, "bodyUsed", {
+      get() {
+        bodyUsedTouched = true;
+        return false;
+      },
+    });
+    const r = await app.fetch(req);
     expect(r.status).toBe(400);
+    expect(bodyTouched).toBe(false);
+    expect(bodyUsedTouched).toBe(false);
     expect(s.stats().readBytes).toBe(0);
   });
 

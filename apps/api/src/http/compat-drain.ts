@@ -121,10 +121,13 @@ export function compatDrainOnReject(options: DrainOptions = {}): MiddlewareHandl
     await next();
     if (c.req.method !== "POST" || !COMPAT_WRITE_PATHS.has(c.req.path)) return;
     if (c.res.status < 400 || c.res.status >= 500) return;
-    if (c.req.raw.body === null || c.req.raw.bodyUsed) return;
-    // 明确申报大于排空上限的请求体（例如几百 MiB 整包写错查询串）不白读，交给底层正常收尾。
+    // 先查申报长度再碰 c.req.raw.body / bodyUsed：明确大于排空上限的请求体（例如几百 MiB 整包写错查询串）
+    // 直接跳过，避免触发 @hono/node-server 惰性构造 WHATWG Request / ReadableStream 包装（2026-12-06 T-0112 审查）。
     const declared = parseContentLength(c.req.header("content-length"));
     if (declared !== undefined && declared > maxBytes) return;
-    await drainBody(c.req.raw.body, { maxBytes, timeoutMs });
+    if (c.req.raw.bodyUsed) return;
+    const body = c.req.raw.body;
+    if (body === null) return;
+    await drainBody(body, { maxBytes, timeoutMs });
   };
 }

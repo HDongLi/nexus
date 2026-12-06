@@ -78,58 +78,173 @@ export type AppendResult =
 
 /**
  * 一片超过上限时顺手排空的字节余量（2026-12-06 T-0112）：超过 chunkMaxBytes 后立刻释放内存、绝不落盘，
- * 在此余量内把尾字节边读边丢，让客户端和反向代理稳定拿到 413 失败体而不是连接重置；超过余量即断。
+ * 退出会话互斥链后再在此余量与时限内把尾字节边读边丢，让客户端和反向代理稳定拿到 413 失败体而不是连接重置；
+ * 超过余量或到点即取消流并收场，既不拖死处理函数也不挡住同一会话的探测、追加、收口、放弃。
  */
-const OVERSIZE_DRAIN_HEADROOM = 1024 * 1024;
+export const OVERSIZE_DRAIN_HEADROOM = 1024 * 1024;
+/** 一片超过上限后排尾的最长等待时长（毫秒，2026-12-06 T-0112 审查）。 */
+export const OVERSIZE_DRAIN_TIMEOUT_MS = 5_000;
+
+export interface OversizeDrainOptions {
+  /** 超上限后顺手排空的字节余量，缺省 1 MiB。 */
+  headroomBytes?: number;
+  /** 排尾最长等多久（毫秒），缺省 5 秒；到点取消流并收场。 */
+  timeoutMs?: number;
+}
+
+export interface OversizeTailDrainOutcome {
+  /** true 表示读到了流尾，连接干净可复用。 */
+  drained: boolean;
+  /** 累计读过的总字节数（含锁内已读）。 */
+  bytes: number;
+  /** 排尾结束的原因：读到流尾、超过字节上限、超时或流出错。 */
+  stoppedBy: "eof" | "max_bytes" | "timeout" | "error";
+}
+
+function releaseQuietly(reader: ReadableStreamDefaultReader<Uint8Array>): void {
+  try {
+    reader.releaseLock();
+  } catch {
+    // 超时触发 cancel 时若底层仍在收尾，忽略释放锁的次生报错。
+  }
+}
+
+/**
+ * 把已经越过 chunkMaxBytes 的活跃 reader 在会话锁外有界排空（2026-12-06 T-0112 审查）：
+ * - 边读边丢、绝不攒内存，也绝不抛错盖掉 413；
+ * - 累计字节数超过 drainCap 或等待超过 timeoutMs 即取消流并收场；
+ * - 无论如何离开都清掉定时器并尽力释放 reader 锁。
+ */
+export async function drainOversizeTail(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  alreadyRead: number,
+  drainCap: number,
+  timeoutMs: number = OVERSIZE_DRAIN_TIMEOUT_MS,
+): Promise<OversizeTailDrainOutcome> {
+  let bytes = alreadyRead;
+  let timedOut = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const cancelQuietly = (): Promise<void> => reader.cancel().catch(() => undefined);
+
+  try {
+    if (bytes > drainCap) {
+      await cancelQuietly();
+      return { drained: false, bytes, stoppedBy: "max_bytes" };
+    }
+    const timeoutSignal: Promise<"timeout"> | undefined =
+      timeoutMs > 0
+        ? new Promise((resolve) => {
+            timer = setTimeout(() => {
+              timedOut = true;
+              void cancelQuietly();
+              resolve("timeout");
+            }, timeoutMs);
+            timer.unref?.();
+          })
+        : undefined;
+
+    for (;;) {
+      const read = reader.read();
+      const step =
+        timeoutSignal === undefined ? await read : await Promise.race([read, timeoutSignal]);
+      if (step === "timeout") {
+        // 避免挂起的 read 后面拒绝时冒出未处理拒绝。
+        read.catch(() => undefined);
+        return { drained: false, bytes, stoppedBy: "timeout" };
+      }
+      if (step.done) {
+        return {
+          drained: !timedOut,
+          bytes,
+          stoppedBy: timedOut ? "timeout" : "eof",
+        };
+      }
+      bytes += step.value.byteLength;
+      if (bytes > drainCap) {
+        await cancelQuietly();
+        return { drained: false, bytes, stoppedBy: "max_bytes" };
+      }
+    }
+  } catch {
+    return { drained: false, bytes, stoppedBy: timedOut ? "timeout" : "error" };
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+    releaseQuietly(reader);
+  }
+}
+
+type ExclusiveAppendStep =
+  | { done: true; result: AppendResult }
+  | {
+      done: false;
+      reader: ReadableStreamDefaultReader<Uint8Array>;
+      alreadyRead: number;
+      drainCap: number;
+    };
 
 /**
  * 追加一片（规格 DJ-15 到 DJ-17）：拿到这条会话的互斥链才看盘；片先读进内存再追加，超过上限不落盘。
+ * 超过上限时立刻清缓存、不取消流地交出活跃 reader 并退出互斥链，在锁外做有界排尾（字节余量 + 时限）。
  */
-export function append(
+export async function append(
   ctx: DataJobsContext,
   caller: Caller,
   sid: string,
   offset: number,
   body: ReadableStream<Uint8Array> | null,
+  drainOptions: OversizeDrainOptions = {},
 ): Promise<AppendResult> {
-  return exclusive(sid, async () => {
+  const headroom = drainOptions.headroomBytes ?? OVERSIZE_DRAIN_HEADROOM;
+  const timeoutMs = drainOptions.timeoutMs ?? OVERSIZE_DRAIN_TIMEOUT_MS;
+  const step = await exclusive<ExclusiveAppendStep>(sid, async () => {
     const { db, repo, stagingRoot, tuning } = ctx.deps;
     const row = await repo.sessionById(db, sid);
-    if (row === undefined) return { kind: "not_found" } as const;
+    if (row === undefined) return { done: true, result: { kind: "not_found" } } as const;
     if (!(await ctx.deps.canSeeProject(caller, row.projectId)))
-      return { kind: "forbidden" } as const;
+      return { done: true, result: { kind: "forbidden" } } as const;
     await repo.touchSession(db, sid, ctx.now());
     const path = sessionDataFile(stagingRoot, sid);
     const onDisk = (await sizeOf(path)) ?? 0;
-    if (onDisk !== offset) return { kind: "mismatch", onDisk } as const;
+    if (onDisk !== offset) return { done: true, result: { kind: "mismatch", onDisk } } as const;
     const parts: Uint8Array[] = [];
     let total = 0;
-    let oversized = false;
     let broken = false;
-    const drainCap = tuning.chunkMaxBytes + OVERSIZE_DRAIN_HEADROOM;
-    try {
-      if (body !== null) {
-        for await (const chunk of body) {
+    if (body !== null) {
+      let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+      let handedOff = false;
+      try {
+        reader = body.getReader();
+        for (;;) {
+          const next = await reader.read();
+          if (next.done) break;
+          const chunk = next.value;
           total += chunk.byteLength;
-          if (!oversized) {
-            if (total > tuning.chunkMaxBytes) {
-              oversized = true;
-              parts.length = 0;
-            } else {
-              parts.push(chunk);
-            }
+          if (total > tuning.chunkMaxBytes) {
+            parts.length = 0;
+            handedOff = true;
+            return {
+              done: false,
+              reader,
+              alreadyRead: total,
+              drainCap: tuning.chunkMaxBytes + headroom,
+            } as const;
           }
-          if (oversized && total > drainCap) break;
+          parts.push(chunk);
         }
+      } catch {
+        broken = true;
+      } finally {
+        if (!handedOff && reader !== undefined) releaseQuietly(reader);
       }
-    } catch {
-      broken = true;
     }
-    if (oversized) return { kind: "too_large" } as const;
     if (total > 0) await appendFile(path, concat(parts, total));
-    if (broken) return { kind: "broken", size: onDisk + total } as const;
-    return { kind: "ok", size: onDisk + total } as const;
+    if (broken) return { done: true, result: { kind: "broken", size: onDisk + total } } as const;
+    return { done: true, result: { kind: "ok", size: onDisk + total } } as const;
   });
+
+  if (step.done) return step.result;
+  await drainOversizeTail(step.reader, step.alreadyRead, step.drainCap, timeoutMs);
+  return { kind: "too_large" } as const;
 }
 
 export type FinishResult =
