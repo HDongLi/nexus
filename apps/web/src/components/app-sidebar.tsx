@@ -10,8 +10,10 @@ import {
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
   Activity,
+  Database,
   FolderGit2,
   Inbox,
+  MailCheck,
   MessagesSquare,
   Server,
   Settings,
@@ -23,6 +25,7 @@ import { type ComponentType } from "react";
 import { AccountMenu } from "./account-menu.tsx";
 import { BrandMark } from "./brand-mark.tsx";
 import { FeedbackNavBadge } from "./feedback/nav-badge.tsx";
+import { ReceiptNavBadge } from "./receipts/nav-badge.tsx";
 import { useCurrentUser } from "../lib/session.ts";
 
 interface NavItem {
@@ -73,6 +76,9 @@ const NAV_GROUPS: { label: string; items: readonly NavItem[] }[] = [
       { to: "/sessions", label: "会话", icon: MessagesSquare, exact: false },
       // 第 6 片第一波（2026-11-30）：服务器页人人能开（规格 RL-65），不设 adminOnly；管理的闸在卡上。
       { to: "/servers", label: "服务器", icon: Server, exact: false },
+      // 第 9 片（2026-12-06 T-0098，设计 13）：数据地图与回执收件箱，人人可见，不设 adminOnly；回执项带两栏未读之和徽章。
+      { to: "/data-map", label: "数据地图", icon: Database, exact: false },
+      { to: "/receipts", label: "回执", icon: MailCheck, exact: false, badge: ReceiptNavBadge },
       { to: "/people", label: "人员", icon: Users, exact: false, adminOnly: true },
       { to: "/groups", label: "用户组", icon: UsersRound, exact: false, adminOnly: true },
     ],

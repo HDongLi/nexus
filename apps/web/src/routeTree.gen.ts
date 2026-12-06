@@ -11,9 +11,11 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AccessTokensRouteImport } from './routes/access-tokens'
+import { Route as DataMapRouteImport } from './routes/data-map'
 import { Route as FeedbackRouteImport } from './routes/feedback'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as PeopleRouteImport } from './routes/people'
+import { Route as ReceiptsRouteImport } from './routes/receipts'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as GroupsIndexRouteImport } from './routes/groups/index'
 import { Route as GroupsGroupIdRouteImport } from './routes/groups/$groupId'
@@ -36,6 +38,11 @@ const AccessTokensRoute = AccessTokensRouteImport.update({
   path: '/access-tokens',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DataMapRoute = DataMapRouteImport.update({
+  id: '/data-map',
+  path: '/data-map',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const FeedbackRoute = FeedbackRouteImport.update({
   id: '/feedback',
   path: '/feedback',
@@ -49,6 +56,11 @@ const LoginRoute = LoginRouteImport.update({
 const PeopleRoute = PeopleRouteImport.update({
   id: '/people',
   path: '/people',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ReceiptsRoute = ReceiptsRouteImport.update({
+  id: '/receipts',
+  path: '/receipts',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SettingsRoute = SettingsRouteImport.update({
@@ -110,9 +122,11 @@ const ProjectsProjectIdQueueRoute = ProjectsProjectIdQueueRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/access-tokens': typeof AccessTokensRoute
+  '/data-map': typeof DataMapRoute
   '/feedback': typeof FeedbackRoute
   '/login': typeof LoginRoute
   '/people': typeof PeopleRoute
+  '/receipts': typeof ReceiptsRoute
   '/settings': typeof SettingsRoute
   '/groups/$groupId': typeof GroupsGroupIdRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
@@ -128,9 +142,11 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/access-tokens': typeof AccessTokensRoute
+  '/data-map': typeof DataMapRoute
   '/feedback': typeof FeedbackRoute
   '/login': typeof LoginRoute
   '/people': typeof PeopleRoute
+  '/receipts': typeof ReceiptsRoute
   '/settings': typeof SettingsRoute
   '/groups/$groupId': typeof GroupsGroupIdRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
@@ -147,9 +163,11 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/access-tokens': typeof AccessTokensRoute
+  '/data-map': typeof DataMapRoute
   '/feedback': typeof FeedbackRoute
   '/login': typeof LoginRoute
   '/people': typeof PeopleRoute
+  '/receipts': typeof ReceiptsRoute
   '/settings': typeof SettingsRoute
   '/groups/$groupId': typeof GroupsGroupIdRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
@@ -167,9 +185,11 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/access-tokens'
+    | '/data-map'
     | '/feedback'
     | '/login'
     | '/people'
+    | '/receipts'
     | '/settings'
     | '/groups/$groupId'
     | '/projects/$projectId'
@@ -185,9 +205,11 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/access-tokens'
+    | '/data-map'
     | '/feedback'
     | '/login'
     | '/people'
+    | '/receipts'
     | '/settings'
     | '/groups/$groupId'
     | '/projects/$projectId'
@@ -203,9 +225,11 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/access-tokens'
+    | '/data-map'
     | '/feedback'
     | '/login'
     | '/people'
+    | '/receipts'
     | '/settings'
     | '/groups/$groupId'
     | '/projects/$projectId'
@@ -222,9 +246,11 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AccessTokensRoute: typeof AccessTokensRoute
+  DataMapRoute: typeof DataMapRoute
   FeedbackRoute: typeof FeedbackRoute
   LoginRoute: typeof LoginRoute
   PeopleRoute: typeof PeopleRoute
+  ReceiptsRoute: typeof ReceiptsRoute
   SettingsRoute: typeof SettingsRoute
   GroupsGroupIdRoute: typeof GroupsGroupIdRoute
   ProjectsProjectIdRoute: typeof ProjectsProjectIdRoute
@@ -254,6 +280,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AccessTokensRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/data-map': {
+      id: '/data-map'
+      path: '/data-map'
+      fullPath: '/data-map'
+      preLoaderRoute: typeof DataMapRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/feedback': {
       id: '/feedback'
       path: '/feedback'
@@ -273,6 +306,13 @@ declare module '@tanstack/react-router' {
       path: '/people'
       fullPath: '/people'
       preLoaderRoute: typeof PeopleRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/receipts': {
+      id: '/receipts'
+      path: '/receipts'
+      fullPath: '/receipts'
+      preLoaderRoute: typeof ReceiptsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/settings': {
@@ -358,9 +398,11 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AccessTokensRoute: AccessTokensRoute,
+  DataMapRoute: DataMapRoute,
   FeedbackRoute: FeedbackRoute,
   LoginRoute: LoginRoute,
   PeopleRoute: PeopleRoute,
+  ReceiptsRoute: ReceiptsRoute,
   SettingsRoute: SettingsRoute,
   GroupsGroupIdRoute: GroupsGroupIdRoute,
   ProjectsProjectIdRoute: ProjectsProjectIdRoute,
