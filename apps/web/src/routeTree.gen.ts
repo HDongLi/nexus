@@ -14,6 +14,7 @@ import { Route as AccessTokensRouteImport } from './routes/access-tokens'
 import { Route as DataMapRouteImport } from './routes/data-map'
 import { Route as FeedbackRouteImport } from './routes/feedback'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as MyFeedbackRouteImport } from './routes/my-feedback'
 import { Route as PeopleRouteImport } from './routes/people'
 import { Route as ReceiptsRouteImport } from './routes/receipts'
 import { Route as SettingsRouteImport } from './routes/settings'
@@ -51,6 +52,11 @@ const FeedbackRoute = FeedbackRouteImport.update({
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MyFeedbackRoute = MyFeedbackRouteImport.update({
+  id: '/my-feedback',
+  path: '/my-feedback',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PeopleRoute = PeopleRouteImport.update({
@@ -125,6 +131,7 @@ export interface FileRoutesByFullPath {
   '/data-map': typeof DataMapRoute
   '/feedback': typeof FeedbackRoute
   '/login': typeof LoginRoute
+  '/my-feedback': typeof MyFeedbackRoute
   '/people': typeof PeopleRoute
   '/receipts': typeof ReceiptsRoute
   '/settings': typeof SettingsRoute
@@ -145,6 +152,7 @@ export interface FileRoutesByTo {
   '/data-map': typeof DataMapRoute
   '/feedback': typeof FeedbackRoute
   '/login': typeof LoginRoute
+  '/my-feedback': typeof MyFeedbackRoute
   '/people': typeof PeopleRoute
   '/receipts': typeof ReceiptsRoute
   '/settings': typeof SettingsRoute
@@ -166,6 +174,7 @@ export interface FileRoutesById {
   '/data-map': typeof DataMapRoute
   '/feedback': typeof FeedbackRoute
   '/login': typeof LoginRoute
+  '/my-feedback': typeof MyFeedbackRoute
   '/people': typeof PeopleRoute
   '/receipts': typeof ReceiptsRoute
   '/settings': typeof SettingsRoute
@@ -188,6 +197,7 @@ export interface FileRouteTypes {
     | '/data-map'
     | '/feedback'
     | '/login'
+    | '/my-feedback'
     | '/people'
     | '/receipts'
     | '/settings'
@@ -208,6 +218,7 @@ export interface FileRouteTypes {
     | '/data-map'
     | '/feedback'
     | '/login'
+    | '/my-feedback'
     | '/people'
     | '/receipts'
     | '/settings'
@@ -228,6 +239,7 @@ export interface FileRouteTypes {
     | '/data-map'
     | '/feedback'
     | '/login'
+    | '/my-feedback'
     | '/people'
     | '/receipts'
     | '/settings'
@@ -249,6 +261,7 @@ export interface RootRouteChildren {
   DataMapRoute: typeof DataMapRoute
   FeedbackRoute: typeof FeedbackRoute
   LoginRoute: typeof LoginRoute
+  MyFeedbackRoute: typeof MyFeedbackRoute
   PeopleRoute: typeof PeopleRoute
   ReceiptsRoute: typeof ReceiptsRoute
   SettingsRoute: typeof SettingsRoute
@@ -299,6 +312,13 @@ declare module '@tanstack/react-router' {
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/my-feedback': {
+      id: '/my-feedback'
+      path: '/my-feedback'
+      fullPath: '/my-feedback'
+      preLoaderRoute: typeof MyFeedbackRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/people': {
@@ -401,6 +421,7 @@ const rootRouteChildren: RootRouteChildren = {
   DataMapRoute: DataMapRoute,
   FeedbackRoute: FeedbackRoute,
   LoginRoute: LoginRoute,
+  MyFeedbackRoute: MyFeedbackRoute,
   PeopleRoute: PeopleRoute,
   ReceiptsRoute: ReceiptsRoute,
   SettingsRoute: SettingsRoute,

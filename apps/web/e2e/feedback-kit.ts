@@ -187,9 +187,9 @@ export async function expectBadge(page: Page, timeout = 65_000): Promise<void> {
 
 // ---- Locators on the triage page ----
 
-/** 侧栏「意见」那一项（徽章画在它里面）。 */
+/** 侧栏「意见」那一项（徽章画在它里面；2026-12-06 起用 /^意见/ 锚定，区别于全员可见的「我的意见」）。 */
 export const navItem = (page: Page): Locator =>
-  page.getByRole("navigation", { name: "主导航" }).getByRole("link", { name: "意见" });
+  page.getByRole("navigation", { name: "主导航" }).getByRole("link", { name: /^意见/ });
 
 /** 意见清单里正文带着这几个字的那一条。 */
 export const rowOf = (page: Page, needle: string): Locator =>

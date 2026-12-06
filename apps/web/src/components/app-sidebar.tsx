@@ -14,6 +14,7 @@ import {
   FolderGit2,
   Inbox,
   MailCheck,
+  MessageSquarePlus,
   MessagesSquare,
   Server,
   Settings,
@@ -55,6 +56,8 @@ const NAV_GROUPS: { label: string; items: readonly NavItem[] }[] = [
     label: "平台",
     items: [
       { to: "/", label: "系统状态", icon: Activity, exact: true },
+      // 用户侧意见页（2026-12-06，生产面退场 P2b / R191）：所有已登录用户可见，不设 adminOnly，也不挂后台轮询徽章。
+      { to: "/my-feedback", label: "我的意见", icon: MessageSquarePlus, exact: true },
       // 意见分拣（2026-12-03 T-0094，设计 11「页面」）：只有管理员看得到；项上带待分拣的计数徽章，60 秒一刷。
       {
         to: "/feedback",

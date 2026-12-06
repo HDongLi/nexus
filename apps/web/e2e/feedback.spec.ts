@@ -264,7 +264,8 @@ test.describe.serial("意见分拣页", () => {
     const asked: string[] = [];
     page.on("request", (request) => asked.push(request.url()));
     await signIn(page, ACCOUNTS.other);
-    await expect(page.getByRole("link", { name: "意见" })).toHaveCount(0);
+    // 2026-12-06：侧栏新增全员可见的「我的意见」（/my-feedback），管理分拣项以「^意见」锚定，避免子串误命中。
+    await expect(page.getByRole("link", { name: /^意见/ })).toHaveCount(0);
     // 别的页面上也没有徽章在偷着取数：计数接口是管理员的。
     await page.waitForTimeout(1_500);
     await page.goto(feedbackUrl());
