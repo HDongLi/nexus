@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   index,
   integer,
   pgTable,
@@ -12,7 +13,8 @@ import {
 } from "drizzle-orm/pg-core";
 
 /**
- * 身份模块的六张表（设计 01、设计 03「表」、设计 07「表」）。只声明表，不依赖本模块的任何别的文件。
+ * 身份模块的八张表（设计 01、设计 03「表」、设计 07「表」、设计 P1「表与迁移计划」）。
+ * 只声明表，不依赖本模块的任何别的文件。
  */
 
 export const identityUsers = pgTable(
@@ -50,6 +52,8 @@ export const identitySessions = pgTable(
       .references(() => identityUsers.id, { onDelete: "cascade" }),
     /** 令牌的 SHA-256。令牌原文只出现在 cookie 里，库里不存（规格 I-18）。 */
     tokenHash: text("token_hash").notNull().unique(),
+    /** 会话签发方式：password 或 oidc。登出分义时据它决定要不要返回 IdP 注销地址（规格 PA-20）。 */
+    authMethod: text("auth_method").notNull().default("password"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
     /** 上一次续期的时间。不是「上一次使用」：每个请求都写它，等于给每个读请求加一次写（规格 I-22）。 */
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull(),
@@ -60,6 +64,7 @@ export const identitySessions = pgTable(
     index("identity_sessions_expires_at_idx").on(table.expiresAt),
     // 停用账号、改密时按人删会话。
     index("identity_sessions_user_id_idx").on(table.userId),
+    check("identity_sessions_auth_method_check", sql`${table.authMethod} in ('password', 'oidc')`),
   ],
 );
 
@@ -138,4 +143,49 @@ export const identityAccessTokens = pgTable(
     // 清单按人读、新的在前（规格 GA-30）。
     index("identity_access_tokens_user_id_created_at_idx").on(table.userId, table.createdAt),
   ],
+);
+
+/**
+ * 外部 OIDC 身份绑定（设计 P1「表与迁移计划」，规格 PA-18、PA-21、PA-22，2026-12-06）。
+ * `(issuer, subject)` 到本地账号 `user_id` 的一对一映射；同一账号在同一个 issuer 下至多绑定一条。
+ */
+export const identityOidcLinks = pgTable(
+  "identity_oidc_links",
+  {
+    id: uuid("id").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => identityUsers.id, { onDelete: "cascade" }),
+    /** 规范化后的发行者基址（去掉末尾斜杠），与 subject 构成全局外部主键。 */
+    issuer: text("issuer").notNull(),
+    subject: text("subject").notNull(),
+    externalUsername: text("external_username").notNull().default(""),
+    externalDisplayName: text("external_display_name").notNull().default(""),
+    lastLoginAt: timestamp("last_login_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("identity_oidc_links_issuer_subject_idx").on(table.issuer, table.subject),
+    uniqueIndex("identity_oidc_links_user_issuer_idx").on(table.userId, table.issuer),
+  ],
+);
+
+/**
+ * OIDC 登录往返的状态票（设计 P1「表与迁移计划」，规格 PA-12、PA-14、PA-15，2026-12-06）。
+ * 持久化落库替代旧进程内存 `_STATES`；核销走单条原子 `DELETE ... RETURNING`。
+ */
+export const identityOidcStates = pgTable(
+  "identity_oidc_states",
+  {
+    /** 随机 state 的 SHA-256（六十四位小写十六进制），库里不存明文 state。 */
+    stateHash: text("state_hash").primaryKey(),
+    /** PKCE S256 code_verifier（48 字节随机 base64url），核销即删。 */
+    codeVerifier: text("code_verifier").notNull(),
+    /** 已过防开放重定向校验的站内回跳路径。 */
+    nextPath: text("next_path").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [index("identity_oidc_states_expires_at_idx").on(table.expiresAt)],
 );

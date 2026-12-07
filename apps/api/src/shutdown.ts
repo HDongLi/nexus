@@ -28,16 +28,17 @@ export async function shutdownApp(
   /** 只用到关：真进程给 openDatabase 的句柄，测试可以给记数的。 */
   database: Pick<DatabaseHandle, "close">,
 ): Promise<void> {
-  await composed.projects.git.shutdown();
-  await composed.deploy.service.shutdown();
+  // prod 模式下开发面模块未启动后台循环，各句柄的 shutdown() 均为幂等空操作，按原次序统一安全收尾（设计 P1）。
+  await composed.projects?.git.shutdown();
+  await composed.deploy?.service.shutdown();
   // 数据地图排在发布之后（设计 13 的平台关停，2026-12-04 T-0097）：在跑的测量、审计、发成即量可能正连着服务器。
-  await composed.dataMap.service.shutdown();
-  await composed.inspection.service.shutdown();
+  await composed.dataMap?.service.shutdown();
+  await composed.inspection?.service.shutdown();
   // 工程文档排在发布之后（设计 10 的平台关停，2026-12-03 T-0091）：清清扫的定时器、等在跑的那一轮至多 2 秒，不改任何记录。
-  await composed.projectDocs.service.shutdown();
-  await composed.dataJobs.service.shutdown();
-  await composed.servers.service.shutdown();
-  await composed.queue.service.shutdown();
-  await composed.sessions.service.shutdown();
+  await composed.projectDocs?.service.shutdown();
+  await composed.dataJobs?.service.shutdown();
+  await composed.servers?.service.shutdown();
+  await composed.queue?.service.shutdown();
+  await composed.sessions?.service.shutdown();
   await database.close();
 }

@@ -60,15 +60,35 @@ export function createApp(deps: AppDeps) {
   // 中间件必须先于路由注册，否则轮不到它们。
   api.use(requestId);
   api.use(requestLogger(deps.log, QUIET_PATHS));
+  // 生产面 auth_request 与 OIDC 跳转/回调必须在 accessGuard 之前挂 noStore（PA-05、PA-12、PA-15，2026-12-06）：
+  // accessGuard 拦截未登录直接回 401 时不设 Cache-Control，挂在这里确保 401/403/302/200 全部带 no-store。
+  const noStore: MiddlewareHandler<AppEnv> = async (c, next) => {
+    await next();
+    c.res.headers.set("Cache-Control", "no-store");
+  };
+  for (const path of [
+    "/api/auth/check",
+    `${API_PREFIX}/auth/oidc/signin`,
+    `${API_PREFIX}/auth/oidc/callback`,
+    "/signin-oidc",
+  ]) {
+    api.use(path, noStore);
+  }
   // 顺序有讲究：先查来源（只管写请求，在访问闸之前，不分访问级别），
   // 再过访问闸（没登录的不读正文），最后才看请求体是不是合法的 JSON（规格 I-35）。
-  // 这三道挂在 /api/v1/* 上；数据工单的兼容面挂在 /api/datajobs 下，也各挂一遍（设计 09「三道闸多挂一段」，2026-12-03 T-0089）：
-  // 它的访问级别照 route("user", …) 声明、写方法要过来源校验、导出入队那条声明了 JSON 请求体。
+  // 这三道挂在 /api/v1/* 上；数据工单的兼容面（/api/datajobs*）与生产面认证兼容入口（/api/auth/check、/signin-oidc）也各挂一遍：
+  // 它们的访问级别照 route(...) 声明，未声明路由一律 404，写方法全过来源校验。
   // /git/* 没有访问级别可查、正文是 Git 的打包数据不是 JSON，不过来源校验（规格 GA-09）。
   const origin = originGuard({ publicOrigin: deps.publicOrigin, log: deps.log });
   const access = accessGuard(bindings, deps.verify);
   const jsonGuard = jsonBodyGuard(bindings);
-  for (const path of [`${API_PREFIX}/*`, "/api/datajobs", "/api/datajobs/*"]) {
+  for (const path of [
+    `${API_PREFIX}/*`,
+    "/api/datajobs",
+    "/api/datajobs/*",
+    "/api/auth/check",
+    "/signin-oidc",
+  ]) {
     api.use(path, origin);
     api.use(path, access);
     api.use(path, jsonGuard);

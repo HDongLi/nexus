@@ -4,7 +4,13 @@
 import type { Db } from "@nexus/db";
 import type { EventLog } from "@nexus/event-log";
 import type { FeedbackModule } from "@nexus/feedback";
-import type { IdentityModule, IdentityRepo } from "@nexus/identity";
+import type {
+  FaceMode,
+  IdentityModule,
+  IdentityRepo,
+  OidcHttpClient,
+  OidcRuntimeConfig,
+} from "@nexus/identity";
 import type {
   EraseRepository,
   GitLimits,
@@ -108,6 +114,16 @@ export interface ComposeInput {
   now?: () => Date;
   /** 身份模块的仓储。不给就是真的；集成测试换一份进来，比如写入之后故意抛错，验事件跟着回滚（规格 I-41）。 */
   repo?: IdentityRepo;
+  /** 部署面模式（配置项 NEXUS_FACE_MODE，缺省 all；规格 PA-24）。 */
+  faceMode?: FaceMode | undefined;
+  /** OIDC 运行时配置；不给表示未启用 OIDC（规格 PA-10、PA-11）。 */
+  oidc?: OidcRuntimeConfig | undefined;
+  /** 未启用 OIDC 时 status 返回的提供方显示名，缺省「企业账号」。 */
+  oidcProviderName?: string | undefined;
+  /** OIDC HTTP 客户端可替换件；集成测试换内存桩，不发外网请求（规格 PA-16）。 */
+  oidcClient?: OidcHttpClient | undefined;
+  /** OIDC 状态票存活上限，缺省 1000（测试调小验 PA-14 有界驱逐）。 */
+  oidcMaxStates?: number | undefined;
   /** 工程模块的可替换件。不给就是真的。 */
   projects?: ProjectsOptions;
   /** 会话模块的可替换件。不给就是真的。 */

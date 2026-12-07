@@ -12,6 +12,8 @@ import { adminAccountBindings } from "./admin-bindings.ts";
 import { groupBindings } from "./group-bindings.ts";
 import { authErrorCodes } from "./codes.ts";
 import { sessionCookie, type SessionCookie } from "./cookies.ts";
+import { prodAuthBindings } from "./oidc-bindings.ts";
+import { createOidcServiceFromDeps, type OidcService } from "./oidc-service.ts";
 import { loginRoute, logoutRoute, meRoute, passwordRoute } from "./routes.ts";
 import { createIdentityService, type IdentityService } from "./service.ts";
 import type { IdentityServiceDeps, RequestTrace } from "./shared.ts";
@@ -28,6 +30,8 @@ export interface IdentityModuleDeps extends IdentityServiceDeps {
 export interface IdentityModule {
   bindings: readonly AnyRouteBinding[];
   service: IdentityService;
+  /** 生产面认证闸、OIDC 单点登录与安全并号用例（设计 P1，2026-12-06）。 */
+  oidc: OidcService;
   /** 访问闸续期之后要重发 cookie，从这里拿同一份属性，不在应用层再写一遍。 */
   sessionCookie: SessionCookie;
 }
@@ -36,10 +40,11 @@ export interface IdentityModule {
  * 本模块唯一出口（任务书 §5.3）。别的模块和应用只准 import 这一个文件，
  * 依赖方向检查会拦下伸进来的手。处理函数只做三件事：解析入参、调用用例、把结果交回去。
  * 登录会话的绑定在这里，管账号的绑定在 admin-bindings.ts，用户组的在 group-bindings.ts（设计 03「文件怎么分」），
- * 访问令牌的在 token-bindings.ts（设计 07）。
+ * 访问令牌的在 token-bindings.ts（设计 07），生产面 auth_request 与 OIDC 在 oidc-bindings.ts（设计 P1）。
  */
 export function createIdentityModule(deps: IdentityModuleDeps): IdentityModule {
   const service = createIdentityService(deps);
+  const oidc = createOidcServiceFromDeps(deps);
   const trace = (c: Context<AppEnv>): RequestTrace => ({
     ip: deps.clientIp(c),
     traceId: c.get("requestId"),
@@ -53,6 +58,7 @@ export function createIdentityModule(deps: IdentityModuleDeps): IdentityModule {
 
   return {
     service,
+    oidc,
     sessionCookie,
     bindings: [
       bind(loginRoute, async (c) => {
@@ -102,6 +108,9 @@ export function createIdentityModule(deps: IdentityModuleDeps): IdentityModule {
       ...adminAccountBindings(service, deps.passwordMinLength, trace),
       ...groupBindings(service, trace),
       ...accessTokenBindings(service, trace),
+      ...prodAuthBindings(oidc, sessionCookie, trace, {
+        includeAuthCheck: deps.faceMode !== "dev",
+      }),
     ],
   };
 }
@@ -152,22 +161,94 @@ export { createIdentityRepo } from "./repo.ts";
 export { createIdentityService } from "./service.ts";
 export type { GroupRejection } from "./groups.ts";
 // 账号表和用户组表的定义随出口导出（2026-11-27 账号、2026-11-28 用户组，开发面重置第 2/3 片）：
-// 只给别的模块建引用约束用，别的模块不在它们上面读写数据。访问令牌表 2026-12-02 随设计 07 一并导出，
-// 集成测试要直读它对账（规格 GA-28）。
-export { identityAccessTokens, identityGroups, identityUsers } from "./schema.ts";
+// 只给别的模块建引用约束用，别的模块不在它们上面读写数据。访问令牌表与 OIDC 表随出口导出供集成测试对账。
+export {
+  identityAccessTokens,
+  identityGroups,
+  identityOidcLinks,
+  identityOidcStates,
+  identityUsers,
+} from "./schema.ts";
+export { oidcErrorCodes, OIDC_CALLBACK_ERRORS, OIDC_LOGIN_FAILED_REASONS } from "./oidc-codes.ts";
+export type { OidcCallbackError, OidcLoginFailedReason } from "./oidc-codes.ts";
+export {
+  OIDC_ABSORBED,
+  OIDC_AUTO_CLAIMED,
+  OIDC_LOGIN_FAILED,
+  OIDC_LOGIN_SUCCEEDED,
+  oidcAbsorbedPayload,
+  oidcAutoClaimedPayload,
+  oidcLoginFailedPayload,
+  oidcLoginSucceededPayload,
+} from "./oidc-events.ts";
+export { prodAuthCompatContract, prodAuthContract } from "./oidc-routes.ts";
+export { FACE_MODES } from "./oidc-schemas.ts";
+export type {
+  AbsorbResultView,
+  AuthCheckView,
+  FaceMode,
+  OidcLinkView,
+  OidcLogoutView,
+  OidcStatusView,
+} from "./oidc-schemas.ts";
+export {
+  createOidcHttpClient,
+  defaultEndpointsFor,
+  directOidcTransport,
+  OIDC_DISCOVERY_TTL_MS,
+  OIDC_HTTP_TIMEOUT_MS,
+  OIDC_USER_AGENT,
+  resolveEndpointsFromDiscovery,
+  rewriteViaRelay,
+} from "./oidc-client.ts";
+export type {
+  CreateOidcHttpClientOptions,
+  DiscoveryDocument,
+  OidcEndpoints,
+  OidcHttpClient,
+  OidcRawReply,
+  OidcRawRequest,
+  OidcRuntimeConfig,
+  OidcTokenResult,
+  OidcTransport,
+  OidcUserInfo,
+} from "./oidc-client.ts";
+export {
+  computePkce,
+  defaultNextPath,
+  deriveEffectiveRole,
+  sanitizeNextPath,
+  sanitizeOidcDisplayName,
+  sanitizeOidcUsername,
+} from "./oidc-helpers.ts";
+export { createOidcServiceFromDeps } from "./oidc-service.ts";
+export type { OidcService } from "./oidc-service.ts";
+export { createFakeOidcClient } from "./testing/fake-oidc.ts";
+export type { FakeOidcCallLog, FakeOidcClient, FakeOidcHandlers } from "./testing/fake-oidc.ts";
+export type {
+  NewOidcLink,
+  NewOidcState,
+  OidcLinkRecord,
+  OidcLinkWithUser,
+  OidcRepo,
+  OidcStateRecord,
+} from "./repo-oidc.ts";
 export type { LoginFailedReason } from "./events.ts";
 export type { UserUpdatedChanges } from "./events.ts";
 export type {
   AccessTokenView,
+  AuthCheckCaller,
   AuthenticatedAccessToken,
   AuthenticatedSession,
   ChangePasswordResult,
   CreateAccessTokenResult,
   CreateUserRejection,
   CreateUserResult,
+  IdentityLog,
   IdentityServiceDeps,
   LoginResult,
   RequestTrace,
+  ResolveAppAccess,
   RevokeAccessTokenResult,
 } from "./shared.ts";
 export type {

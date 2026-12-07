@@ -8,6 +8,7 @@ import {
   createProjectsModule,
   createProjectsRepo,
   projectsContract,
+  type ProjectsModule,
 } from "@nexus/projects";
 import { createQueueModule, queueContract } from "@nexus/queue";
 import { inspectionContract } from "@nexus/inspection";
@@ -60,8 +61,13 @@ export type {
  * 手工拼一份「差不多的」应用来测，测通过的就不是真正上线的那一份（2026-11-27，身份模块接入时抽出）。
  * 这里只有装配，没有业务（主张 P4）。
  */
+/** 生产面（NEXUS_FACE_MODE=prod）下保留的工程只读与组可见性操作（规格 PA-24、设计 P1）。 */
+const PROD_PROJECT_OPS = new Set(["listProjects", "getGroupProjects", "setGroupProjects"]);
+
 export async function composeApp(input: ComposeInput): Promise<Composed> {
   const clock = input.now === undefined ? {} : { now: input.now };
+  const faceMode = input.faceMode ?? "all";
+  const isProdFace = faceMode === "prod";
   const eventLog = createEventLog({ db: input.db });
 
   const system = createSystemModule({
@@ -74,12 +80,26 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
   const bootId = randomUUID();
   await system.service.recordStart(bootId);
 
+  // auth_request 按工程短名判定可见性：直接组合工程模块既有的 bySlug + canSee，不改 modules/projects（设计 P1）。
+  let projectsRef: ProjectsModule | undefined;
   const identity = createIdentityModule({
     db: input.db,
     repo: input.repo ?? createIdentityRepo(),
     eventLog,
     passwordMinLength: input.passwordMinLength,
     clientIp,
+    faceMode,
+    log: input.log,
+    ...(input.oidc === undefined ? {} : { oidc: input.oidc }),
+    ...(input.oidcProviderName === undefined ? {} : { oidcProviderName: input.oidcProviderName }),
+    ...(input.oidcClient === undefined ? {} : { oidcClient: input.oidcClient }),
+    ...(input.oidcMaxStates === undefined ? {} : { oidcMaxStates: input.oidcMaxStates }),
+    resolveAppAccess: async (caller, slug) => {
+      if (projectsRef === undefined) throw new Error("工程模块还没装好，无法判定应用访问权限");
+      const found = await projectsRef.service.bySlug(slug);
+      if (found === undefined) return false;
+      return projectsRef.service.canSee(caller, found.id);
+    },
     ...clock,
   });
 
@@ -114,6 +134,7 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
     // Git 端点（克隆与推送）的三样依赖：执行器、定时器、两个上限（设计 07「文件怎么分」）。
     ...gitDeps(input.projects?.gitEndpoint, input.gitLimits),
   });
+  projectsRef = projects;
 
   // 安检模块（2026-12-03 T-0095，设计 12「组合根怎么接」）先于会话模块建：会话模块要拿它的检查件，它的事后问要调
   // 会话模块的用例（给会话追加系统条目）——后者是稍后才装好的闭包（同 onMerged 的接法）。
@@ -188,30 +209,24 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
     log: input.log,
     ...clock,
   });
-  // 意见模块（设计 11「模块边界」，T-0093）：接线和可替换件在 feedback-module.ts，对工程模块只问 canSee 和 slugOf。
-  feedback = wireFeedback(input, { queue, projects, eventLog });
+  // 意见模块（设计 11「模块边界」，T-0093）：prod 模式传 undefined 落入只读 disabledQueuePort，不依赖开发面队列（PA-24）。
+  feedback = wireFeedback(input, {
+    queue: isProdFace ? undefined : queue,
+    projects,
+    eventLog,
+  });
 
-  // 安检模块的启动排在会话模块的种子之前、听端口之前（设计 12「组合根怎么接」第 4 步）：补配置行、装快照、叫醒第一轮探活（不等它）。
-  await inspection.service.start();
-
-  // 助手的种子排在迁移之后、对账之前（设计 04b「和启动配置的关系」）：表空且配置非空就灌一次，坏的跳过、不挡启动。
-  // 集成测试经 boot({ assistants }) 传进来的那一份，测试现场先清后灌（testing/kit.ts），产品代码这里只有这一句。
-  await sessions.service.seedAssistantsAtBoot();
-
-  // 启动对账在迁移之后、听端口之前（设计 04「文件怎么分」）：把 starting/running 的会话收场、
-  // 沙盒残枝对一遍账（worktree prune、空目录、.merge 残留），附件自净一遍，然后起后台定时器。
-  await sessions.service.reconcileAtBoot();
-  await sessions.service.runAttachmentCleanup();
-  // 真正常驻的定时器只有这一个（A-43）：unref、关停时清、不碰请求路径（设计 04「进程」）。
-  sessions.service.startAttachmentCleanupTimer();
-
-  // 队列对账排在会话对账之后（设计 05「派发器」的平台启动）：会话那半边先把手里的进程状态收干净，
-  // 队列再把库里在跑的任务逐条置等人（规格 Q-48），然后立刻叫醒一拍——不等它跑完：
-  // 一拍在后台走，听端口不被一个工程的派发拖住（派发里有一段拍内等就绪）。
-  await queue.service.reconcileAtBoot();
-  // 意见对账排在队列对账之后、叫醒第一拍之前（设计 11「启动对账」，T-0093）：第一拍里就可能收场任务、触发回调，先对完账再放它跑。
-  await feedback.service.reconcileAtBoot();
-  queue.service.wake();
+  // 开发面后台对账与常驻循环只在非 prod 模式下启动（规格 PA-24、设计 P1）。
+  if (!isProdFace) {
+    await inspection.service.start();
+    await sessions.service.seedAssistantsAtBoot();
+    await sessions.service.reconcileAtBoot();
+    await sessions.service.runAttachmentCleanup();
+    sessions.service.startAttachmentCleanupTimer();
+    await queue.service.reconcileAtBoot();
+    await feedback.service.reconcileAtBoot();
+    queue.service.wake();
+  }
 
   // 服务器模块对别的模块只问身份模块一件事：这个用户组在不在（设计 06a 的形状图）。
   // 执行器从出口取（同 createGitRunner 的先例）：缺省是真实实现，起系统的 ssh，钥匙只认位置；
@@ -236,9 +251,8 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
     log: input.log,
     ...clock,
   });
-  // 启动的最后一步（设计 06a 的形状图）：看一眼有没有配了档案的服务器，有就约第一轮——
-  // 排在会话、队列的对账之后，听端口之前；约的是 180 秒之后的事，不拖启动。
-  await servers.service.startKeepalive();
+  // 服务器验活循环仅在非 prod 模式启动；对象实例仍保留给数据工单/数据地图只读消费（PA-24）。
+  if (!isProdFace) await servers.service.startKeepalive();
 
   // 发布模块（2026-11-30 T-0052 接线，设计 06b「文件怎么分」）：接线和可替换件在 deploy-module.ts。
   // 启动对账在服务器模块启动之后、听端口之前（设计 06b「启动对账」）：对每条在途的发布问一次服务器「当前」指向哪；
@@ -267,8 +281,10 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
     { servers, projects, eventLog, dataJobsOf: () => dataJobs },
   );
   deploy = built;
-  await built.service.reconcileAtBoot();
-  await built.service.start();
+  if (!isProdFace) {
+    await built.service.reconcileAtBoot();
+    await built.service.start();
+  }
 
   // 数据地图（2026-12-04 T-0097 接线，设计 13「模块边界」）：接线和可替换件在 data-map-module.ts；对发布模块只问三条只读查询。
   // 排在发布模块之后、听端口之前：看一眼有没有发成过的绑定，有就约两个定时器的第一轮——约的是 60 秒之后的事，不拖启动。
@@ -288,36 +304,52 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
   dataMap = dataMapBuilt;
   await dataMapBuilt.service.start();
 
-  // 工程文档（2026-12-03 T-0091 接线，设计 10「组合根怎么接」）：对工程模块只问 canSee（规格 PD-42）。
-  // 启动时跑一轮清扫再约下一轮（规格 PD-39），排在发布模块之后、听端口之前。
+  // 工程文档清扫循环仅在非 prod 模式启动（PA-24）。
   const projectDocs = wireProjectDocs(input, { projects, eventLog });
-  await projectDocs.service.sweeper.sweepNow();
-  projectDocs.service.sweeper.start();
+  if (!isProdFace) {
+    await projectDocs.service.sweeper.sweepNow();
+    projectDocs.service.sweeper.start();
+  }
   // 数据工单模块（2026-12-03 T-0089，设计 09「模块边界」）：排在发布模块之后建（要用它的出口）；启动对账、清扫一轮、叫醒一拍都在 wireDataJobs 里。
   const jobs = await wireDataJobs(input, { servers, projects, deploy: built, eventLog });
   dataJobs = jobs;
+
+  const projectBindings = isProdFace
+    ? projects.bindings.filter((binding) => PROD_PROJECT_OPS.has(binding.route.operationId ?? ""))
+    : projects.bindings;
+  const feedbackBindings = isProdFace
+    ? feedback.bindings.filter((binding) => binding.route.operationId !== "acceptFeedback")
+    : feedback.bindings;
 
   const { app } = createApp({
     log: input.log,
     modules: [
       { name: systemContract.name, bindings: system.bindings },
       { name: identityContract.name, bindings: identity.bindings },
-      { name: projectsContract.name, bindings: projects.bindings },
-      { name: sessionsContract.name, bindings: sessions.bindings },
-      { name: queueContract.name, bindings: queue.bindings },
-      { name: serversContract.name, bindings: servers.bindings },
-      { name: deployContract.name, bindings: built.bindings },
-      { name: inspectionContract.name, bindings: inspection.bindings },
-      { name: feedbackContract.name, bindings: feedback.bindings },
-      { name: projectDocsContract.name, bindings: projectDocs.bindings },
+      { name: projectsContract.name, bindings: projectBindings },
+      { name: feedbackContract.name, bindings: feedbackBindings },
       // 两族路由都绑在数据工单模块的 bindings 里：页面一族在 /api/v1 下，兼容面九条在 /api/datajobs 下（三道闸另挂）。
       { name: dataJobsContract.name, bindings: jobs.bindings },
       { name: dataMapContract.name, bindings: dataMapBuilt.bindings },
+      ...(isProdFace
+        ? []
+        : [
+            { name: sessionsContract.name, bindings: sessions.bindings },
+            { name: queueContract.name, bindings: queue.bindings },
+            { name: serversContract.name, bindings: servers.bindings },
+            { name: deployContract.name, bindings: built.bindings },
+            { name: inspectionContract.name, bindings: inspection.bindings },
+            { name: projectDocsContract.name, bindings: projectDocs.bindings },
+          ]),
     ],
     verify: createIdentityVerifier(identity),
     publicOrigin: input.publicOrigin,
-    // Git 端点挂在 /git 下：Git 闸只认访问令牌，处理函数是工程模块的（设计 07「访问闸怎么改」）。
-    git: { verify: createGitTokenVerifier(identity), handle: (c) => projects.git.handle(c) },
+    // prod 模式不挂载 /git/*（PA-24）；其余模式挂载 Git 端点。
+    ...(isProdFace
+      ? {}
+      : {
+          git: { verify: createGitTokenVerifier(identity), handle: (c) => projects.git.handle(c) },
+        }),
   });
 
   return {

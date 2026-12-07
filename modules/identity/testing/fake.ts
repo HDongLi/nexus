@@ -2,6 +2,7 @@ import type { Db, Executor, Tx } from "@nexus/db";
 import type { EmitInput, EventRecord } from "@nexus/event-log";
 import { FAILURE_WINDOW_MS, type FailureRecord } from "../lockout.ts";
 import type { AccessTokenRecord } from "../repo-tokens.ts";
+import type { OidcLinkRecord, OidcStateRecord } from "../repo-oidc.ts";
 import type {
   GroupMemberRecord,
   GroupRecord,
@@ -13,6 +14,7 @@ import type {
   UserRecord,
 } from "../repo.ts";
 import { fakeAccessTokenRepo } from "./fake-access-tokens.ts";
+import { fakeOidcRepo } from "./fake-oidc-repo.ts";
 
 /**
  * 给单元测试用的替身：仓储、数据库、事件日志、时钟都放在内存里，不碰真的库。
@@ -60,6 +62,9 @@ export interface FakeRepo extends IdentityRepo {
     members: GroupMemberRecord[];
     /** 访问令牌（规格 GA-28，2026-12-02）：写入的先后就是数组的先后。 */
     accessTokens: AccessTokenRecord[];
+    /** 外部 OIDC 身份绑定与状态票（规格 PA-12..PA-22，2026-12-06）。 */
+    oidcLinks: OidcLinkRecord[];
+    oidcStates: OidcStateRecord[];
     /** 设了，删账号（或任何 users.delete）时照真库的形状抛引用约束：建过工程的删不掉。 */
     failOnUserDelete?: unknown;
     /** 设了，插用户组（或任何 groups.insert）时照真库的形状抛唯一约束：组名撞了。 */
@@ -73,6 +78,7 @@ export function createFakeRepo(
     sessions?: SessionRecord[] | undefined;
     groups?: GroupRecord[] | undefined;
     members?: GroupMemberRecord[] | undefined;
+    oidcLinks?: OidcLinkRecord[] | undefined;
   } = {},
 ): FakeRepo {
   // 预置的行复制一份再收：用例会就地改它们，直接收引用的话，一个测试改过的行会漏给下一个测试。
@@ -83,6 +89,8 @@ export function createFakeRepo(
     groups: (seed.groups ?? []).map((group) => ({ ...group })),
     members: (seed.members ?? []).map((member) => ({ ...member })),
     accessTokens: [],
+    oidcLinks: (seed.oidcLinks ?? []).map((link) => ({ ...link })),
+    oidcStates: [],
   };
   const touch = (user: UserRecord | undefined, at: Date): UserRecord | undefined => {
     if (user) user.updatedAt = at;
@@ -133,9 +141,10 @@ export function createFakeRepo(
       async delete(_ex, id) {
         // 真库先拒绝、什么都没动（规格 G-21）；这里也先抛，行都留着。
         if (state.failOnUserDelete !== undefined) throw state.failOnUserDelete;
-        // 会话、访问令牌和成员关系随外键级联；这里照真库的形状一并摘掉（规格 G-22、GA-11）。
+        // 会话、访问令牌、外部绑定和成员关系随外键级联；这里照真库的形状一并摘掉（规格 G-22、GA-11、PA-21）。
         state.sessions = state.sessions.filter((session) => session.userId !== id);
         state.accessTokens = state.accessTokens.filter((token) => token.userId !== id);
+        state.oidcLinks = state.oidcLinks.filter((link) => link.userId !== id);
         state.members = state.members.filter((member) => member.userId !== id);
         state.users = state.users.filter((user) => user.id !== id);
       },
@@ -163,7 +172,7 @@ export function createFakeRepo(
         return state.sessions.find((session) => session.tokenHash === tokenHash);
       },
       async insert(_ex, row: NewSession) {
-        const stored = { ...row } as SessionRecord;
+        const stored: SessionRecord = { ...row, authMethod: row.authMethod ?? "password" };
         state.sessions.push(stored);
         return stored;
       },
@@ -304,8 +313,9 @@ export function createFakeRepo(
           .sort();
       },
     },
-    // 访问令牌的仓储语义照 repo-tokens.ts 的 SQL 写：清单新的在前；按散列找时账号停用的不算找到。
+    // 访问令牌与 OIDC 的仓储语义照 repo-tokens.ts、repo-oidc.ts 的 SQL 写。
     accessTokens: fakeAccessTokenRepo(state),
+    oidc: fakeOidcRepo(state),
   };
 }
 

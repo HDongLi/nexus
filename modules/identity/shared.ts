@@ -39,6 +39,18 @@ import {
   groupRenamedPayload,
 } from "./group-events.ts";
 import { lockedSeconds, lockoutKey, nextFailure } from "./lockout.ts";
+import type { OidcHttpClient, OidcRuntimeConfig } from "./oidc-client.ts";
+import {
+  OIDC_ABSORBED,
+  OIDC_AUTO_CLAIMED,
+  OIDC_LOGIN_FAILED,
+  OIDC_LOGIN_SUCCEEDED,
+  oidcAbsorbedPayload,
+  oidcAutoClaimedPayload,
+  oidcLoginFailedPayload,
+  oidcLoginSucceededPayload,
+} from "./oidc-events.ts";
+import type { FaceMode } from "./oidc-schemas.ts";
 import { argon2PasswordHasher, type PasswordHasher } from "./password.ts";
 import type { IdentityRepo, SessionRecord, UserRecord } from "./repo.ts";
 import { hashToken } from "./tokens.ts";
@@ -47,6 +59,18 @@ import { hashToken } from "./tokens.ts";
  * 几个用例文件共用的东西：依赖的形状、结果的形状、几个内部帮手。
  * 结果的形状也放在这里，是为了让 service.ts 和各用例文件不必回头引用对方（模块依赖必须无环）。
  */
+
+/** auth_request 判定工程可见性时递给应用层的调用者形状（与工程模块 Caller 对齐，零反向 import）。 */
+export type AuthCheckCaller = Pick<CurrentUser, "id" | "isAdmin"> & { groupIds: string[] };
+
+/** 组合根注入的工程可见性回调：组合 projects.service.bySlug + canSee（设计 P1「模块边界」）。 */
+export type ResolveAppAccess = (caller: AuthCheckCaller, slug: string) => Promise<boolean>;
+
+/** 身份模块记服务端日志的最小形状，不绑定具体日志库。 */
+export interface IdentityLog {
+  warn(info: Record<string, unknown>, message: string): void;
+  error?(info: Record<string, unknown>, message: string): void;
+}
 
 export interface IdentityServiceDeps {
   db: Db;
@@ -58,6 +82,20 @@ export interface IdentityServiceDeps {
   now?: () => Date;
   /** 缺省是 argon2id。测试换成计数桩，验「恰好做一次校验」（规格 I-11）。 */
   password?: PasswordHasher;
+  /** OIDC 运行时配置；未配置时为 undefined（OIDC 功能关闭，PA-10）。 */
+  oidc?: OidcRuntimeConfig | undefined;
+  /** 未启用 OIDC 时 status 响应里展示的提供方名称，缺省「企业账号」。 */
+  oidcProviderName?: string | undefined;
+  /** 异步 OIDC HTTP 客户端；缺省为内置直连客户端，测试换内存桩（PA-16）。 */
+  oidcClient?: OidcHttpClient | undefined;
+  /** OIDC 状态票存活上限，缺省 1000（PA-14，测试可调小验证有界驱逐）。 */
+  oidcMaxStates?: number | undefined;
+  /** 部署面模式：all / dev / prod，缺省 all（PA-24）。 */
+  faceMode?: FaceMode | undefined;
+  /** 组合根注入的工程可见性查询，用于 GET /api/auth/check?app=<slug>（PA-07）。 */
+  resolveAppAccess?: ResolveAppAccess | undefined;
+  /** 服务端日志器：记录 OIDC 上游失败原因与 requestId（PA-17）。 */
+  log?: IdentityLog | undefined;
 }
 
 /** 每个请求都带着的两样：从哪来，以及为了对上日志的请求号。 */
@@ -177,6 +215,10 @@ const PAYLOAD_SCHEMAS: Record<string, ZodType> = {
   [GROUP_DELETED]: groupDeletedPayload,
   [TOKEN_CREATED]: tokenCreatedPayload,
   [TOKEN_REVOKED]: tokenRevokedPayload,
+  [OIDC_LOGIN_SUCCEEDED]: oidcLoginSucceededPayload,
+  [OIDC_LOGIN_FAILED]: oidcLoginFailedPayload,
+  [OIDC_AUTO_CLAIMED]: oidcAutoClaimedPayload,
+  [OIDC_ABSORBED]: oidcAbsorbedPayload,
 };
 
 export function toUser(record: UserRecord): CurrentUser {

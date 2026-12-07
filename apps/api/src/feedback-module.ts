@@ -40,16 +40,35 @@ export interface FeedbackWiringInput {
 }
 
 /**
+ * 生产面（NEXUS_FACE_MODE=prod）停用开发面任务队列时的只读占位口（设计 P1「组合根与面模式隔离」，2026-12-06）。
+ * 读查询安全返回空/未找到，接受进队列路由本身在 prod 模式下不挂载，调用入队直接报错防误用。
+ */
+export const disabledQueuePort: QueuePort = {
+  async enqueueInternal() {
+    throw new Error("生产面未启用开发面任务队列，不支持将意见接受进队列");
+  },
+  async taskFactsOf() {
+    return undefined;
+  },
+  async queuedOfSource() {
+    return [];
+  },
+  async cancelQueued() {
+    return { kind: "not_found" };
+  },
+};
+
+/**
  * 意见模块对工程模块只问两个只读出口（canSee、slugOf，裁决 5）；对队列模块只认出口上的四样
  * （enqueueInternal、taskFactsOf，清孤儿用的 queuedOfSource、cancelQueued——后两样 2026-12-03 随审查的观察 a、b 加），
- * 实例由这里接进去——两个模块互不 import。
+ * 实例由这里接进去——两个模块互不 import。prod 模式下 queue 为 undefined，落到 disabledQueuePort。
  */
 export function wireFeedback(
   input: FeedbackWiringInput,
-  parts: { queue: QueueModule; projects: ProjectsModule; eventLog: EventLog },
+  parts: { queue: QueueModule | undefined; projects: ProjectsModule; eventLog: EventLog },
 ): FeedbackModule {
   const clock = input.now === undefined ? {} : { now: input.now };
-  const queue = parts.queue.service;
+  const queuePort: QueuePort = parts.queue === undefined ? disabledQueuePort : parts.queue.service;
   const options = input.feedback;
   return createFeedbackModule({
     db: input.db,
@@ -58,10 +77,10 @@ export function wireFeedback(
     slugOf: (projectId) => parts.projects.service.slugOf(projectId),
     queue: {
       enqueueInternal:
-        options?.enqueueInternal ?? ((enqueueInput) => queue.enqueueInternal(enqueueInput)),
-      taskFactsOf: options?.taskFactsOf ?? ((taskId) => queue.taskFactsOf(taskId)),
-      queuedOfSource: (source) => queue.queuedOfSource(source),
-      cancelQueued: (taskId, reason) => queue.cancelQueued(taskId, reason),
+        options?.enqueueInternal ?? ((enqueueInput) => queuePort.enqueueInternal(enqueueInput)),
+      taskFactsOf: options?.taskFactsOf ?? ((taskId) => queuePort.taskFactsOf(taskId)),
+      queuedOfSource: (source) => queuePort.queuedOfSource(source),
+      cancelQueued: (taskId, reason) => queuePort.cancelQueued(taskId, reason),
     },
     ...(options?.repo === undefined ? {} : { repo: options.repo }),
     ...(options?.likesRepo === undefined ? {} : { likesRepo: options.likesRepo }),

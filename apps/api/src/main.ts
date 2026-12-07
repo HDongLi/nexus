@@ -83,6 +83,10 @@ async function main(): Promise<void> {
     ...(config.INSPECTION_MODEL_CREDENTIAL === undefined
       ? {}
       : { inspectionModelCredential: config.INSPECTION_MODEL_CREDENTIAL }),
+    // 部署面模式与 OIDC 配置显式透传给组合根（规格 PA-10、PA-24，2026-12-06）。
+    faceMode: config.NEXUS_FACE_MODE,
+    oidcProviderName: config.OIDC_PROVIDER_NAME,
+    ...(config.oidc === undefined ? {} : { oidc: config.oidc }),
   });
   const { server, port } = await listenWithFallback(
     composed.app,

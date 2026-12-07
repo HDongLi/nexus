@@ -162,6 +162,13 @@
       "when": 1796395204104,
       "tag": "0022_data_map",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796566777460,
+      "tag": "0023_oidc_auth",
+      "breakpoints": true
     }
   ]
 }
