@@ -14,9 +14,8 @@ import {
   ensureProject,
   ensureServer,
   pushFiles,
-  setFakeScript,
   startRelease,
-  waitSettled,
+  waitRelease,
 } from "./deploy-kit.ts";
 import { expectFitsHorizontally, recordRequests } from "./servers-kit.ts";
 import { fillLoginForm, signIn } from "./sign-in.ts";
@@ -68,7 +67,6 @@ test.describe("应用大厅（/apps）与生产管理台（/prod）", () => {
 
     const cleanAdmin = watchForMistakes(page);
     await signIn(page, ACCOUNTS.main);
-    await setFakeScript(null);
 
     const retry = String(test.info().retry);
     const username = `e2e_portal_${stamp}_${retry}`;
@@ -100,8 +98,8 @@ test.describe("应用大厅（/apps）与生产管理台（/prod）", () => {
       `portal-${stamp}-${retry}.example.internal`,
     );
     const binding = await ensureBinding(page, alpha.id, serverId);
-    await startRelease(page, binding.id);
-    await waitSettled(page);
+    const release = await startRelease(page, binding.id);
+    await waitRelease(page, release.id, "succeeded");
 
     // 2. 管理员进 /prod：快捷导航、备份运维面板、零组授权告警与未部署状态。
     await expect(mainNav(page).getByRole("link", { name: "应用大厅", exact: true })).toBeVisible();

@@ -32,7 +32,7 @@ import {
   SKIP_LINKS,
   SKIP_REPLACE,
   startRelease,
-  waitSettled,
+  waitRelease,
 } from "./deploy-kit.ts";
 import { expectFitsHorizontally } from "./servers-kit.ts";
 import { signIn } from "./sign-in.ts";
@@ -99,8 +99,8 @@ test.describe.serial("数据地图走查（DM-60..DM-64）", () => {
       },
     });
 
-    await startRelease(page, bindingAId);
-    await waitSettled(page);
+    const release = await startRelease(page, bindingAId);
+    await waitRelease(page, release.id, "succeeded");
 
     await openDataMap(page);
     await expect(dataMapNav(page)).toBeVisible();
@@ -140,8 +140,8 @@ test.describe.serial("数据地图走查（DM-60..DM-64）", () => {
       },
       "增加第三条数据路径",
     );
-    await startRelease(page, bindingAId);
-    await waitSettled(page);
+    const release = await startRelease(page, bindingAId);
+    await waitRelease(page, release.id, "succeeded");
 
     const block = locationBlockOf(page, title, serverA);
     await expect(block).toContainText("data/extra.db", { timeout: 20_000 });
@@ -215,8 +215,8 @@ test.describe.serial("数据地图走查（DM-60..DM-64）", () => {
       },
       "触发审计检查",
     );
-    await startRelease(page, bindingAId);
-    await waitSettled(page);
+    const release = await startRelease(page, bindingAId);
+    await waitRelease(page, release.id, "succeeded");
 
     await openDataMap(page);
     const block = locationBlockOf(page, title, serverA);
@@ -240,8 +240,8 @@ test.describe.serial("数据地图走查（DM-60..DM-64）", () => {
     serverBId = await ensureServer(page, serverB, hostB);
     const bindingB = await ensureBinding(page, projectId, serverBId);
     bindingBId = bindingB.id;
-    await startRelease(page, bindingBId);
-    await waitSettled(page);
+    const release = await startRelease(page, bindingBId);
+    await waitRelease(page, release.id, "succeeded");
 
     await openDataMap(page);
     const card = projectCard(page, title);

@@ -18,9 +18,8 @@ import {
   ensureProject,
   ensureServer,
   pushFiles,
-  setFakeScript,
   startRelease,
-  waitSettled,
+  waitRelease,
 } from "./deploy-kit.ts";
 import { expectFitsHorizontally, recordRequests } from "./servers-kit.ts";
 import { signIn } from "./sign-in.ts";
@@ -109,7 +108,6 @@ test.describe("备份运维面板（/prod）与数据地图联动（/data-map）
 
     const cleanAdmin = watchForMistakes(page);
     await signIn(page, ACCOUNTS.main);
-    await setFakeScript(null);
     await setFakeBackupWorld(null);
 
     const retry = String(test.info().retry);
@@ -133,8 +131,8 @@ test.describe("备份运维面板（/prod）与数据地图联动（/data-map）
     );
     const serverId = await ensureServer(page, serverName, serverHost);
     const binding = await ensureBinding(page, project.id, serverId);
-    await startRelease(page, binding.id);
-    await waitSettled(page);
+    const release = await startRelease(page, binding.id);
+    await waitRelease(page, release.id, "succeeded");
 
     // 2. 打开 /prod：核对顶部定时计划、计数徽标、已部署落点行与平台本机快照行。
     await openProd(page);

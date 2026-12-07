@@ -51,7 +51,8 @@ export async function historyFollowsSettlement(page: Page, testInfo: TestInfo): 
   await expect(history(page)).not.toContainText("正在取发布记录");
   await expect(historyRows(page).filter({ hasText: scene.project.displayName })).toHaveCount(0);
   // 健康检查多等 12 秒：页面要来得及在在途清单里看到它（没有在途时 5 秒才问一次）。
-  await setFakeScript([{ step: "health", okAfterMs: 12_000 }]);
+  // 2026-12-07 CI #128 并发隔离补齐：带 host 只编排自己这台，不拖慢并发中的其他 spec 发布。
+  await setFakeScript([{ host: scene.host, step: "health", okAfterMs: 12_000 }]);
   await startRelease(page, scene.bindingId);
   await expect(progress(page)).toContainText(scene.project.displayName, { timeout: 20_000 });
   await progress(page).getByRole("button", { name: "关闭进度" }).click();

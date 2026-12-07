@@ -269,13 +269,42 @@ export async function ensureBinding(
   return ((await made.json()) as { binding: BindingRow }).binding;
 }
 
-/** 发起一次发布（接口，同页面点两下发的那一个请求）。 */
-export async function startRelease(page: Page, bindingId: string): Promise<void> {
+/** 发起一次发布（接口，同页面点两下发的那一个请求），返回落库的在途发布记录。 */
+export async function startRelease(page: Page, bindingId: string): Promise<ReleaseRow> {
   const made = await page.request.post(`/api/v1/bindings/${bindingId}/releases`);
   expect(made.status()).toBe(202);
+  return ((await made.json()) as { release: ReleaseRow }).release;
 }
 
-/** 等到没有在途的发布。 */
+/**
+ * 等单条发布进入终态并返回最终记录（2026-12-07 CI #128 修复）：只轮询本条发布，不扫全平台在途清单，
+ * 避免与并发或先行的 deploy.spec.ts 挂起用例（inFlightPreflight 留下 2 条 running 发布）串台。
+ */
+export async function waitRelease(
+  page: Page,
+  releaseId: string,
+  expectedStatus?: "succeeded" | "failed" | "interrupted",
+): Promise<ReleaseRow> {
+  let latest: ReleaseRow | undefined;
+  await expect
+    .poll(
+      async () => {
+        const res = await page.request.get(`/api/v1/releases/${releaseId}`);
+        expect(res.status()).toBe(200);
+        latest = ((await res.json()) as { release: ReleaseRow }).release;
+        return latest.status;
+      },
+      { timeout: 120_000, intervals: [1000] },
+    )
+    .not.toBe("running");
+  if (latest === undefined) throw new Error(`发布记录 ${releaseId} 未返回`);
+  if (expectedStatus !== undefined) {
+    expect(latest.status, `发布 ${releaseId} 终态不符：${latest.reason}`).toBe(expectedStatus);
+  }
+  return latest;
+}
+
+/** 等到全平台没有在途的发布（仅限 deploy.spec.ts 串行链前置清场；并发与后续项目用例用 waitRelease）。 */
 export async function waitSettled(page: Page): Promise<void> {
   await expect
     .poll(async () => (await readReleases(page, "?status=running")).length, {

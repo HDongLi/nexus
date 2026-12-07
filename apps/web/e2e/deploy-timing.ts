@@ -153,14 +153,12 @@ export async function autoFollowedStays(page: Page, testInfo: TestInfo): Promise
     "README.md": "# 自动盯上\n",
   });
   const name = `自动盯上 ${stamp}-${attempt}`;
-  const binding = await ensureBinding(
-    page,
-    project.id,
-    await ensureServer(page, name, `10.3.${attempt}.31`),
-  );
+  const host = `10.3.${attempt}.31`;
+  const binding = await ensureBinding(page, project.id, await ensureServer(page, name, host));
   await waitSettled(page);
   // 健康检查让假服务器多等 12 秒：进度区要显示得出「在走」的样子，窗口得比页面跟上来用的时间长得多。
-  await setFakeScript([{ step: "health", okAfterMs: 12_000 }]);
+  // 2026-12-07 CI #128 并发隔离补齐：带 host 只编排自己这台，不拖慢并发中的其他 spec 发布。
+  await setFakeScript([{ host, step: "health", okAfterMs: 12_000 }]);
   await startRelease(page, binding.id);
   await openServers(page);
   await expect(progress(page)).toContainText(project.displayName, { timeout: 20_000 });
