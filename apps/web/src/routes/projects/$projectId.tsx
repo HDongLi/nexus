@@ -12,9 +12,10 @@ import {
   StatusBadge,
   buttonClass,
 } from "@nexus/ui-kit";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
+import { AppTasksTokensPanel } from "../../components/app-tasks/app-tasks-tokens-panel.tsx";
 import { ClonePanel } from "../../components/projects/clone-panel.tsx";
 import {
   DeleteProjectDialog,
@@ -23,6 +24,7 @@ import {
 import { ProjectDetailActions } from "../../components/projects/project-detail-actions.tsx";
 import { UpdateProjectDialog } from "../../components/projects/update-project-dialog.tsx";
 import { api, type Outcome } from "../../lib/api.ts";
+import { faceModeQuery } from "../../lib/face-mode.ts";
 import { explainFailure, type Explanation } from "../../lib/failure.ts";
 import { findPerson, personLabel, shortId } from "../../lib/people.ts";
 import {
@@ -172,6 +174,7 @@ function ProjectDetailPage() {
     api.GET("/api/v1/projects/{projectId}", { params: { path: { projectId } } }),
   );
   const me = useCurrentUser();
+  const faceMode = useQuery(faceModeQuery);
   const expire = useExpireSession();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -305,6 +308,12 @@ function ProjectDetailPage() {
             </Panel>
             {/* 克隆地址在最新提交下面（规格 GA-34）；单做成一块，这个文件不超 400 行（铁律 8）。 */}
             <ClonePanel slug={detail.data.data.project.slug} />
+            {/* 托管应用任务投递令牌仅管理员在含开发队列的部署面可见，普通用户与 prod 模式不挂载且零请求（规格 AT-18）。 */}
+            {me.data?.isAdmin === true &&
+            faceMode.data !== undefined &&
+            faceMode.data !== "prod" ? (
+              <AppTasksTokensPanel projectId={detail.data.data.project.id} />
+            ) : null}
             {/* 入口在页面最底下，单独一块（设计 08「页面」）。 */}
             <DeleteProjectPanel
               project={detail.data.data.project}
