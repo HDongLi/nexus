@@ -129,7 +129,7 @@ export const DAILY_LIMIT_MAX = 10_000;
 export const DEFAULT_RATE_LIMIT_PER_MINUTE = 10;
 export const DEFAULT_DAILY_LIMIT = 100;
 
-const uuid = z.string().uuid();
+const uuid = z.uuid();
 const datetime = z.iso.datetime();
 const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
 
@@ -224,6 +224,8 @@ export const submitAppTaskResponse = z.strictObject({
   inspection: enqueueInspectionSchema.optional(),
 });
 ```
+
+*(注：`toReceipt(row: TaskRow)` 直接经 `@nexus/queue` 出口导出的 `toTask(row)` 归一后再投影 6 个键，确保 `dedupeKey: row.dedupeKey ?? ""`（`TaskRow.dedupeKey` 为 `string | null`，对齐 `modules/queue/index.ts`）、`status`、`priority` 与 ISO 8601 `createdAt` 同源不漂移。)*
 
 ### 错误码清单（`modules/app-tasks/codes.ts`）
 
@@ -420,14 +422,14 @@ if (deps.appTasksSubmitGuard !== undefined) {
   - **权限与零 403 纪律**：仅当 `me.data?.isAdmin === true && faceMode !== "prod"` 时挂载 `<AppTasksTokensPanel projectId={project.id} />`；普通用户与非管理员工程创建者完全不渲染该面板，**不发任何** `/api/v1/app-tasks/tokens` 请求。
 - **视觉与交互细则（遵循 [ADR 0004](../../adr/0004-视觉语言.md)）**：
   - 全部样式只用语义类（`text-ui`、`text-caption`、`text-ink-2`、`text-ink-3`、`border`、`fill`、`rounded-control`、`font-mono tabular-nums`），零硬编码色值与像素；全部控件取自 `@nexus/ui-kit`（`Panel`、`Button`、`ConfirmButton`、`CopyButton`、`Dialog`、`InlineCode`、`ItemList`、`Notice`、`StatusBadge`、`TextInput`），零浏览器原生 `alert`/`confirm`/`prompt`。
-  - **一次性明文提示卡**：签发或轮换成功后，在面板顶部渲染 `Notice`（`tone="info"` 或 `tone="warn"`，醒目标注「明文仅显示这一次，关闭或刷新后无法再次查看」），以等宽字展示 `secret` 并配 `CopyButton` 与「我已保存，收起」按钮；`secret` 仅存在组件 `useState` 中，**绝不写入** React Query 缓存、`localStorage` 或 `sessionStorage`。
+  - **一次性明文提示卡**：签发或轮换成功后，在面板顶部渲染 `Notice`（`tone="success"`，严格复用 `@nexus/ui-kit` 既有的 `"info" | "error" | "success"` 三档，不改动 `ui-kit`，亦对齐既有访问令牌一次性密文卡的成功提示语义；醒目标注「明文仅显示这一次，关闭或刷新后无法再次查看」），以等宽字（`whitespace-normal break-all`）展示 `secret` 并配 `CopyButton` 与「我已保存，收起」按钮；`secret` 仅存在组件 `useState` 中，**绝不写入** React Query 缓存、`localStorage` 或 `sessionStorage`。
   - **令牌清单行**：使用 `ItemList` 展示该工程下的令牌（按 `GET /api/v1/app-tasks/tokens?projectId={projectId}`）：
     - 名称、`InlineCode` 展示 `tokenPrefix`（附 `…` 掩码）、限频摘要（如「10 次/分 · 今日 3/100」或「不限」）、最近使用时间（`formatLocalTime(token.lastUsedAt)`，未用显示「尚未使用」）；
     - 操作区：「编辑」（打开 `Dialog` 修改名称与分钟/日限频，空输入表示不限）、「轮换」（`ConfirmButton`，两步确认、8 秒自动复原）、「吊销」（`ConfirmButton` 危险态，两步确认、8 秒自动复原）；窄屏（<768px）自动折行堆叠，零横向溢出。
   - **签发与接入示例**：面板头右侧提供主按钮「签发令牌」（打开 `Dialog` 填名称与可选限频）；底部附可折叠/精简的接入说明与 `CopyButton`，展示 `POST <window.location.origin>/api/v1/app-tasks`、`Authorization: Bearer <你的令牌>` 与最小 JSON 示例 `{ "text": "…", "priority": "low", "dedupeKey": "…" }`。
-  - **错误常显**：拉取失败、签发/编辑/轮换/吊销失败（含 409 重名、400 校验错）均在对应卡片或对话框内以 `Notice`（`tone="error"`，带 `requestId`）常显。
+  - **错误常显**：拉取失败、签发/编辑/轮换/吊销失败（含 409 重名、400 校验错）均在对应卡片或对话框内以 `Notice`（`tone="error"`，带 `requestId`）常显；`app_tasks_*` 专属错误码的中文说明收敛在 `apps/web/src/lib/app-tasks.ts`（在调用 `explainFailure` 之上补充映射，不改动 `apps/web/src/lib/failure.ts`）。
 - **前端文件拆分**：
-  - `apps/web/src/lib/app-tasks.ts`（查询键、限频格式化、纯函数校验与状态更新辅助）
+  - `apps/web/src/lib/app-tasks.ts`（查询键、限频格式化、`app_tasks_*` 错误码中文翻译、纯函数校验与状态更新辅助）
   - `apps/web/src/components/app-tasks/app-tasks-tokens-panel.tsx`（面板容器、一次性明文卡、接入示例）
   - `apps/web/src/components/app-tasks/token-row.tsx`（单行展示与 `ConfirmButton` 两步轮换/吊销）
   - `apps/web/src/components/app-tasks/token-form-dialog.tsx`（签发/编辑共用严格表单 `Dialog`）
@@ -437,7 +439,7 @@ if (deps.appTasksSubmitGuard !== undefined) {
 
 | 任务卡 | 严格 `scope`（互不相交） | 依赖 |
 |---|---|---|
-| **W3-P4-BE**（后端） | `modules/app-tasks/**`、`modules/queue/service.ts`（仅加可选 `traceId` 字段 1 行）、`modules/queue/index.ts`（仅增转出 `enqueueInspectionSchema` 1 行）、`apps/api/drizzle/*_app_tasks.sql`、`apps/api/drizzle/meta/**`、`apps/api/src/{app-tasks-module,app,compose,compose-types,compose-bindings,contract-sources}.ts`、`apps/api/src/testing/{boot-options,kit}.ts`、`apps/api/src/app-tasks-*.test.ts`、`apps/api/src/prod-auth-isolation.integration.test.ts`（补 2 条 `prod` 404 断言）、`packages/api-client/**`、`pnpm-lock.yaml` | 本规格与设计审查通过 |
+| **W3-P4-BE**（后端） | `modules/app-tasks/**`、`modules/queue/service.ts`（仅加可选 `traceId` 字段 1 行）、`modules/queue/index.ts`（仅增转出 `enqueueInspectionSchema` 1 行）、`apps/api/package.json`（新增 `@nexus/app-tasks` 依赖）、`apps/api/drizzle/*_app_tasks.sql`、`apps/api/drizzle/meta/**`、`apps/api/src/{app-tasks-module,app,compose,compose-types,compose-bindings,contract-sources}.ts`、`apps/api/src/testing/{boot-options,kit}.ts`、`apps/api/src/app-tasks-*.test.ts`、`apps/api/src/prod-auth-isolation.integration.test.ts`（补 2 条 `prod` 404 断言）、`packages/api-client/**`、`pnpm-lock.yaml` | 本规格与设计审查通过 |
 | **W3-P4-FE**（前端） | `apps/web/src/lib/app-tasks*.ts`、`apps/web/src/components/app-tasks/**`、`apps/web/src/routes/projects/$projectId.tsx`（仅挂载面板）、`apps/web/e2e/app-tasks.spec.ts` | `W3-P4-BE` 契约合入 `main` |
 
 ### 规格条款验收矩阵（`AT-01`–`AT-18`）
