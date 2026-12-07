@@ -35,6 +35,7 @@
     "@nexus/identity": "workspace:*",
     "@nexus/inspection": "workspace:*",
     "@nexus/portal": "workspace:*",
+    "@nexus/preview-relay": "workspace:*",
     "@nexus/project-docs": "workspace:*",
     "@nexus/projects": "workspace:*",
     "@nexus/queue": "workspace:*",

@@ -14,6 +14,7 @@
 #                                     ├─ /api/v1/ai-gateway/relay AI 网关中继流式入口，转到同一个上游，不缓冲且超时 600s（设计 P5，2026-12-06）
 #                                     ├─ /api/datajobs    转到同一个上游，请求体不缓冲、不设上限（数据工单的收件，设计 09，2026-12-03）
 #                                     ├─ /git/            转到同一个上游：同事在自己电脑上用 Git 克隆、推送（/git/<短名>.git）
+#                                     ├─ /preview/        转到同一个上游：开发面服务端预览同源 HTTP/SSE/WebSocket 反代（PR-19）
 #                                     └─ /<工程子路径>/    托管应用：经 auth_request 调 /api/auth/check 鉴权并强制覆盖身份头（AP-11）
 # 真实的地址、域名一律不写进仓里。
 
@@ -154,6 +155,30 @@ server {
         # 盖住后端的请求体上限（GIT_MAX_BODY_MIB，缺省 512）再留一点余量（nginx 的 m 是 1048576 字节）。
         # 超线的请求由后端回 413，错误的形状才和别处统一；这里的数字只管别在这一层先掐掉合法的请求。
         client_max_body_size 520m;
+    }
+
+    # /preview/ 是服务端开发预览中继的同源 HTTP/SSE/WebSocket 入口（规格 PR-19，设计 D2，2026-12-07）：
+    # 仅在非 prod 部署面启用；使用 HTTP/1.1 并透传 Upgrade/Connection 支持 WebSocket 升级，
+    # 关闭缓冲和缓存支持 SSE，24m 盖住后端缺省 PREVIEW_MAX_BODY_MIB（20 MiB）。
+    location /preview/ {
+        proxy_pass http://127.0.0.1:<隧道落点端口>;
+
+        proxy_http_version 1.1;
+
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $http_connection;
+
+        proxy_request_buffering off;
+        proxy_buffering off;
+        proxy_cache off;
+
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+
+        client_max_body_size 24m;
     }
 
     # OIDC 标准回调路径：转到平台后端（规格 PA-01、AP-11，2026-12-06 W2-P2-BE）

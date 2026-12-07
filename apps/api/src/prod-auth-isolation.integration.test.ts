@@ -81,6 +81,7 @@ async function mountFace(
           deploy: { timers },
           inspection: { timers },
           projectDocs: { timers },
+          previewRelay: { timers },
         }),
     now: time.now,
     faceMode,
@@ -131,6 +132,15 @@ describe("部署面权限域隔离（PA-24）", () => {
       ["GET", "/api/v1/app-tasks/tokens"],
       ["POST", "/api/v1/app-tasks"],
       ["POST", "/api/v1/batch-dispatch"],
+      ["GET", "/api/v1/previews"],
+      ["GET", `/api/v1/projects/${project.id}/preview`],
+      ["POST", `/api/v1/projects/${project.id}/preview/start`],
+      ["POST", `/api/v1/projects/${project.id}/preview/stop`],
+      ["POST", `/api/v1/projects/${project.id}/preview/restart`],
+      ["POST", `/api/v1/projects/${project.id}/preview/version-check`],
+      ["GET", `/api/v1/projects/${project.id}/preview/log`],
+      ["GET", "/preview/prod-app"],
+      ["GET", "/preview/prod-app/"],
       ["GET", "/git/prod-app.git/info/refs"],
     ];
     for (const [method, path] of blocked) {

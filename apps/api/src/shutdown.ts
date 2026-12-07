@@ -30,6 +30,8 @@ export async function shutdownApp(
 ): Promise<void> {
   // prod 模式下开发面模块未启动后台循环，各句柄的 shutdown() 均为幂等空操作，按原次序统一安全收尾（设计 P1）。
   await composed.projects?.git.shutdown();
+  // 服务端开发预览中继紧随 Git 端点关停（PR-16、设计 D2，2026-12-07）：清清扫定时器、断 WS、整树收预览子进程。
+  await composed.previewRelay?.service.shutdown();
   await composed.deploy?.service.shutdown();
   // 备份编排排在发布之后、数据地图之前（设计 P3，2026-12-06 W2-P3-BE）：清每日定时器、中止在跑远端命令至多 2 秒。
   await composed.backup?.service.shutdown();

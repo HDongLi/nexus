@@ -11,9 +11,11 @@ import {
   backupTuningOf,
   gitLimitsOf,
   loadConfig,
+  previewRelayTuningOf,
 } from "./config.ts";
 import { logSerializers } from "./http/log-serializers.ts";
 import { listenWithFallback, type Listening } from "./listen.ts";
+import { ensurePreviewRoot } from "./preview-relay-module.ts";
 import { ensureProjectDocsRoot } from "./project-docs-root.ts";
 import { ensureProjectsRoot } from "./projects-root.ts";
 import { shutdownApp } from "./shutdown.ts";
@@ -55,6 +57,8 @@ async function main(): Promise<void> {
   if (config.drExtension.dr !== undefined) {
     await ensureDrStagingRoot(config.drExtension.dr.stagingRoot);
   }
+  // 服务端开发预览运行与日志根目录同理（设计 D2，2026-12-07）：建不出来就不往下走。
+  const previewRoot = await ensurePreviewRoot(config.PREVIEW_ROOT);
 
   // 配了部署钥匙才查：文件在、读得到、用真执行器时 PATH 上有 ssh（设计 06a「配置」）。
   // 没配不查：验证连接回 409 servers_unconfigured，平台照常起。排在连库之前，同上面那一步。
@@ -85,9 +89,11 @@ async function main(): Promise<void> {
     dataDir: config.DATA_DIR,
     dataJobsRoot: config.DATA_JOBS_ROOT,
     backupRoot: config.BACKUP_ROOT,
+    previewRoot,
     ...(config.DATABASE_URL === undefined ? {} : { databaseUrl: config.DATABASE_URL }),
     backup: { tuning: backupTuningOf(config) },
     drExtensionConfig: config.drExtension,
+    previewRelay: { tuning: previewRelayTuningOf(config) },
     seedAssistants: config.ASSISTANTS,
     // Git 端点的两个上限（规格 GA-19）：配置项换算成字节和毫秒交给工程模块。
     gitLimits: gitLimitsOf(config),
@@ -114,6 +120,10 @@ async function main(): Promise<void> {
     config.PORT,
     config.PORT_ATTEMPTS,
   );
+  // 非 prod 模式下挂载 /preview/{slug}/* WebSocket 升级处理器（PR-14、PR-18，2026-12-07）。
+  if (config.NEXUS_FACE_MODE !== "prod") {
+    server.on("upgrade", composed.previewRelay.wsUpgradeHandler);
+  }
   log.info(
     { host: config.HOST, port, preferredPort: config.PORT, bootId: composed.bootId },
     "listening",

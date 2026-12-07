@@ -34,6 +34,7 @@ import type { DataMapModule } from "@nexus/data-map";
 import type { DeployModule } from "@nexus/deploy";
 import type { DrExtensionModule } from "@nexus/dr-extension";
 import type { PortalModule } from "@nexus/portal";
+import type { PreviewRelayModule } from "@nexus/preview-relay";
 import type { ProjectDocsModule } from "@nexus/project-docs";
 import type { DataJobsModule } from "@nexus/data-jobs";
 import type { Logger } from "pino";
@@ -48,6 +49,7 @@ import type { DeployOptions as DeployWiringOptions } from "./deploy-module.ts";
 import type { DrExtensionOptions as DrExtensionWiringOptions } from "./dr-extension-module.ts";
 import type { FeedbackOptions } from "./feedback-module.ts";
 import type { PortalOptions as PortalWiringOptions } from "./portal-module.ts";
+import type { PreviewRelayOptions as PreviewRelayWiringOptions } from "./preview-relay-module.ts";
 import type { ProjectDocsOptions as ProjectDocsWiringOptions } from "./project-docs-module.ts";
 import type { DataJobsOptions as DataJobsWiringOptions } from "./data-jobs-module.ts";
 import type { SessionsOptions as SessionsWiringOptions } from "./sessions-module.ts";
@@ -101,6 +103,8 @@ export type AiGatewayOptions = AiGatewayWiringOptions;
 export type AppTasksOptions = AppTasksWiringOptions;
 /** 多工程批量派单模块的可替换件（设计 D3，2026-12-07）：形状和接线都在 batch-dispatch-module.ts。 */
 export type BatchDispatchOptions = BatchDispatchWiringOptions;
+/** 服务端预览中继模块的可替换件（设计 D2，2026-12-07）：形状和接线都在 preview-relay-module.ts。 */
+export type PreviewRelayOptions = PreviewRelayWiringOptions;
 
 export interface ComposeInput {
   db: Db;
@@ -194,6 +198,10 @@ export interface ComposeInput {
   drExtensionConfig?: DrExtensionRuntimeConfig | undefined;
   /** 异地容灾与外部存活监控定制扩展的可替换件（对象存储桩、监控桩、执行器、仓储、暂存目录、调参）。 */
   drExtension?: DrExtensionOptions;
+  /** 配置项 PREVIEW_ROOT：服务端预览运行与日志根目录。不给是 <DATA_DIR>/previews。 */
+  previewRoot?: string | undefined;
+  /** 服务端预览中继模块的可替换件（端口池、拉起器、探活器、定时器、仓储、调参）。不给就是真的。 */
+  previewRelay?: PreviewRelayOptions;
 }
 
 export interface Composed {
@@ -212,6 +220,7 @@ export interface Composed {
   aiGateway: AiGatewayModule;
   feedback: FeedbackModule;
   projectDocs: ProjectDocsModule;
+  previewRelay: PreviewRelayModule;
   dataJobs: DataJobsModule;
   backup: BackupModule;
   drExtension: DrExtensionModule;

@@ -1,5 +1,4 @@
 import { createEventLog } from "@nexus/event-log";
-import type { DataMapModule } from "@nexus/data-map";
 import type { FeedbackModule } from "@nexus/feedback";
 import { createIdentityModule, createIdentityRepo } from "@nexus/identity";
 import {
@@ -11,27 +10,27 @@ import {
 } from "@nexus/projects";
 import { createQueueModule } from "@nexus/queue";
 import { createRealTimers } from "@nexus/timers";
-import { createFakeExecutor, createServersModule, createSshExecutor } from "@nexus/servers";
 import { createSystemModule, createSystemRepo } from "@nexus/system";
 import { randomUUID } from "node:crypto";
 import type { DataJobsModule } from "@nexus/data-jobs";
 import type { DeployModule } from "@nexus/deploy";
 import { wireAiGateway } from "./ai-gateway-module.ts";
 import { wireAppTasks } from "./app-tasks-module.ts";
-import { resolveBackupExecutor, wireBackup } from "./backup-module.ts";
 import { wireBatchDispatch } from "./batch-dispatch-module.ts";
 import { mountComposedApp } from "./compose-bindings.ts";
-import { wireDataMap } from "./data-map-module.ts";
-import { wireDeploy } from "./deploy-module.ts";
-import { wireDrExtension } from "./dr-extension-module.ts";
+import {
+  bootCoreDevModules,
+  bootDevDocsAndPreview,
+  wireAndBootOpsModules,
+} from "./compose-boot.ts";
 import { onTaskSettledFor, wireFeedback } from "./feedback-module.ts";
 import { wirePortal } from "./portal-module.ts";
+import { wirePreviewRelay } from "./preview-relay-module.ts";
 import { wireProjectDocs } from "./project-docs-module.ts";
 import { wireDataJobs } from "./data-jobs-module.ts";
 import { wireSessions } from "./sessions-module.ts";
 import { gitDeps } from "./git-module.ts";
 import { clientIp } from "./http/client-ip.ts";
-import { sshKnownHostsFile } from "./deploy-key.ts";
 import { wireInspection } from "./inspection-module.ts";
 import type { Composed, ComposeInput } from "./compose-types.ts";
 
@@ -50,6 +49,7 @@ export type {
   DrExtensionOptions,
   InspectionOptions,
   PortalOptions,
+  PreviewRelayOptions,
   ProjectDocsOptions,
   ProjectsOptions,
   QueueOptions,
@@ -213,16 +213,9 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
   const appTasks = wireAppTasks(input, devQueueParts);
   const batchDispatch = wireBatchDispatch(input, devQueueParts);
 
-  // 开发面后台对账与常驻循环只在非 prod 模式下启动（规格 PA-24、设计 P1）。
+  // 开发面后台对账与常驻循环只在非 prod 模式下启动（规格 PA-24、设计 P1；抽入 compose-boot.ts 守 400 行红线）。
   if (!isProdFace) {
-    await inspection.service.start();
-    await sessions.service.seedAssistantsAtBoot();
-    await sessions.service.reconcileAtBoot();
-    await sessions.service.runAttachmentCleanup();
-    sessions.service.startAttachmentCleanupTimer();
-    await queue.service.reconcileAtBoot();
-    await feedback.service.reconcileAtBoot();
-    queue.service.wake();
+    await bootCoreDevModules({ inspection, sessions, queue, feedback });
   }
 
   // AI 网关模块（设计 P5，2026-12-06）：属于生产面模块，零依赖其他业务模块；
@@ -239,122 +232,39 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
   );
   await aiGateway.service.start();
 
-  // 服务器模块对别的模块只问身份模块一件事：这个用户组在不在（设计 06a 的形状图）。
-  // 执行器从出口取（同 createGitRunner 的先例）：缺省是真实实现，起系统的 ssh，钥匙只认位置；
-  // 端到端和手工走查经配置 SERVERS_EXECUTOR=fake 换成仓里的假执行器（裁决第 4 题）。
-  // 2026-11-30 T-0049 接线。
-  const servers = createServersModule({
-    db: input.db,
-    eventLog,
-    groupExists: input.servers?.groupExists ?? identity.service.groupExists,
-    executor:
-      input.servers?.executor ??
-      (input.serversExecutor === "fake"
-        ? createFakeExecutor(clock).executor
-        : createSshExecutor({
-            keyFile: input.deployKeyFile,
-            knownHostsFile: sshKnownHostsFile(input.dataDir),
-          })),
-    timers: input.servers?.timers ?? createRealTimers(),
-    ...(input.servers?.canSee === undefined ? {} : { canSee: input.servers.canSee }),
-    ...(input.servers?.repo === undefined ? {} : { repo: input.servers.repo }),
-    ...(input.servers?.tuning === undefined ? {} : { tuning: input.servers.tuning }),
-    log: input.log,
-    ...clock,
-  });
-  // 服务器验活循环仅在非 prod 模式启动；对象实例仍保留给数据工单/数据地图只读消费（PA-24）。
-  if (!isProdFace) await servers.service.startKeepalive();
-
-  // 发布模块（2026-11-30 T-0052 接线，设计 06b「文件怎么分」）：接线和可替换件在 deploy-module.ts。
-  // 启动对账在服务器模块启动之后、听端口之前（设计 06b「启动对账」）：对每条在途的发布问一次服务器「当前」指向哪；
-  // 然后看一眼有没有启用的绑定，有就约第一轮探测——约的是 60 秒之后的事，不拖启动。
-  // 发成那一刻的回调（2026-12-04 T-0097，设计 13 裁决 3）接到数据地图的「发成即量」：数据地图在发布模块之后才建，
-  // 所以是一个稍后才装好的闭包（同 onMerged 的接法）；测试换了桩就走桩，null 是不接。
-  let dataMap: DataMapModule | undefined;
-  const built = wireDeploy(
-    {
-      db: input.db,
-      log: input.log,
-      projectsRoot: input.projectsRoot,
-      dataDir: input.dataDir,
-      serversExecutor: input.serversExecutor,
-      git: input.projects?.git ?? createGitRunner(),
-      ...clock,
-      deploy: {
-        ...input.deploy,
-        onReleaseSucceeded:
-          input.deploy?.onReleaseSucceeded === null
-            ? undefined
-            : (input.deploy?.onReleaseSucceeded ??
-              ((released) => void dataMap?.service.onReleaseSucceeded(released))),
-      },
-    },
-    { servers, projects, eventLog, dataJobsOf: () => dataJobs },
-  );
-  deploy = built;
-  if (!isProdFace) {
-    await built.service.reconcileAtBoot();
-    await built.service.start();
-  }
-
-  // 备份编排（2026-12-06 W2-P3-BE，设计 P3）：排在发布之后、数据地图之前；启动对账将残留 running 置 interrupted，
-  // 随后启动每日定时器并把只读 backupSummaryOf 注入数据地图的 BackupSource 槽位（DM-50、BK-14）。
-  const backupExecutor = resolveBackupExecutor(input, servers.executor);
-  const backup = wireBackup(
-    {
-      db: input.db,
-      log: input.log,
-      projectsRoot: input.projectsRoot,
-      dataDir: input.dataDir,
-      backupRoot: input.backupRoot,
-      databaseUrl: input.databaseUrl,
-      serversExecutor: input.serversExecutor,
-      git: input.projects?.git ?? createGitRunner(),
-      ...clock,
-      ...(input.backup === undefined ? {} : { backup: input.backup }),
-    },
-    { servers, projects, deploy: built, eventLog, executor: backupExecutor },
-  );
-  await backup.service.reconcileAtBoot();
-  backup.service.start();
-  const drExtension = await wireDrExtension(input, {
-    backup,
+  // 服务器、发布、备份、异地容灾扩展与数据地图的接线和启动在 compose-boot.ts（2026-12-07 随设计 D2 拆出，守住 compose.ts ≤ 400 行）。
+  const {
     servers,
+    deploy: built,
+    backup,
+    drExtension,
+    dataMap: dataMapBuilt,
+  } = await wireAndBootOpsModules(isProdFace, input, {
+    identity,
     projects,
     eventLog,
-    backupExecutor,
+    dataJobsOf: () => dataJobs,
   });
+  deploy = built;
 
-  // 数据地图（2026-12-04 T-0097 接线，设计 13「模块边界」）：接线和可替换件在 data-map-module.ts；对发布模块只问三条只读查询。
-  // 排在发布模块之后、听端口之前：看一眼有没有发成过的绑定，有就约两个定时器的第一轮——约的是 60 秒之后的事，不拖启动。
-  const dataMapBuilt = wireDataMap(
+  const projectDocs = wireProjectDocs(input, { projects, eventLog });
+  // 服务端开发预览中继（设计 D2，2026-12-07）：显式注入 SESSION_COOKIE 与 originAllowed，prod 模式不启动对账与清扫。
+  const previewRelay = wirePreviewRelay(
     {
       db: input.db,
       log: input.log,
       projectsRoot: input.projectsRoot,
       dataDir: input.dataDir,
-      serversExecutor: input.serversExecutor,
+      previewRoot: input.previewRoot,
+      publicOrigin: input.publicOrigin,
       git: input.projects?.git ?? createGitRunner(),
       ...clock,
-      dataMap: {
-        ...input.dataMap,
-        // 测试显式传 backup: null 模拟未接入备份，传桩则用桩；未传时默认接真实备份模块（DM-50、BK-14）。
-        backup:
-          input.dataMap?.backup === null
-            ? undefined
-            : (input.dataMap?.backup ?? ((q) => backup.service.backupSummaryOf(q))),
-      },
+      ...(input.previewRelay === undefined ? {} : { previewRelay: input.previewRelay }),
     },
-    { servers, projects, deploy: built },
+    { projects, sessions, identity, eventLog },
   );
-  dataMap = dataMapBuilt;
-  await dataMapBuilt.service.start();
-
-  // 工程文档清扫循环仅在非 prod 模式启动（PA-24）。
-  const projectDocs = wireProjectDocs(input, { projects, eventLog });
   if (!isProdFace) {
-    await projectDocs.service.sweeper.sweepNow();
-    projectDocs.service.sweeper.start();
+    await bootDevDocsAndPreview({ projectDocs, previewRelay });
   }
   // 数据工单模块（2026-12-03 T-0089，设计 09「模块边界」）：排在发布模块之后建（要用它的出口）；启动对账、清扫一轮、叫醒一拍都在 wireDataJobs 里。
   const jobs = await wireDataJobs(input, { servers, projects, deploy: built, eventLog });
@@ -378,6 +288,7 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
     aiGateway,
     feedback,
     projectDocs,
+    previewRelay,
     dataJobs: jobs,
     backup,
     drExtension,

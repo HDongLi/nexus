@@ -10,6 +10,7 @@ import { feedbackContract, type FeedbackModule } from "@nexus/feedback";
 import { identityContract, type IdentityModule } from "@nexus/identity";
 import { inspectionContract, type InspectionModule } from "@nexus/inspection";
 import { portalContract, type PortalModule } from "@nexus/portal";
+import { previewRelayContract, type PreviewRelayModule } from "@nexus/preview-relay";
 import { projectDocsContract, type ProjectDocsModule } from "@nexus/project-docs";
 import { projectsContract, type ProjectsModule } from "@nexus/projects";
 import { queueContract, type QueueModule } from "@nexus/queue";
@@ -45,6 +46,7 @@ export interface MountAppModules {
   aiGateway: AiGatewayModule;
   feedback: FeedbackModule;
   projectDocs: ProjectDocsModule;
+  previewRelay: PreviewRelayModule;
   dataJobs: DataJobsModule;
   backup: BackupModule;
   drExtension: DrExtensionModule;
@@ -97,13 +99,14 @@ export function mountComposedApp(
             { name: deployContract.name, bindings: mods.deploy.bindings },
             { name: inspectionContract.name, bindings: mods.inspection.bindings },
             { name: projectDocsContract.name, bindings: mods.projectDocs.bindings },
+            { name: previewRelayContract.name, bindings: mods.previewRelay.bindings },
           ]),
     ],
     verify: createIdentityVerifier(mods.identity),
     publicOrigin: options.publicOrigin,
     aiGatewayRelayGuard: mods.aiGateway.relayGuard,
     ...(isProdFace ? {} : { appTasksSubmitGuard: mods.appTasks.submitGuard }),
-    // prod 模式不挂载 /git/*（PA-24）；其余模式挂载 Git 端点。
+    // prod 模式不挂载 /git/* 与 /preview/*（PA-24、PR-18）；其余模式挂载。
     ...(isProdFace
       ? {}
       : {
@@ -111,6 +114,7 @@ export function mountComposedApp(
             verify: createGitTokenVerifier(mods.identity),
             handle: (c) => mods.projects.git.handle(c),
           },
+          preview: mods.previewRelay.httpProxy,
         }),
   });
   return app;

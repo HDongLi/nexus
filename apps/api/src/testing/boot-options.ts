@@ -73,4 +73,8 @@ export interface BootOptions {
   drExtensionConfig?: ComposeInput["drExtensionConfig"];
   /** 异地容灾与外部存活监控定制扩展可替换件（对象存储桩、监控桩、执行器、仓储、暂存目录、调参）。 */
   drExtension?: ComposeInput["drExtension"];
+  /** 配置项 PREVIEW_ROOT：服务端预览运行与日志根目录。缺省 <dataDir>/previews。 */
+  previewRoot?: string;
+  /** 服务端预览中继模块的可替换件：端口池、拉起器、探活器、定时器、仓储、调参（设计 D2，2026-12-07）。 */
+  previewRelay?: ComposeInput["previewRelay"];
 }

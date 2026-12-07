@@ -31,6 +31,9 @@ export default defineConfig({
       // 页面自己的源加 /git/<短名>.git，开发时页面的源是这台页面服务器，所以也要转给后端。
       // 访问令牌在 Authorization 头里，代理原样透传；请求体和响应都是打包数据，不缓冲。
       "/git": { target: apiProxy, changeOrigin: false },
+      // /preview 是服务端开发预览中继的同源 HTTP 与 WebSocket 入口（规格 PR-19，2026-12-07）：
+      // 开启 ws: true 透传 WebSocket 升级握手，保持同源 Host（changeOrigin: false）。
+      "/preview": { target: apiProxy, changeOrigin: false, ws: true },
       ...(projectSitePort === undefined
         ? {}
         : {

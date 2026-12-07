@@ -27,6 +27,14 @@ export interface GitMount {
   handle: (c: Context<AppEnv>) => Promise<Response>;
 }
 
+/**
+ * 服务端开发预览反代挂载点（`/preview` 和 `/preview/*`，设计 D2，2026-12-07）：
+ * 不进 OpenAPI、不过 jsonBodyGuard（支持 HTML/SSE/二进制）；内部自持 CSRF、Cookie 鉴权与可见性核验。
+ */
+export interface PreviewMount {
+  handle: (c: Context<AppEnv>) => Promise<Response>;
+}
+
 export interface AppDeps {
   log: Logger;
   modules: readonly AppModule[];
@@ -35,6 +43,8 @@ export interface AppDeps {
   publicOrigin?: string | undefined;
   /** Git 端点这一段。不给就什么都不挂：只装配不挂 Git 的用法（app.test.ts）不受影响。 */
   git?: GitMount | undefined;
+  /** 服务端开发预览反代挂载点。prod 模式下不传，所有 /preview/* 自然落入 404（PR-18）。 */
+  preview?: PreviewMount | undefined;
   /** AI 网关应用侧守卫（先验 Bearer 令牌 401 再无损限体 413，夹在 accessGuard 与 jsonBodyGuard 之间，2026-12-06）。 */
   aiGatewayRelayGuard?: MiddlewareHandler<AppEnv> | undefined;
   /** 托管应用任务投递守卫（先验 Bearer 令牌 401 零读体，再无损限体 413，夹在 accessGuard 与 jsonBodyGuard 之间，2026-12-07）。 */
@@ -131,6 +141,12 @@ export function createApp(deps: AppDeps) {
     for (const path of ["/git", "/git/*"]) {
       api.use(path, git.verify);
       api.all(path, (c) => git.handle(c));
+    }
+  }
+  if (deps.preview !== undefined) {
+    const preview = deps.preview;
+    for (const path of ["/preview", "/preview/*"]) {
+      api.all(path, (c) => preview.handle(c));
     }
   }
   for (const binding of bindings) {

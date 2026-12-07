@@ -114,6 +114,8 @@ export async function boot(options: BootOptions): Promise<TestApp> {
       ? {}
       : { drExtensionConfig: options.drExtensionConfig }),
     ...(options.drExtension === undefined ? {} : { drExtension: options.drExtension }),
+    ...(options.previewRoot === undefined ? {} : { previewRoot: options.previewRoot }),
+    ...(options.previewRelay === undefined ? {} : { previewRelay: options.previewRelay }),
   });
   return { ...composed, clock: time, log: memory };
 }
