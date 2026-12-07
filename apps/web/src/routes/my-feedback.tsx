@@ -3,9 +3,12 @@ import { createFileRoute } from "@tanstack/react-router";
 import { RefreshCw } from "lucide-react";
 import { MyFeedbackForm } from "../components/my-feedback/my-feedback-form.tsx";
 import { MyFeedbackList } from "../components/my-feedback/my-feedback-list.tsx";
+import { myFeedbackSearchFrom } from "../lib/portal.ts";
 import { useMyFeedbackPage } from "../lib/use-my-feedback.ts";
 
 export const Route = createFileRoute("/my-feedback")({
+  // 承接应用大厅卡片「提意见」带入的 ?projectId=<projectId> 预选工程（AP-13 / R191，2026-12-07 W2-P2-FE）。
+  validateSearch: (search: Record<string, unknown>) => myFeedbackSearchFrom(search),
   head: () => ({ meta: [{ title: "我的意见 · nexus" }] }),
   component: MyFeedbackPage,
 });
@@ -16,6 +19,7 @@ export const Route = createFileRoute("/my-feedback")({
  * 点赞与公开处理记录、追加留言（追问中/完结/已驳回自动重开回待分拣）。
  */
 function MyFeedbackPage() {
+  const { projectId } = Route.useSearch();
   const model = useMyFeedbackPage();
   return (
     <>
@@ -29,7 +33,10 @@ function MyFeedbackPage() {
         }
       />
       <PageBody wide>
-        <MyFeedbackForm model={model} />
+        <MyFeedbackForm
+          model={model}
+          {...(projectId === undefined ? {} : { initialProjectId: projectId })}
+        />
         <MyFeedbackList model={model} />
       </PageBody>
     </>

@@ -1,0 +1,64 @@
+import { Button, PageBody, PageHeader, buttonClass } from "@nexus/ui-kit";
+import { Link, createFileRoute } from "@tanstack/react-router";
+import { LayoutGrid, RefreshCw } from "lucide-react";
+import { AdminRequired } from "../components/admin-required.tsx";
+import { ProdAppsPanel } from "../components/portal/prod-apps-panel.tsx";
+import { ProdBackupSlot } from "../components/portal/prod-backup-slot.tsx";
+import { ProdShortcuts } from "../components/portal/prod-shortcuts.tsx";
+import { useProdAdminApps } from "../lib/use-portal.ts";
+import { useCurrentUser } from "../lib/session.ts";
+
+export const Route = createFileRoute("/prod")({
+  head: () => ({ meta: [{ title: "生产管理台 · nexus" }] }),
+  component: ProdRoute,
+});
+
+/**
+ * 生产管理台 `/prod`（AP-14；设计 P2「生产管理台页」，2026-12-07 W2-P2-FE）。
+ * 管理员访问闸与 settings.tsx / people.tsx 一致：非管理员直接渲染 AdminRequired 挡板卡，
+ * 不挂载 ProdPage，保证零管理请求发出。
+ */
+function ProdRoute() {
+  const me = useCurrentUser();
+  if (me.data === undefined) {
+    return (
+      <>
+        <PageHeader title="生产管理台" />
+        <PageBody>
+          <p className="text-ink-2">正在确认身份……</p>
+        </PageBody>
+      </>
+    );
+  }
+  if (!me.data.isAdmin) return <AdminRequired title="生产管理台" />;
+  return <ProdPage />;
+}
+
+function ProdPage() {
+  const model = useProdAdminApps();
+
+  return (
+    <>
+      <PageHeader
+        title="生产管理台"
+        description="全部工程运行态、应用入口元数据、零组授权告警与备份运维"
+        actions={
+          <>
+            <Link to="/apps" className={buttonClass({ variant: "secondary", size: "sm" })}>
+              <LayoutGrid />
+              应用大厅
+            </Link>
+            <Button variant="ghost" size="icon-sm" aria-label="刷新" onClick={model.refresh}>
+              <RefreshCw />
+            </Button>
+          </>
+        }
+      />
+      <PageBody wide>
+        <ProdShortcuts />
+        <ProdAppsPanel model={model} />
+        <ProdBackupSlot />
+      </PageBody>
+    </>
+  );
+}

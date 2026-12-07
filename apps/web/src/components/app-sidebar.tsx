@@ -13,11 +13,13 @@ import {
   Database,
   FolderGit2,
   Inbox,
+  LayoutGrid,
   MailCheck,
   MessageSquarePlus,
   MessagesSquare,
   Server,
   Settings,
+  SlidersHorizontal,
   Users,
   UsersRound,
   type LucideIcon,
@@ -27,6 +29,7 @@ import { AccountMenu } from "./account-menu.tsx";
 import { BrandMark } from "./brand-mark.tsx";
 import { FeedbackNavBadge } from "./feedback/nav-badge.tsx";
 import { ReceiptNavBadge } from "./receipts/nav-badge.tsx";
+import { useFaceMode } from "../lib/face-mode.ts";
 import { useCurrentUser } from "../lib/session.ts";
 
 interface NavItem {
@@ -47,17 +50,26 @@ interface NavItem {
   badge?: ComponentType;
 }
 
+interface NavGroup {
+  label: string;
+  items: readonly NavItem[];
+}
+
 /**
- * 导航。平台一组放整个应用都要的页面；开发一组放开发面的业务页，往后第 4、5、6 片按组往里加，
- * 侧栏的样子不变。
+ * 全量 / 开发面导航（faceMode !== "prod"）：平台组含人人可见的应用大厅与我的意见、管理员可见的
+ * 生产管理台/意见/设置；开发组保留全部研发与运维页（AP-12，2026-12-07 W2-P2-FE）。
  */
-const NAV_GROUPS: { label: string; items: readonly NavItem[] }[] = [
+const ALL_NAV_GROUPS: readonly NavGroup[] = [
   {
     label: "平台",
     items: [
       { to: "/", label: "系统状态", icon: Activity, exact: true },
+      // 应用大厅（AP-12、AP-13，2026-12-07 W2-P2-FE）：所有已登录用户可见。
+      { to: "/apps", label: "应用大厅", icon: LayoutGrid, exact: true },
       // 用户侧意见页（2026-12-06，生产面退场 P2b / R191）：所有已登录用户可见，不设 adminOnly，也不挂后台轮询徽章。
       { to: "/my-feedback", label: "我的意见", icon: MessageSquarePlus, exact: true },
+      // 生产管理台（AP-12、AP-14，2026-12-07 W2-P2-FE）：仅管理员可见。
+      { to: "/prod", label: "生产管理台", icon: SlidersHorizontal, exact: true, adminOnly: true },
       // 意见分拣（2026-12-03 T-0094，设计 11「页面」）：只有管理员看得到；项上带待分拣的计数徽章，60 秒一刷。
       {
         to: "/feedback",
@@ -88,6 +100,38 @@ const NAV_GROUPS: { label: string; items: readonly NavItem[] }[] = [
   },
 ];
 
+/**
+ * 生产面导航（faceMode === "prod"，AP-12，2026-12-07 W2-P2-FE）：
+ * 仅展示生产面分组（「应用」与管理员专用「管理」），隐藏开发面专属菜单（工程/会话/服务器/回执/系统状态）。
+ */
+const PROD_NAV_GROUPS: readonly NavGroup[] = [
+  {
+    label: "应用",
+    items: [
+      { to: "/apps", label: "应用大厅", icon: LayoutGrid, exact: true },
+      { to: "/my-feedback", label: "我的意见", icon: MessageSquarePlus, exact: true },
+    ],
+  },
+  {
+    label: "管理",
+    items: [
+      { to: "/prod", label: "生产管理台", icon: SlidersHorizontal, exact: true, adminOnly: true },
+      {
+        to: "/feedback",
+        label: "意见",
+        icon: Inbox,
+        exact: true,
+        adminOnly: true,
+        badge: FeedbackNavBadge,
+      },
+      { to: "/people", label: "人员", icon: Users, exact: false, adminOnly: true },
+      { to: "/groups", label: "用户组", icon: UsersRound, exact: false, adminOnly: true },
+      { to: "/data-map", label: "数据地图", icon: Database, exact: false, adminOnly: true },
+      { to: "/settings", label: "设置", icon: Settings, exact: false, adminOnly: true },
+    ],
+  },
+];
+
 /** 导航里的一项：整条是一个链接，当前所在的这一项高亮；带徽章的项右侧画徽章。 */
 function SidebarLink({ to, label, icon: Icon, exact, badge: Badge }: NavItem) {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
@@ -109,7 +153,9 @@ export function AppSidebar({
   onNotice: (toast: Omit<ToastItem, "id">) => void;
 }) {
   const currentUser = useCurrentUser();
+  const faceMode = useFaceMode();
   const isAdmin = currentUser.data?.isAdmin ?? false;
+  const groups = faceMode === "prod" ? PROD_NAV_GROUPS : ALL_NAV_GROUPS;
   return (
     <>
       <SidebarBrand>
@@ -118,16 +164,18 @@ export function AppSidebar({
         <ThemeToggle className="ml-auto" />
       </SidebarBrand>
       <SidebarNav label="主导航">
-        {NAV_GROUPS.map((group) => (
-          <div key={group.label} className="space-y-0.5">
-            <SidebarLabel>{group.label}</SidebarLabel>
-            {group.items
-              .filter((item) => !item.adminOnly || isAdmin)
-              .map((item) => (
+        {groups.map((group) => {
+          const visible = group.items.filter((item) => !item.adminOnly || isAdmin);
+          if (visible.length === 0) return null;
+          return (
+            <div key={group.label} className="space-y-0.5">
+              <SidebarLabel>{group.label}</SidebarLabel>
+              {visible.map((item) => (
                 <SidebarLink key={item.to} {...item} />
               ))}
-          </div>
-        ))}
+            </div>
+          );
+        })}
       </SidebarNav>
       <SidebarFooter>
         {currentUser.data !== undefined ? (

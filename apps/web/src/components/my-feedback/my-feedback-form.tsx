@@ -1,6 +1,6 @@
 import { Button, Notice, Panel, SelectInput, TextArea } from "@nexus/ui-kit";
 import { MessageSquarePlus } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   FEEDBACK_TEXT_MAX_CODEPOINTS,
   FEEDBACK_TYPES,
@@ -18,13 +18,36 @@ import type { MyFeedbackPageModel } from "../../lib/use-my-feedback.ts";
  * 严格对应 POST /api/v1/feedback 的三个字段（projectId、type、text），只列当前用户可见的工程；
  * 行内校验码点数与必选项，提交失败（含 400、404、429 限频、500）以 Notice 常显并保留用户输入。
  */
-export function MyFeedbackForm({ model }: { model: MyFeedbackPageModel }) {
+export function MyFeedbackForm({
+  model,
+  initialProjectId,
+}: {
+  model: MyFeedbackPageModel;
+  /** 从应用大厅「提意见」带入的预选工程编号（AP-13 / R191，2026-12-07 W2-P2-FE）。 */
+  initialProjectId?: string;
+}) {
   const [projectId, setProjectId] = useState("");
+  const [appliedInitial, setAppliedInitial] = useState<string | undefined>(undefined);
   const [type, setType] = useState<FeedbackType>("bug");
   const [text, setText] = useState("");
   const [attempted, setAttempted] = useState(false);
 
   const projects = model.projects;
+
+  // 仅在可见工程清单到达且命中合法工程时预选一次，不覆盖用户后续手动切换的选择。
+  useEffect(() => {
+    if (initialProjectId === undefined || initialProjectId === "") {
+      if (appliedInitial !== undefined) setAppliedInitial(undefined);
+      return;
+    }
+    if (
+      appliedInitial !== initialProjectId &&
+      projects?.some((project) => project.id === initialProjectId) === true
+    ) {
+      setProjectId(initialProjectId);
+      setAppliedInitial(initialProjectId);
+    }
+  }, [appliedInitial, initialProjectId, projects]);
   const noVisibleProjects = projects !== undefined && projects.length === 0;
   const projectProblem = submitProjectProblem(projectId);
   const textProblem = requiredTextProblem(text);

@@ -11,14 +11,20 @@ import {
   StatusBadge,
   type StatusTone,
 } from "@nexus/ui-kit";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 import { Activity, Info, RefreshCw } from "lucide-react";
 import { api } from "../lib/api.ts";
+import { faceModeQuery } from "../lib/face-mode.ts";
 import { explainFailure } from "../lib/failure.ts";
 import { formatLocalTime } from "../lib/time.ts";
 import { useEndpoint } from "../lib/use-endpoint.ts";
 
 export const Route = createFileRoute("/")({
+  // 生产面模式（AP-12 / R161，2026-12-07 W2-P2-FE）：访问根路径自动落到应用大厅 /apps，不挂载系统状态页。
+  beforeLoad: async ({ context }) => {
+    const mode = await context.queryClient.ensureQueryData(faceModeQuery);
+    if (mode === "prod") throw redirect({ to: "/apps", replace: true });
+  },
   head: () => ({ meta: [{ title: "系统状态 · nexus" }] }),
   component: SystemPage,
 });
