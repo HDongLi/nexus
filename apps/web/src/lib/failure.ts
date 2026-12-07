@@ -8,6 +8,7 @@ import {
   orderBlockers,
 } from "./delete-blocked.ts";
 import { type FailureDetails } from "./failure-details.ts";
+import { aiGatewayFailure } from "./ai-gateway.ts";
 import { dataJobsFailure } from "./data-jobs-failure.ts";
 import { oidcFailure } from "./oidc.ts";
 import { projectDocsFailure } from "./project-docs-failure.ts";
@@ -108,6 +109,9 @@ export function explainFailure(failure: ApiFailure, details: FailureDetails = {}
   // 生产面 OIDC 与安全并号的新增码在 lib/oidc.ts（规格 PA-12、PA-21，2026-12-07 W2-P1-FE）。
   const oidc = oidcFailure(failure);
   if (oidc !== undefined) return oidc;
+  // AI 网关的 14 个错误码在 lib/ai-gateway.ts（规格错误码表，2026-12-07 W2-P5-FE）。
+  const aiGateway = aiGatewayFailure(failure);
+  if (aiGateway !== undefined) return aiGateway;
   switch (failure.code) {
     case "auth_invalid_credentials":
       return { title: "用户名或口令不对", detail: "检查一下再试。" };

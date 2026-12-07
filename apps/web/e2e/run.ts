@@ -176,6 +176,9 @@ const modelPort = await freePort(webPort + 1);
 // 那个服务由小抄在 Playwright 的工人里起（e2e/data-jobs-kit.ts），页面服务器的开发代理把子路径转给它（vite.config.ts）。
 // 端口在这里探一次（接在模型层端口后面，同一个理由），经环境带进去：两头读的是同一个变量。
 const projectPort = await freePort(modelPort + 1);
+// AI 网关的走查需要仓内假 OpenAI/Ollama 上游（设计 P5「Wave 2 并行任务拆分」，2026-12-07 W2-P5-FE）：
+// 由 playwright.config.ts 当第四个服务拉起，端口在这里探一次（接在工程页端口后面），经环境带进去。
+const aiUpstreamPort = await freePort(projectPort + 1);
 
 const env = {
   ...process.env,
@@ -183,6 +186,7 @@ const env = {
   E2E_WEB_PORT: String(webPort),
   E2E_MODEL_PORT: String(modelPort),
   E2E_PROJECT_PORT: String(projectPort),
+  E2E_AI_UPSTREAM_PORT: String(aiUpstreamPort),
   E2E_DATA_DIR: dataDir,
 };
 let status = 1;

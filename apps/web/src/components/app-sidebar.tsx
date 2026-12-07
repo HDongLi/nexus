@@ -17,6 +17,7 @@ import {
   MailCheck,
   MessageSquarePlus,
   MessagesSquare,
+  Network,
   Server,
   Settings,
   SlidersHorizontal,
@@ -26,6 +27,7 @@ import {
 } from "lucide-react";
 import { type ComponentType } from "react";
 import { AccountMenu } from "./account-menu.tsx";
+import { AiGatewayNavBadge } from "./ai-gateway/nav-badge.tsx";
 import { BrandMark } from "./brand-mark.tsx";
 import { FeedbackNavBadge } from "./feedback/nav-badge.tsx";
 import { ReceiptNavBadge } from "./receipts/nav-badge.tsx";
@@ -81,6 +83,15 @@ const ALL_NAV_GROUPS: readonly NavGroup[] = [
       },
       // 助手管理（2026-12-02 T-0069，设计 04b「页面」）：设置页管的是整个平台的助手，不属于哪一个工程，所以放「平台」组；只有管理员看得到。
       { to: "/settings", label: "设置", icon: Settings, exact: false, adminOnly: true },
+      // AI 网关（GW-52，2026-12-07 W2-P5-FE）：仅管理员可见，右侧附 60 秒轮询健康徽章。
+      {
+        to: "/ai-gateway",
+        label: "AI 网关",
+        icon: Network,
+        exact: false,
+        adminOnly: true,
+        badge: AiGatewayNavBadge,
+      },
     ],
   },
   {
@@ -128,6 +139,14 @@ const PROD_NAV_GROUPS: readonly NavGroup[] = [
       { to: "/groups", label: "用户组", icon: UsersRound, exact: false, adminOnly: true },
       { to: "/data-map", label: "数据地图", icon: Database, exact: false, adminOnly: true },
       { to: "/settings", label: "设置", icon: Settings, exact: false, adminOnly: true },
+      {
+        to: "/ai-gateway",
+        label: "AI 网关",
+        icon: Network,
+        exact: false,
+        adminOnly: true,
+        badge: AiGatewayNavBadge,
+      },
     ],
   },
 ];

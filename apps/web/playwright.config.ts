@@ -17,6 +17,7 @@ import { defineConfig } from "@playwright/test";
 const apiPort = Number(process.env.E2E_API_PORT ?? 4260);
 const webPort = Number(process.env.E2E_WEB_PORT ?? apiPort + 1);
 const modelPort = Number(process.env.E2E_MODEL_PORT ?? apiPort + 2);
+const aiUpstreamPort = Number(process.env.E2E_AI_UPSTREAM_PORT ?? apiPort + 4);
 const dataDir = process.env.E2E_DATA_DIR ?? join(tmpdir(), "nexus-e2e");
 const api = `http://127.0.0.1:${apiPort}`;
 // Read from Vite's own manifest: its `exports` does not expose bin/, so resolving that path
@@ -63,6 +64,18 @@ const fakeModelLayer = join(
 // 让平台认为模型层的凭据「配了」（状态里 credentialSet 真，探活和问答才会跑）。一行固定的字，不是凭据：
 // 假模型层不核对它，平台只看这个环境变量在不在。走的是和生产一样的配置项，没有为端到端开后门。
 const INSPECTION_CREDENTIAL = "nexus-e2e-not-a-credential";
+// AI 网关的走查用仓里的假 OpenAI/Ollama 上游（设计 P5「Wave 2 并行任务拆分」，2026-12-07 W2-P5-FE）：
+// 第四个服务，核对 AI_GATEWAY_KEY_E2E 占位凭据，支持非流式与带 usage 的 SSE 流式透传。
+const fakeAiUpstream = join(
+  import.meta.dirname,
+  "..",
+  "..",
+  "modules",
+  "ai-gateway",
+  "testing",
+  "fake-upstream.ts",
+);
+const AI_GATEWAY_E2E_CREDENTIAL = "nexus-e2e-ai-gateway-key";
 
 export default defineConfig({
   testDir: "./e2e",
@@ -74,18 +87,17 @@ export default defineConfig({
     {
       name: "chromium",
       use: { browserName: "chromium" },
-      // 安检的走查单独排（设计 12「端到端」，2026-12-03 T-0096）：它要关闸、改模型层的地址，是全平台的状态。
-      // 和别的 spec 并行跑、共用一个后端的话，会话和队列那些断言 [REDACTED:…] 的用例会在关闸那几秒里红
-      // （2026-12-02 第 86 轮的教训，写在 assistants.spec.ts 的头注里）。这一份交给下面的项目。
-      testIgnore: /inspection\.spec\.ts$/,
+      // 安检、AI 网关、备份恢复的走查均修改全平台状态，单独排在 chromium-platform 串行项目
+      // （设计 12「端到端」2026-12-03 T-0096；设计 P5 2026-12-07 W2-P5-FE）。
+      testIgnore: /(inspection|ai-gateway|backup)\.spec\.ts$/,
     },
     {
-      // 只跑这一份；dependencies 让它等前一个项目全跑完再跑，不和谁抢。
-      // 依赖项目对命令行的过滤免疫（只传 inspection.spec.ts 时 chromium 也会全跑，带 --project 也拦不住；只带 -g 时
-      // 它整套加回来），所以带了参数就要按项目分开跑：e2e/run.ts 替人做这件事（选 --project、带 --no-deps）。
+      // dependencies 让它等前一个项目全跑完再跑，不和并行套件抢全平台状态；串行执行避免互相干扰。
+      // 依赖项目对命令行的过滤免疫，所以带了参数就要按项目分开跑：e2e/run.ts 替人做这件事（选 --project、带 --no-deps）。
       name: "chromium-platform",
       use: { browserName: "chromium" },
-      testMatch: /inspection\.spec\.ts$/,
+      fullyParallel: false,
+      testMatch: /(inspection|ai-gateway|backup)\.spec\.ts$/,
       dependencies: ["chromium"],
     },
   ],
@@ -109,6 +121,8 @@ export default defineConfig({
         ASSISTANTS,
         // 模型层的凭据「配了」（见上面 INSPECTION_CREDENTIAL 的来由）。凭据本身不进任何接口，页面只显示配没配。
         INSPECTION_MODEL_CREDENTIAL: INSPECTION_CREDENTIAL,
+        // AI 网关端到端测试用上游凭据环境变量（设计 P5，2026-12-07 W2-P5-FE）：与假上游 FAKE_UPSTREAM_CREDENTIAL 一致。
+        AI_GATEWAY_KEY_E2E: AI_GATEWAY_E2E_CREDENTIAL,
         // 服务器页的走查要仓里的假执行器（设计 06a「端到端」，2026-11-30 T-0050）：走的是和生产一样的配置
         // 路径，没有为端到端开后门。钥匙文件由 e2e/run.ts 在起后端之前写进本轮的数据目录；路径和数据目录一样
         // 在 run.ts 定一次、经环境带进来，这里只从同一个环境变量派生。平台只校验这个文件、不读它的内容。
@@ -138,6 +152,18 @@ export default defineConfig({
       reuseExistingServer: false,
       timeout: 30_000,
       env: { ...process.env, FAKE_MODEL_PORT: String(modelPort) },
+    },
+    {
+      // AI 网关假上游：只认回环地址并核对 AI_GATEWAY_KEY_E2E；无头探测 /v1/models 回 401（Playwright 视 < 404 为就绪）。
+      command: `node "${fakeAiUpstream}"`,
+      url: `http://127.0.0.1:${aiUpstreamPort}/v1/models`,
+      reuseExistingServer: false,
+      timeout: 30_000,
+      env: {
+        ...process.env,
+        FAKE_UPSTREAM_PORT: String(aiUpstreamPort),
+        FAKE_UPSTREAM_CREDENTIAL: AI_GATEWAY_E2E_CREDENTIAL,
+      },
     },
   ],
 });

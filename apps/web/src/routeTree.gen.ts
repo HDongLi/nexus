@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AccessTokensRouteImport } from './routes/access-tokens'
+import { Route as AiGatewayRouteImport } from './routes/ai-gateway'
 import { Route as AppsRouteImport } from './routes/apps'
 import { Route as DataMapRouteImport } from './routes/data-map'
 import { Route as FeedbackRouteImport } from './routes/feedback'
@@ -39,6 +40,11 @@ const IndexRoute = IndexRouteImport.update({
 const AccessTokensRoute = AccessTokensRouteImport.update({
   id: '/access-tokens',
   path: '/access-tokens',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AiGatewayRoute = AiGatewayRouteImport.update({
+  id: '/ai-gateway',
+  path: '/ai-gateway',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AppsRoute = AppsRouteImport.update({
@@ -140,6 +146,7 @@ const ProjectsProjectIdQueueRoute = ProjectsProjectIdQueueRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/access-tokens': typeof AccessTokensRoute
+  '/ai-gateway': typeof AiGatewayRoute
   '/apps': typeof AppsRoute
   '/data-map': typeof DataMapRoute
   '/feedback': typeof FeedbackRoute
@@ -163,6 +170,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/access-tokens': typeof AccessTokensRoute
+  '/ai-gateway': typeof AiGatewayRoute
   '/apps': typeof AppsRoute
   '/data-map': typeof DataMapRoute
   '/feedback': typeof FeedbackRoute
@@ -187,6 +195,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/access-tokens': typeof AccessTokensRoute
+  '/ai-gateway': typeof AiGatewayRoute
   '/apps': typeof AppsRoute
   '/data-map': typeof DataMapRoute
   '/feedback': typeof FeedbackRoute
@@ -212,6 +221,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/access-tokens'
+    | '/ai-gateway'
     | '/apps'
     | '/data-map'
     | '/feedback'
@@ -235,6 +245,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/access-tokens'
+    | '/ai-gateway'
     | '/apps'
     | '/data-map'
     | '/feedback'
@@ -258,6 +269,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/access-tokens'
+    | '/ai-gateway'
     | '/apps'
     | '/data-map'
     | '/feedback'
@@ -282,6 +294,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AccessTokensRoute: typeof AccessTokensRoute
+  AiGatewayRoute: typeof AiGatewayRoute
   AppsRoute: typeof AppsRoute
   DataMapRoute: typeof DataMapRoute
   FeedbackRoute: typeof FeedbackRoute
@@ -317,6 +330,13 @@ declare module '@tanstack/react-router' {
       path: '/access-tokens'
       fullPath: '/access-tokens'
       preLoaderRoute: typeof AccessTokensRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/ai-gateway': {
+      id: '/ai-gateway'
+      path: '/ai-gateway'
+      fullPath: '/ai-gateway'
+      preLoaderRoute: typeof AiGatewayRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/apps': {
@@ -458,6 +478,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AccessTokensRoute: AccessTokensRoute,
+  AiGatewayRoute: AiGatewayRoute,
   AppsRoute: AppsRoute,
   DataMapRoute: DataMapRoute,
   FeedbackRoute: FeedbackRoute,

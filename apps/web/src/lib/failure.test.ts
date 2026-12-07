@@ -312,6 +312,31 @@ describe("把失败翻成给人看的话", () => {
       expect(text.requestId).toBeUndefined();
     },
   );
+
+  it.each([
+    ["ai_gateway_disabled", 503, "AI 网关已停用", false],
+    ["ai_gateway_provider_unconfigured", 503, "上游供应商未就绪", false],
+    ["ai_gateway_provider_slug_taken", 409, "供应商短名已被占用", false],
+    ["ai_gateway_provider_in_use", 409, "供应商正在使用中", false],
+    ["ai_gateway_provider_models_conflict", 409, "模型清单与现有路由冲突", false],
+    ["ai_gateway_default_capability_in_use", 409, "默认能力暂不可删除", false],
+    ["ai_gateway_app_exists", 409, "应用令牌已存在", false],
+    ["ai_gateway_token_invalid", 401, "应用令牌无效", false],
+    ["ai_gateway_unknown_capability", 400, "未登记的能力名", false],
+    ["ai_gateway_quota_exceeded", 429, "今日令牌配额已用尽", false],
+    ["ai_gateway_overloaded", 503, "AI 网关正忙", false],
+    ["ai_gateway_payload_too_large", 413, "请求体超过上限", false],
+    ["ai_gateway_upstream_unreachable", 502, "无法连接上游供应商", true],
+    ["ai_gateway_upstream_timeout", 504, "上游供应商响应超时", true],
+  ] as const)(
+    "AI 网关错误码 %s 经 explainFailure 翻译（GW 错误码表）",
+    (code, status, title, withRequestId) => {
+      const text = explainFailure(failure({ status, code, message: "" }));
+      expect(text.title).toBe(title);
+      expect(text.detail.length).toBeGreaterThan(6);
+      expect(text.requestId).toBe(withRequestId ? "r-1" : undefined);
+    },
+  );
 });
 
 describe("firstFailure", () => {
