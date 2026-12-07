@@ -2,9 +2,10 @@ import { Button, PageBody, PageHeader, buttonClass } from "@nexus/ui-kit";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { LayoutGrid, RefreshCw } from "lucide-react";
 import { AdminRequired } from "../components/admin-required.tsx";
+import { BackupOpsPanel } from "../components/backup/backup-ops-panel.tsx";
 import { ProdAppsPanel } from "../components/portal/prod-apps-panel.tsx";
-import { ProdBackupSlot } from "../components/portal/prod-backup-slot.tsx";
 import { ProdShortcuts } from "../components/portal/prod-shortcuts.tsx";
+import { useBackupOps } from "../lib/use-backup.ts";
 import { useProdAdminApps } from "../lib/use-portal.ts";
 import { useCurrentUser } from "../lib/session.ts";
 
@@ -36,6 +37,12 @@ function ProdRoute() {
 
 function ProdPage() {
   const model = useProdAdminApps();
+  const backup = useBackupOps(model.apps);
+
+  const refreshAll = (): void => {
+    model.refresh();
+    backup.refresh();
+  };
 
   return (
     <>
@@ -48,7 +55,7 @@ function ProdPage() {
               <LayoutGrid />
               应用大厅
             </Link>
-            <Button variant="ghost" size="icon-sm" aria-label="刷新" onClick={model.refresh}>
+            <Button variant="ghost" size="icon-sm" aria-label="刷新" onClick={refreshAll}>
               <RefreshCw />
             </Button>
           </>
@@ -57,7 +64,7 @@ function ProdPage() {
       <PageBody wide>
         <ProdShortcuts />
         <ProdAppsPanel model={model} />
-        <ProdBackupSlot />
+        <BackupOpsPanel model={backup} />
       </PageBody>
     </>
   );

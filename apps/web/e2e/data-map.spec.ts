@@ -1,6 +1,6 @@
 // Data map page end-to-end walkthrough (2026-12-06, T-0098, design 13「端到端」, spec DM-60..DM-64).
 // Nine steps in one serial group against the real backend + in-repo fake server + fake data server:
-// 1. Deploy project with nexus.data.json (2 paths) -> authority + 2 path rows + size + ago + 未接入备份
+// 1. Deploy project with nexus.data.json (2 paths) -> authority + 2 path rows + size + ago + 还没有备份（2026-12-07 P3 接通 BackupSource 后由「未接入备份」切为「还没有备份」）
 // 2. Push 3rd path & redeploy -> 15s 内多出第三行 (发成即量)
 // 3. Fake data server marks one path unreadable + 重新量 -> 「量不到」(不是「不存在」)
 // 4. Fake data server unreachable + 重新量 -> 常显原因加「以下是…量到的」、原路径还在；恢复后警示消失
@@ -58,7 +58,7 @@ test.describe.serial("数据地图走查（DM-60..DM-64）", () => {
     await setFakeDataWorld(null);
   });
 
-  test("1. 发布带数据声明的工程后，地图显示权威库、两条路径与未接入备份", async ({ page }) => {
+  test("1. 发布带数据声明的工程后，地图显示权威库、两条路径与还没有备份", async ({ page }) => {
     test.skip(!canReleaseOnce, SKIP_LINKS);
     test.setTimeout(120_000);
     const clean = watchForMistakes(page);
@@ -115,7 +115,8 @@ test.describe.serial("数据地图走查（DM-60..DM-64）", () => {
     await expect(block).toContainText("预写日志 2.0 KB");
     await expect(block).toContainText("files/pdfs");
     await expect(block).toContainText("前");
-    await expect(block).toContainText("未接入备份");
+    // 2026-12-07 W2-P3-FE：P3 后端已将 BackupSource 接进 compose.ts，未备份落点按 DM-50/BK-14 展示「还没有备份」。
+    await expect(block).toContainText("还没有备份");
     await expect(page.getByText("这里说的备份只是工程的数据")).toBeVisible();
     clean();
   });

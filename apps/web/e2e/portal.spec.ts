@@ -103,7 +103,7 @@ test.describe("应用大厅（/apps）与生产管理台（/prod）", () => {
     await startRelease(page, binding.id);
     await waitSettled(page);
 
-    // 2. 管理员进 /prod：快捷导航、备份占位槽、零组授权告警与未部署状态。
+    // 2. 管理员进 /prod：快捷导航、备份运维面板、零组授权告警与未部署状态。
     await expect(mainNav(page).getByRole("link", { name: "应用大厅", exact: true })).toBeVisible();
     await mainNav(page).getByRole("link", { name: "生产管理台", exact: true }).click();
     await expect(page.getByRole("heading", { level: 1, name: "生产管理台" })).toBeVisible({
@@ -113,7 +113,12 @@ test.describe("应用大厅（/apps）与生产管理台（/prod）", () => {
     for (const label of ["人员与并号", "用户组授权", "意见分拣", "数据地图", "平台设置"]) {
       await expect(shortcuts.getByRole("link", { name: new RegExp(label) })).toBeVisible();
     }
-    await expect(page.getByRole("region", { name: "备份运维" })).toBeVisible();
+    const backupRegion = page.getByRole("region", { name: "备份运维" });
+    await expect(backupRegion).toBeVisible();
+    await expect(
+      backupRegion.getByRole("button", { name: /立即备份全部|备份进行中…/ }),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(backupRegion.getByText("平台本机快照（本机隔离）")).toBeVisible();
 
     const alphaRow = prodRowOf(page, alphaTitle);
     await expect(alphaRow).toBeVisible({ timeout: 15_000 });
