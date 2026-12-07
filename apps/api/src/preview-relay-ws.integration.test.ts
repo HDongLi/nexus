@@ -89,7 +89,7 @@ function rawWsHandshake(
   port: number,
   path: string,
   headers: Record<string, string>,
-): Promise<{ statusLine: string; socket: Socket; trailing: Buffer }> {
+): Promise<{ statusLine: string; rawHead: string; socket: Socket; trailing: Buffer }> {
   return new Promise((resolve, reject) => {
     const socket = netConnect({ host: "127.0.0.1", port });
     socket.once("error", reject);
@@ -111,8 +111,10 @@ function rawWsHandshake(
       const end = acc.indexOf("\r\n\r\n");
       if (end < 0) return;
       socket.off("data", onData);
+      const rawHead = acc.subarray(0, end).toString("utf8");
       resolve({
-        statusLine: acc.subarray(0, end).toString("utf8").split("\r\n")[0] ?? "",
+        statusLine: rawHead.split("\r\n")[0] ?? "",
+        rawHead,
         socket,
         trailing: acc.subarray(end + 4),
       });
@@ -189,12 +191,29 @@ describe("WebSocket 升级防 CSWSH、双向隧道与停机断开（PR-13、PR-1
         res.socket.destroy();
       }
 
-      const ok = await rawWsHandshake(listening.port, "/preview/ws-demo/ws?room=1", {
+      // 1. 非 101 重定向响应必须消毒 Location（防回环端口泄露）与 Set-Cookie（防会话固定）。
+      const redir = await rawWsHandshake(listening.port, "/preview/ws-demo/ws-redirect", {
+        Origin: serverOrigin,
+        Cookie: aliceCookie,
+      });
+      expect(redir.statusLine).toContain("302");
+      expect(redir.rawHead).toContain("Location: /preview/ws-demo/login");
+      expect(redir.rawHead).not.toContain("127.0.0.1");
+      expect(redir.rawHead).not.toContain("nexus_session");
+      expect(redir.rawHead).toContain("Set-Cookie: redir_pref=1; Path=/preview/ws-demo/");
+      redir.socket.destroy();
+
+      // 2. 101 升级响应必须剔除 nexus_session、限缩业务 Cookie Path 并保持帧透传。
+      const ok = await rawWsHandshake(listening.port, "/preview/ws-demo/ws?room=1&injectCookie=1", {
         Origin: serverOrigin,
         Cookie: `${aliceCookie}; ws_app=ok`,
         "X-Nexus-User": "spoof-ws",
       });
       expect(ok.statusLine).toContain("101");
+      expect(ok.rawHead).not.toContain("nexus_session");
+      expect(ok.rawHead).not.toContain("evil.test");
+      expect(ok.rawHead).toContain("Set-Cookie: ws_pref=dark; Path=/preview/ws-demo/");
+      expect(ok.rawHead).toContain("Set-Cookie: ws_scoped=1; Path=/preview/ws-demo/sub");
 
       let recvBuf = ok.trailing;
       const readFrame = (): Promise<{ opcode: number; payload: Buffer }> =>
@@ -237,7 +256,7 @@ describe("WebSocket 升级防 CSWSH、双向隧道与停机断开（PR-13、PR-1
         user: "alice",
         role: "user",
         prefix: "/preview/ws-demo",
-        url: "/ws?room=1",
+        url: "/ws?room=1&injectCookie=1",
       });
 
       const closed = new Promise<void>((resolve) => ok.socket.once("close", () => resolve()));

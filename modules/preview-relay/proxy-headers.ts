@@ -231,7 +231,7 @@ export function buildUpstreamWsRequest(input: UpstreamWsRequestInput): string {
     const rawName = input.rawHeaders[i] ?? "";
     const rawValue = input.rawHeaders[i + 1] ?? "";
     const lower = rawName.toLowerCase();
-    if (STRIPPED_INBOUND_IDENTITY.has(lower)) continue;
+    if (STRIPPED_INBOUND_IDENTITY.has(lower) || lower === "expect") continue;
     if (hasHeaderCtl(rawName) || hasHeaderCtl(rawValue)) continue;
     if (lower === "cookie") {
       const stripped = stripSessionCookie(rawValue, input.sessionCookieName);

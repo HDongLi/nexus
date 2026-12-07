@@ -257,6 +257,30 @@ describe("HTTP/SSE 同源反代安全护栏（PR-12、PR-13、PR-14）", () => {
       const timeoutRes = await call(app.app, "/preview/demo/hang-header", { cookie: aliceCookie });
       expect(timeoutRes.status).toBe(504);
       expect(timeoutRes.error?.code).toBe("preview_relay_upstream_timeout");
+
+      // 流式请求体停滞时：上游超时 504、上游早断 502、上游早回 400 均必须即时返回且不死锁。
+      const stalledRequest = (path: string) =>
+        new Request(`${PAGE_ORIGIN}${path}`, {
+          method: "POST",
+          headers: { host, origin: PAGE_ORIGIN, cookie: aliceCookie },
+          body: new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new Uint8Array([123]));
+              // 故意不关闭，模拟停滞的 chunked 上传流。
+            },
+          }),
+          duplex: "half",
+        } as RequestInit);
+
+      const stalledTimeout = await app.app.request(stalledRequest("/preview/demo/hang-header"));
+      expect(stalledTimeout.status).toBe(504);
+
+      const stalledDrop = await app.app.request(stalledRequest("/preview/demo/drop-early"));
+      expect(stalledDrop.status).toBe(502);
+
+      const stalledEarly = await app.app.request(stalledRequest("/preview/demo/early-reply"));
+      expect(stalledEarly.status).toBe(400);
+      expect(await stalledEarly.json()).toEqual({ early: true });
     },
     HEAVY,
   );

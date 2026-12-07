@@ -9,6 +9,7 @@ import {
   sanitizeUpstreamResponseHeaders,
   stripSessionCookie,
 } from "./proxy-headers.ts";
+import { sanitizeUpstreamWsResponseHead } from "./ws-proxy.ts";
 
 describe("路径解析与防穿越/SSRF（PR-12）", () => {
   it("正常解析裸前缀、根路径与带查询串的子路径", () => {
@@ -197,5 +198,63 @@ describe("Cookie 剥离、身份头覆写与出站头改写（PR-13）", () => {
     expect(out.get("x-content-type-options")).toBe("nosniff");
     expect(out.get("referrer-policy")).toBe("no-referrer");
     expect(out.get("x-frame-options")).toBe("SAMEORIGIN");
+  });
+
+  it("WebSocket 升级响应头消毒：101/302 均剔除会话 Cookie、改写 Path 与 Location，畸形头判失败", () => {
+    const ok101 = sanitizeUpstreamWsResponseHead(
+      [
+        "HTTP/1.1 101 Switching Protocols",
+        "Upgrade: websocket",
+        "Connection: Upgrade",
+        "Sec-WebSocket-Accept: abc",
+        "Set-Cookie: nexus_session=hijack; Path=/; HttpOnly",
+        "Set-Cookie: pref=1; Path=/; Domain=evil.test",
+        "Set-Cookie: sub=2; Path=/preview/demo/sub",
+      ].join("\r\n"),
+      "demo",
+      19123,
+      "nexus_session",
+    );
+    expect(ok101.ok).toBe(true);
+    if (ok101.ok) {
+      expect(ok101.statusCode).toBe(101);
+      expect(ok101.head).not.toContain("nexus_session");
+      expect(ok101.head).toContain("Set-Cookie: pref=1; Path=/preview/demo/\r\n");
+      expect(ok101.head).toContain("Set-Cookie: sub=2; Path=/preview/demo/sub\r\n");
+      expect(ok101.head.endsWith("\r\n\r\n")).toBe(true);
+    }
+
+    const ok302 = sanitizeUpstreamWsResponseHead(
+      [
+        "HTTP/1.1 302 Found",
+        "Location: http://127.0.0.1:19123/login",
+        "Set-Cookie: nexus_session=hijack; Path=/",
+        "Set-Cookie: sid=1; Path=/",
+        "Connection: keep-alive",
+      ].join("\r\n"),
+      "demo",
+      19123,
+      "nexus_session",
+    );
+    expect(ok302.ok).toBe(true);
+    if (ok302.ok) {
+      expect(ok302.statusCode).toBe(302);
+      expect(ok302.head).toContain("Location: /preview/demo/login\r\n");
+      expect(ok302.head).not.toContain("127.0.0.1");
+      expect(ok302.head).not.toContain("nexus_session");
+      expect(ok302.head).toContain("Set-Cookie: sid=1; Path=/preview/demo/\r\n");
+      expect(ok302.head).toContain("Connection: close\r\n");
+    }
+
+    for (const bad of [
+      "NOT_HTTP 101",
+      "HTTP/1.1 101 Switching Protocols\r\nMalformedHeaderWithoutColon",
+      "HTTP/1.1 101 Switching Protocols\r\nBad Name: 1",
+      "HTTP/1.1 101 Switching Protocols\r\nX-Test: a\u0000b",
+    ]) {
+      expect(sanitizeUpstreamWsResponseHead(bad, "demo", 19123, "nexus_session")).toEqual({
+        ok: false,
+      });
+    }
   });
 });

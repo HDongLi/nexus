@@ -1,7 +1,8 @@
 import { fail, requestProtocol, type AppEnv } from "@nexus/http-kit";
 import type { Context } from "hono";
-import { request as httpRequest, type ClientRequest, type IncomingMessage } from "node:http";
+import { Agent as HttpAgent, request as httpRequest, type IncomingMessage } from "node:http";
 import { previewRelayErrorCodes, previewRelayErrorMessages } from "./codes.ts";
+import { pumpRequestBody, upstreamBodyToWebStream } from "./http-stream.ts";
 import {
   buildUpstreamHttpHeaders,
   extractCookieValue,
@@ -29,109 +30,6 @@ function declaredContentLength(header: string | undefined): number | undefined {
   if (header === undefined || header.trim() === "") return undefined;
   const num = Number(header);
   return Number.isSafeInteger(num) && num >= 0 ? num : undefined;
-}
-
-function writeChunk(req: ClientRequest, chunk: Uint8Array): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (req.destroyed) {
-      reject(new Error("upstream_destroyed"));
-      return;
-    }
-    const ok = req.write(chunk);
-    if (ok) {
-      resolve();
-      return;
-    }
-    const onDrain = (): void => {
-      cleanup();
-      resolve();
-    };
-    const onError = (err: Error): void => {
-      cleanup();
-      reject(err);
-    };
-    const onClose = (): void => {
-      cleanup();
-      reject(new Error("upstream_closed"));
-    };
-    const cleanup = (): void => {
-      req.off("drain", onDrain);
-      req.off("error", onError);
-      req.off("close", onClose);
-    };
-    req.once("drain", onDrain);
-    req.once("error", onError);
-    req.once("close", onClose);
-  });
-}
-
-async function pumpRequestBody(
-  body: ReadableStream<Uint8Array>,
-  upstreamReq: ClientRequest,
-  maxBytes: number,
-  signal: AbortSignal,
-): Promise<"ok" | "exceeded" | "aborted" | "upstream_error"> {
-  const reader = body.getReader();
-  let total = 0;
-  try {
-    for (;;) {
-      if (signal.aborted) {
-        await reader.cancel().catch(() => undefined);
-        return "aborted";
-      }
-      const chunk = await reader.read();
-      if (chunk.done) break;
-      total += chunk.value.byteLength;
-      if (total > maxBytes) {
-        await reader.cancel().catch(() => undefined);
-        return "exceeded";
-      }
-      try {
-        await writeChunk(upstreamReq, chunk.value);
-      } catch {
-        await reader.cancel().catch(() => undefined);
-        return "upstream_error";
-      }
-    }
-    upstreamReq.end();
-    return "ok";
-  } catch {
-    await reader.cancel().catch(() => undefined);
-    return signal.aborted ? "aborted" : "upstream_error";
-  }
-}
-
-function upstreamBodyToWebStream(
-  res: IncomingMessage,
-  req: ClientRequest,
-  onActivity: () => void,
-): ReadableStream<Uint8Array> {
-  return new ReadableStream<Uint8Array>({
-    start(controller) {
-      res.on("data", (chunk: Buffer) => {
-        onActivity();
-        controller.enqueue(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength));
-      });
-      res.once("end", () => {
-        try {
-          controller.close();
-        } catch {
-          // 流已关闭。
-        }
-      });
-      res.once("error", (err) => {
-        try {
-          controller.error(err);
-        } catch {
-          // 流已终止。
-        }
-      });
-    },
-    cancel() {
-      res.destroy();
-      req.destroy();
-    },
-  });
 }
 
 export function createPreviewHttpProxy(
@@ -244,12 +142,15 @@ export function createPreviewHttpProxy(
       const signal = c.req.raw.signal;
       const reqAc = new AbortController();
       let timedOut = false;
+      // 显式传入独立直连 Agent，100% 绕过 HTTP_PROXY / NODE_USE_ENV_PROXY=1（2026-12-07 审查修复）。
+      const agent = new HttpAgent({ keepAlive: false });
       const upstreamReq = httpRequest({
         host: "127.0.0.1",
         port: active.port,
         method,
         path: parsed.upstreamPath,
         headers: upstreamHeaders,
+        agent,
       });
 
       const headerTimer = setTimeout(() => {
@@ -266,20 +167,41 @@ export function createPreviewHttpProxy(
       if (signal.aborted) onClientAbort();
       else signal.addEventListener("abort", onClientAbort, { once: true });
 
-      const responsePromise = new Promise<
-        { kind: "res"; res: IncomingMessage } | { kind: "timeout" } | { kind: "error"; err: Error }
-      >((resolve) => {
-        upstreamReq.once("response", (res) => {
-          clearTimeout(headerTimer);
-          resolve({ kind: "res", res });
-        });
-        upstreamReq.once("error", (err) => {
-          clearTimeout(headerTimer);
-          resolve(timedOut ? { kind: "timeout" } : { kind: "error", err });
-        });
-      });
+      let released = false;
+      const releaseResources = (): void => {
+        if (released) return;
+        released = true;
+        clearTimeout(headerTimer);
+        reqAc.abort();
+        signal.removeEventListener("abort", onClientAbort);
+        agent.destroy();
+      };
 
-      let bodyExceeded = false;
+      type Outcome =
+        | { kind: "res"; res: IncomingMessage }
+        | { kind: "exceeded" }
+        | { kind: "timeout" }
+        | { kind: "error"; err: Error };
+      let settled = false;
+      let resolveOutcome!: (value: Outcome) => void;
+      const outcomePromise = new Promise<Outcome>((resolve) => {
+        resolveOutcome = (value) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(headerTimer);
+          resolve(value);
+        };
+      });
+      upstreamReq.once("response", (res) => resolveOutcome({ kind: "res", res }));
+      upstreamReq.once("error", (err) =>
+        resolveOutcome(timedOut ? { kind: "timeout" } : { kind: "error", err }),
+      );
+      upstreamReq.once("close", () =>
+        resolveOutcome(
+          timedOut ? { kind: "timeout" } : { kind: "error", err: new Error("upstream_closed") },
+        ),
+      );
+
       const rawBody = method === "GET" || method === "HEAD" ? null : c.req.raw.body;
       let pumpPromise: Promise<void>;
       if (rawBody === null) {
@@ -293,39 +215,35 @@ export function createPreviewHttpProxy(
           reqAc.signal,
         ).then((result) => {
           if (result === "exceeded") {
-            bodyExceeded = true;
-            clearTimeout(headerTimer);
+            resolveOutcome({ kind: "exceeded" });
             upstreamReq.destroy();
           }
         });
       }
 
-      const outcome = await Promise.race([
-        responsePromise,
-        pumpPromise.then(() => responsePromise),
-      ]);
-      await pumpPromise;
-      signal.removeEventListener("abort", onClientAbort);
-
-      if (bodyExceeded) {
-        if (outcome.kind === "res") outcome.res.destroy();
-        return fail(
-          c,
-          413,
-          previewRelayErrorCodes.payloadTooLarge,
-          previewRelayErrorMessages.preview_relay_payload_too_large,
-        );
-      }
-      if (outcome.kind === "timeout") {
-        deps.log.warn({ requestId, slug: parsed.slug }, "预览上游响应头超时");
-        return fail(
-          c,
-          504,
-          previewRelayErrorCodes.upstreamTimeout,
-          previewRelayErrorMessages.preview_relay_upstream_timeout,
-        );
-      }
-      if (outcome.kind === "error") {
+      const outcome = await outcomePromise;
+      if (outcome.kind !== "res") {
+        reqAc.abort();
+        upstreamReq.destroy();
+        await pumpPromise;
+        releaseResources();
+        if (outcome.kind === "exceeded") {
+          return fail(
+            c,
+            413,
+            previewRelayErrorCodes.payloadTooLarge,
+            previewRelayErrorMessages.preview_relay_payload_too_large,
+          );
+        }
+        if (outcome.kind === "timeout") {
+          deps.log.warn({ requestId, slug: parsed.slug }, "预览上游响应头超时");
+          return fail(
+            c,
+            504,
+            previewRelayErrorCodes.upstreamTimeout,
+            previewRelayErrorMessages.preview_relay_upstream_timeout,
+          );
+        }
         deps.log.warn({ requestId, slug: parsed.slug, err: outcome.err }, "预览上游连接失败");
         return fail(
           c,
@@ -335,7 +253,7 @@ export function createPreviewHttpProxy(
         );
       }
 
-      // 9. 出站头消毒与零缓冲流式透传（PR-13）
+      // 9. 出站头消毒与零缓冲流式透传（PR-13）；不等待慢请求体 pumpPromise，防上游早回响应死锁。
       const status = outcome.res.statusCode ?? 502;
       const responseHeaders = sanitizeUpstreamResponseHeaders(
         outcome.res.headers,
@@ -344,11 +262,18 @@ export function createPreviewHttpProxy(
         deps.sessionCookieName,
       );
       if (method === "HEAD" || NO_BODY_STATUS.has(status)) {
+        reqAc.abort();
+        outcome.res.once("end", releaseResources);
+        outcome.res.once("close", releaseResources);
         outcome.res.resume();
+        if (outcome.res.readableEnded || outcome.res.destroyed) releaseResources();
         return new Response(null, { status, headers: responseHeaders });
       }
-      const stream = upstreamBodyToWebStream(outcome.res, upstreamReq, () =>
-        supervisor.touchActivity(project.id),
+      const stream = upstreamBodyToWebStream(
+        outcome.res,
+        upstreamReq,
+        () => supervisor.touchActivity(project.id),
+        releaseResources,
       );
       return new Response(stream, { status, headers: responseHeaders });
     },

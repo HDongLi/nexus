@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readdir, rm } from "node:fs/promises";
-import { request as httpRequest } from "node:http";
+import { Agent as HttpAgent, request as httpRequest } from "node:http";
 import { join } from "node:path";
 import type { PreviewDeclaration } from "./declaration.ts";
 import { buildPreviewEnv, createRotatingLogWriter } from "./process.ts";
@@ -23,11 +23,14 @@ export function createDefaultHealthProbe(): HealthProbe {
         return;
       }
       let settled = false;
+      // 显式传入独立直连 Agent，100% 绕过 HTTP_PROXY / NODE_USE_ENV_PROXY=1（2026-12-07 审查修复）。
+      const agent = new HttpAgent({ keepAlive: false });
       const finish = (ok: boolean): void => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
         signal.removeEventListener("abort", onAbort);
+        agent.destroy();
         resolve(ok);
       };
       const req = httpRequest(
@@ -37,6 +40,7 @@ export function createDefaultHealthProbe(): HealthProbe {
           method: "GET",
           path: healthPath,
           headers: { host: `127.0.0.1:${String(port)}` },
+          agent,
         },
         (res) => {
           const ok = (res.statusCode ?? 0) >= 200 && (res.statusCode ?? 0) < 300;

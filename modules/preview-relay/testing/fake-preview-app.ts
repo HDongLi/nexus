@@ -55,6 +55,22 @@ function encodeWsFrame(opcode: number, payload: Buffer): Buffer {
 }
 
 function attachWsEcho(req: IncomingMessage, socket: Duplex): void {
+  const url = req.url ?? "/";
+  if (url.startsWith("/ws-redirect")) {
+    socket.write(
+      [
+        "HTTP/1.1 302 Found",
+        `Location: http://127.0.0.1:${String(port)}/login`,
+        "Set-Cookie: nexus_session=redir-hijack; Path=/; HttpOnly",
+        "Set-Cookie: redir_pref=1; Path=/; Domain=evil.test",
+        "Connection: close",
+        "",
+        "",
+      ].join("\r\n"),
+    );
+    socket.end();
+    return;
+  }
   const key = req.headers["sec-websocket-key"];
   if (typeof key !== "string" || key === "") {
     socket.write("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
@@ -62,9 +78,20 @@ function attachWsEcho(req: IncomingMessage, socket: Duplex): void {
     return;
   }
   const accept = createHash("sha1").update(`${key}${WS_GUID}`).digest("base64");
-  socket.write(
-    `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`,
-  );
+  const respHeaders = [
+    "HTTP/1.1 101 Switching Protocols",
+    "Upgrade: websocket",
+    "Connection: Upgrade",
+    `Sec-WebSocket-Accept: ${accept}`,
+  ];
+  if (url.includes("injectCookie=1")) {
+    respHeaders.push(
+      "Set-Cookie: nexus_session=ws-hijack; Path=/; HttpOnly",
+      "Set-Cookie: ws_pref=dark; Path=/; Domain=evil.test",
+      "Set-Cookie: ws_scoped=1; Path=/preview/ws-demo/sub",
+    );
+  }
+  socket.write(`${respHeaders.join("\r\n")}\r\n\r\n`);
 
   let buf = Buffer.alloc(0);
   const headerInfo = JSON.stringify({
@@ -205,6 +232,17 @@ async function main(): Promise<void> {
       }
       if (url.startsWith("/hang-header")) {
         // 故意永不回响应头，用于测试代理 504 超时。
+        return;
+      }
+      if (url.startsWith("/drop-early")) {
+        // 立刻硬断连接，用于验证慢请求体遇到上游 502 不死锁。
+        req.socket.destroy();
+        return;
+      }
+      if (url.startsWith("/early-reply")) {
+        // 不读请求体直接回 400，用于验证慢请求体遇到上游早回响应不死锁。
+        res.writeHead(400, { "content-type": "application/json", connection: "close" });
+        res.end(JSON.stringify({ early: true }));
         return;
       }
       if (url.startsWith("/echo")) {
