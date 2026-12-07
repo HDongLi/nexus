@@ -1,11 +1,15 @@
 import { Button, PageBody, PageHeader, buttonClass } from "@nexus/ui-kit";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { LayoutGrid, RefreshCw } from "lucide-react";
+import { useEffect, useRef } from "react";
 import { AdminRequired } from "../components/admin-required.tsx";
 import { BackupOpsPanel } from "../components/backup/backup-ops-panel.tsx";
+import { DrOpsPanel } from "../components/dr-extension/dr-ops-panel.tsx";
+import { UptimeStatusPanel } from "../components/dr-extension/uptime-status-panel.tsx";
 import { ProdAppsPanel } from "../components/portal/prod-apps-panel.tsx";
 import { ProdShortcuts } from "../components/portal/prod-shortcuts.tsx";
 import { useBackupOps } from "../lib/use-backup.ts";
+import { useDrOps, useExtensionCapabilities, useUptimeStatus } from "../lib/use-dr-extension.ts";
 import { useProdAdminApps } from "../lib/use-portal.ts";
 import { useCurrentUser } from "../lib/session.ts";
 
@@ -38,10 +42,27 @@ function ProdRoute() {
 function ProdPage() {
   const model = useProdAdminApps();
   const backup = useBackupOps(model.apps);
+  const extensions = useExtensionCapabilities();
+  const dr = useDrOps(backup.nameIndex, extensions.drEnabled);
+  const uptime = useUptimeStatus(extensions.uptimeEnabled);
+  const refreshDr = dr.refresh;
+
+  // 本地备份刚收场时若已启用异地容灾，自动刷新容灾状态以即时亮出待推送提醒（规格 DR-09、DR-19）。
+  const prevBackupRunningRef = useRef(backup.isRunning);
+  useEffect(() => {
+    const wasRunning = prevBackupRunningRef.current;
+    prevBackupRunningRef.current = backup.isRunning;
+    if (wasRunning && !backup.isRunning && extensions.drEnabled) {
+      refreshDr();
+    }
+  }, [backup.isRunning, extensions.drEnabled, refreshDr]);
 
   const refreshAll = (): void => {
     model.refresh();
     backup.refresh();
+    extensions.refresh();
+    if (extensions.drEnabled) dr.refresh();
+    if (extensions.uptimeEnabled) uptime.refresh();
   };
 
   return (
@@ -65,6 +86,8 @@ function ProdPage() {
         <ProdShortcuts />
         <ProdAppsPanel model={model} />
         <BackupOpsPanel model={backup} />
+        {extensions.drEnabled ? <DrOpsPanel model={dr} /> : null}
+        {extensions.uptimeEnabled ? <UptimeStatusPanel model={uptime} /> : null}
       </PageBody>
     </>
   );
