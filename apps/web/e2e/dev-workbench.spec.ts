@@ -103,14 +103,17 @@ test.describe("开发者工作台（/dev）", () => {
     });
     await expect(page).toHaveTitle("开发工作台 · nexus");
 
-    // 3. DW-08 & DW-16：等待聚焦区就绪后断言零 N+1 与零 D2/D3 槽位请求。
+    // 3. DW-08 & DW-16 & PR-20：等待聚焦区就绪后断言防 N+1（含 D2 预览仅拉当前工程）与批量派单未打开前零请求。
     await expect(focusHeader(page)).toContainText(alphaName, { timeout: 15_000 });
     await expect(focusSandboxes(page)).toContainText(boxTask, { timeout: 15_000 });
     await expect(dataSection(page)).toContainText(/还没有绑定服务器|权威库/, { timeout: 15_000 });
     await expect(focusQueue(page)).toContainText("在途", { timeout: 15_000 });
+    await expect(page.getByRole("region", { name: "开发预览" })).toContainText("已停止", {
+      timeout: 15_000,
+    });
 
     const focusUrls = sentAfterLogin.map((req) => req.url);
-    for (const suffix of ["/queue/tasks", "/sandboxes", "/data-jobs"]) {
+    for (const suffix of ["/queue/tasks", "/sandboxes", "/data-jobs", "/preview"]) {
       expect(
         focusUrls.some((url) => url.includes(`/api/v1/projects/${alpha.id}${suffix}`)),
         `当前选中工程应拉取 ${suffix}`,
@@ -125,8 +128,8 @@ test.describe("开发者工作台（/dev）", () => {
       ).toBe(false);
     }
     expect(
-      focusUrls.some((url) => url.includes("/preview") || url.includes("/batch-dispatch")),
-      "D1 阶段不得发出 D2/D3 槽位请求",
+      focusUrls.some((url) => url.includes("/batch-dispatch")),
+      "未打开批量派单对话框前不得发出 /batch-dispatch 请求",
     ).toBe(false);
 
     // 管理员可见待分拣意见轻链（DW-05）。
@@ -338,7 +341,7 @@ test.describe("开发者工作台（/dev）", () => {
     });
 
     const devApiHit = prodSent.filter((req) =>
-      /\/api\/v1\/(overview|bindings)|\/api\/v1\/projects\/[^/]+\/(queue\/tasks|sandboxes|data-jobs)/.test(
+      /\/api\/v1\/(overview|bindings|previews)|\/api\/v1\/projects\/[^/]+\/(queue\/tasks|sandboxes|data-jobs|preview)/.test(
         req.url,
       ),
     );

@@ -16,6 +16,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { AppTasksTokensPanel } from "../../components/app-tasks/app-tasks-tokens-panel.tsx";
+import { PreviewPanel } from "../../components/preview-relay/preview-panel.tsx";
 import { ClonePanel } from "../../components/projects/clone-panel.tsx";
 import {
   DeleteProjectDialog,
@@ -308,6 +309,9 @@ function ProjectDetailPage() {
             </Panel>
             {/* 克隆地址在最新提交下面（规格 GA-34）；单做成一块，这个文件不超 400 行（铁律 8）。 */}
             <ClonePanel slug={detail.data.data.project.slug} />
+            {faceMode.data !== undefined && faceMode.data !== "prod" ? (
+              <PreviewPanel projectId={projectId} projectSlug={detail.data.data.project.slug} />
+            ) : null}
             {/* 托管应用任务投递令牌仅管理员在含开发队列的部署面可见，普通用户与 prod 模式不挂载且零请求（规格 AT-18）。 */}
             {me.data?.isAdmin === true &&
             faceMode.data !== undefined &&
