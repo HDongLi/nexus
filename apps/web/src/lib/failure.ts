@@ -9,6 +9,7 @@ import {
 } from "./delete-blocked.ts";
 import { type FailureDetails } from "./failure-details.ts";
 import { dataJobsFailure } from "./data-jobs-failure.ts";
+import { oidcFailure } from "./oidc.ts";
 import { projectDocsFailure } from "./project-docs-failure.ts";
 
 // 响应里 details 的认形状在 failure-details.ts（2026-12-02 T-0069 拆出去，为了这个文件不超 400 行，同 delete-blocked.ts 的做法）。
@@ -104,6 +105,9 @@ export function explainFailure(failure: ApiFailure, details: FailureDetails = {}
   // 确认卡里逐条显示的那句在 lib/deploy.ts 的 REASON_SENTENCES，这里是发起那一下被拒（409）时接住的那一句。
   const dataJobs = dataJobsFailure(failure);
   if (dataJobs !== undefined) return dataJobs;
+  // 生产面 OIDC 与安全并号的新增码在 lib/oidc.ts（规格 PA-12、PA-21，2026-12-07 W2-P1-FE）。
+  const oidc = oidcFailure(failure);
+  if (oidc !== undefined) return oidc;
   switch (failure.code) {
     case "auth_invalid_credentials":
       return { title: "用户名或口令不对", detail: "检查一下再试。" };

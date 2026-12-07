@@ -298,6 +298,20 @@ describe("把失败翻成给人看的话", () => {
       requestId: "r-1",
     });
   });
+
+  it.each([
+    ["oidc_not_configured", 404, "未启用企业登录"],
+    ["oidc_absorb_source_invalid", 409, "源账号不符合并号条件"],
+    ["oidc_target_already_linked", 409, "目标账号已绑定同来源 SSO"],
+  ] as const)(
+    "生产面 OIDC 新增错误码 %s 经 explainFailure 翻译（PA-12、PA-21）",
+    (code, status, title) => {
+      const text = explainFailure(failure({ status, code }));
+      expect(text.title).toBe(title);
+      expect(text.detail.length).toBeGreaterThan(6);
+      expect(text.requestId).toBeUndefined();
+    },
+  );
 });
 
 describe("firstFailure", () => {

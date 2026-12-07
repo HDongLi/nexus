@@ -4,44 +4,60 @@ import { useRef, useState } from "react";
 import { avatarLetter } from "../account-menu.tsx";
 import { api, callApi } from "../../lib/api.ts";
 import { explainFailure, type Explanation } from "../../lib/failure.ts";
+import { canAbsorbSource, type OidcLink } from "../../lib/oidc.ts";
 import { accountTitle, type Account } from "../../lib/people.ts";
 import { useExpireSession } from "../../lib/session.ts";
 import { formatLocalTime } from "../../lib/time.ts";
 import { useDelayedFlag } from "../../lib/use-delayed-flag.ts";
+import { AbsorbAccountPanel, type AbsorbAccountOutcome } from "./absorb-account-panel.tsx";
 import { EditAccountDialog } from "./edit-account-dialog.tsx";
 import { ResetPasswordDialog } from "./reset-password-dialog.tsx";
 
 export interface UserRowProps {
   account: Account;
+  /** 该账号在 OIDC 绑定表里的记录；空数组表示未绑定 SSO（设计 P1，不改动 Account 七键）。 */
+  oidcLinks: readonly OidcLink[];
+  /** 允许并入的目标账号候选（已排除自身与同 issuer 已绑定账号）。 */
+  absorbTargets: readonly Account[];
   /** 建过工程的账号删不掉（规格 G-24）：收到那次 409 之后，这一行就不再画「删除」。 */
   deletable: boolean;
   /** 这一行的常显失败（护栏的几种 409）。 */
   failure: Explanation | undefined;
   onPatched: (account: Account) => void;
   onDeleted: (id: string) => void;
+  onAbsorbed: (outcome: AbsorbAccountOutcome) => void;
+  onPasswordReset: () => void;
   onRowFailure: (id: string, text: Explanation | null) => void;
   onUndeletable: (id: string) => void;
 }
 
 /**
- * 人员清单的一行：头像字、显示名（管理员带盾标）、用户名和建号时间、状态标记、操作。
- * 操作从轻到重排：编辑、重置口令、停用/启用、删除。删除是两击确认；停用、启用是单击。
+ * 人员清单的一行：头像字、显示名（管理员带盾标）、用户名和建号时间、状态标记（SSO / 已停用）、操作。
+ * 操作从轻到重排：编辑、重置口令、并入已有账号（仅纯 OIDC JIT 账号）、停用/启用、删除。
  */
 export function UserRow({
   account,
+  oidcLinks,
+  absorbTargets,
   deletable,
   failure,
   onPatched,
   onDeleted,
+  onAbsorbed,
+  onPasswordReset,
   onRowFailure,
   onUndeletable,
 }: UserRowProps) {
   const expire = useExpireSession();
   const [editOpen, setEditOpen] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
+  const [absorbOpen, setAbsorbOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const busy = useDelayedFlag(pending);
   const inFlight = useRef(false);
+
+  const hasSso = oidcLinks.length > 0;
+  const absorbable = canAbsorbSource(account, oidcLinks);
 
   // 停用与启用是单击（规格 G-42 只把删除定成两击）。失败（最后一个管理员、不能动自己）
   // 常显在这一行下面，不是一闪而过的弹窗。
@@ -112,20 +128,35 @@ export function UserRow({
             {" 建号"}
           </div>
         </div>
+        {hasSso ? (
+          <StatusBadge tone="neutral" className="shrink-0">
+            SSO
+          </StatusBadge>
+        ) : null}
         {account.isDisabled ? (
           <StatusBadge tone="warn" className="shrink-0">
             已停用
           </StatusBadge>
         ) : null}
-        {/* 一行四个按钮放不下窄屏：窄屏整行折到名字下面（md 断点与侧栏抽屉一致），
+        {/* 一行多个按钮放不下窄屏：窄屏整行折到名字下面并允许换行（md 断点与侧栏抽屉一致），
             宽屏靠右站成一排。2026-11-29 截图实测：不加这条，430 像素下时间被挤得一字一行。 */}
-        <div className="flex w-full items-center gap-1.5 md:ml-auto md:w-auto">
+        <div className="flex w-full flex-wrap items-center gap-1.5 md:ml-auto md:w-auto">
           <Button variant="ghost" size="sm" onClick={() => setEditOpen(true)}>
             编辑
           </Button>
           <Button variant="ghost" size="sm" onClick={() => setResetOpen(true)}>
             重置口令
           </Button>
+          {absorbable ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-expanded={absorbOpen}
+              onClick={() => setAbsorbOpen((open) => !open)}
+            >
+              并入已有账号
+            </Button>
+          ) : null}
           <Button
             variant="ghost"
             size="sm"
@@ -147,6 +178,24 @@ export function UserRow({
           ) : null}
         </div>
       </div>
+      {absorbable && absorbOpen ? (
+        <AbsorbAccountPanel
+          account={account}
+          links={oidcLinks}
+          targets={absorbTargets}
+          onClose={() => setAbsorbOpen(false)}
+          onAbsorbed={(outcome) => {
+            setAbsorbOpen(false);
+            onRowFailure(account.id, null);
+            onAbsorbed(outcome);
+          }}
+          onUndeletable={onUndeletable}
+          onSessionExpired={() => {
+            setAbsorbOpen(false);
+            expire();
+          }}
+        />
+      ) : null}
       {failure ? (
         <Notice tone="error" title={failure.title} requestId={failure.requestId} className="mt-2">
           {failure.detail}
@@ -170,6 +219,7 @@ export function UserRow({
       {resetOpen ? (
         <ResetPasswordDialog
           account={account}
+          onReset={onPasswordReset}
           onClose={() => setResetOpen(false)}
           onSessionExpired={() => {
             setResetOpen(false);

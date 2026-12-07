@@ -1,9 +1,13 @@
 import { Menu, MenuItem, buttonClass, type ToastItem } from "@nexus/ui-kit";
-import { useNavigate } from "@tanstack/react-router";
-import { useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "@tanstack/react-router";
 import { ChevronDown, KeyRound, KeySquare, LogOut, ShieldCheck } from "lucide-react";
+import { useRef, useState } from "react";
 import { ChangePasswordDialog } from "./change-password-dialog.tsx";
-import { useExpireSession, useSignOut, type CurrentUser } from "../lib/session.ts";
+import { api, callApi } from "../lib/api.ts";
+import { LOGIN_PATH } from "../lib/auth-gate.ts";
+import { explainFailure } from "../lib/failure.ts";
+import { meQuery, useExpireSession, type CurrentUser } from "../lib/session.ts";
 
 /** 是不是汉字（中日韩统一表意文字那一段，0x3400 到 0x9fff）。 */
 function isIdeograph(letter: string): boolean {
@@ -29,22 +33,40 @@ export function AccountMenu({
   onNotice: (toast: Omit<ToastItem, "id">) => void;
 }) {
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const leaving = useRef(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
-  const signOut = useSignOut();
+  const queryClient = useQueryClient();
+  const router = useRouter();
   const expire = useExpireSession();
-  const navigate = useNavigate();
   const name = user.displayName.trim() === "" ? user.username : user.displayName;
   const hasHandle = name !== user.username;
 
+  // 退出改走 OIDC 联动登出接口（规格 PA-20、PA-27，2026-12-07 W2-P1-FE）：
+  // 服务端按会话来源决定是否返回真 OIDC_ISSUER 注销地址；非空则整页跳转联动注销，否则清缓存回登录页。
   const leave = async (): Promise<void> => {
-    const left = await signOut();
-    // 没退成多半是后端连不上：会话还在，人还登录着，留在原地把原因说出来。
-    if (!left)
+    if (leaving.current) return;
+    leaving.current = true;
+    const result = await callApi(() => api.POST("/api/v1/auth/oidc/logout"));
+    leaving.current = false;
+    // 401 也算退出了：服务端本来就没有这条会话，本地缓存清掉回登录页即可。
+    if (!result.ok && result.failure.code !== "auth_required") {
+      // 没退成多半是后端连不上：会话还在，人还登录着，留在原地把原因说出来。
+      const text = explainFailure(result.failure, result.details);
       onNotice({
         tone: "error",
         title: "没有退出",
-        detail: "连不上服务器，稍后再试。",
+        detail: result.failure.code === "network_error" ? "连不上服务器，稍后再试。" : text.detail,
       });
+      return;
+    }
+    // 先忘掉这个人再去登录页或 IdP：登录页看见缓存里还有人，会把人原路送回来。
+    queryClient.removeQueries({ queryKey: meQuery.queryKey });
+    if (result.ok && result.data.endSessionUrl !== null) {
+      window.location.assign(result.data.endSessionUrl);
+      return;
+    }
+    await router.navigate({ to: LOGIN_PATH, replace: true });
+    queryClient.clear();
   };
 
   return (
@@ -86,7 +108,10 @@ export function AccountMenu({
         </MenuItem>
         {/* 访问令牌是每个人的事，和「修改口令」并列（设计 07「页面」，2026-12-03 T-0075）：进独立的一页，
             不做成对话框——建成后要把只显示一次的原文摆给人看、便于复制，对话框一关就没了。 */}
-        <MenuItem icon={<KeySquare />} onSelect={() => void navigate({ to: "/access-tokens" })}>
+        <MenuItem
+          icon={<KeySquare />}
+          onSelect={() => void router.navigate({ to: "/access-tokens" })}
+        >
           访问令牌
         </MenuItem>
         <MenuItem icon={<LogOut />} onSelect={() => void leave()}>

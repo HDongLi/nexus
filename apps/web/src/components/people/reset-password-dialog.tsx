@@ -26,6 +26,8 @@ export interface ResetPasswordDialogProps extends Omit<
   "title" | "footer" | "children"
 > {
   account: Account;
+  /** 重置口令后通知父组件刷新外部绑定视图（JIT 账号设口令后不再属于无口令纯 JIT）。 */
+  onReset?: () => void;
   onSessionExpired: () => void;
 }
 
@@ -36,6 +38,7 @@ export interface ResetPasswordDialogProps extends Omit<
  */
 export function ResetPasswordDialog({
   account,
+  onReset,
   onSessionExpired,
   ...dialog
 }: ResetPasswordDialogProps) {
@@ -87,6 +90,7 @@ export function ResetPasswordDialog({
     setPending(false);
     if (result.ok) {
       setRevealed(next);
+      onReset?.();
       return;
     }
     if (result.failure.code === "auth_required") {
