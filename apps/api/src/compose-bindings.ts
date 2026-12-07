@@ -1,6 +1,7 @@
 import { aiGatewayContract, type AiGatewayModule } from "@nexus/ai-gateway";
 import { appTasksContract, type AppTasksModule } from "@nexus/app-tasks";
 import { backupContract, type BackupModule } from "@nexus/backup";
+import { batchDispatchContract, type BatchDispatchModule } from "@nexus/batch-dispatch";
 import { dataJobsContract, type DataJobsModule } from "@nexus/data-jobs";
 import { dataMapContract, type DataMapModule } from "@nexus/data-map";
 import { deployContract, type DeployModule } from "@nexus/deploy";
@@ -36,6 +37,7 @@ export interface MountAppModules {
   sessions: SessionsModule;
   queue: QueueModule;
   appTasks: AppTasksModule;
+  batchDispatch: BatchDispatchModule;
   servers: ServersModule;
   deploy: DeployModule;
   inspection: InspectionModule;
@@ -81,6 +83,7 @@ export function mountComposedApp(
             { name: sessionsContract.name, bindings: mods.sessions.bindings },
             { name: queueContract.name, bindings: mods.queue.bindings },
             { name: appTasksContract.name, bindings: mods.appTasks.bindings },
+            { name: batchDispatchContract.name, bindings: mods.batchDispatch.bindings },
             { name: serversContract.name, bindings: mods.servers.bindings },
             { name: deployContract.name, bindings: mods.deploy.bindings },
             { name: inspectionContract.name, bindings: mods.inspection.bindings },

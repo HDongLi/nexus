@@ -1192,6 +1192,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/batch-dispatch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 多工程批量派单
+         * @description 将同一条任务说明按输入顺序独立派发到 1..20 个目标工程的任务队列（缺省优先级 low，来源固定 batch-dispatch）。逐工程核验可见性并独立事务入队：单工程不可见、不存在、被安检拦截或异常均不中断其余工程；当全部目标工程均被安检拦截时回 422 batch_dispatch_text_blocked，其余情形回 200 并逐项回报结果。
+         */
+        post: operations["createBatchDispatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/servers": {
         parameters: {
             query?: never;
@@ -11717,6 +11737,195 @@ export interface operations {
             };
             /** @description 试得太频繁，过一会儿再来 */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
+    createBatchDispatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    projectIds: string[];
+                    text: string;
+                    /** @enum {string} */
+                    priority?: "low" | "normal" | "high";
+                    dedupeKey?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 批量派单逐项结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        batchId: string;
+                        /** @enum {string} */
+                        priority: "low" | "normal" | "high";
+                        dedupeKey: string;
+                        summary: {
+                            requested: number;
+                            created: number;
+                            deduplicated: number;
+                            blocked: number;
+                            notFound: number;
+                            failed: number;
+                        };
+                        results: ({
+                            /** Format: uuid */
+                            projectId: string;
+                            /** @enum {string} */
+                            outcome: "created";
+                            task: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                projectId: string;
+                                /** @enum {string} */
+                                status: "queued" | "running" | "waiting" | "done" | "failed" | "canceled";
+                                /** @enum {string} */
+                                priority: "low" | "normal" | "high";
+                                source: string;
+                                dedupeKey: string;
+                                /** Format: date-time */
+                                createdAt: string;
+                            };
+                            inspection?: {
+                                hits: {
+                                    type: string;
+                                    count: number;
+                                }[];
+                            };
+                        } | {
+                            /** Format: uuid */
+                            projectId: string;
+                            /** @enum {string} */
+                            outcome: "deduplicated";
+                            task: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                projectId: string;
+                                /** @enum {string} */
+                                status: "queued" | "running" | "waiting" | "done" | "failed" | "canceled";
+                                /** @enum {string} */
+                                priority: "low" | "normal" | "high";
+                                source: string;
+                                dedupeKey: string;
+                                /** Format: date-time */
+                                createdAt: string;
+                            };
+                        } | {
+                            /** Format: uuid */
+                            projectId: string;
+                            /** @enum {string} */
+                            outcome: "not_found";
+                            /** @enum {string} */
+                            code: "not_found";
+                            message: string;
+                        } | {
+                            /** Format: uuid */
+                            projectId: string;
+                            /** @enum {string} */
+                            outcome: "blocked";
+                            /** @enum {string} */
+                            code: "batch_dispatch_text_blocked";
+                            message: string;
+                            hits: {
+                                type: string;
+                                count: number;
+                            }[];
+                        } | {
+                            /** Format: uuid */
+                            projectId: string;
+                            /** @enum {string} */
+                            outcome: "failed";
+                            /** @enum {string} */
+                            code: "invalid_request" | "internal_error";
+                            message: string;
+                        })[];
+                    };
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有登录，或登录已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 失败 */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

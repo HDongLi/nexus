@@ -41,6 +41,8 @@ export interface BootOptions {
   queue?: ComposeInput["queue"];
   /** 托管应用任务投递模块的可替换件：仓储、入队桩、工程存在性桩、调参（设计 P4，2026-12-07）。 */
   appTasks?: ComposeInput["appTasks"];
+  /** 多工程批量派单模块的可替换件：入队桩、可见性桩、调参（设计 D3，2026-12-07）。 */
+  batchDispatch?: ComposeInput["batchDispatch"];
   /** 配置项 DEPLOY_KEY_FILE：部署钥匙文件的位置（规格 RL-14）。不给就是平台没有部署钥匙。 */
   deployKeyFile?: string;
   /** 配置项 SERVERS_EXECUTOR：集成测试直接给执行器，通常用不着它。 */

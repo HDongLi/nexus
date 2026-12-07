@@ -130,6 +130,7 @@ describe("部署面权限域隔离（PA-24）", () => {
       ["POST", "/api/v1/feedback/10000000-0000-4000-8000-000000000001/accept"],
       ["GET", "/api/v1/app-tasks/tokens"],
       ["POST", "/api/v1/app-tasks"],
+      ["POST", "/api/v1/batch-dispatch"],
       ["GET", "/git/prod-app.git/info/refs"],
     ];
     for (const [method, path] of blocked) {

@@ -4,6 +4,7 @@
 import type { AiGatewayLimits, AiGatewayModule } from "@nexus/ai-gateway";
 import type { AppTasksModule } from "@nexus/app-tasks";
 import type { BackupModule } from "@nexus/backup";
+import type { BatchDispatchModule } from "@nexus/batch-dispatch";
 import type { Db } from "@nexus/db";
 import type { EventLog } from "@nexus/event-log";
 import type { FeedbackModule } from "@nexus/feedback";
@@ -39,6 +40,7 @@ import type { AiGatewayOptions as AiGatewayWiringOptions } from "./ai-gateway-mo
 import type { AppTasksOptions as AppTasksWiringOptions } from "./app-tasks-module.ts";
 import type { createApp } from "./app.ts";
 import type { BackupOptions as BackupWiringOptions } from "./backup-module.ts";
+import type { BatchDispatchOptions as BatchDispatchWiringOptions } from "./batch-dispatch-module.ts";
 import type { DataMapOptions as DataMapWiringOptions } from "./data-map-module.ts";
 import type { DeployOptions as DeployWiringOptions } from "./deploy-module.ts";
 import type { FeedbackOptions } from "./feedback-module.ts";
@@ -92,6 +94,8 @@ export type BackupOptions = BackupWiringOptions;
 export type AiGatewayOptions = AiGatewayWiringOptions;
 /** 托管应用任务投递模块的可替换件（设计 P4，2026-12-07）：形状和接线都在 app-tasks-module.ts。 */
 export type AppTasksOptions = AppTasksWiringOptions;
+/** 多工程批量派单模块的可替换件（设计 D3，2026-12-07）：形状和接线都在 batch-dispatch-module.ts。 */
+export type BatchDispatchOptions = BatchDispatchWiringOptions;
 
 export interface ComposeInput {
   db: Db;
@@ -179,6 +183,8 @@ export interface ComposeInput {
   aiGateway?: AiGatewayOptions;
   /** 托管应用任务投递模块的可替换件（仓储、入队桩、工程存在性桩、调参）。不给就是真的。 */
   appTasks?: AppTasksOptions;
+  /** 多工程批量派单模块的可替换件（入队桩、可见性桩、调参）。不给就是真的。 */
+  batchDispatch?: BatchDispatchOptions;
 }
 
 export interface Composed {
@@ -190,6 +196,7 @@ export interface Composed {
   sessions: SessionsModule;
   queue: QueueModule;
   appTasks: AppTasksModule;
+  batchDispatch: BatchDispatchModule;
   servers: ServersModule;
   deploy: DeployModule;
   inspection: InspectionModule;

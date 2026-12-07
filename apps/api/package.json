@@ -22,6 +22,7 @@
     "@nexus/ai-gateway": "workspace:*",
     "@nexus/app-tasks": "workspace:*",
     "@nexus/backup": "workspace:*",
+    "@nexus/batch-dispatch": "workspace:*",
     "@nexus/contracts": "workspace:*",
     "@nexus/data-jobs": "workspace:*",
     "@nexus/data-map": "workspace:*",

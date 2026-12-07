@@ -1,6 +1,7 @@
 import { aiGatewayContract, aiGatewayRelayContract } from "@nexus/ai-gateway";
 import { appTasksContract, appTasksSubmitContract } from "@nexus/app-tasks";
 import { backupContract } from "@nexus/backup";
+import { batchDispatchContract } from "@nexus/batch-dispatch";
 import { dataMapContract } from "@nexus/data-map";
 import { identityContract, prodAuthCompatContract, prodAuthContract } from "@nexus/identity";
 import { inspectionContract } from "@nexus/inspection";
@@ -30,6 +31,7 @@ export function contractSources(): ContractSource[] {
     queueContract,
     appTasksContract,
     appTasksSubmitContract,
+    batchDispatchContract,
     serversContract,
     deployContract,
     backupContract,

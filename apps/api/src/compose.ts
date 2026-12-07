@@ -19,6 +19,7 @@ import type { DeployModule } from "@nexus/deploy";
 import { wireAiGateway } from "./ai-gateway-module.ts";
 import { wireAppTasks } from "./app-tasks-module.ts";
 import { wireBackup } from "./backup-module.ts";
+import { wireBatchDispatch } from "./batch-dispatch-module.ts";
 import { mountComposedApp } from "./compose-bindings.ts";
 import { wireDataMap } from "./data-map-module.ts";
 import { wireDeploy } from "./deploy-module.ts";
@@ -39,6 +40,7 @@ export type {
   AiGatewayOptions,
   AppTasksOptions,
   BackupOptions,
+  BatchDispatchOptions,
   Composed,
   ComposeInput,
   DataJobsOptions,
@@ -203,18 +205,11 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
     log: input.log,
     ...clock,
   });
-  // 意见模块（设计 11「模块边界」，T-0093）：prod 模式传 undefined 落入只读 disabledQueuePort，不依赖开发面队列（PA-24）。
-  feedback = wireFeedback(input, {
-    queue: isProdFace ? undefined : queue,
-    projects,
-    eventLog,
-  });
-  // 托管应用任务投递（设计 P4，2026-12-07）：prod 模式传 undefined 落入占位口且路由不挂载（AT-15）。
-  const appTasks = wireAppTasks(input, {
-    queue: isProdFace ? undefined : queue,
-    projects,
-    eventLog,
-  });
+  // 意见（T-0093）、托管应用任务投递（P4）与多工程批量派单（D3）：prod 模式传 undefined 停用开发面队列（PA-24）。
+  const devQueueParts = { queue: isProdFace ? undefined : queue, projects, eventLog };
+  feedback = wireFeedback(input, devQueueParts);
+  const appTasks = wireAppTasks(input, devQueueParts);
+  const batchDispatch = wireBatchDispatch(input, devQueueParts);
 
   // 开发面后台对账与常驻循环只在非 prod 模式下启动（规格 PA-24、设计 P1）。
   if (!isProdFace) {
@@ -366,6 +361,7 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
     sessions,
     queue,
     appTasks,
+    batchDispatch,
     servers,
     deploy: built,
     inspection,
