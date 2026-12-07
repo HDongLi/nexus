@@ -1,0 +1,29 @@
+{
+  "name": "@nexus/ai-gateway",
+  "version": "0.0.0",
+  "private": true,
+  "description": "集中式 OpenAI 兼容模型中继、能力路由与用量账本",
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@hono/zod-openapi": "^1.6.3",
+    "@nexus/contracts": "workspace:*",
+    "@nexus/db": "workspace:*",
+    "@nexus/event-log": "workspace:*",
+    "@nexus/http-kit": "workspace:*",
+    "@nexus/timers": "workspace:*",
+    "drizzle-orm": "^0.45.4",
+    "hono": "^4.13.22",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "vitest": "5.1.1"
+  }
+}

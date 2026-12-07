@@ -1,8 +1,10 @@
 import type { FaceMode, OidcRuntimeConfig } from "@nexus/identity";
 import { join } from "node:path";
 import { z } from "zod";
+import { aiGatewayEnvFields } from "./config-ai-gateway.ts";
 import { backupEnvFields, defaultBackupRoot } from "./config-backup.ts";
 
+export { aiGatewayLimitsOf } from "./config-ai-gateway.ts";
 export { backupTuningOf, defaultBackupRoot } from "./config-backup.ts";
 
 /**
@@ -138,6 +140,7 @@ const schema = z.object({
   /** 显式为真时允许非管理员无绑定本地账号首登自动认领；管理员永不自动认领（PA-18）。 */
   OIDC_AUTO_CLAIM_NON_ADMIN: z.string().trim().optional(),
   ...backupEnvFields,
+  ...aiGatewayEnvFields,
 });
 
 /** 工程仓库根目录的缺省值：数据目录下的 projects（规格 P-23）。 */

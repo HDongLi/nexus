@@ -1,3 +1,4 @@
+import { aiGatewayContract, aiGatewayRelayContract } from "@nexus/ai-gateway";
 import { backupContract } from "@nexus/backup";
 import { dataMapContract } from "@nexus/data-map";
 import { identityContract, prodAuthCompatContract, prodAuthContract } from "@nexus/identity";
@@ -32,6 +33,8 @@ export function contractSources(): ContractSource[] {
     dataMapContract,
     portalContract,
     inspectionContract,
+    aiGatewayContract,
+    aiGatewayRelayContract,
     feedbackContract,
     projectDocsContract,
     dataJobsContract,

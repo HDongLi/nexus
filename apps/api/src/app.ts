@@ -35,6 +35,8 @@ export interface AppDeps {
   publicOrigin?: string | undefined;
   /** Git 端点这一段。不给就什么都不挂：只装配不挂 Git 的用法（app.test.ts）不受影响。 */
   git?: GitMount | undefined;
+  /** AI 网关应用侧守卫（先验 Bearer 令牌 401 再无损限体 413，夹在 accessGuard 与 jsonBodyGuard 之间，2026-12-06）。 */
+  aiGatewayRelayGuard?: MiddlewareHandler<AppEnv> | undefined;
 }
 
 /** 探活这类高频请求的日志降到 debug。 */
@@ -82,15 +84,29 @@ export function createApp(deps: AppDeps) {
   const origin = originGuard({ publicOrigin: deps.publicOrigin, log: deps.log });
   const access = accessGuard(bindings, deps.verify);
   const jsonGuard = jsonBodyGuard(bindings);
-  for (const path of [
+  // 拆成两段循环（设计 P5「请求中间件挂载顺序」，2026-12-06）：让 aiGatewayRelayGuard 严格夹在
+  // accessGuard（未知子路径已 404）与 jsonBodyGuard 之间，确保无有效应用令牌时零正文读取先回 401，
+  // 且 POST 中继经 hono/body-limit 无损限体（超限回 413）后再交给 jsonBodyGuard 与 zod 校验。
+  const guardedPaths = [
     `${API_PREFIX}/*`,
     "/api/datajobs",
     "/api/datajobs/*",
     "/api/auth/check",
     "/signin-oidc",
-  ]) {
+  ];
+  for (const path of guardedPaths) {
     api.use(path, origin);
     api.use(path, access);
+  }
+  if (deps.aiGatewayRelayGuard !== undefined) {
+    for (const path of [
+      `${API_PREFIX}/ai-gateway/capabilities`,
+      `${API_PREFIX}/ai-gateway/relay/*`,
+    ]) {
+      api.use(path, deps.aiGatewayRelayGuard);
+    }
+  }
+  for (const path of guardedPaths) {
     api.use(path, jsonGuard);
   }
   // 兼容面与工程文档分片写路由早拒排空（2026-12-06 T-0112，review-09b 观察 (一)/(二)；design-10 遗留 a）：

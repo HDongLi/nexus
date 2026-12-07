@@ -53,6 +53,10 @@ export interface BootOptions {
   inspectionModelCredential?: string | undefined;
   /** 安检模块的可替换件：仓储、定时器、时长与上限（规格 IN-12、IN-16、IN-27 的验收缝）。 */
   inspection?: ComposeInput["inspection"];
+  /** AI 网关运行上限（配置项 AI_GATEWAY_* 换算来的那份）。 */
+  aiGatewayLimits?: ComposeInput["aiGatewayLimits"];
+  /** AI 网关模块的可替换件：仓储、定时器、环境变量查询器、调参（设计 P5，2026-12-06）。 */
+  aiGateway?: ComposeInput["aiGateway"];
   /** 意见模块的可替换件：仓储、点赞的仓储、事实查询的桩、限频窗口（规格 FB-24、FB-25、FB-37 的验收缝）。 */
   feedback?: ComposeInput["feedback"];
   /** 数据工单模块的可替换件：执行器、仓储、定时器、时长、暂存根（规格 DJ-55、DJ-62 的验收缝）。 */

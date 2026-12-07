@@ -4,7 +4,13 @@ import { composeApp } from "./compose.ts";
 import { HOLDER_SERVICE, openDatabase } from "./database.ts";
 import { checkDeployKey } from "./deploy-key.ts";
 import { ensureDataJobsRoot } from "./data-jobs-module.ts";
-import { assistantsSeedProblem, backupTuningOf, gitLimitsOf, loadConfig } from "./config.ts";
+import {
+  aiGatewayLimitsOf,
+  assistantsSeedProblem,
+  backupTuningOf,
+  gitLimitsOf,
+  loadConfig,
+} from "./config.ts";
 import { logSerializers } from "./http/log-serializers.ts";
 import { listenWithFallback, type Listening } from "./listen.ts";
 import { ensureProjectDocsRoot } from "./project-docs-root.ts";
@@ -79,6 +85,8 @@ async function main(): Promise<void> {
     seedAssistants: config.ASSISTANTS,
     // Git 端点的两个上限（规格 GA-19）：配置项换算成字节和毫秒交给工程模块。
     gitLimits: gitLimitsOf(config),
+    // AI 网关四项运行上限（设计 P5，2026-12-06）：配置项显式透传，避免生产进程漏接。
+    aiGatewayLimits: aiGatewayLimitsOf(config),
     chatQuota: config.CHAT_QUOTA,
     sandboxQuota: config.SANDBOX_QUOTA,
     // 代理进程交回执要往哪打：优先对外地址；没配就是本机端口（端口有回落时以实际为准的误差可容忍，

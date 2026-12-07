@@ -36,6 +36,8 @@ export async function shutdownApp(
   // 数据地图排在发布之后（设计 13 的平台关停，2026-12-04 T-0097）：在跑的测量、审计、发成即量可能正连着服务器。
   await composed.dataMap?.service.shutdown();
   await composed.inspection?.service.shutdown();
+  // AI 网关紧接安检关停（设计 P5，2026-12-06）：在途工作同为出站 HTTP 与定时任务，在 sessions 与 database.close() 之前收完。
+  await composed.aiGateway?.service.shutdown();
   // 工程文档排在发布之后（设计 10 的平台关停，2026-12-03 T-0091）：清清扫的定时器、等在跑的那一轮至多 2 秒，不改任何记录。
   await composed.projectDocs?.service.shutdown();
   await composed.dataJobs?.service.shutdown();

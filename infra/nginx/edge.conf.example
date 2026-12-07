@@ -11,6 +11,7 @@
 # 形态：浏览器 ──https──▶ 这里的 443 ──┬─ /                出页面的静态文件
 #                                     ├─ /signin-oidc     OIDC 标准回调路径，转到平台后端（PA-01、AP-11）
 #                                     ├─ /api/            转到 127.0.0.1:<隧道落点端口>，那是 Windows 上的后端经 ssh -R 落下来的地方
+#                                     ├─ /api/v1/ai-gateway/relay AI 网关中继流式入口，转到同一个上游，不缓冲且超时 600s（设计 P5，2026-12-06）
 #                                     ├─ /api/datajobs    转到同一个上游，请求体不缓冲、不设上限（数据工单的收件，设计 09，2026-12-03）
 #                                     ├─ /git/            转到同一个上游：同事在自己电脑上用 Git 克隆、推送（/git/<短名>.git）
 #                                     └─ /<工程子路径>/    托管应用：经 auth_request 调 /api/auth/check 鉴权并强制覆盖身份头（AP-11）
@@ -70,6 +71,34 @@ server {
         # 附件上限对上后端的线：图片 10 MB、其他 20 MB，读的时候另给 64 KiB 的封包余量（modules/sessions/shared.ts）。
         # 这里取 24m（nginx 的 m 是 1048576 字节）：盖住后端的线，再留一点 multipart 的头。超线的请求由后端回 413，
         # 错误的形状才和别处统一；这里的数字只管别在 nginx 这一层先掐掉合法的请求。
+        client_max_body_size 24m;
+    }
+
+    # /api/v1/ai-gateway/relay 是 AI 网关中继流式入口（设计 P5「边缘反向代理」，2026-12-06）：
+    # 承接 SSE（text/event-stream）流式转发与应用侧 Bearer 令牌鉴权；请求与响应均关闭缓冲和缓存，
+    # 读写超时对齐后端缺省 AI_GATEWAY_RELAY_TIMEOUT_SECONDS（600s），24m 盖住缺省 AI_GATEWAY_MAX_BODY_MIB（20 MiB）。
+    location /api/v1/ai-gateway/relay {
+        proxy_pass http://127.0.0.1:<隧道落点端口>;
+
+        # 后端说的是 HTTP/1.1（SSE 分块传输）；nginx 缺省用 1.0 连上游，会把流打断。
+        proxy_http_version 1.1;
+
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        # 应用令牌在 Authorization: Bearer 中，显式透传给网关守卫。
+        proxy_set_header Authorization $http_authorization;
+
+        # 关闭请求体缓冲与响应缓冲/缓存：SSE 首包与增量分片边到边吐给调用方。
+        proxy_request_buffering off;
+        proxy_buffering off;
+        proxy_cache off;
+
+        # 对齐后端单次中继总超时缺省值（AI_GATEWAY_RELAY_TIMEOUT_SECONDS=600）。
+        proxy_read_timeout 600s;
+        proxy_send_timeout 600s;
+
+        # 盖住后端请求体上限缺省值（AI_GATEWAY_MAX_BODY_MIB=20），超线由后端统一回 413。
         client_max_body_size 24m;
     }
 

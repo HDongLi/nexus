@@ -16,6 +16,7 @@ import { createSystemModule, createSystemRepo } from "@nexus/system";
 import { randomUUID } from "node:crypto";
 import type { DataJobsModule } from "@nexus/data-jobs";
 import type { DeployModule } from "@nexus/deploy";
+import { wireAiGateway } from "./ai-gateway-module.ts";
 import { wireBackup } from "./backup-module.ts";
 import { mountComposedApp } from "./compose-bindings.ts";
 import { wireDataMap } from "./data-map-module.ts";
@@ -34,6 +35,7 @@ import type { Composed, ComposeInput } from "./compose-types.ts";
 // 可替换件、入参、产出三样 2026-12-03（T-0091 并入主干时）挪去 compose-types.ts：工程文档模块接进来之后这个文件过了 400 行（铁律 8）。
 // 这里原样转出，引用方（main.ts、testing/ 下的夹具、各集成测试）不用改。
 export type {
+  AiGatewayOptions,
   BackupOptions,
   Composed,
   ComposeInput,
@@ -218,6 +220,20 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
     queue.service.wake();
   }
 
+  // AI 网关模块（设计 P5，2026-12-06）：属于生产面模块，零依赖其他业务模块；
+  // 在 all 与 prod 模式均启动：补配置单行、装快照、非阻塞唤醒首轮巡检、预约留存清扫。
+  const aiGateway = wireAiGateway(
+    {
+      db: input.db,
+      log: input.log,
+      ...clock,
+      limits: input.aiGatewayLimits,
+      aiGateway: input.aiGateway,
+    },
+    { eventLog },
+  );
+  await aiGateway.service.start();
+
   // 服务器模块对别的模块只问身份模块一件事：这个用户组在不在（设计 06a 的形状图）。
   // 执行器从出口取（同 createGitRunner 的先例）：缺省是真实实现，起系统的 ssh，钥匙只认位置；
   // 端到端和手工走查经配置 SERVERS_EXECUTOR=fake 换成仓里的假执行器（裁决第 4 题）。
@@ -344,6 +360,7 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
     servers,
     deploy: built,
     inspection,
+    aiGateway,
     feedback,
     projectDocs,
     dataJobs: jobs,

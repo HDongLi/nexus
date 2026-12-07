@@ -104,6 +104,8 @@ export async function boot(options: BootOptions): Promise<TestApp> {
       ? {}
       : { inspectionModelCredential: options.inspectionModelCredential }),
     ...(options.inspection === undefined ? {} : { inspection: options.inspection }),
+    ...(options.aiGatewayLimits === undefined ? {} : { aiGatewayLimits: options.aiGatewayLimits }),
+    ...(options.aiGateway === undefined ? {} : { aiGateway: options.aiGateway }),
     ...(options.feedback === undefined ? {} : { feedback: options.feedback }),
     ...(options.dataJobs === undefined ? {} : { dataJobs: options.dataJobs }),
   });

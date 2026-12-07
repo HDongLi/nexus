@@ -1,6 +1,7 @@
 // compose-types.ts（2026-12-03，T-0091 并入主干时从 compose.ts 拆出）：组合根的入参、产出和各模块可替换件的类型。
 // 这里只有类型，没有接线——接线在 compose.ts 的 composeApp。拆出来的原因：工程文档模块接进来之后 compose.ts 过了 400 行（铁律 8）。
 // compose.ts 把这里的东西原样转出，引用方不用改。
+import type { AiGatewayLimits, AiGatewayModule } from "@nexus/ai-gateway";
 import type { BackupModule } from "@nexus/backup";
 import type { Db } from "@nexus/db";
 import type { EventLog } from "@nexus/event-log";
@@ -33,6 +34,7 @@ import type { PortalModule } from "@nexus/portal";
 import type { ProjectDocsModule } from "@nexus/project-docs";
 import type { DataJobsModule } from "@nexus/data-jobs";
 import type { Logger } from "pino";
+import type { AiGatewayOptions as AiGatewayWiringOptions } from "./ai-gateway-module.ts";
 import type { createApp } from "./app.ts";
 import type { BackupOptions as BackupWiringOptions } from "./backup-module.ts";
 import type { DataMapOptions as DataMapWiringOptions } from "./data-map-module.ts";
@@ -84,6 +86,8 @@ export type DataMapOptions = DataMapWiringOptions;
 export type PortalOptions = PortalWiringOptions;
 /** 备份编排模块的可替换件（规格 BK-05..BK-17；2026-12-06 W2-P3-BE）：形状和接线都在 backup-module.ts。 */
 export type BackupOptions = BackupWiringOptions;
+/** AI 网关模块的可替换件（设计 P5，2026-12-06）：形状和接线都在 ai-gateway-module.ts。 */
+export type AiGatewayOptions = AiGatewayWiringOptions;
 
 export interface ComposeInput {
   db: Db;
@@ -165,6 +169,10 @@ export interface ComposeInput {
   databaseUrl?: string | undefined;
   /** 备份模块的可替换件（2026-12-06 W2-P3-BE）：执行器、仓储、定时器、调参、本机快照写入器。不给就是真的。 */
   backup?: BackupOptions;
+  /** AI 网关四项运行上限（由配置项 AI_GATEWAY_* 换算传入，2026-12-06）。 */
+  aiGatewayLimits?: Partial<AiGatewayLimits>;
+  /** AI 网关模块的可替换件（仓储、定时器、环境变量查询器、调参）。不给就是真的。 */
+  aiGateway?: AiGatewayOptions;
 }
 
 export interface Composed {
@@ -178,6 +186,7 @@ export interface Composed {
   servers: ServersModule;
   deploy: DeployModule;
   inspection: InspectionModule;
+  aiGateway: AiGatewayModule;
   feedback: FeedbackModule;
   projectDocs: ProjectDocsModule;
   dataJobs: DataJobsModule;

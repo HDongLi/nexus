@@ -1,3 +1,4 @@
+import { aiGatewayContract, type AiGatewayModule } from "@nexus/ai-gateway";
 import { backupContract, type BackupModule } from "@nexus/backup";
 import { dataJobsContract, type DataJobsModule } from "@nexus/data-jobs";
 import { dataMapContract, type DataMapModule } from "@nexus/data-map";
@@ -20,7 +21,7 @@ import { createIdentityVerifier } from "./http/identity-verifier.ts";
 /**
  * 组合根的路由面装填辅助（2026-12-07 rebase 拆出，守住 compose.ts ≤ 400 行并为后续模块留出余量）。
  * 按 NEXUS_FACE_MODE 决定挂载全量还是仅挂载生产面路由（规格 PA-24）：
- * system、identity、只读 projects、非 acceptFeedback 的 feedback、dataJobs、backup、dataMap、portal
+ * system、identity、只读 projects、非 acceptFeedback 的 feedback、dataJobs、backup、dataMap、portal、aiGateway
  * 在 all 与 prod 模式均挂载；sessions、queue、servers、deploy、inspection、projectDocs 与 /git/* 在 prod 下屏蔽。
  */
 
@@ -36,6 +37,7 @@ export interface MountAppModules {
   servers: ServersModule;
   deploy: DeployModule;
   inspection: InspectionModule;
+  aiGateway: AiGatewayModule;
   feedback: FeedbackModule;
   projectDocs: ProjectDocsModule;
   dataJobs: DataJobsModule;
@@ -70,6 +72,7 @@ export function mountComposedApp(
       { name: backupContract.name, bindings: mods.backup.bindings },
       { name: dataMapContract.name, bindings: mods.dataMap.bindings },
       { name: portalContract.name, bindings: mods.portal.bindings },
+      { name: aiGatewayContract.name, bindings: mods.aiGateway.bindings },
       ...(isProdFace
         ? []
         : [
@@ -83,6 +86,7 @@ export function mountComposedApp(
     ],
     verify: createIdentityVerifier(mods.identity),
     publicOrigin: options.publicOrigin,
+    aiGatewayRelayGuard: mods.aiGateway.relayGuard,
     // prod 模式不挂载 /git/*（PA-24）；其余模式挂载 Git 端点。
     ...(isProdFace
       ? {}

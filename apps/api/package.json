@@ -19,6 +19,7 @@
   "dependencies": {
     "@hono/node-server": "^2.1.11",
     "@hono/zod-openapi": "^1.6.3",
+    "@nexus/ai-gateway": "workspace:*",
     "@nexus/backup": "workspace:*",
     "@nexus/contracts": "workspace:*",
     "@nexus/data-jobs": "workspace:*",
