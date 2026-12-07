@@ -1,32 +1,23 @@
 import { createEventLog } from "@nexus/event-log";
-import { dataMapContract, type DataMapModule } from "@nexus/data-map";
-import { feedbackContract, type FeedbackModule } from "@nexus/feedback";
-import { createIdentityModule, createIdentityRepo, identityContract } from "@nexus/identity";
+import type { DataMapModule } from "@nexus/data-map";
+import type { FeedbackModule } from "@nexus/feedback";
+import { createIdentityModule, createIdentityRepo } from "@nexus/identity";
 import {
   callerScope,
   createGitRunner,
   createProjectsModule,
   createProjectsRepo,
-  projectsContract,
   type ProjectsModule,
 } from "@nexus/projects";
-import { createQueueModule, queueContract } from "@nexus/queue";
-import { inspectionContract } from "@nexus/inspection";
-import { sessionsContract } from "@nexus/sessions";
+import { createQueueModule } from "@nexus/queue";
 import { createRealTimers } from "@nexus/timers";
-import {
-  createFakeExecutor,
-  createServersModule,
-  createSshExecutor,
-  serversContract,
-} from "@nexus/servers";
-import { createSystemModule, createSystemRepo, systemContract } from "@nexus/system";
+import { createFakeExecutor, createServersModule, createSshExecutor } from "@nexus/servers";
+import { createSystemModule, createSystemRepo } from "@nexus/system";
 import { randomUUID } from "node:crypto";
-import { dataJobsContract, type DataJobsModule } from "@nexus/data-jobs";
-import { deployContract, type DeployModule } from "@nexus/deploy";
-import { portalContract } from "@nexus/portal";
-import { projectDocsContract } from "@nexus/project-docs";
-import { createApp } from "./app.ts";
+import type { DataJobsModule } from "@nexus/data-jobs";
+import type { DeployModule } from "@nexus/deploy";
+import { wireBackup } from "./backup-module.ts";
+import { mountComposedApp } from "./compose-bindings.ts";
 import { wireDataMap } from "./data-map-module.ts";
 import { wireDeploy } from "./deploy-module.ts";
 import { onTaskSettledFor, wireFeedback } from "./feedback-module.ts";
@@ -37,14 +28,13 @@ import { wireSessions } from "./sessions-module.ts";
 import { gitDeps } from "./git-module.ts";
 import { clientIp } from "./http/client-ip.ts";
 import { sshKnownHostsFile } from "./deploy-key.ts";
-import { createGitTokenVerifier } from "./http/git-token-verifier.ts";
 import { wireInspection } from "./inspection-module.ts";
-import { createIdentityVerifier } from "./http/identity-verifier.ts";
 import type { Composed, ComposeInput } from "./compose-types.ts";
 
 // 可替换件、入参、产出三样 2026-12-03（T-0091 并入主干时）挪去 compose-types.ts：工程文档模块接进来之后这个文件过了 400 行（铁律 8）。
 // 这里原样转出，引用方（main.ts、testing/ 下的夹具、各集成测试）不用改。
 export type {
+  BackupOptions,
   Composed,
   ComposeInput,
   DataJobsOptions,
@@ -64,9 +54,6 @@ export type {
  * 手工拼一份「差不多的」应用来测，测通过的就不是真正上线的那一份（2026-11-27，身份模块接入时抽出）。
  * 这里只有装配，没有业务（主张 P4）。
  */
-/** 生产面（NEXUS_FACE_MODE=prod）下保留的工程只读与组可见性操作（规格 PA-24、设计 P1）。 */
-const PROD_PROJECT_OPS = new Set(["listProjects", "getGroupProjects", "setGroupProjects"]);
-
 export async function composeApp(input: ComposeInput): Promise<Composed> {
   const clock = input.now === undefined ? {} : { now: input.now };
   const faceMode = input.faceMode ?? "all";
@@ -289,6 +276,26 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
     await built.service.start();
   }
 
+  // 备份编排（2026-12-06 W2-P3-BE，设计 P3）：排在发布之后、数据地图之前；启动对账将残留 running 置 interrupted，
+  // 随后启动每日定时器并把只读 backupSummaryOf 注入数据地图的 BackupSource 槽位（DM-50、BK-14）。
+  const backup = wireBackup(
+    {
+      db: input.db,
+      log: input.log,
+      projectsRoot: input.projectsRoot,
+      dataDir: input.dataDir,
+      backupRoot: input.backupRoot,
+      databaseUrl: input.databaseUrl,
+      serversExecutor: input.serversExecutor,
+      git: input.projects?.git ?? createGitRunner(),
+      ...clock,
+      ...(input.backup === undefined ? {} : { backup: input.backup }),
+    },
+    { servers, projects, deploy: built, eventLog },
+  );
+  await backup.service.reconcileAtBoot();
+  backup.service.start();
+
   // 数据地图（2026-12-04 T-0097 接线，设计 13「模块边界」）：接线和可替换件在 data-map-module.ts；对发布模块只问三条只读查询。
   // 排在发布模块之后、听端口之前：看一眼有没有发成过的绑定，有就约两个定时器的第一轮——约的是 60 秒之后的事，不拖启动。
   const dataMapBuilt = wireDataMap(
@@ -300,7 +307,14 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
       serversExecutor: input.serversExecutor,
       git: input.projects?.git ?? createGitRunner(),
       ...clock,
-      ...(input.dataMap === undefined ? {} : { dataMap: input.dataMap }),
+      dataMap: {
+        ...input.dataMap,
+        // 测试显式传 backup: null 模拟未接入备份，传桩则用桩；未传时默认接真实备份模块（DM-50、BK-14）。
+        backup:
+          input.dataMap?.backup === null
+            ? undefined
+            : (input.dataMap?.backup ?? ((q) => backup.service.backupSummaryOf(q))),
+      },
     },
     { servers, projects, deploy: built },
   );
@@ -320,48 +334,8 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
   // 门户模块（2026-12-06 W2-P2-BE，设计 P2「模块边界」）：纯只读接线工程、发布、服务器与事件日志，无后台定时器。
   const portal = wirePortal(input, { projects, deploy: built, servers, eventLog });
 
-  const projectBindings = isProdFace
-    ? projects.bindings.filter((binding) => PROD_PROJECT_OPS.has(binding.route.operationId ?? ""))
-    : projects.bindings;
-  const feedbackBindings = isProdFace
-    ? feedback.bindings.filter((binding) => binding.route.operationId !== "acceptFeedback")
-    : feedback.bindings;
-
-  const { app } = createApp({
-    log: input.log,
-    modules: [
-      { name: systemContract.name, bindings: system.bindings },
-      { name: identityContract.name, bindings: identity.bindings },
-      { name: projectsContract.name, bindings: projectBindings },
-      { name: feedbackContract.name, bindings: feedbackBindings },
-      // 两族路由都绑在数据工单模块的 bindings 里：页面一族在 /api/v1 下，兼容面九条在 /api/datajobs 下（三道闸另挂）。
-      { name: dataJobsContract.name, bindings: jobs.bindings },
-      { name: dataMapContract.name, bindings: dataMapBuilt.bindings },
-      { name: portalContract.name, bindings: portal.bindings },
-      ...(isProdFace
-        ? []
-        : [
-            { name: sessionsContract.name, bindings: sessions.bindings },
-            { name: queueContract.name, bindings: queue.bindings },
-            { name: serversContract.name, bindings: servers.bindings },
-            { name: deployContract.name, bindings: built.bindings },
-            { name: inspectionContract.name, bindings: inspection.bindings },
-            { name: projectDocsContract.name, bindings: projectDocs.bindings },
-          ]),
-    ],
-    verify: createIdentityVerifier(identity),
-    publicOrigin: input.publicOrigin,
-    // prod 模式不挂载 /git/*（PA-24）；其余模式挂载 Git 端点。
-    ...(isProdFace
-      ? {}
-      : {
-          git: { verify: createGitTokenVerifier(identity), handle: (c) => projects.git.handle(c) },
-        }),
-  });
-
-  return {
-    app,
-    eventLog,
+  // 路由装填与部署面过滤在 compose-bindings.ts（2026-12-07 拆出，守住 compose.ts ≤ 400 行）。
+  const mods = {
     system,
     identity,
     projects,
@@ -373,8 +347,14 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
     feedback,
     projectDocs,
     dataJobs: jobs,
+    backup,
     dataMap: dataMapBuilt,
     portal,
-    bootId,
   };
+  const app = mountComposedApp(
+    { log: input.log, publicOrigin: input.publicOrigin, isProdFace },
+    mods,
+  );
+
+  return { app, eventLog, ...mods, bootId };
 }

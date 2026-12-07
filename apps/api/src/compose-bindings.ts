@@ -1,0 +1,97 @@
+import { backupContract, type BackupModule } from "@nexus/backup";
+import { dataJobsContract, type DataJobsModule } from "@nexus/data-jobs";
+import { dataMapContract, type DataMapModule } from "@nexus/data-map";
+import { deployContract, type DeployModule } from "@nexus/deploy";
+import { feedbackContract, type FeedbackModule } from "@nexus/feedback";
+import { identityContract, type IdentityModule } from "@nexus/identity";
+import { inspectionContract, type InspectionModule } from "@nexus/inspection";
+import { portalContract, type PortalModule } from "@nexus/portal";
+import { projectDocsContract, type ProjectDocsModule } from "@nexus/project-docs";
+import { projectsContract, type ProjectsModule } from "@nexus/projects";
+import { queueContract, type QueueModule } from "@nexus/queue";
+import { serversContract, type ServersModule } from "@nexus/servers";
+import { sessionsContract, type SessionsModule } from "@nexus/sessions";
+import { systemContract, type SystemModule } from "@nexus/system";
+import type { Logger } from "pino";
+import { createApp } from "./app.ts";
+import { createGitTokenVerifier } from "./http/git-token-verifier.ts";
+import { createIdentityVerifier } from "./http/identity-verifier.ts";
+
+/**
+ * 组合根的路由面装填辅助（2026-12-07 rebase 拆出，守住 compose.ts ≤ 400 行并为后续模块留出余量）。
+ * 按 NEXUS_FACE_MODE 决定挂载全量还是仅挂载生产面路由（规格 PA-24）：
+ * system、identity、只读 projects、非 acceptFeedback 的 feedback、dataJobs、backup、dataMap、portal
+ * 在 all 与 prod 模式均挂载；sessions、queue、servers、deploy、inspection、projectDocs 与 /git/* 在 prod 下屏蔽。
+ */
+
+/** 生产面（NEXUS_FACE_MODE=prod）下保留的工程只读与组可见性操作（规格 PA-24、设计 P1）。 */
+const PROD_PROJECT_OPS = new Set(["listProjects", "getGroupProjects", "setGroupProjects"]);
+
+export interface MountAppModules {
+  system: SystemModule;
+  identity: IdentityModule;
+  projects: ProjectsModule;
+  sessions: SessionsModule;
+  queue: QueueModule;
+  servers: ServersModule;
+  deploy: DeployModule;
+  inspection: InspectionModule;
+  feedback: FeedbackModule;
+  projectDocs: ProjectDocsModule;
+  dataJobs: DataJobsModule;
+  backup: BackupModule;
+  dataMap: DataMapModule;
+  portal: PortalModule;
+}
+
+export function mountComposedApp(
+  options: { log: Logger; publicOrigin?: string | undefined; isProdFace: boolean },
+  mods: MountAppModules,
+): ReturnType<typeof createApp>["app"] {
+  const { isProdFace } = options;
+  const projectBindings = isProdFace
+    ? mods.projects.bindings.filter((binding) =>
+        PROD_PROJECT_OPS.has(binding.route.operationId ?? ""),
+      )
+    : mods.projects.bindings;
+  const feedbackBindings = isProdFace
+    ? mods.feedback.bindings.filter((binding) => binding.route.operationId !== "acceptFeedback")
+    : mods.feedback.bindings;
+
+  const { app } = createApp({
+    log: options.log,
+    modules: [
+      { name: systemContract.name, bindings: mods.system.bindings },
+      { name: identityContract.name, bindings: mods.identity.bindings },
+      { name: projectsContract.name, bindings: projectBindings },
+      { name: feedbackContract.name, bindings: feedbackBindings },
+      // 两族路由都绑在数据工单模块的 bindings 里：页面一族在 /api/v1 下，兼容面九条在 /api/datajobs 下（三道闸另挂）。
+      { name: dataJobsContract.name, bindings: mods.dataJobs.bindings },
+      { name: backupContract.name, bindings: mods.backup.bindings },
+      { name: dataMapContract.name, bindings: mods.dataMap.bindings },
+      { name: portalContract.name, bindings: mods.portal.bindings },
+      ...(isProdFace
+        ? []
+        : [
+            { name: sessionsContract.name, bindings: mods.sessions.bindings },
+            { name: queueContract.name, bindings: mods.queue.bindings },
+            { name: serversContract.name, bindings: mods.servers.bindings },
+            { name: deployContract.name, bindings: mods.deploy.bindings },
+            { name: inspectionContract.name, bindings: mods.inspection.bindings },
+            { name: projectDocsContract.name, bindings: mods.projectDocs.bindings },
+          ]),
+    ],
+    verify: createIdentityVerifier(mods.identity),
+    publicOrigin: options.publicOrigin,
+    // prod 模式不挂载 /git/*（PA-24）；其余模式挂载 Git 端点。
+    ...(isProdFace
+      ? {}
+      : {
+          git: {
+            verify: createGitTokenVerifier(mods.identity),
+            handle: (c) => mods.projects.git.handle(c),
+          },
+        }),
+  });
+  return app;
+}

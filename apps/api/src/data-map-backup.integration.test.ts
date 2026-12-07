@@ -36,13 +36,22 @@ afterAll(async () => {
 });
 
 describe("备份是一个来源（规格 DM-50）", () => {
-  it("没接来源（组合根不给）：每处 backup 是 null——不是空对象、不是四个键的零值", async () => {
-    const spot = await deployed(stage, "dm50-none");
-    const location = locationOf(
-      projectOf(await readMap(stage, stage.alice, spot.projectId), spot.projectId),
-      spot.bindingId,
-    );
-    expect(location.backup).toBeNull();
+  it("没接来源（组合根显式传 backup: null）：每处 backup 是 null——不是空对象、不是四个键的零值", async () => {
+    const local = await stageDeploy(db(), {
+      dataDir: join(stage.dataDir, "backup-null"),
+      projectsRoot: stage.projectsRoot,
+      dataMap: { backup: null },
+    });
+    try {
+      const spot = await deployed(local, "dm50-none");
+      const location = locationOf(
+        projectOf(await readMap(local, local.alice, spot.projectId), spot.projectId),
+        spot.bindingId,
+      );
+      expect(location.backup).toBeNull();
+    } finally {
+      await local.stop();
+    }
   }, 60_000);
 
   it("换成回「两份、最新 T、最近一次失败 F」的桩：四个键逐个对上、原样给；只对调用者看得见的落点问，三个编号都对", async () => {

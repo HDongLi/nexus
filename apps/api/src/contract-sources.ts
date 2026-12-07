@@ -1,3 +1,4 @@
+import { backupContract } from "@nexus/backup";
 import { dataMapContract } from "@nexus/data-map";
 import { identityContract, prodAuthCompatContract, prodAuthContract } from "@nexus/identity";
 import { inspectionContract } from "@nexus/inspection";
@@ -27,6 +28,7 @@ export function contractSources(): ContractSource[] {
     queueContract,
     serversContract,
     deployContract,
+    backupContract,
     dataMapContract,
     portalContract,
     inspectionContract,

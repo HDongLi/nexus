@@ -1,9 +1,10 @@
 import { pino, type Logger } from "pino";
+import { ensureBackupRoot } from "./backup-module.ts";
 import { composeApp } from "./compose.ts";
 import { HOLDER_SERVICE, openDatabase } from "./database.ts";
 import { checkDeployKey } from "./deploy-key.ts";
 import { ensureDataJobsRoot } from "./data-jobs-module.ts";
-import { assistantsSeedProblem, gitLimitsOf, loadConfig } from "./config.ts";
+import { assistantsSeedProblem, backupTuningOf, gitLimitsOf, loadConfig } from "./config.ts";
 import { logSerializers } from "./http/log-serializers.ts";
 import { listenWithFallback, type Listening } from "./listen.ts";
 import { ensureProjectDocsRoot } from "./project-docs-root.ts";
@@ -41,6 +42,8 @@ async function main(): Promise<void> {
   const projectDocsRoot = await ensureProjectDocsRoot(config.PROJECT_DOCS_ROOT);
   // 数据工单的暂存盘同理（设计 09「配置」，2026-12-03 T-0089）：不在就建出来，建不出来就不往下走。
   await ensureDataJobsRoot(config.DATA_JOBS_ROOT);
+  // 本机备份快照根目录同理（设计 P3「平台本机快照」，2026-12-06 W2-P3-BE）：建不出来就不往下走。
+  await ensureBackupRoot(config.BACKUP_ROOT);
 
   // 配了部署钥匙才查：文件在、读得到、用真执行器时 PATH 上有 ssh（设计 06a「配置」）。
   // 没配不查：验证连接回 409 servers_unconfigured，平台照常起。排在连库之前，同上面那一步。
@@ -70,6 +73,9 @@ async function main(): Promise<void> {
     projectDocsRoot,
     dataDir: config.DATA_DIR,
     dataJobsRoot: config.DATA_JOBS_ROOT,
+    backupRoot: config.BACKUP_ROOT,
+    ...(config.DATABASE_URL === undefined ? {} : { databaseUrl: config.DATABASE_URL }),
+    backup: { tuning: backupTuningOf(config) },
     seedAssistants: config.ASSISTANTS,
     // Git 端点的两个上限（规格 GA-19）：配置项换算成字节和毫秒交给工程模块。
     gitLimits: gitLimitsOf(config),

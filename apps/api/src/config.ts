@@ -1,6 +1,9 @@
 import type { FaceMode, OidcRuntimeConfig } from "@nexus/identity";
 import { join } from "node:path";
 import { z } from "zod";
+import { backupEnvFields, defaultBackupRoot } from "./config-backup.ts";
+
+export { backupTuningOf, defaultBackupRoot } from "./config-backup.ts";
 
 /**
  * 环境变量是配置的唯一来源（实弹条款 7：不借 root 写配置文件）。
@@ -134,6 +137,7 @@ const schema = z.object({
     .transform((value) => (value === "" ? undefined : value)),
   /** 显式为真时允许非管理员无绑定本地账号首登自动认领；管理员永不自动认领（PA-18）。 */
   OIDC_AUTO_CLAIM_NON_ADMIN: z.string().trim().optional(),
+  ...backupEnvFields,
 });
 
 /** 工程仓库根目录的缺省值：数据目录下的 projects（规格 P-23）。 */
@@ -195,6 +199,7 @@ export type Config = Omit<
   PROJECTS_ROOT: string;
   PROJECT_DOCS_ROOT: string;
   DATA_JOBS_ROOT: string;
+  BACKUP_ROOT: string;
   NEXUS_FACE_MODE: FaceMode;
   OIDC_AUTO_CLAIM_NON_ADMIN: boolean;
   /** 仅当 OIDC 必填配置齐全且校验通过时有值，否则为 undefined（PA-10、PA-11）。 */
@@ -372,6 +377,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     PROJECT_DOCS_ROOT:
       parsed.data.PROJECT_DOCS_ROOT ?? defaultProjectDocsRoot(parsed.data.DATA_DIR),
     DATA_JOBS_ROOT: parsed.data.DATA_JOBS_ROOT ?? defaultDataJobsRoot(parsed.data.DATA_DIR),
+    BACKUP_ROOT: parsed.data.BACKUP_ROOT ?? defaultBackupRoot(parsed.data.DATA_DIR),
     OIDC_ISSUER: oidcResolved.issuer,
     OIDC_PROVIDER_NAME: oidcResolved.providerName,
     OIDC_SCOPES: oidcResolved.scopes,

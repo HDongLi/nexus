@@ -1,0 +1,33 @@
+{
+  "name": "@nexus/backup",
+  "version": "0.0.0",
+  "private": true,
+  "description": "生产备份编排：工程声明数据路径的手动与每日定时热备、平台本机 0600 注册表快照、落库运行账本与数据地图备份来源",
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@hono/zod-openapi": "^1.6.3",
+    "@nexus/contracts": "workspace:*",
+    "@nexus/data-map": "workspace:*",
+    "@nexus/db": "workspace:*",
+    "@nexus/deploy": "workspace:*",
+    "@nexus/event-log": "workspace:*",
+    "@nexus/http-kit": "workspace:*",
+    "@nexus/projects": "workspace:*",
+    "@nexus/servers": "workspace:*",
+    "@nexus/timers": "workspace:*",
+    "drizzle-orm": "^0.45.4",
+    "hono": "^4.13.22",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "vitest": "5.1.1"
+  }
+}

@@ -101,6 +101,7 @@ export { auditOf, parseAuditOutput } from "./audit.ts";
 export type { AuditLine } from "./audit.ts";
 export { parseMeasureLine, parseMeasureOutput, toDataStates } from "./measure.ts";
 export type { MeasureLine } from "./measure.ts";
+export { DATABASE_SUFFIXES, looksLikeDatabase } from "./schemas.ts";
 export {
   authoritySchema,
   auditSchema,

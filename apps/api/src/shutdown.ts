@@ -31,6 +31,8 @@ export async function shutdownApp(
   // prod 模式下开发面模块未启动后台循环，各句柄的 shutdown() 均为幂等空操作，按原次序统一安全收尾（设计 P1）。
   await composed.projects?.git.shutdown();
   await composed.deploy?.service.shutdown();
+  // 备份编排排在发布之后、数据地图之前（设计 P3，2026-12-06 W2-P3-BE）：清每日定时器、中止在跑远端命令至多 2 秒。
+  await composed.backup?.service.shutdown();
   // 数据地图排在发布之后（设计 13 的平台关停，2026-12-04 T-0097）：在跑的测量、审计、发成即量可能正连着服务器。
   await composed.dataMap?.service.shutdown();
   await composed.inspection?.service.shutdown();

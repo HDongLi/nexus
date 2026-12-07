@@ -1,6 +1,7 @@
 // compose-types.ts（2026-12-03，T-0091 并入主干时从 compose.ts 拆出）：组合根的入参、产出和各模块可替换件的类型。
 // 这里只有类型，没有接线——接线在 compose.ts 的 composeApp。拆出来的原因：工程文档模块接进来之后 compose.ts 过了 400 行（铁律 8）。
 // compose.ts 把这里的东西原样转出，引用方不用改。
+import type { BackupModule } from "@nexus/backup";
 import type { Db } from "@nexus/db";
 import type { EventLog } from "@nexus/event-log";
 import type { FeedbackModule } from "@nexus/feedback";
@@ -33,6 +34,7 @@ import type { ProjectDocsModule } from "@nexus/project-docs";
 import type { DataJobsModule } from "@nexus/data-jobs";
 import type { Logger } from "pino";
 import type { createApp } from "./app.ts";
+import type { BackupOptions as BackupWiringOptions } from "./backup-module.ts";
 import type { DataMapOptions as DataMapWiringOptions } from "./data-map-module.ts";
 import type { DeployOptions as DeployWiringOptions } from "./deploy-module.ts";
 import type { FeedbackOptions } from "./feedback-module.ts";
@@ -80,6 +82,8 @@ export type DataJobsOptions = DataJobsWiringOptions;
 export type DataMapOptions = DataMapWiringOptions;
 /** 门户模块的可替换件（设计 P2，2026-12-06 W2-P2-BE）：形状和接线都在 portal-module.ts。 */
 export type PortalOptions = PortalWiringOptions;
+/** 备份编排模块的可替换件（规格 BK-05..BK-17；2026-12-06 W2-P3-BE）：形状和接线都在 backup-module.ts。 */
+export type BackupOptions = BackupWiringOptions;
 
 export interface ComposeInput {
   db: Db;
@@ -151,10 +155,16 @@ export interface ComposeInput {
   inspection?: InspectionOptions;
   /** 意见模块的可替换件。不给就是真的。 */
   feedback?: FeedbackOptions;
-  /** 数据地图模块的可替换件（2026-12-04 T-0097）：执行器、仓储、定时器、调参、备份来源。不给就是真的（备份来源不接）。 */
+  /** 数据地图模块的可替换件（2026-12-04 T-0097）：执行器、仓储、定时器、调参、备份来源。不给默认接入备份模块，传 null 模拟未接入。 */
   dataMap?: DataMapOptions;
   /** 门户模块的可替换件（2026-12-06 W2-P2-BE）：仓储。不给就是真的。 */
   portal?: PortalOptions;
+  /** 配置项 BACKUP_ROOT：平台本机注册表快照根目录。不给是 <DATA_DIR>/backups。 */
+  backupRoot?: string | undefined;
+  /** 配置项 DATABASE_URL：外部 PostgreSQL 时本机快照走 pg_dump，缺省走 PGlite 逻辑快照。 */
+  databaseUrl?: string | undefined;
+  /** 备份模块的可替换件（2026-12-06 W2-P3-BE）：执行器、仓储、定时器、调参、本机快照写入器。不给就是真的。 */
+  backup?: BackupOptions;
 }
 
 export interface Composed {
@@ -171,6 +181,7 @@ export interface Composed {
   feedback: FeedbackModule;
   projectDocs: ProjectDocsModule;
   dataJobs: DataJobsModule;
+  backup: BackupModule;
   dataMap: DataMapModule;
   portal: PortalModule;
   /** 这一轮启动的编号，把这一轮的日志和事件串起来。 */

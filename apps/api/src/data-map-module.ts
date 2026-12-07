@@ -31,8 +31,8 @@ export interface DataMapOptions {
   timers?: Timers;
   /** 时长的替换：两个节拍、两个超时、并发、审计阈值、声明的条数上限。 */
   tuning?: DataMapDeps["tuning"];
-  /** 备份来源：换成「没接上」的桩、回固定几样的桩、抛错的桩（规格 DM-50）。不给就是不接（每处 backup 是 null）。 */
-  backup?: DataMapDeps["backup"];
+  /** 备份来源：换成「没接上」的桩或 null、回固定几样的桩、抛错的桩（规格 DM-50）。组合根默认接备份模块，传 null 模拟未接入。 */
+  backup?: DataMapDeps["backup"] | null;
 }
 
 export interface DataMapWiringInput {
@@ -84,7 +84,9 @@ export function wireDataMap(
     timers: input.dataMap?.timers ?? createRealTimers(),
     ...(input.dataMap?.repo === undefined ? {} : { repo: input.dataMap.repo }),
     ...(input.dataMap?.tuning === undefined ? {} : { tuning: input.dataMap.tuning }),
-    ...(input.dataMap?.backup === undefined ? {} : { backup: input.dataMap.backup }),
+    ...(input.dataMap?.backup === undefined || input.dataMap?.backup === null
+      ? {}
+      : { backup: input.dataMap.backup }),
     log: input.log,
     ...clock,
   });
