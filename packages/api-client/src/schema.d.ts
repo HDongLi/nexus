@@ -1640,6 +1640,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/extensions/capabilities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查询定制扩展能力开关
+         * @description 返回异地容灾与外部存活监控两项可选能力的启用状态与适配器标识。只读内存配置，零库查、零外网。
+         */
+        get: operations["getExtensionCapabilities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dr/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 异地容灾状态与新鲜度总览
+         * @description 返回当前脱敏目标摘要、在途推送编号、最近成功/失败时刻、新鲜度告警以及是否有未推送的新备份产物。
+         */
+        get: operations["getDrStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dr/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 异地容灾推送历史
+         * @description 按开始时刻新的在前列出异地容灾推送记录，含完成进度、计数与已传字节数。
+         */
+        get: operations["listDrRuns"];
+        put?: never;
+        /**
+         * 手动发起异地容灾推云
+         * @description 仅限管理员手动触发：校验存在可推送的工程保留备份产物后，在单事务内入账并发事件，立即回 202 并在后台异步推送；严禁上传平台本机 registry 快照。
+         */
+        post: operations["startDrRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dr/runs/{runId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 单次异地容灾推送详情
+         * @description 返回单次异地容灾推送的实时或终态摘要以及逐项产物执行明细。
+         */
+        get: operations["getDrRun"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/extensions/uptime/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 外部存活监控状态卡
+         * @description 经服务端只读拉取并带单飞合并、新鲜期与降级窗缓存返回外部存活监控项状态、24 小时可用率与延迟。
+         */
+        get: operations["getUptimeStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/data-map": {
         parameters: {
             query?: never;
@@ -15231,6 +15335,779 @@ export interface operations {
                             details: {
                                 /** Format: uuid */
                                 runningRunId: string;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
+    getExtensionCapabilities: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 扩展能力开关 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        dr: {
+                            enabled: boolean;
+                            provider: string | null;
+                        };
+                        uptime: {
+                            enabled: boolean;
+                            provider: string | null;
+                        };
+                    };
+                };
+            };
+            /** @description 没有登录，或登录已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
+    getDrStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 异地容灾状态总览 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        target: {
+                            provider: string;
+                            bucket: string;
+                            region: string;
+                            prefix: string;
+                        };
+                        /** Format: uuid */
+                        runningRunId: string | null;
+                        lastSucceededAt: string | "";
+                        lastFailedAt: string | "";
+                        lastRun: {
+                            /** Format: uuid */
+                            id: string;
+                            /** @enum {string} */
+                            trigger: "manual";
+                            provider: string;
+                            /** @enum {string} */
+                            status: "running" | "succeeded" | "partial" | "failed" | "interrupted";
+                            force: boolean;
+                            /** Format: uuid */
+                            projectId: string | null;
+                            /** Format: uuid */
+                            createdById: string | null;
+                            /** Format: date-time */
+                            startedAt: string;
+                            finishedAt: string | "";
+                            totalItems: number;
+                            completedItems: number;
+                            succeededCount: number;
+                            failedCount: number;
+                            skippedCount: number;
+                            totalBytes: number;
+                            uploadedBytes: number;
+                            currentLabel: string;
+                            summary: string;
+                        } | null;
+                        stale: boolean;
+                        staleThresholdHours: number;
+                        keepCopies: number;
+                        latestBackupAt: string | "";
+                        eligibleArtifactCount: number;
+                        pendingArtifactCount: number;
+                        hasNewerBackup: boolean;
+                    };
+                };
+            };
+            /** @description 没有登录，或登录已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listDrRuns: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 异地容灾推送历史 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        runs: {
+                            /** Format: uuid */
+                            id: string;
+                            /** @enum {string} */
+                            trigger: "manual";
+                            provider: string;
+                            /** @enum {string} */
+                            status: "running" | "succeeded" | "partial" | "failed" | "interrupted";
+                            force: boolean;
+                            /** Format: uuid */
+                            projectId: string | null;
+                            /** Format: uuid */
+                            createdById: string | null;
+                            /** Format: date-time */
+                            startedAt: string;
+                            finishedAt: string | "";
+                            totalItems: number;
+                            completedItems: number;
+                            succeededCount: number;
+                            failedCount: number;
+                            skippedCount: number;
+                            totalBytes: number;
+                            uploadedBytes: number;
+                            currentLabel: string;
+                            summary: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有登录，或登录已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
+    startDrRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    force?: boolean;
+                    /** Format: uuid */
+                    projectId?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 已入账并在后台异步推送 */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        run: {
+                            /** Format: uuid */
+                            id: string;
+                            /** @enum {string} */
+                            trigger: "manual";
+                            provider: string;
+                            /** @enum {string} */
+                            status: "running" | "succeeded" | "partial" | "failed" | "interrupted";
+                            force: boolean;
+                            /** Format: uuid */
+                            projectId: string | null;
+                            /** Format: uuid */
+                            createdById: string | null;
+                            /** Format: date-time */
+                            startedAt: string;
+                            finishedAt: string | "";
+                            totalItems: number;
+                            completedItems: number;
+                            succeededCount: number;
+                            failedCount: number;
+                            skippedCount: number;
+                            totalBytes: number;
+                            uploadedBytes: number;
+                            currentLabel: string;
+                            summary: string;
+                        };
+                    };
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有登录，或登录已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 找不到 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 已有容灾推送正在进行（dr_already_running）或当前无可用工程保留备份产物（dr_no_artifacts） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /** @enum {string} */
+                            code: "dr_already_running";
+                            message: string;
+                            requestId: string;
+                            details: {
+                                /** Format: uuid */
+                                runningRunId: string;
+                            };
+                        };
+                    } | {
+                        error: {
+                            /** @enum {string} */
+                            code: "dr_no_artifacts";
+                            message: string;
+                            requestId: string;
+                        };
+                    };
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
+    getDrRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 异地容灾推送详情与明细 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        run: {
+                            /** Format: uuid */
+                            id: string;
+                            /** @enum {string} */
+                            trigger: "manual";
+                            provider: string;
+                            /** @enum {string} */
+                            status: "running" | "succeeded" | "partial" | "failed" | "interrupted";
+                            force: boolean;
+                            /** Format: uuid */
+                            projectId: string | null;
+                            /** Format: uuid */
+                            createdById: string | null;
+                            /** Format: date-time */
+                            startedAt: string;
+                            finishedAt: string | "";
+                            totalItems: number;
+                            completedItems: number;
+                            succeededCount: number;
+                            failedCount: number;
+                            skippedCount: number;
+                            totalBytes: number;
+                            uploadedBytes: number;
+                            currentLabel: string;
+                            summary: string;
+                        };
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            artifactId: string;
+                            /** Format: uuid */
+                            bindingId: string;
+                            /** Format: uuid */
+                            projectId: string;
+                            /** Format: uuid */
+                            serverId: string;
+                            /** @enum {string} */
+                            targetKind: "db" | "file" | "dir";
+                            declaredPath: string;
+                            fileName: string;
+                            sizeBytes: number;
+                            sha256: string;
+                            /** @enum {string} */
+                            status: "succeeded" | "failed" | "skipped";
+                            reason: string;
+                            /** Format: date-time */
+                            finishedAt: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有登录，或登录已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 找不到 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
+    getUptimeStatus: {
+        parameters: {
+            query?: {
+                refresh?: "true" | "false";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 外部存活监控状态 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        provider: string;
+                        /** @enum {string} */
+                        state: "ok" | "degraded" | "unavailable";
+                        cached: boolean;
+                        fetchedAt: string | "";
+                        summary: {
+                            total: number;
+                            up: number;
+                            down: number;
+                            degraded: number;
+                        };
+                        monitors: {
+                            id: string;
+                            name: string;
+                            group: string;
+                            /** @enum {string} */
+                            status: "up" | "down" | "pending" | "maintenance" | "unknown";
+                            uptime24h: number | null;
+                            pingMs: number | null;
+                            checkedAt: string | "";
+                        }[];
+                        reason: string;
+                    };
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有登录，或登录已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
                             };
                         };
                     };

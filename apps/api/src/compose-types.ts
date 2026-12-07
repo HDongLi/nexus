@@ -32,6 +32,7 @@ import type { ServersModule } from "@nexus/servers";
 import type { SystemModule } from "@nexus/system";
 import type { DataMapModule } from "@nexus/data-map";
 import type { DeployModule } from "@nexus/deploy";
+import type { DrExtensionModule } from "@nexus/dr-extension";
 import type { PortalModule } from "@nexus/portal";
 import type { ProjectDocsModule } from "@nexus/project-docs";
 import type { DataJobsModule } from "@nexus/data-jobs";
@@ -41,8 +42,10 @@ import type { AppTasksOptions as AppTasksWiringOptions } from "./app-tasks-modul
 import type { createApp } from "./app.ts";
 import type { BackupOptions as BackupWiringOptions } from "./backup-module.ts";
 import type { BatchDispatchOptions as BatchDispatchWiringOptions } from "./batch-dispatch-module.ts";
+import type { DrExtensionRuntimeConfig } from "./config-dr-extension.ts";
 import type { DataMapOptions as DataMapWiringOptions } from "./data-map-module.ts";
 import type { DeployOptions as DeployWiringOptions } from "./deploy-module.ts";
+import type { DrExtensionOptions as DrExtensionWiringOptions } from "./dr-extension-module.ts";
 import type { FeedbackOptions } from "./feedback-module.ts";
 import type { PortalOptions as PortalWiringOptions } from "./portal-module.ts";
 import type { ProjectDocsOptions as ProjectDocsWiringOptions } from "./project-docs-module.ts";
@@ -90,6 +93,8 @@ export type DataMapOptions = DataMapWiringOptions;
 export type PortalOptions = PortalWiringOptions;
 /** 备份编排模块的可替换件（规格 BK-05..BK-17；2026-12-06 W2-P3-BE）：形状和接线都在 backup-module.ts。 */
 export type BackupOptions = BackupWiringOptions;
+/** 异地容灾与外部存活监控定制扩展可替换件（规格 DR-01..DR-18；2026-12-07 W5-P6-BE）：形状和接线都在 dr-extension-module.ts。 */
+export type DrExtensionOptions = DrExtensionWiringOptions;
 /** AI 网关模块的可替换件（设计 P5，2026-12-06）：形状和接线都在 ai-gateway-module.ts。 */
 export type AiGatewayOptions = AiGatewayWiringOptions;
 /** 托管应用任务投递模块的可替换件（设计 P4，2026-12-07）：形状和接线都在 app-tasks-module.ts。 */
@@ -185,6 +190,10 @@ export interface ComposeInput {
   appTasks?: AppTasksOptions;
   /** 多工程批量派单模块的可替换件（入队桩、可见性桩、调参）。不给就是真的。 */
   batchDispatch?: BatchDispatchOptions;
+  /** 异地容灾与外部存活监控定制扩展的环境变量解析结果（DR-06、DR-07）。 */
+  drExtensionConfig?: DrExtensionRuntimeConfig | undefined;
+  /** 异地容灾与外部存活监控定制扩展的可替换件（对象存储桩、监控桩、执行器、仓储、暂存目录、调参）。 */
+  drExtension?: DrExtensionOptions;
 }
 
 export interface Composed {
@@ -205,6 +214,7 @@ export interface Composed {
   projectDocs: ProjectDocsModule;
   dataJobs: DataJobsModule;
   backup: BackupModule;
+  drExtension: DrExtensionModule;
   dataMap: DataMapModule;
   portal: PortalModule;
   /** 这一轮启动的编号，把这一轮的日志和事件串起来。 */

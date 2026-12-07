@@ -1,4 +1,5 @@
 import {
+  downloadCommand,
   ExecutorError,
   FAKE_STDERR,
   type CommandResult,
@@ -8,7 +9,7 @@ import {
 } from "@nexus/servers";
 import { createRealTimers, type TimerHandle, type Timers } from "@nexus/timers";
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { open, readFile } from "node:fs/promises";
 import { scriptOf } from "../remote.ts";
 
 /**
@@ -95,6 +96,68 @@ function rejected(
   }
 }
 
+const CHUNK_SIZE = 65_536;
+
+/** 按确定性种子生成 64 KiB 底纹，供 sha256 计算与 download() 异步写出保持字节完全一致（2026-12-07 W5-P6-BE）。 */
+function buildPattern(seed: string): Buffer {
+  const digest = createHash("sha256").update(seed).digest();
+  const pattern = Buffer.allocUnsafe(CHUNK_SIZE);
+  for (let offset = 0; offset < CHUNK_SIZE; offset += digest.length) {
+    digest.copy(pattern, offset, 0, Math.min(digest.length, CHUNK_SIZE - offset));
+  }
+  return pattern;
+}
+
+function deterministicSha256(seed: string, sizeBytes: number): string {
+  const hash = createHash("sha256");
+  const pattern = buildPattern(seed);
+  const chunk = Buffer.from(pattern);
+  let remaining = sizeBytes;
+  let index = 0;
+  while (remaining > 0) {
+    const len = Math.min(CHUNK_SIZE, remaining);
+    if (len >= 4) {
+      chunk.writeUInt32BE(index >>> 0, 0);
+      hash.update(chunk.subarray(0, len));
+    } else {
+      hash.update(pattern.subarray(0, len));
+    }
+    remaining -= len;
+    index += 1;
+  }
+  return hash.digest("hex");
+}
+
+async function writeDeterministicFile(
+  localPath: string,
+  seed: string,
+  sizeBytes: number,
+  signal: AbortSignal | undefined,
+  command: readonly string[],
+): Promise<void> {
+  const handle = await open(localPath, "w");
+  try {
+    const pattern = buildPattern(seed);
+    const chunk = Buffer.from(pattern);
+    let remaining = sizeBytes;
+    let index = 0;
+    while (remaining > 0) {
+      if (signal?.aborted === true) throw failure("aborted", "", null, command);
+      const len = Math.min(CHUNK_SIZE, remaining);
+      if (len >= 4) {
+        chunk.writeUInt32BE(index >>> 0, 0);
+        await handle.write(chunk, 0, len);
+      } else {
+        await handle.write(pattern, 0, len);
+      }
+      remaining -= len;
+      index += 1;
+    }
+  } finally {
+    await handle.close();
+  }
+}
+
 export function createFakeBackupServer(options: FakeBackupOptions): FakeBackupServer {
   const { base } = options;
   const now = options.now ?? ((): Date => new Date());
@@ -104,8 +167,11 @@ export function createFakeBackupServer(options: FakeBackupOptions): FakeBackupSe
   const used = new Map<unknown, number>();
   const holding = new Set<() => void>();
   const stored = new Map<string, Set<string>>();
+  const storedFiles = new Map<string, { seed: string; sizeBytes: number }>();
 
   const dirKey = (host: string, backupDir: string): string => `${host}\0${backupDir}`;
+  const fileKey = (host: string, remotePath: string): string =>
+    `${host}\0${remotePath.replace(/\/+/g, "/")}`;
   const bucketOf = (host: string, backupDir: string): Set<string> => {
     const key = dirKey(host, backupDir);
     let set = stored.get(key);
@@ -221,7 +287,11 @@ export function createFakeBackupServer(options: FakeBackupOptions): FakeBackupSe
           const backupDir = args[0] ?? "";
           const files = args.slice(1);
           const bucket = bucketOf(target.host, backupDir);
-          for (const fileName of files) bucket.delete(fileName);
+          const normalizedDir = backupDir.replace(/\/+$/, "");
+          for (const fileName of files) {
+            bucket.delete(fileName);
+            storedFiles.delete(fileKey(target.host, `${normalizedDir}/${fileName}`));
+          }
           return { stdout: `OK\t${String(files.length)}\n`, stderr: "", exitCode: 0 };
         }
 
@@ -236,10 +306,13 @@ export function createFakeBackupServer(options: FakeBackupOptions): FakeBackupSe
         const targetKind = args[2] ?? "file";
         const outName = args[4] ?? "backup.bin";
         const sizeBytes = entry?.sizeBytes ?? (targetKind === "dir" ? 8192 : 4096);
-        const sha256 = createHash("sha256")
-          .update(`${target.host}:${backupDir}:${outName}:${String(sizeBytes)}`)
-          .digest("hex");
+        const seed = `${target.host}:${backupDir}:${outName}:${String(sizeBytes)}`;
+        const sha256 = deterministicSha256(seed, sizeBytes);
         bucketOf(target.host, backupDir).add(outName);
+        storedFiles.set(fileKey(target.host, `${backupDir.replace(/\/+$/, "")}/${outName}`), {
+          seed,
+          sizeBytes,
+        });
         return {
           stdout: `OK\t${String(sizeBytes)}\t${sha256}\n`,
           stderr: "",
@@ -248,8 +321,20 @@ export function createFakeBackupServer(options: FakeBackupOptions): FakeBackupSe
       },
       upload: (target, localPath, remotePath, runOptions) =>
         base.upload(target, localPath, remotePath, runOptions),
-      download: (target, remotePath, localPath, runOptions) =>
-        base.download(target, remotePath, localPath, runOptions),
+      async download(target, remotePath, localPath, runOptions) {
+        await base.download(target, remotePath, localPath, runOptions);
+        const hit = storedFiles.get(fileKey(target.host, remotePath));
+        if (hit === undefined) return;
+        const command = downloadCommand(remotePath);
+        if (runOptions.signal?.aborted) throw failure("aborted", "", null, command);
+        await writeDeterministicFile(
+          localPath,
+          hit.seed,
+          hit.sizeBytes,
+          runOptions.signal,
+          command,
+        );
+      },
     },
   };
 }

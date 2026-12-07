@@ -197,6 +197,13 @@
       "when": 1796621270268,
       "tag": "0027_app_tasks",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1796643439700,
+      "tag": "0028_dr_extension",
+      "breakpoints": true
     }
   ]
 }

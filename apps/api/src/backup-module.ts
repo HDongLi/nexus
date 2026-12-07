@@ -40,10 +40,28 @@ export interface BackupWiringInput {
   dataDir: string;
   backupRoot?: string | undefined;
   databaseUrl?: string | undefined;
-  serversExecutor: "ssh" | "fake" | undefined;
+  serversExecutor?: "ssh" | "fake" | undefined;
   git: BackupDeps["git"];
   now?: () => Date;
   backup?: BackupOptions;
+}
+
+/**
+ * 解析备份与异地容灾共享的远端执行器（设计 P6 §2.7，2026-12-07）：
+ * SERVERS_EXECUTOR=fake 时构造同一份 createFakeBackupServer 执行器，使 backup 写入与 dr-extension 拉取共享确定性字节。
+ */
+export function resolveBackupExecutor(
+  input: Pick<BackupWiringInput, "serversExecutor" | "dataDir" | "now" | "backup">,
+  baseExecutor: Executor,
+): Executor {
+  if (input.backup?.executor !== undefined) return input.backup.executor;
+  if (input.serversExecutor !== "fake") return baseExecutor;
+  const clock = input.now === undefined ? {} : { now: input.now };
+  return createFakeBackupServer({
+    base: baseExecutor,
+    worldFile: join(input.dataDir, "backup", "fake-backup.json"),
+    ...clock,
+  }).executor;
 }
 
 export function wireBackup(
@@ -53,10 +71,10 @@ export function wireBackup(
     projects: ProjectsModule;
     deploy: DeployModule;
     eventLog: EventLog;
+    executor?: Executor;
   },
 ): BackupModule {
   const clock = input.now === undefined ? {} : { now: input.now };
-  const fake = input.serversExecutor === "fake";
   const backupRoot = input.backup?.backupRoot ?? input.backupRoot ?? join(input.dataDir, "backups");
   const databaseUrl = input.backup?.databaseUrl ?? input.databaseUrl;
 
@@ -70,15 +88,7 @@ export function wireBackup(
       connectionOf: parts.servers.service.connectionOf,
       factsOf: parts.servers.service.factsOf,
     },
-    executor:
-      input.backup?.executor ??
-      (fake
-        ? createFakeBackupServer({
-            base: parts.servers.executor,
-            worldFile: join(input.dataDir, "backup", "fake-backup.json"),
-            ...clock,
-          }).executor
-        : parts.servers.executor),
+    executor: parts.executor ?? resolveBackupExecutor(input, parts.servers.executor),
     git: input.git,
     repoPathOf: (projectId) => projectRepoPath(input.projectsRoot, projectId),
     backupRoot,

@@ -69,4 +69,8 @@ export interface BootOptions {
   projectDocsRoot?: string;
   /** 工程文档模块的可替换件：仓储、定时器、调参、可见性判定、文件系统那一层（规格 PD-42、PD-45 的验收缝）。 */
   projectDocs?: ComposeInput["projectDocs"];
+  /** 异地容灾与外部存活监控定制扩展运行时配置（DR-06、DR-07）。 */
+  drExtensionConfig?: ComposeInput["drExtensionConfig"];
+  /** 异地容灾与外部存活监控定制扩展可替换件（对象存储桩、监控桩、执行器、仓储、暂存目录、调参）。 */
+  drExtension?: ComposeInput["drExtension"];
 }

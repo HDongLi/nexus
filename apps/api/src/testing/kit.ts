@@ -110,6 +110,10 @@ export async function boot(options: BootOptions): Promise<TestApp> {
     ...(options.aiGateway === undefined ? {} : { aiGateway: options.aiGateway }),
     ...(options.feedback === undefined ? {} : { feedback: options.feedback }),
     ...(options.dataJobs === undefined ? {} : { dataJobs: options.dataJobs }),
+    ...(options.drExtensionConfig === undefined
+      ? {}
+      : { drExtensionConfig: options.drExtensionConfig }),
+    ...(options.drExtension === undefined ? {} : { drExtension: options.drExtension }),
   });
   return { ...composed, clock: time, log: memory };
 }

@@ -4,6 +4,7 @@ import { composeApp } from "./compose.ts";
 import { HOLDER_SERVICE, openDatabase } from "./database.ts";
 import { checkDeployKey } from "./deploy-key.ts";
 import { ensureDataJobsRoot } from "./data-jobs-module.ts";
+import { ensureDrStagingRoot } from "./dr-extension-module.ts";
 import {
   aiGatewayLimitsOf,
   assistantsSeedProblem,
@@ -50,6 +51,10 @@ async function main(): Promise<void> {
   await ensureDataJobsRoot(config.DATA_JOBS_ROOT);
   // 本机备份快照根目录同理（设计 P3「平台本机快照」，2026-12-06 W2-P3-BE）：建不出来就不往下走。
   await ensureBackupRoot(config.BACKUP_ROOT);
+  // 异地容灾暂存目录仅在 DR 已配置启用时建 0700 目录；未启用时绝不建目录（规格 DR-06，2026-12-07 W5-P6-BE）。
+  if (config.drExtension.dr !== undefined) {
+    await ensureDrStagingRoot(config.drExtension.dr.stagingRoot);
+  }
 
   // 配了部署钥匙才查：文件在、读得到、用真执行器时 PATH 上有 ssh（设计 06a「配置」）。
   // 没配不查：验证连接回 409 servers_unconfigured，平台照常起。排在连库之前，同上面那一步。
@@ -82,6 +87,7 @@ async function main(): Promise<void> {
     backupRoot: config.BACKUP_ROOT,
     ...(config.DATABASE_URL === undefined ? {} : { databaseUrl: config.DATABASE_URL }),
     backup: { tuning: backupTuningOf(config) },
+    drExtensionConfig: config.drExtension,
     seedAssistants: config.ASSISTANTS,
     // Git 端点的两个上限（规格 GA-19）：配置项换算成字节和毫秒交给工程模块。
     gitLimits: gitLimitsOf(config),

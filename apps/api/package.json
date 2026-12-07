@@ -28,6 +28,7 @@
     "@nexus/data-map": "workspace:*",
     "@nexus/db": "workspace:*",
     "@nexus/deploy": "workspace:*",
+    "@nexus/dr-extension": "workspace:*",
     "@nexus/event-log": "workspace:*",
     "@nexus/feedback": "workspace:*",
     "@nexus/http-kit": "workspace:*",

@@ -33,6 +33,8 @@ export async function shutdownApp(
   await composed.deploy?.service.shutdown();
   // 备份编排排在发布之后、数据地图之前（设计 P3，2026-12-06 W2-P3-BE）：清每日定时器、中止在跑远端命令至多 2 秒。
   await composed.backup?.service.shutdown();
+  // 异地容灾与存活监控定制扩展紧随备份关停（设计 P6，2026-12-07 W5-P6-BE）：中止在途下载/上传/监控请求至多 2 秒。
+  await composed.drExtension?.service.shutdown();
   // 数据地图排在发布之后（设计 13 的平台关停，2026-12-04 T-0097）：在跑的测量、审计、发成即量可能正连着服务器。
   await composed.dataMap?.service.shutdown();
   await composed.inspection?.service.shutdown();

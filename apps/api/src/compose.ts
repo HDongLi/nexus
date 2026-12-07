@@ -18,11 +18,12 @@ import type { DataJobsModule } from "@nexus/data-jobs";
 import type { DeployModule } from "@nexus/deploy";
 import { wireAiGateway } from "./ai-gateway-module.ts";
 import { wireAppTasks } from "./app-tasks-module.ts";
-import { wireBackup } from "./backup-module.ts";
+import { resolveBackupExecutor, wireBackup } from "./backup-module.ts";
 import { wireBatchDispatch } from "./batch-dispatch-module.ts";
 import { mountComposedApp } from "./compose-bindings.ts";
 import { wireDataMap } from "./data-map-module.ts";
 import { wireDeploy } from "./deploy-module.ts";
+import { wireDrExtension } from "./dr-extension-module.ts";
 import { onTaskSettledFor, wireFeedback } from "./feedback-module.ts";
 import { wirePortal } from "./portal-module.ts";
 import { wireProjectDocs } from "./project-docs-module.ts";
@@ -46,6 +47,7 @@ export type {
   DataJobsOptions,
   DataMapOptions,
   DeployOptions,
+  DrExtensionOptions,
   InspectionOptions,
   PortalOptions,
   ProjectDocsOptions,
@@ -297,6 +299,7 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
 
   // 备份编排（2026-12-06 W2-P3-BE，设计 P3）：排在发布之后、数据地图之前；启动对账将残留 running 置 interrupted，
   // 随后启动每日定时器并把只读 backupSummaryOf 注入数据地图的 BackupSource 槽位（DM-50、BK-14）。
+  const backupExecutor = resolveBackupExecutor(input, servers.executor);
   const backup = wireBackup(
     {
       db: input.db,
@@ -310,10 +313,17 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
       ...clock,
       ...(input.backup === undefined ? {} : { backup: input.backup }),
     },
-    { servers, projects, deploy: built, eventLog },
+    { servers, projects, deploy: built, eventLog, executor: backupExecutor },
   );
   await backup.service.reconcileAtBoot();
   backup.service.start();
+  const drExtension = await wireDrExtension(input, {
+    backup,
+    servers,
+    projects,
+    eventLog,
+    backupExecutor,
+  });
 
   // 数据地图（2026-12-04 T-0097 接线，设计 13「模块边界」）：接线和可替换件在 data-map-module.ts；对发布模块只问三条只读查询。
   // 排在发布模块之后、听端口之前：看一眼有没有发成过的绑定，有就约两个定时器的第一轮——约的是 60 秒之后的事，不拖启动。
@@ -370,6 +380,7 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
     projectDocs,
     dataJobs: jobs,
     backup,
+    drExtension,
     dataMap: dataMapBuilt,
     portal,
   };

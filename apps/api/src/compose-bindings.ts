@@ -5,6 +5,7 @@ import { batchDispatchContract, type BatchDispatchModule } from "@nexus/batch-di
 import { dataJobsContract, type DataJobsModule } from "@nexus/data-jobs";
 import { dataMapContract, type DataMapModule } from "@nexus/data-map";
 import { deployContract, type DeployModule } from "@nexus/deploy";
+import { drExtensionContract, type DrExtensionModule } from "@nexus/dr-extension";
 import { feedbackContract, type FeedbackModule } from "@nexus/feedback";
 import { identityContract, type IdentityModule } from "@nexus/identity";
 import { inspectionContract, type InspectionModule } from "@nexus/inspection";
@@ -46,6 +47,7 @@ export interface MountAppModules {
   projectDocs: ProjectDocsModule;
   dataJobs: DataJobsModule;
   backup: BackupModule;
+  drExtension: DrExtensionModule;
   dataMap: DataMapModule;
   portal: PortalModule;
 }
@@ -63,6 +65,12 @@ export function mountComposedApp(
   const feedbackBindings = isProdFace
     ? mods.feedback.bindings.filter((binding) => binding.route.operationId !== "acceptFeedback")
     : mods.feedback.bindings;
+  // 定制扩展路由按能力显隐：capabilities 常挂，DR 与 Uptime 仅在对应能力启用时挂载（规格 DR-07）。
+  const drExtensionBindings = [
+    ...mods.drExtension.capabilitiesBindings,
+    ...(mods.drExtension.capabilities.dr.enabled ? mods.drExtension.drBindings : []),
+    ...(mods.drExtension.capabilities.uptime.enabled ? mods.drExtension.uptimeBindings : []),
+  ];
 
   const { app } = createApp({
     log: options.log,
@@ -74,6 +82,7 @@ export function mountComposedApp(
       // 两族路由都绑在数据工单模块的 bindings 里：页面一族在 /api/v1 下，兼容面九条在 /api/datajobs 下（三道闸另挂）。
       { name: dataJobsContract.name, bindings: mods.dataJobs.bindings },
       { name: backupContract.name, bindings: mods.backup.bindings },
+      { name: drExtensionContract.name, bindings: drExtensionBindings },
       { name: dataMapContract.name, bindings: mods.dataMap.bindings },
       { name: portalContract.name, bindings: mods.portal.bindings },
       { name: aiGatewayContract.name, bindings: mods.aiGateway.bindings },
