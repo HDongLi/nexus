@@ -13,6 +13,7 @@ import {
   Database,
   FolderGit2,
   Inbox,
+  LayoutDashboard,
   LayoutGrid,
   MailCheck,
   MessageSquarePlus,
@@ -97,6 +98,8 @@ const ALL_NAV_GROUPS: readonly NavGroup[] = [
   {
     label: "开发",
     items: [
+      // Phase 2A D1（DW-02，2026-12-07）：开发工作台聚合入口，非 prod 模式下所有已登录用户可见。
+      { to: "/dev", label: "工作台", icon: LayoutDashboard, exact: true },
       { to: "/projects", label: "工程", icon: FolderGit2, exact: false },
       // 第 4 片（2026-11-29）：会话总览与会话页挂在「开发」组下，详情页 /sessions/{projectId} 同亮。
       { to: "/sessions", label: "会话", icon: MessagesSquare, exact: false },
