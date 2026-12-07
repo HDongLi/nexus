@@ -37,6 +37,8 @@ export interface AppDeps {
   git?: GitMount | undefined;
   /** AI 网关应用侧守卫（先验 Bearer 令牌 401 再无损限体 413，夹在 accessGuard 与 jsonBodyGuard 之间，2026-12-06）。 */
   aiGatewayRelayGuard?: MiddlewareHandler<AppEnv> | undefined;
+  /** 托管应用任务投递守卫（先验 Bearer 令牌 401 零读体，再无损限体 413，夹在 accessGuard 与 jsonBodyGuard 之间，2026-12-07）。 */
+  appTasksSubmitGuard?: MiddlewareHandler<AppEnv> | undefined;
 }
 
 /** 探活这类高频请求的日志降到 debug。 */
@@ -105,6 +107,9 @@ export function createApp(deps: AppDeps) {
     ]) {
       api.use(path, deps.aiGatewayRelayGuard);
     }
+  }
+  if (deps.appTasksSubmitGuard !== undefined) {
+    api.use(`${API_PREFIX}/app-tasks`, deps.appTasksSubmitGuard);
   }
   for (const path of guardedPaths) {
     api.use(path, jsonGuard);

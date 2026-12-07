@@ -2,6 +2,7 @@
 // 这里只有类型，没有接线——接线在 compose.ts 的 composeApp。拆出来的原因：工程文档模块接进来之后 compose.ts 过了 400 行（铁律 8）。
 // compose.ts 把这里的东西原样转出，引用方不用改。
 import type { AiGatewayLimits, AiGatewayModule } from "@nexus/ai-gateway";
+import type { AppTasksModule } from "@nexus/app-tasks";
 import type { BackupModule } from "@nexus/backup";
 import type { Db } from "@nexus/db";
 import type { EventLog } from "@nexus/event-log";
@@ -35,6 +36,7 @@ import type { ProjectDocsModule } from "@nexus/project-docs";
 import type { DataJobsModule } from "@nexus/data-jobs";
 import type { Logger } from "pino";
 import type { AiGatewayOptions as AiGatewayWiringOptions } from "./ai-gateway-module.ts";
+import type { AppTasksOptions as AppTasksWiringOptions } from "./app-tasks-module.ts";
 import type { createApp } from "./app.ts";
 import type { BackupOptions as BackupWiringOptions } from "./backup-module.ts";
 import type { DataMapOptions as DataMapWiringOptions } from "./data-map-module.ts";
@@ -88,6 +90,8 @@ export type PortalOptions = PortalWiringOptions;
 export type BackupOptions = BackupWiringOptions;
 /** AI 网关模块的可替换件（设计 P5，2026-12-06）：形状和接线都在 ai-gateway-module.ts。 */
 export type AiGatewayOptions = AiGatewayWiringOptions;
+/** 托管应用任务投递模块的可替换件（设计 P4，2026-12-07）：形状和接线都在 app-tasks-module.ts。 */
+export type AppTasksOptions = AppTasksWiringOptions;
 
 export interface ComposeInput {
   db: Db;
@@ -173,6 +177,8 @@ export interface ComposeInput {
   aiGatewayLimits?: Partial<AiGatewayLimits>;
   /** AI 网关模块的可替换件（仓储、定时器、环境变量查询器、调参）。不给就是真的。 */
   aiGateway?: AiGatewayOptions;
+  /** 托管应用任务投递模块的可替换件（仓储、入队桩、工程存在性桩、调参）。不给就是真的。 */
+  appTasks?: AppTasksOptions;
 }
 
 export interface Composed {
@@ -183,6 +189,7 @@ export interface Composed {
   projects: ProjectsModule;
   sessions: SessionsModule;
   queue: QueueModule;
+  appTasks: AppTasksModule;
   servers: ServersModule;
   deploy: DeployModule;
   inspection: InspectionModule;

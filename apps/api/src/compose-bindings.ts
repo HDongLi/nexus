@@ -1,4 +1,5 @@
 import { aiGatewayContract, type AiGatewayModule } from "@nexus/ai-gateway";
+import { appTasksContract, type AppTasksModule } from "@nexus/app-tasks";
 import { backupContract, type BackupModule } from "@nexus/backup";
 import { dataJobsContract, type DataJobsModule } from "@nexus/data-jobs";
 import { dataMapContract, type DataMapModule } from "@nexus/data-map";
@@ -34,6 +35,7 @@ export interface MountAppModules {
   projects: ProjectsModule;
   sessions: SessionsModule;
   queue: QueueModule;
+  appTasks: AppTasksModule;
   servers: ServersModule;
   deploy: DeployModule;
   inspection: InspectionModule;
@@ -78,6 +80,7 @@ export function mountComposedApp(
         : [
             { name: sessionsContract.name, bindings: mods.sessions.bindings },
             { name: queueContract.name, bindings: mods.queue.bindings },
+            { name: appTasksContract.name, bindings: mods.appTasks.bindings },
             { name: serversContract.name, bindings: mods.servers.bindings },
             { name: deployContract.name, bindings: mods.deploy.bindings },
             { name: inspectionContract.name, bindings: mods.inspection.bindings },
@@ -87,6 +90,7 @@ export function mountComposedApp(
     verify: createIdentityVerifier(mods.identity),
     publicOrigin: options.publicOrigin,
     aiGatewayRelayGuard: mods.aiGateway.relayGuard,
+    ...(isProdFace ? {} : { appTasksSubmitGuard: mods.appTasks.submitGuard }),
     // prod 模式不挂载 /git/*（PA-24）；其余模式挂载 Git 端点。
     ...(isProdFace
       ? {}

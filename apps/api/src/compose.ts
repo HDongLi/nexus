@@ -17,6 +17,7 @@ import { randomUUID } from "node:crypto";
 import type { DataJobsModule } from "@nexus/data-jobs";
 import type { DeployModule } from "@nexus/deploy";
 import { wireAiGateway } from "./ai-gateway-module.ts";
+import { wireAppTasks } from "./app-tasks-module.ts";
 import { wireBackup } from "./backup-module.ts";
 import { mountComposedApp } from "./compose-bindings.ts";
 import { wireDataMap } from "./data-map-module.ts";
@@ -36,6 +37,7 @@ import type { Composed, ComposeInput } from "./compose-types.ts";
 // 这里原样转出，引用方（main.ts、testing/ 下的夹具、各集成测试）不用改。
 export type {
   AiGatewayOptions,
+  AppTasksOptions,
   BackupOptions,
   Composed,
   ComposeInput,
@@ -207,6 +209,12 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
     projects,
     eventLog,
   });
+  // 托管应用任务投递（设计 P4，2026-12-07）：prod 模式传 undefined 落入占位口且路由不挂载（AT-15）。
+  const appTasks = wireAppTasks(input, {
+    queue: isProdFace ? undefined : queue,
+    projects,
+    eventLog,
+  });
 
   // 开发面后台对账与常驻循环只在非 prod 模式下启动（规格 PA-24、设计 P1）。
   if (!isProdFace) {
@@ -357,6 +365,7 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
     projects,
     sessions,
     queue,
+    appTasks,
     servers,
     deploy: built,
     inspection,

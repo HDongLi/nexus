@@ -218,6 +218,7 @@ export {
 } from "./events.ts";
 export {
   taskSchema,
+  enqueueInspectionSchema,
   enqueueTaskRequest,
   enqueueTaskResponse,
   taskStatusSchema,

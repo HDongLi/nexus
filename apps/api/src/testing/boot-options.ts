@@ -39,6 +39,8 @@ export interface BootOptions {
   sessions?: ComposeInput["sessions"];
   /** 队列模块的可替换件：仓储、定时器、时长与上限（规格 Q-45、Q-55 的验收缝）。 */
   queue?: ComposeInput["queue"];
+  /** 托管应用任务投递模块的可替换件：仓储、入队桩、工程存在性桩、调参（设计 P4，2026-12-07）。 */
+  appTasks?: ComposeInput["appTasks"];
   /** 配置项 DEPLOY_KEY_FILE：部署钥匙文件的位置（规格 RL-14）。不给就是平台没有部署钥匙。 */
   deployKeyFile?: string;
   /** 配置项 SERVERS_EXECUTOR：集成测试直接给执行器，通常用不着它。 */

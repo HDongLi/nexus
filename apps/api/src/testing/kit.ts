@@ -95,6 +95,7 @@ export async function boot(options: BootOptions): Promise<TestApp> {
       ? {}
       : { sessions: { ...options.sessions, probeTimeoutMs: options.probeTimeoutMs } }),
     ...(options.queue === undefined ? {} : { queue: options.queue }),
+    ...(options.appTasks === undefined ? {} : { appTasks: options.appTasks }),
     ...(options.deployKeyFile === undefined ? {} : { deployKeyFile: options.deployKeyFile }),
     ...(options.serversExecutor === undefined ? {} : { serversExecutor: options.serversExecutor }),
     ...(options.servers === undefined ? {} : { servers: options.servers }),

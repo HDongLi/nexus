@@ -41,6 +41,7 @@ export interface EnqueueInternalInput {
   source: string;
   dedupeKey?: string | undefined;
   createdById?: string | undefined;
+  traceId?: string | undefined;
 }
 
 export interface QueueService {
