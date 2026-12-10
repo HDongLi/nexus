@@ -1,9 +1,11 @@
+import type { FaceBridgeRuntimeConfig } from "@nexus/face-bridge";
 import type { FaceMode, OidcRuntimeConfig } from "@nexus/identity";
 import { join } from "node:path";
 import { z } from "zod";
 import { aiGatewayEnvFields } from "./config-ai-gateway.ts";
 import { backupEnvFields, defaultBackupRoot } from "./config-backup.ts";
 import { drExtensionEnvFields, resolveDrExtensionConfig } from "./config-dr-extension.ts";
+import { faceBridgeEnvFields, resolveFaceBridgeConfig } from "./config-face-bridge.ts";
 import { buildOidcConfig, oidcEnvFields } from "./config-oidc.ts";
 import { openhandsEnvFields, parseOpenhandsServerUrl } from "./config-openhands.ts";
 import {
@@ -118,6 +120,7 @@ const schema = z.object({
   ...drExtensionEnvFields,
   ...previewRelayEnvFields,
   ...openhandsEnvFields,
+  ...faceBridgeEnvFields,
 });
 
 /** 工程仓库根目录的缺省值：数据目录下的 projects（规格 P-23）。 */
@@ -186,6 +189,7 @@ export type Config = Omit<
   /** 仅当 OIDC 必填配置齐全且校验通过时有值，否则为 undefined（PA-10、PA-11）。 */
   oidc: OidcRuntimeConfig | undefined;
   drExtension: ReturnType<typeof resolveDrExtensionConfig>;
+  faceBridge: FaceBridgeRuntimeConfig;
 };
 
 /**
@@ -256,5 +260,6 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     OIDC_AUTO_CLAIM_NON_ADMIN: oidcResolved.autoClaimNonAdmin,
     oidc: oidcResolved.oidc,
     drExtension: resolveDrExtensionConfig(parsed.data, parsed.data.NODE_ENV, parsed.data.DATA_DIR),
+    faceBridge: resolveFaceBridgeConfig(parsed.data, env, parsed.data.NODE_ENV),
   };
 }

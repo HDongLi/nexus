@@ -121,8 +121,10 @@ export {
   LOGIN_SUCCEEDED,
   LOGOUT,
   PASSWORD_CHANGED,
+  SESSION_BRIDGE_EXCHANGED,
   TOKEN_CREATED,
   TOKEN_REVOKED,
+  USER_BRIDGE_SYNCED,
   USER_CREATED,
   USER_DELETED,
   USER_DISABLED,
@@ -133,8 +135,10 @@ export {
   loginSucceededPayload,
   logoutPayload,
   passwordChangedPayload,
+  sessionBridgeExchangedPayload,
   tokenCreatedPayload,
   tokenRevokedPayload,
+  userBridgeSyncedPayload,
   userCreatedPayload,
   userDeletedPayload,
   userDisabledPayload,
@@ -247,9 +251,11 @@ export type {
   IdentityLog,
   IdentityServiceDeps,
   LoginResult,
+  OnRosterChanged,
   RequestTrace,
   ResolveAppAccess,
   RevokeAccessTokenResult,
+  RosterChangeNotice,
 } from "./shared.ts";
 export type {
   AccessTokenRecord,
@@ -260,4 +266,15 @@ export type {
 export type { IdentityRepo, NewSession, NewUser, SessionRecord, UserRecord } from "./repo.ts";
 export { createIdentityAclQueries } from "./acl-queries.ts";
 export type { IdentityAclQueries, IdentityAclRepo, IdentityGroupSummary } from "./acl-queries.ts";
+export { createIdentityBridgePort } from "./bridge-port.ts";
+export type {
+  BridgeRosterItemInput,
+  BridgeSyncedUserView,
+  CreateBridgeSessionResult,
+  IdentityBridgePort,
+  ResolveTicketTargetResult,
+  SyncRosterBatchResult,
+} from "./bridge-port.ts";
+export { createIdentityBridgeRepo } from "./repo-bridge.ts";
+export type { IdentityBridgeRepo } from "./repo-bridge.ts";
 export type { IdentityService };

@@ -115,6 +115,7 @@ async function main(): Promise<void> {
     faceMode: config.NEXUS_FACE_MODE,
     oidcProviderName: config.OIDC_PROVIDER_NAME,
     ...(config.oidc === undefined ? {} : { oidc: config.oidc }),
+    faceBridge: config.faceBridge,
   });
   const { server, port } = await listenWithFallback(
     composed.app,

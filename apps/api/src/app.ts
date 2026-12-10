@@ -49,6 +49,8 @@ export interface AppDeps {
   aiGatewayRelayGuard?: MiddlewareHandler<AppEnv> | undefined;
   /** 托管应用任务投递守卫（先验 Bearer 令牌 401 零读体，再无损限体 413，夹在 accessGuard 与 jsonBodyGuard 之间，2026-12-07）。 */
   appTasksSubmitGuard?: MiddlewareHandler<AppEnv> | undefined;
+  /** 跨面协同桥机间 HMAC-SHA256 + 300s 窗口 + Nonce 防重放守卫（严格夹在 accessGuard 与 jsonBodyGuard 之间，2026-12-10 T-0117）。 */
+  faceBridgeM2mGuard?: MiddlewareHandler<AppEnv> | undefined;
 }
 
 /** 探活这类高频请求的日志降到 debug。 */
@@ -85,6 +87,8 @@ export function createApp(deps: AppDeps) {
     `${API_PREFIX}/auth/oidc/signin`,
     `${API_PREFIX}/auth/oidc/callback`,
     "/signin-oidc",
+    `${API_PREFIX}/bridge/sso-tickets`,
+    `${API_PREFIX}/bridge/sso-exchange`,
   ]) {
     api.use(path, noStore);
   }
@@ -120,6 +124,9 @@ export function createApp(deps: AppDeps) {
   }
   if (deps.appTasksSubmitGuard !== undefined) {
     api.use(`${API_PREFIX}/app-tasks`, deps.appTasksSubmitGuard);
+  }
+  if (deps.faceBridgeM2mGuard !== undefined) {
+    api.use(`${API_PREFIX}/bridge/m2m/*`, deps.faceBridgeM2mGuard);
   }
   for (const path of guardedPaths) {
     api.use(path, jsonGuard);

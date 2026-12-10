@@ -190,7 +190,7 @@ export const addFeedbackNoteRoute = route("admin", {
   },
   responses: {
     200: json(singleItemSchema, "意见，时间线里多了那条内部备注"),
-    ...errors(400, 401, 403, 404, 500),
+    ...errors(400, 401, 403, 404, 409, 500),
   },
 });
 

@@ -60,6 +60,10 @@ const itemFields = {
   mergeCommit: z.string(),
   likeCount: count,
   liked: z.boolean(),
+  /** 跨面来源生产节点短名（本机直提为 null；可选以兼容存量 13 键客户端夹具，2026-12-10 T-0117）。 */
+  sourceNode: z.string().nullable().optional(),
+  /** 源生产节点意见单编号（本机直提为 null；可选以兼容存量 13 键客户端夹具，2026-12-10 T-0117）。 */
+  remoteFeedbackId: uuid.nullable().optional(),
   createdAt: datetime,
   updatedAt: datetime,
 };
@@ -89,9 +93,10 @@ export const addFeedbackNoteRequest = z.strictObject({ text: z.string() });
 /** 路径里的 feedbackId 是编号，不是名字（规格 FB-01）。 */
 export const feedbackIdParam = z.strictObject({ feedbackId: uuid });
 
-/** 清单的查询串：三个都可省，给了就要对形状；别的键 400。 */
+/** 清单的查询串：四个都可省，给了就要对形状；别的键 400。 */
 export const listFeedbackQuery = z.strictObject({
   projectId: uuid.optional(),
+  sourceNode: z.string().min(1).max(32).optional(),
   status: feedbackStatusSchema.optional(),
   type: feedbackTypeSchema.optional(),
 });

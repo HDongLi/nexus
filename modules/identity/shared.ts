@@ -7,8 +7,10 @@ import {
   LOGIN_SUCCEEDED,
   LOGOUT,
   PASSWORD_CHANGED,
+  SESSION_BRIDGE_EXCHANGED,
   TOKEN_CREATED,
   TOKEN_REVOKED,
+  USER_BRIDGE_SYNCED,
   USER_CREATED,
   USER_DELETED,
   USER_DISABLED,
@@ -19,8 +21,10 @@ import {
   loginSucceededPayload,
   logoutPayload,
   passwordChangedPayload,
+  sessionBridgeExchangedPayload,
   tokenCreatedPayload,
   tokenRevokedPayload,
+  userBridgeSyncedPayload,
   userCreatedPayload,
   userDeletedPayload,
   userDisabledPayload,
@@ -72,6 +76,15 @@ export interface IdentityLog {
   error?(info: Record<string, unknown>, message: string): void;
 }
 
+/** 跨面名单同步通知项（2026-12-10 T-0117，设计 2B §4.1）：严禁包含口令散列。 */
+export interface RosterChangeNotice {
+  username: string;
+  displayName: string;
+  status: "active" | "disabled";
+}
+
+export type OnRosterChanged = (items: readonly RosterChangeNotice[]) => void | Promise<void>;
+
 export interface IdentityServiceDeps {
   db: Db;
   repo: IdentityRepo;
@@ -96,6 +109,8 @@ export interface IdentityServiceDeps {
   resolveAppAccess?: ResolveAppAccess | undefined;
   /** 服务端日志器：记录 OIDC 上游失败原因与 requestId（PA-17）。 */
   log?: IdentityLog | undefined;
+  /** Prod 主事务提交后的跨面无口令名单入列回调（2026-12-10 T-0117，异常仅记日志绝不阻塞主请求）。 */
+  onRosterChanged?: OnRosterChanged | undefined;
 }
 
 /** 每个请求都带着的两样：从哪来，以及为了对上日志的请求号。 */
@@ -192,6 +207,8 @@ export interface IdentityContext {
    * onRecorded 在同一个事务里跑：登录用它把事件和这次写入绑在一起。
    */
   recordFailure(username: string, at: Date, onRecorded?: (tx: Tx) => Promise<void>): Promise<void>;
+  /** 主事务提交后非阻塞通知跨面名单发件箱；入列失败仅记结构化告警，绝不打断主请求（2026-12-10 T-0117）。 */
+  notifyRoster(items: readonly RosterChangeNotice[]): Promise<void>;
 }
 
 /**
@@ -219,6 +236,8 @@ const PAYLOAD_SCHEMAS: Record<string, ZodType> = {
   [OIDC_LOGIN_FAILED]: oidcLoginFailedPayload,
   [OIDC_AUTO_CLAIMED]: oidcAutoClaimedPayload,
   [OIDC_ABSORBED]: oidcAbsorbedPayload,
+  [USER_BRIDGE_SYNCED]: userBridgeSyncedPayload,
+  [SESSION_BRIDGE_EXCHANGED]: sessionBridgeExchangedPayload,
 };
 
 export function toUser(record: UserRecord): CurrentUser {
@@ -278,6 +297,14 @@ export function createIdentityContext(deps: IdentityServiceDeps): IdentityContex
         await deps.repo.failures.prune(tx, key, at);
         await onRecorded?.(tx);
       });
+    },
+    async notifyRoster(items) {
+      if (deps.onRosterChanged === undefined || items.length === 0) return;
+      try {
+        await deps.onRosterChanged(items);
+      } catch (err) {
+        deps.log?.warn({ err, count: items.length }, "跨面名单变更发件箱入列失败");
+      }
     },
   };
 }

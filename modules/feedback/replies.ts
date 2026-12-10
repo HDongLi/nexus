@@ -85,7 +85,7 @@ export async function reply(
           })
         : await ctx.deps.repo.lockInStatus(tx, current.id, status);
       if (row === undefined) return undefined;
-      await ctx.deps.repo.insertPost(tx, {
+      const post = await ctx.deps.repo.insertPost(tx, {
         id: randomUUID(),
         itemId: current.id,
         kind: "user",
@@ -105,9 +105,18 @@ export async function reply(
         },
         traceId,
       );
-      return row;
+      return { row, post };
     });
     if (locked !== undefined) {
+      await ctx.notifyProdReplied({
+        itemId: current.id,
+        postId: locked.post.id,
+        createdById: caller.id,
+        authorUsername: caller.username,
+        authorDisplayName: caller.displayName,
+        text: locked.post.text,
+        at: locked.post.at.toISOString(),
+      });
       const view = await viewOf(ctx, current.id, { userId: caller.id, internal: false });
       return view === undefined
         ? { kind: "not_found", message: MESSAGES.noItem }

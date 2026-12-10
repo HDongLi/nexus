@@ -32,6 +32,10 @@ export const USER_DELETED = "identity.user.deleted" as const;
  */
 export const TOKEN_CREATED = "identity.token.created" as const;
 export const TOKEN_REVOKED = "identity.token.revoked" as const;
+/** 跨面无口令名单同步物化/更新（2026-12-10 T-0117，设计 2B §4.1）。subject 为用户名。 */
+export const USER_BRIDGE_SYNCED = "identity.user.bridge-synced" as const;
+/** 跨面一次性单点换票兑换会话（2026-12-10 T-0117，设计 2B §4.2）。subject 为用户名。 */
+export const SESSION_BRIDGE_EXCHANGED = "identity.session.bridge-exchanged" as const;
 
 export const loginFailedReasons = [
   "invalid_credentials",
@@ -123,6 +127,19 @@ export const userDeletedPayload = z.strictObject({
 const tokenPayload = z.strictObject({ userId, actorId, name: z.string().min(1) });
 export const tokenCreatedPayload = tokenPayload;
 export const tokenRevokedPayload = tokenPayload;
+
+export const userBridgeSyncedPayload = z.strictObject({
+  userId,
+  sourceNode: z.string().min(1),
+  action: z.enum(["created", "updated"]),
+  status: z.enum(["active", "disabled"]),
+});
+
+export const sessionBridgeExchangedPayload = z.strictObject({
+  userId,
+  sourceNode: z.string().min(1),
+  ip,
+});
 
 export type LoginSucceededPayload = z.output<typeof loginSucceededPayload>;
 export type LoginFailedPayload = z.output<typeof loginFailedPayload>;

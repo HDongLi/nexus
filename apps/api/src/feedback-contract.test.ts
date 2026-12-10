@@ -45,7 +45,7 @@ const O = {
 } as const;
 
 const UUID = { type: "string", format: "uuid" };
-const FEEDBACK_KEYS = [
+const REQUIRED_FEEDBACK_KEYS = [
   "id",
   "projectId",
   "createdById",
@@ -60,6 +60,7 @@ const FEEDBACK_KEYS = [
   "updatedAt",
   "posts",
 ].sort();
+const FEEDBACK_KEYS = [...REQUIRED_FEEDBACK_KEYS, "remoteFeedbackId", "sourceNode"].sort();
 const POST_KEYS = ["at", "createdById", "id", "kind", "text"];
 const PUBLIC_KINDS = ["user", "answer", "notice"];
 const ALL_KINDS = ["user", "answer", "notice", "internal"];
@@ -125,15 +126,15 @@ describe("十条操作的访问级别与参数名（FB-01）", () => {
       expect(params[0]?.schema, get().operationId).toMatchObject(UUID);
     }
     const query = (O.list().parameters ?? []).filter((p) => p.in === "query");
-    expect(query.map((p) => p.name).sort()).toEqual(["projectId", "status", "type"]);
+    expect(query.map((p) => p.name).sort()).toEqual(["projectId", "sourceNode", "status", "type"]);
     for (const p of query) expect(p.required, p.name).toBe(false);
     for (const p of query)
       expect(p.schema, p.name).toMatchObject(p.name === "projectId" ? UUID : { type: "string" });
   });
 });
 
-describe("Feedback 十三个键、用户侧的 Post 没有 internal（FB-15）", () => {
-  it("十条路由回的 Feedback 都是恰好十三个键，严格对象", () => {
+describe("Feedback 十五属性（原十三必填键 + 两个可选跨面溯源键）、用户侧的 Post 没有 internal（FB-15、T-0117）", () => {
+  it("十条路由回的 Feedback 都是恰好十五个属性、必填保持原十三键，严格对象", () => {
     const shapes = [
       itemsOf(json(O.mine(), "200")),
       itemOf(json(O.create(), "201"), "item"),
@@ -146,6 +147,9 @@ describe("Feedback 十三个键、用户侧的 Post 没有 internal（FB-15）",
     ];
     for (const shape of shapes) {
       expect(keysOf(shape)).toEqual(FEEDBACK_KEYS);
+      expect(((shape.required as string[] | undefined) ?? []).slice().sort()).toEqual(
+        REQUIRED_FEEDBACK_KEYS,
+      );
       expect(shape.additionalProperties).toBe(false);
       expect(keysOf(field(shape, "posts").items as Schema)).toEqual(POST_KEYS);
     }
@@ -269,6 +273,7 @@ describe("请求体与回应（FB-02、FB-18、FB-34）", () => {
       "401",
       "403",
       "404",
+      "409",
       "500",
     ]);
     expect(Object.keys(O.list().responses).sort()).toEqual(["200", "400", "401", "403", "500"]);

@@ -4,6 +4,7 @@ import { backupContract } from "@nexus/backup";
 import { batchDispatchContract } from "@nexus/batch-dispatch";
 import { dataMapContract } from "@nexus/data-map";
 import { drExtensionContract } from "@nexus/dr-extension";
+import { faceBridgeContract } from "@nexus/face-bridge";
 import { identityContract, prodAuthCompatContract, prodAuthContract } from "@nexus/identity";
 import { inspectionContract } from "@nexus/inspection";
 import { feedbackContract } from "@nexus/feedback";
@@ -44,6 +45,7 @@ export function contractSources(): ContractSource[] {
     aiGatewayContract,
     aiGatewayRelayContract,
     feedbackContract,
+    faceBridgeContract,
     projectDocsContract,
     previewRelayContract,
     dataJobsContract,

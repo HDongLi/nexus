@@ -15,6 +15,7 @@ import {
   type FeedbackContext,
   type FeedbackView,
   type Invalid,
+  type ManagedOnDev,
   type NotFound,
   type NotPending,
   type Ok,
@@ -26,7 +27,7 @@ import {
  * 分拣人就是管理员，由路由的访问级别保证，用例里不再判。写库和发事件在同一个事务里；调队列在事务之外。
  */
 
-export type TriageResult = Ok<FeedbackView> | NotFound | NotPending | Invalid;
+export type TriageResult = Ok<FeedbackView> | NotFound | NotPending | Invalid | ManagedOnDev;
 export type AcceptResult =
   | Ok<{ view: FeedbackView; taskId: string; hits: readonly InspectionHit[] }>
   | NotFound
@@ -153,6 +154,7 @@ export async function accept(
   } catch (err: unknown) {
     log.error({ err, itemId: item.id, taskId }, "接受之后看一眼任务出了错");
   }
+  await ctx.notifyDevRemoteChanged(item);
   // liked 是这位管理员自己赞没赞（审查 D-01）；下面三个动作同。
   const view = await viewOf(ctx, item.id, { userId: caller.id, internal: true });
   if (view === undefined) return { kind: "not_found", message: MESSAGES.noItem };
@@ -168,6 +170,7 @@ async function decideOn(
   traceId: string | undefined,
   action: "reject" | "question",
 ): Promise<TriageResult> {
+  if (ctx.deps.managedOnDev) return { kind: "managed_on_dev" };
   const { db } = ctx.deps;
   const item = await ctx.deps.repo.findById(db, feedbackId);
   if (item === undefined) return { kind: "not_found", message: MESSAGES.noItem };
@@ -203,6 +206,7 @@ async function decideOn(
   });
   // 回 0 行：这几毫秒里别人改了它，重读一次回 409。
   if (changed === undefined) return { kind: "not_pending" };
+  await ctx.notifyDevRemoteChanged(changed);
   return okView(await viewOf(ctx, item.id, { userId: caller.id, internal: true }));
 }
 
@@ -234,6 +238,7 @@ export async function note(
   text: string,
   traceId: string | undefined,
 ): Promise<TriageResult> {
+  if (ctx.deps.managedOnDev) return { kind: "managed_on_dev" };
   const { db } = ctx.deps;
   const item = await ctx.deps.repo.findById(db, feedbackId);
   if (item === undefined) return { kind: "not_found", message: MESSAGES.noItem };

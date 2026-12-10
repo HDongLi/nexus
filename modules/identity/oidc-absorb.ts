@@ -32,9 +32,12 @@ export async function absorbOidcAccount(
   }
   const { deps } = ctx;
   const at = ctx.now();
+  let rosterChanges:
+    | Array<{ username: string; displayName: string; status: "active" | "disabled" }>
+    | undefined;
 
   try {
-    return await deps.db.transaction(async (tx): Promise<AbsorbAccountResult> => {
+    const outcome = await deps.db.transaction(async (tx): Promise<AbsorbAccountResult> => {
       const source = await deps.repo.users.findById(tx, input.sourceUserId);
       const target = await deps.repo.users.findById(tx, input.targetUserId);
       if (!source || !target) return { kind: "not_found" };
@@ -74,8 +77,20 @@ export async function absorbOidcAccount(
         },
         input.traceId,
       );
+      rosterChanges = [
+        { username: source.username, displayName: source.displayName, status: "disabled" },
+        {
+          username: target.username,
+          displayName: target.displayName,
+          status: target.disabledAt === null ? "active" : "disabled",
+        },
+      ];
       return { kind: "ok", targetUserId: target.id, movedGroupsCount };
     });
+    if (outcome.kind === "ok" && rosterChanges !== undefined) {
+      await ctx.notifyRoster(rosterChanges);
+    }
+    return outcome;
   } catch (err) {
     // 源账号创建过工程时，projects.created_by_id ON DELETE RESTRICT 拒绝并整事务回滚（PA-21）。
     if (isForeignKeyViolation(err)) return { kind: "has_projects" };

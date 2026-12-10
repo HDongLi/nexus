@@ -77,6 +77,20 @@ export async function create(
     );
     return inserted;
   });
+  if (ctx.deps.onProdFeedbackCreated !== undefined) {
+    const projectSlug = (await ctx.deps.slugOf(input.projectId).catch(() => undefined)) ?? "";
+    await ctx.notifyProdCreated({
+      itemId: row.id,
+      projectId: row.projectId,
+      projectSlug,
+      type: input.type,
+      text: row.text,
+      createdById: caller.id,
+      authorUsername: caller.username,
+      authorDisplayName: caller.displayName,
+      createdAt: row.createdAt.toISOString(),
+    });
+  }
   return { kind: "ok", value: { row, posts: [], liked: false } };
 }
 

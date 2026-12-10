@@ -13,4 +13,6 @@ export const feedbackErrorCodes = {
   rateLimited: "feedback_rate_limited",
   /** 接受时任务文本被检查件拦下（422，规格 FB-18、Q-10）；details 带 hits。 */
   textBlocked: "feedback_text_blocked",
+  /** 启用跨面桥的生产节点禁止在本地执行分拣写动作（409，2026-12-10 T-0117 设计 2B §4.3）。 */
+  managedOnDev: "feedback_managed_on_dev",
 } as const;

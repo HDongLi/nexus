@@ -42,6 +42,8 @@ export async function shutdownApp(
   await composed.inspection?.service.shutdown();
   // AI 网关紧接安检关停（设计 P5，2026-12-06）：在途工作同为出站 HTTP 与定时任务，在 sessions 与 database.close() 之前收完。
   await composed.aiGateway?.service.shutdown();
+  // 跨面协同桥紧接 AI 网关关停（2026-12-10 T-0117）：清发件箱与票据清扫定时器、等待在途出站投递收尾。
+  await composed.faceBridge?.service.shutdown();
   // 工程文档排在发布之后（设计 10 的平台关停，2026-12-03 T-0091）：清清扫的定时器、等在跑的那一轮至多 2 秒，不改任何记录。
   await composed.projectDocs?.service.shutdown();
   await composed.dataJobs?.service.shutdown();

@@ -21,7 +21,12 @@ import { RATE_WINDOW_MS } from "./schemas.ts";
  * 调用者：形状同工程、队列模块的 Caller。组编号由访问闸在认证时放进请求上下文，处理函数组装给模块；
  * 意见对身份模块零运行时调用（规格 FB-07）。
  */
-export type Caller = Pick<CurrentUser, "id" | "isAdmin"> & { groupIds: string[] };
+export type Caller = Pick<CurrentUser, "id" | "isAdmin"> & {
+  groupIds: string[];
+  /** HTTP 路由上由 requireUser 一并带入，供跨面出站入列附带提交人用户名与显示名（2026-12-10 T-0117）。 */
+  username?: string | undefined;
+  displayName?: string | undefined;
+};
 
 /**
  * 意见 → 队列单向（ADR 0006 的第一种关系）：只认队列出口上这几样的类型——入队用例、只读的事实查询，
@@ -70,9 +75,32 @@ export type Invalid = { kind: "invalid"; field: string; message: string };
 export type RateLimited = { kind: "rate_limited"; retryAfterSeconds: number };
 export type NotPending = { kind: "not_pending" };
 export type ItemQueued = { kind: "item_queued" };
+export type ManagedOnDev = { kind: "managed_on_dev" };
 export type Blocked = { kind: "blocked"; hits: readonly InspectionHit[] };
 /** 入队用例说入参不合：文本已经校验过，出现即接线错误——记错误日志、回 500（设计 11「接受进队列」第 5 步）。 */
 export type WiringError = { kind: "internal_error" };
+
+export interface ProdFeedbackCreatedNotice {
+  itemId: string;
+  projectId: string;
+  projectSlug: string;
+  type: "bug" | "idea" | "question";
+  text: string;
+  createdById: string;
+  authorUsername?: string | undefined;
+  authorDisplayName?: string | undefined;
+  createdAt: string;
+}
+
+export interface ProdFeedbackRepliedNotice {
+  itemId: string;
+  postId: string;
+  createdById: string;
+  authorUsername?: string | undefined;
+  authorDisplayName?: string | undefined;
+  text: string;
+  at: string;
+}
 
 export interface FeedbackDeps {
   db: Db;
@@ -93,6 +121,14 @@ export interface FeedbackDeps {
   now?: () => Date;
   /** 限频窗口的替换（缺省 60 秒，规格 FB-09 的初值）。 */
   rateWindowMs?: number;
+  /** 启用跨面桥的 Prod 面防脑裂守卫：reject/question/note 统一回 409 feedback_managed_on_dev（2026-12-10 T-0117）。 */
+  managedOnDev?: boolean | undefined;
+  /** Prod 新建意见提交后的跨面发件箱入列钩子（异常仅记日志绝不打断主请求）。 */
+  onProdFeedbackCreated?: ((notice: ProdFeedbackCreatedNotice) => void | Promise<void>) | undefined;
+  /** Prod 追加留言提交后的跨面发件箱入列钩子（异常仅记日志绝不打断主请求）。 */
+  onProdFeedbackReplied?: ((notice: ProdFeedbackRepliedNotice) => void | Promise<void>) | undefined;
+  /** Dev 上带 sourceNode 的跨面意见发生公开状态或公开帖变更后的回写通知钩子。 */
+  onDevRemoteFeedbackChanged?: ((itemId: string) => void | Promise<void>) | undefined;
 }
 
 /** 拨好缺省值的依赖：各用例文件从这里拿，不各自写 `deps.x ?? 常量`。 */
@@ -120,6 +156,11 @@ export interface FeedbackContext {
   ): Promise<EventRecord>;
   /** 限频：提交和追加留言共用一个窗口（规格 FB-09）。 */
   rate: RateLimiter;
+  notifyProdCreated(notice: ProdFeedbackCreatedNotice): Promise<void>;
+  notifyProdReplied(notice: ProdFeedbackRepliedNotice): Promise<void>;
+  notifyDevRemoteChanged(
+    row: Pick<ItemRow, "id" | "sourceNode" | "remoteFeedbackId">,
+  ): Promise<void>;
 }
 
 export function resolveFeedbackDeps(deps: FeedbackDeps): ResolvedFeedbackDeps {
@@ -164,5 +205,41 @@ export function createFeedbackContext(deps: ResolvedFeedbackDeps): FeedbackConte
       );
     },
     rate: createRateLimiter({ now: deps.now, windowMs: deps.rateWindowMs }),
+    async notifyProdCreated(notice) {
+      if (deps.onProdFeedbackCreated === undefined) return;
+      try {
+        await deps.onProdFeedbackCreated(notice);
+      } catch (err: unknown) {
+        deps.log.warn({ err, itemId: notice.itemId }, "跨面新建意见入列发件箱失败");
+      }
+    },
+    async notifyProdReplied(notice) {
+      if (deps.onProdFeedbackReplied === undefined) return;
+      try {
+        await deps.onProdFeedbackReplied(notice);
+      } catch (err: unknown) {
+        deps.log.warn(
+          { err, itemId: notice.itemId, postId: notice.postId },
+          "跨面意见追加留言入列发件箱失败",
+        );
+      }
+    },
+    async notifyDevRemoteChanged(row) {
+      if (
+        deps.onDevRemoteFeedbackChanged === undefined ||
+        row.sourceNode === null ||
+        row.remoteFeedbackId === null
+      ) {
+        return;
+      }
+      try {
+        await deps.onDevRemoteFeedbackChanged(row.id);
+      } catch (err: unknown) {
+        deps.log.warn(
+          { err, itemId: row.id, sourceNode: row.sourceNode },
+          "跨面意见结论回写入列发件箱失败",
+        );
+      }
+    },
   };
 }

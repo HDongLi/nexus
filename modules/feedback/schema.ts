@@ -8,6 +8,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 
@@ -41,6 +42,10 @@ export const feedbackItems = pgTable(
     mergeCommit: text("merge_commit"),
     /** 赞的人数，记在行上，和点赞表在同一个事务里改（设计 11「表」的 SQL 要点）。 */
     likeCount: integer("like_count").notNull().default(0),
+    /** 跨面汇聚来源生产节点短名（本机直提恒为 null，2026-12-10 T-0117）。 */
+    sourceNode: text("source_node"),
+    /** 源生产节点上的意见单编号（本机直提恒为 null，2026-12-10 T-0117）。 */
+    remoteFeedbackId: uuid("remote_feedback_id"),
     /** 创建时间和更新时间：提交时相同；只有状态变了才改更新时间（设计 11「更新时间」）。 */
     createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
@@ -56,6 +61,9 @@ export const feedbackItems = pgTable(
       sql`${table.mergeCommit} is null or ${table.mergeCommit} ~ '^[0-9a-f]{40}$'`,
     ),
     check("feedback_items_like_count_check", sql`${table.likeCount} >= 0`),
+    uniqueIndex("feedback_items_remote_source_unique")
+      .on(table.sourceNode, table.remoteFeedbackId)
+      .where(sql`${table.sourceNode} is not null and ${table.remoteFeedbackId} is not null`),
     // 「我的意见」按提交人读，新的在前。
     index("feedback_items_creator_idx").on(
       table.createdById,
@@ -86,6 +94,8 @@ export const feedbackPosts = pgTable(
     kind: text("kind").notNull(),
     /** 谁写的；平台写的通知是空。不建外键。 */
     createdById: uuid("created_by_id"),
+    /** 跨面同步幂等源端帖子编号（本机直写恒为 null，2026-12-10 T-0117）。 */
+    remotePostId: uuid("remote_post_id"),
     text: text("text").notNull(),
     /** 照记的时刻，给人看；排序靠 seq。 */
     at: timestamp("at", { withTimezone: true }).notNull(),
@@ -96,6 +106,9 @@ export const feedbackPosts = pgTable(
       sql`${table.kind} in ('user', 'answer', 'notice', 'internal')`,
     ),
     index("feedback_posts_item_seq_idx").on(table.itemId, table.seq),
+    uniqueIndex("feedback_posts_remote_post_unique")
+      .on(table.itemId, table.remotePostId)
+      .where(sql`${table.remotePostId} is not null`),
   ],
 );
 

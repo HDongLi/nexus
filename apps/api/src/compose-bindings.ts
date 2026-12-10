@@ -6,6 +6,7 @@ import { dataJobsContract, type DataJobsModule } from "@nexus/data-jobs";
 import { dataMapContract, type DataMapModule } from "@nexus/data-map";
 import { deployContract, type DeployModule } from "@nexus/deploy";
 import { drExtensionContract, type DrExtensionModule } from "@nexus/dr-extension";
+import { faceBridgeContract, type FaceBridgeModule } from "@nexus/face-bridge";
 import { feedbackContract, type FeedbackModule } from "@nexus/feedback";
 import { identityContract, type FaceMode, type IdentityModule } from "@nexus/identity";
 import { inspectionContract, type InspectionModule } from "@nexus/inspection";
@@ -49,6 +50,21 @@ const DEV_EXCLUDED_PORTAL_OPS = new Set([
   "resetPortalAppEntry",
 ]);
 
+/** 跨面协同桥按部署面挂载的操作集（2026-12-10 T-0117 设计 2B §5.1）。 */
+const PROD_BRIDGE_OPS = new Set([
+  "getBridgeStatus",
+  "createBridgeSsoTicket",
+  "writebackBridgeFeedbackM2m",
+]);
+const DEV_BRIDGE_OPS = new Set([
+  "getBridgeStatus",
+  "exchangeBridgeSsoTicket",
+  "listBridgeSyncedUsers",
+  "syncBridgeRosterM2m",
+  "issueBridgeTicketM2m",
+  "forwardBridgeFeedbackM2m",
+]);
+
 export interface MountAppModules {
   system: SystemModule;
   identity: IdentityModule;
@@ -62,6 +78,7 @@ export interface MountAppModules {
   inspection: InspectionModule;
   aiGateway: AiGatewayModule;
   feedback: FeedbackModule;
+  faceBridge: FaceBridgeModule;
   projectDocs: ProjectDocsModule;
   previewRelay: PreviewRelayModule;
   dataJobs: DataJobsModule;
@@ -100,6 +117,15 @@ export function mountComposedApp(
   const feedbackBindings = isProdFace
     ? mods.feedback.bindings.filter((binding) => binding.route.operationId !== "acceptFeedback")
     : mods.feedback.bindings;
+  const faceBridgeBindings = isProdFace
+    ? mods.faceBridge.bindings.filter((binding) =>
+        PROD_BRIDGE_OPS.has(binding.route.operationId ?? ""),
+      )
+    : isDevFace
+      ? mods.faceBridge.bindings.filter((binding) =>
+          DEV_BRIDGE_OPS.has(binding.route.operationId ?? ""),
+        )
+      : mods.faceBridge.bindings;
   // 定制扩展路由按能力显隐：capabilities 常挂，DR 与 Uptime 仅在对应能力启用时挂载（规格 DR-07）。
   const drExtensionBindings = [
     ...mods.drExtension.capabilitiesBindings,
@@ -114,6 +140,7 @@ export function mountComposedApp(
       { name: identityContract.name, bindings: mods.identity.bindings },
       { name: projectsContract.name, bindings: projectBindings },
       { name: feedbackContract.name, bindings: feedbackBindings },
+      { name: faceBridgeContract.name, bindings: faceBridgeBindings },
       // 两族路由都绑在数据工单模块的 bindings 里：页面一族在 /api/v1 下，兼容面九条在 /api/datajobs 下（三道闸另挂）。
       { name: dataJobsContract.name, bindings: mods.dataJobs.bindings },
       { name: backupContract.name, bindings: mods.backup.bindings },
@@ -138,6 +165,7 @@ export function mountComposedApp(
     verify: createIdentityVerifier(mods.identity),
     publicOrigin: options.publicOrigin,
     aiGatewayRelayGuard: mods.aiGateway.relayGuard,
+    faceBridgeM2mGuard: mods.faceBridge.m2mGuard,
     ...(isProdFace ? {} : { appTasksSubmitGuard: mods.appTasks.submitGuard }),
     // prod 模式不挂载 /git/* 与 /preview/*（PA-24、PR-18）；其余模式挂载。
     ...(isProdFace

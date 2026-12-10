@@ -149,12 +149,16 @@ describe("提交落下什么（FB-10）", () => {
       "mergeCommit",
       "posts",
       "projectId",
+      "remoteFeedbackId",
+      "sourceNode",
       "status",
       "taskId",
       "text",
       "type",
       "updatedAt",
     ]);
+    expect(item.item.sourceNode).toBeNull();
+    expect(item.item.remoteFeedbackId).toBeNull();
     const row = await itemRow(db(), item.item.id);
     expect(row).toMatchObject({
       project_id: alice.projectId,

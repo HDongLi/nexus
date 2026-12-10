@@ -66,9 +66,9 @@ describe("判重键的记法（FB-23）", () => {
   });
 });
 
-describe("两个响应形状（FB-15）", () => {
-  it("Feedback 恰好十三个键，两套只差 posts 一项", () => {
-    const thirteen = [
+describe("两个响应形状（FB-15、设计 2B §5.2）", () => {
+  it("Feedback 十五个属性（原十三键必填 + sourceNode/remoteFeedbackId 可选），两套只差 posts 一项", () => {
+    const fifteen = [
       "id",
       "projectId",
       "createdById",
@@ -79,12 +79,14 @@ describe("两个响应形状（FB-15）", () => {
       "mergeCommit",
       "likeCount",
       "liked",
+      "sourceNode",
+      "remoteFeedbackId",
       "createdAt",
       "updatedAt",
       "posts",
     ];
-    expect(Object.keys(feedbackSchema.shape)).toEqual(thirteen);
-    expect(Object.keys(publicFeedbackSchema.shape)).toEqual(thirteen);
+    expect(Object.keys(feedbackSchema.shape)).toEqual(fifteen);
+    expect(Object.keys(publicFeedbackSchema.shape)).toEqual(fifteen);
     expect(postKindSchema.options).toEqual(["user", "answer", "notice", "internal"]);
     expect(publicPostKindSchema.options).toEqual(["user", "answer", "notice"]);
     // 两套的 posts 元素各自就是那两个 kind 的枚举。
@@ -117,21 +119,26 @@ describe("请求体是严格对象（FB-02）", () => {
     expect(setLikeRequest.safeParse({ liked: true }).success).toBe(true);
   });
 
-  it("查询串：三个都可省，给了就要对形状，别的键不合", () => {
+  it("查询串：四个都可省，给了就要对形状，别的键不合", () => {
     expect(listFeedbackQuery.safeParse({}).success).toBe(true);
-    expect(listFeedbackQuery.safeParse({ status: "done", type: "bug" }).success).toBe(true);
+    expect(
+      listFeedbackQuery.safeParse({ status: "done", type: "bug", sourceNode: "prod-alpha" })
+        .success,
+    ).toBe(true);
+    expect(listFeedbackQuery.safeParse({ sourceNode: "" }).success).toBe(false);
     expect(listFeedbackQuery.safeParse({ status: "finished" }).success).toBe(false);
     expect(listFeedbackQuery.safeParse({ page: 2 }).success).toBe(false);
   });
 });
 
-describe("四个码的常量（FB-04）与初值", () => {
+describe("五个码的常量（FB-04、设计 2B §4.3）与初值", () => {
   it("码名照 <模块>_<情形>，窗口 60 秒", () => {
     expect(feedbackErrorCodes).toEqual({
       notPending: "feedback_not_pending",
       itemQueued: "feedback_item_queued",
       rateLimited: "feedback_rate_limited",
       textBlocked: "feedback_text_blocked",
+      managedOnDev: "feedback_managed_on_dev",
     });
     expect(RATE_WINDOW_MS).toBe(60_000);
   });

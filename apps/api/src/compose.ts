@@ -1,4 +1,5 @@
 import { createEventLog } from "@nexus/event-log";
+import type { FaceBridgeModule } from "@nexus/face-bridge";
 import type { FeedbackModule } from "@nexus/feedback";
 import {
   createIdentityAclQueries,
@@ -29,6 +30,7 @@ import {
   bootDevDocsAndPreview,
   wireAndBootOpsModules,
 } from "./compose-boot.ts";
+import { buildFeedbackBridgeHooks, wireFaceBridge } from "./face-bridge-module.ts";
 import { onTaskSettledFor, wireFeedback } from "./feedback-module.ts";
 import { wirePortal } from "./portal-module.ts";
 import { wirePreviewRelay } from "./preview-relay-module.ts";
@@ -53,6 +55,7 @@ export type {
   DataMapOptions,
   DeployOptions,
   DrExtensionOptions,
+  FaceBridgeOptions,
   InspectionOptions,
   PortalOptions,
   PreviewRelayOptions,
@@ -86,6 +89,7 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
 
   // auth_request 按工程短名判定可见性：直接组合工程模块既有的 bySlug + canSee，不改 modules/projects（设计 P1）。
   let projectsRef: ProjectsModule | undefined;
+  let faceBridgeRef: FaceBridgeModule | undefined;
   const identity = createIdentityModule({
     db: input.db,
     repo: input.repo ?? createIdentityRepo(),
@@ -98,6 +102,7 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
     ...(input.oidcProviderName === undefined ? {} : { oidcProviderName: input.oidcProviderName }),
     ...(input.oidcClient === undefined ? {} : { oidcClient: input.oidcClient }),
     ...(input.oidcMaxStates === undefined ? {} : { oidcMaxStates: input.oidcMaxStates }),
+    onRosterChanged: (items) => faceBridgeRef?.service.enqueueRosterBatch(items),
     resolveAppAccess: async (caller, slug) => {
       if (projectsRef === undefined) throw new Error("工程模块还没装好，无法判定应用访问权限");
       const found = await projectsRef.service.bySlug(slug);
@@ -220,9 +225,19 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
   });
   // 意见（T-0093）、托管应用任务投递（P4）与多工程批量派单（D3）：prod 模式传 undefined 停用开发面队列（PA-24）。
   const devQueueParts = { queue: isProdFace ? undefined : queue, projects, eventLog };
-  feedback = wireFeedback(input, devQueueParts);
+  feedback = wireFeedback(input, {
+    ...devQueueParts,
+    bridgeHooks: buildFeedbackBridgeHooks(input, {
+      eventLog,
+      faceBridgeOf: () => faceBridgeRef,
+    }),
+  });
   const appTasks = wireAppTasks(input, devQueueParts);
   const batchDispatch = wireBatchDispatch(input, devQueueParts);
+
+  const faceBridge = wireFaceBridge(input, { identity, projects, eventLog });
+  faceBridgeRef = faceBridge;
+  await faceBridge.service.start();
 
   // 开发面后台对账与常驻循环只在非 prod 模式下启动（规格 PA-24、设计 P1；抽入 compose-boot.ts 守 400 行红线）。
   if (!isProdFace) {
@@ -298,6 +313,7 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
     inspection,
     aiGateway,
     feedback,
+    faceBridge,
     projectDocs,
     previewRelay,
     dataJobs: jobs,

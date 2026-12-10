@@ -7,6 +7,7 @@ import type { BackupModule } from "@nexus/backup";
 import type { BatchDispatchModule } from "@nexus/batch-dispatch";
 import type { Db } from "@nexus/db";
 import type { EventLog } from "@nexus/event-log";
+import type { FaceBridgeModule } from "@nexus/face-bridge";
 import type { FeedbackModule } from "@nexus/feedback";
 import type {
   FaceMode,
@@ -48,6 +49,7 @@ import type { DrExtensionRuntimeConfig } from "./config-dr-extension.ts";
 import type { DataMapOptions as DataMapWiringOptions } from "./data-map-module.ts";
 import type { DeployOptions as DeployWiringOptions } from "./deploy-module.ts";
 import type { DrExtensionOptions as DrExtensionWiringOptions } from "./dr-extension-module.ts";
+import type { FaceBridgeOptions as FaceBridgeWiringOptions } from "./face-bridge-module.ts";
 import type { FeedbackOptions } from "./feedback-module.ts";
 import type { PortalOptions as PortalWiringOptions } from "./portal-module.ts";
 import type { PreviewRelayOptions as PreviewRelayWiringOptions } from "./preview-relay-module.ts";
@@ -110,6 +112,8 @@ export type AppTasksOptions = AppTasksWiringOptions;
 export type BatchDispatchOptions = BatchDispatchWiringOptions;
 /** 服务端预览中继模块的可替换件（设计 D2，2026-12-07）：形状和接线都在 preview-relay-module.ts。 */
 export type PreviewRelayOptions = PreviewRelayWiringOptions;
+/** 跨面协同桥运行时配置与测试可替换件（2026-12-10 T-0117）：形状和接线都在 face-bridge-module.ts。 */
+export type FaceBridgeOptions = FaceBridgeWiringOptions;
 
 export interface ComposeInput {
   db: Db;
@@ -209,6 +213,8 @@ export interface ComposeInput {
   previewRoot?: string | undefined;
   /** 服务端预览中继模块的可替换件（端口池、拉起器、探活器、定时器、仓储、调参）。不给就是真的。 */
   previewRelay?: PreviewRelayOptions;
+  /** 跨面协同桥运行时配置与测试可替换件（2026-12-10 T-0117）。不给为 disabled。 */
+  faceBridge?: FaceBridgeOptions | undefined;
 }
 
 export interface Composed {
@@ -226,6 +232,7 @@ export interface Composed {
   inspection: InspectionModule;
   aiGateway: AiGatewayModule;
   feedback: FeedbackModule;
+  faceBridge: FaceBridgeModule;
   projectDocs: ProjectDocsModule;
   previewRelay: PreviewRelayModule;
   dataJobs: DataJobsModule;

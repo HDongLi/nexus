@@ -21,6 +21,7 @@ import {
   type FeedbackDeps,
   type FeedbackView,
   type Invalid,
+  type ManagedOnDev,
   type NotFound,
   type NotPending,
   type RateLimited,
@@ -60,7 +61,7 @@ export function toPublicPost(post: PostRow) {
   return { ...postFields(post), kind: publicPostKindSchema.parse(post.kind) };
 }
 
-/** 意见的公共十二个键；posts 由两个翻法各自补上（差只差这一项，设计 11「契约」）。 */
+/** 意见的公共十四个键；posts 由两个翻法各自补上（差只差这一项，设计 11「契约」、设计 2B §5.2）。 */
 const itemFields = (view: FeedbackView) => {
   const row: ItemRow = view.row;
   return {
@@ -74,6 +75,8 @@ const itemFields = (view: FeedbackView) => {
     mergeCommit: row.mergeCommit ?? "",
     likeCount: row.likeCount,
     liked: view.liked,
+    sourceNode: row.sourceNode ?? null,
+    remoteFeedbackId: row.remoteFeedbackId ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -96,8 +99,16 @@ export function createFeedbackModule(deps: FeedbackDeps): FeedbackModule {
   /** 用例的失败翻成 HTTP（设计 11「契约」的失败表）；500 那一支在调用处抛出去，交给应用的错误处理。 */
   const failure = (
     c: Context<AppEnv>,
-    result: NotFound | Invalid | RateLimited | NotPending | Blocked,
+    result: NotFound | Invalid | RateLimited | NotPending | Blocked | ManagedOnDev,
   ) => {
+    if (result.kind === "managed_on_dev") {
+      return fail(
+        c,
+        409,
+        feedbackErrorCodes.managedOnDev,
+        "该生产节点意见已汇聚至研发中枢统一分拣",
+      );
+    }
     if (result.kind === "not_found") return fail(c, 404, "not_found", result.message);
     if (result.kind === "invalid") {
       return fail(c, 400, "invalid_request", `正文${result.message}`, { field: result.field });
@@ -277,7 +288,18 @@ export type {
   FeedbackDeps,
   FeedbackLog,
   FeedbackView,
+  ProdFeedbackCreatedNotice,
+  ProdFeedbackRepliedNotice,
   QueuePort,
   SettledFacts,
 } from "./shared.ts";
+export { createFeedbackBridgePort } from "./bridge-port.ts";
+export type {
+  FeedbackBridgePort,
+  FeedbackWritebackSnapshot,
+  IngestForwardedReplyResult,
+  PublicWritebackPost,
+} from "./bridge-port.ts";
+export { createFeedbackBridgeRepo } from "./repo-bridge.ts";
+export type { FeedbackBridgeRepo } from "./repo-bridge.ts";
 export type { FeedbackService } from "./service.ts";

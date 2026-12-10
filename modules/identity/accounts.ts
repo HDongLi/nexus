@@ -137,6 +137,9 @@ export async function createUser(
   };
   try {
     const row = await deps.db.transaction((tx) => insert(tx));
+    await ctx.notifyRoster([
+      { username: row.username, displayName: row.displayName, status: "active" },
+    ]);
     return { kind: "ok", user: toUser(row) };
   } catch (err) {
     // 两个只差大小写的用户名同时来建，上面查重那一步两边都查不到，靠库里的唯一索引拦下（规格 I-34）。
@@ -157,11 +160,22 @@ export async function setDisabled(
 ): Promise<void> {
   const { deps } = ctx;
   const at = ctx.now();
-  await deps.db.transaction(async (tx) => {
+  const target = await deps.db.transaction(async (tx) => {
+    const account = await deps.repo.users.findById(tx, userId);
     await deps.repo.users.setDisabledAt(tx, userId, disabled ? at : null, at);
     await deps.repo.sessions.deleteAllForUser(tx, userId);
     await deps.repo.accessTokens.deleteAllForUser(tx, userId);
+    return account;
   });
+  if (target !== undefined) {
+    await ctx.notifyRoster([
+      {
+        username: target.username,
+        displayName: target.displayName,
+        status: disabled ? "disabled" : "active",
+      },
+    ]);
+  }
 }
 
 // 「违反唯一约束」的判定住在 @nexus/db（isUniqueViolation）：drizzle 把数据库的错包了一层，

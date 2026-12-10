@@ -80,4 +80,6 @@ export interface BootOptions {
   previewRoot?: string;
   /** 服务端预览中继模块的可替换件：端口池、拉起器、探活器、定时器、仓储、调参（设计 D2，2026-12-07）。 */
   previewRelay?: ComposeInput["previewRelay"];
+  /** 跨面协同桥运行时配置与测试可替换件（2026-12-10 T-0117）。 */
+  faceBridge?: ComposeInput["faceBridge"];
 }

@@ -33,6 +33,10 @@ export const identityUsers = pgTable(
     isAdmin: boolean("is_admin").notNull().default(false),
     /** 为空就是启用。记时间点而不记布尔位，是为了留下「什么时候停用的」。 */
     disabledAt: timestamp("disabled_at", { withTimezone: true }),
+    /** 跨面无口令名单同步来源节点（如 prod-alpha）；本机原生账号恒为 null（2026-12-10 T-0117）。 */
+    sourceNode: text("source_node"),
+    /** 最近一次跨面同步物化或刷新的时间；本机原生账号恒为 null（2026-12-10 T-0117）。 */
+    syncedAt: timestamp("synced_at", { withTimezone: true }),
     passwordChangedAt: timestamp("password_changed_at", { withTimezone: true }).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
@@ -52,7 +56,7 @@ export const identitySessions = pgTable(
       .references(() => identityUsers.id, { onDelete: "cascade" }),
     /** 令牌的 SHA-256。令牌原文只出现在 cookie 里，库里不存（规格 I-18）。 */
     tokenHash: text("token_hash").notNull().unique(),
-    /** 会话签发方式：password 或 oidc。登出分义时据它决定要不要返回 IdP 注销地址（规格 PA-20）。 */
+    /** 会话签发方式：password、oidc 或 bridge（跨面一次性换票，2026-12-10 T-0117）。 */
     authMethod: text("auth_method").notNull().default("password"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
     /** 上一次续期的时间。不是「上一次使用」：每个请求都写它，等于给每个读请求加一次写（规格 I-22）。 */
@@ -64,7 +68,10 @@ export const identitySessions = pgTable(
     index("identity_sessions_expires_at_idx").on(table.expiresAt),
     // 停用账号、改密时按人删会话。
     index("identity_sessions_user_id_idx").on(table.userId),
-    check("identity_sessions_auth_method_check", sql`${table.authMethod} in ('password', 'oidc')`),
+    check(
+      "identity_sessions_auth_method_check",
+      sql`${table.authMethod} in ('password', 'oidc', 'bridge')`,
+    ),
   ],
 );
 

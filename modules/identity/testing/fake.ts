@@ -34,6 +34,8 @@ export function userRow(overrides: Partial<UserRecord> = {}): UserRecord {
       "$argon2id$v=19$m=19456,t=2,p=1$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
     isAdmin: false,
     disabledAt: null,
+    sourceNode: null,
+    syncedAt: null,
     passwordChangedAt: T0,
     createdAt: T0,
     updatedAt: T0,
@@ -106,7 +108,14 @@ export function createFakeRepo(
         return state.users.find((user) => user.id === id);
       },
       async insert(_ex, row: NewUser) {
-        const stored = { ...row } as UserRecord;
+        const stored: UserRecord = {
+          ...row,
+          passwordHash: row.passwordHash ?? null,
+          isAdmin: row.isAdmin ?? false,
+          disabledAt: row.disabledAt ?? null,
+          sourceNode: row.sourceNode ?? null,
+          syncedAt: row.syncedAt ?? null,
+        };
         state.users.push(stored);
         return stored;
       },

@@ -30,6 +30,7 @@
     "@nexus/deploy": "workspace:*",
     "@nexus/dr-extension": "workspace:*",
     "@nexus/event-log": "workspace:*",
+    "@nexus/face-bridge": "workspace:*",
     "@nexus/feedback": "workspace:*",
     "@nexus/http-kit": "workspace:*",
     "@nexus/identity": "workspace:*",

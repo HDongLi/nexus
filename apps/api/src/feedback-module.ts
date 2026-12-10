@@ -2,6 +2,7 @@ import type { Db } from "@nexus/db";
 import type { EventLog } from "@nexus/event-log";
 import {
   createFeedbackModule,
+  type FeedbackDeps,
   type FeedbackLikesRepo,
   type FeedbackModule,
   type FeedbackRepo,
@@ -65,7 +66,17 @@ export const disabledQueuePort: QueuePort = {
  */
 export function wireFeedback(
   input: FeedbackWiringInput,
-  parts: { queue: QueueModule | undefined; projects: ProjectsModule; eventLog: EventLog },
+  parts: {
+    queue: QueueModule | undefined;
+    projects: ProjectsModule;
+    eventLog: EventLog;
+    bridgeHooks?: {
+      managedOnDev?: boolean | undefined;
+      onProdFeedbackCreated?: FeedbackDeps["onProdFeedbackCreated"];
+      onProdFeedbackReplied?: FeedbackDeps["onProdFeedbackReplied"];
+      onDevRemoteFeedbackChanged?: FeedbackDeps["onDevRemoteFeedbackChanged"];
+    };
+  },
 ): FeedbackModule {
   const clock = input.now === undefined ? {} : { now: input.now };
   const queuePort: QueuePort = parts.queue === undefined ? disabledQueuePort : parts.queue.service;
@@ -85,6 +96,7 @@ export function wireFeedback(
     ...(options?.repo === undefined ? {} : { repo: options.repo }),
     ...(options?.likesRepo === undefined ? {} : { likesRepo: options.likesRepo }),
     ...(options?.rateWindowMs === undefined ? {} : { rateWindowMs: options.rateWindowMs }),
+    ...(parts.bridgeHooks === undefined ? {} : parts.bridgeHooks),
     log: input.log,
     ...clock,
   });

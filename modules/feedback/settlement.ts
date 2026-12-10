@@ -34,7 +34,7 @@ function outcomeOf(status: string, mergeCommit: string, reason: string): Outcome
  */
 async function apply(ctx: FeedbackContext, taskId: string, outcome: Outcome): Promise<boolean> {
   const now = ctx.now();
-  return ctx.deps.db.transaction(async (tx) => {
+  const settledRow = await ctx.deps.db.transaction(async (tx) => {
     const patch =
       outcome.kind === "done"
         ? {
@@ -45,7 +45,7 @@ async function apply(ctx: FeedbackContext, taskId: string, outcome: Outcome): Pr
         : { status: "pending", taskId: null, updatedAt: now };
     const row = await ctx.deps.repo.settleTask(tx, taskId, patch);
     // 0 行：意见此刻指着的不是这条任务（或已经不在已进队列）——不动、不发事件（规格 FB-27）。
-    if (row === undefined) return false;
+    if (row === undefined) return undefined;
     const text =
       outcome.kind === "done"
         ? completedNotice(outcome.mergeCommit)
@@ -71,8 +71,11 @@ async function apply(ctx: FeedbackContext, taskId: string, outcome: Outcome): Pr
     } else {
       await ctx.emit(tx, ITEM_RETURNED, row.id, { ...base, cause: outcome.cause }, undefined);
     }
-    return true;
+    return row;
   });
+  if (settledRow === undefined) return false;
+  await ctx.notifyDevRemoteChanged(settledRow);
+  return true;
 }
 
 /** 唯一的入口用例（设计 11）：队列出口的收场事实 → 完结或回到待分拣。 */

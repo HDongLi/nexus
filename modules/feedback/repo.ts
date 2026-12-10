@@ -1,5 +1,5 @@
 import type { Executor } from "@nexus/db";
-import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { feedbackItems, feedbackPosts } from "./schema.ts";
 
 /**
@@ -23,6 +23,7 @@ export interface ItemPatch {
 
 export interface PoolFilter {
   projectId?: string | undefined;
+  sourceNode?: string | undefined;
   status?: string | undefined;
   type?: string | undefined;
 }
@@ -91,6 +92,11 @@ export function createFeedbackRepo(): FeedbackRepo {
     async listPool(ex, filter) {
       const conditions = [
         filter.projectId === undefined ? undefined : eq(feedbackItems.projectId, filter.projectId),
+        filter.sourceNode === undefined
+          ? undefined
+          : filter.sourceNode === "local"
+            ? isNull(feedbackItems.sourceNode)
+            : eq(feedbackItems.sourceNode, filter.sourceNode),
         filter.status === undefined ? undefined : eq(feedbackItems.status, filter.status),
         filter.type === undefined ? undefined : eq(feedbackItems.type, filter.type),
       ].filter((condition) => condition !== undefined);

@@ -226,6 +226,8 @@ export type Item = {
   mergeCommit: string;
   likeCount: number;
   liked: boolean;
+  sourceNode?: string | null | undefined;
+  remoteFeedbackId?: string | null | undefined;
   createdAt: string;
   updatedAt: string;
   posts: Array<{ id: string; kind: string; createdById: string | null; text: string; at: string }>;

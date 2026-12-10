@@ -198,6 +198,15 @@ export async function updateAccount(
       user: { ...account, displayName, isAdmin, updatedAt: at } satisfies UserRecord,
     };
   });
+  if (outcome.kind === "ok") {
+    await ctx.notifyRoster([
+      {
+        username: outcome.user.username,
+        displayName: outcome.user.displayName,
+        status: outcome.user.disabledAt === null ? "active" : "disabled",
+      },
+    ]);
+  }
   return outcome;
 }
 
@@ -253,7 +262,7 @@ export async function setAccountDisabled(
   const { deps } = ctx;
   const at = ctx.now();
   // 停用和启用走同一个事务，目标行以事务里读到的那次为准（同 updateAccount，2026-11-29 审查 D-01）。
-  return deps.db.transaction(async (tx): Promise<SetDisabledResult> => {
+  const outcome = await deps.db.transaction(async (tx): Promise<SetDisabledResult> => {
     const account = await deps.repo.users.findById(tx, input.userId);
     if (!account) return { kind: "not_found" };
     if ((account.disabledAt !== null) === input.disabled) {
@@ -292,6 +301,16 @@ export async function setAccountDisabled(
       user: { ...account, disabledAt: null, updatedAt: at } satisfies UserRecord,
     };
   });
+  if (outcome.kind === "ok") {
+    await ctx.notifyRoster([
+      {
+        username: outcome.user.username,
+        displayName: outcome.user.displayName,
+        status: input.disabled ? "disabled" : "active",
+      },
+    ]);
+  }
+  return outcome;
 }
 
 /**
@@ -305,6 +324,7 @@ export async function deleteAccount(
   input: RequestTrace & { operatorId: string; userId: string },
 ): Promise<DeleteAccountResult> {
   const { deps } = ctx;
+  let deletedRoster: { username: string; displayName: string } | undefined;
 
   try {
     const outcome = await deps.db.transaction(async (tx): Promise<DeleteAccountResult> => {
@@ -317,6 +337,7 @@ export async function deleteAccount(
       // 删之前先读组：行删了成员关系就没了，事件里要带上（规格 G-22）。
       const groups = await deps.repo.groups.groupIdsForUser(tx, account.id);
       await deps.repo.users.delete(tx, account.id);
+      deletedRoster = { username: account.username, displayName: account.displayName };
       await ctx.emit(
         tx,
         USER_DELETED,
@@ -326,6 +347,16 @@ export async function deleteAccount(
       );
       return { kind: "ok", groupIds: groups };
     });
+    if (outcome.kind === "ok" && deletedRoster !== undefined) {
+      // 删号映射为 status: "disabled"，确保 Dev 侧同步停用并吊销会话与 Git PAT（设计 2B §4.1）。
+      await ctx.notifyRoster([
+        {
+          username: deletedRoster.username,
+          displayName: deletedRoster.displayName,
+          status: "disabled",
+        },
+      ]);
+    }
     return outcome;
   } catch (err) {
     // 建过工程的账号删不掉（规格 G-21）：库拒绝是唯一的保证，两个错误码都要认（AGENTS.md 的坑）。
