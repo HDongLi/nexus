@@ -1,5 +1,5 @@
 import type { Executor } from "@nexus/db";
-import { and, desc, eq, gt, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, type SQL } from "drizzle-orm";
 import { events } from "./schema.ts";
 
 export type EventRow = typeof events.$inferSelect;
@@ -13,10 +13,17 @@ export interface EventListQuery {
   limit: number;
 }
 
+export interface EventListAfterQuery {
+  /** 只要编号严格大于它的事件；从头消费传 0。 */
+  afterId: number;
+  limit: number;
+}
+
 /** 本模块唯一写 SQL 的地方（任务书 §5.3）。做成接口是为了能单独换成假的来测用例。 */
 export interface EventRepo {
   insert(ex: Executor, row: NewEvent): Promise<EventRow>;
   list(ex: Executor, query: EventListQuery): Promise<EventRow[]>;
+  listAfter(ex: Executor, query: EventListAfterQuery): Promise<EventRow[]>;
 }
 
 export function createEventRepo(): EventRepo {
@@ -37,6 +44,15 @@ export function createEventRepo(): EventRepo {
         .from(events)
         .where(conditions.length ? and(...conditions) : undefined)
         .orderBy(desc(events.id))
+        .limit(query.limit);
+    },
+    async listAfter(ex, query) {
+      // 2026-12-10 ADR 0008：走 events 主键索引严格升序扫描，供控制芯核与文献馆游标追赶。
+      return ex
+        .select()
+        .from(events)
+        .where(gt(events.id, query.afterId))
+        .orderBy(asc(events.id))
         .limit(query.limit);
     },
   };
