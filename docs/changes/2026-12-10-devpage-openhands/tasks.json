@@ -1,0 +1,58 @@
+[
+  {
+    "id": "T-0113",
+    "title": "后端与契约：单实例本机回环常驻 OpenHands 适配器、讨论转沙盒 sourceSessionId 接缝与 Skill/MCP 声明槽位（Slice 1A）",
+    "domain": "sessions",
+    "depends_on": [],
+    "scope": [
+      "modules/sessions/**",
+      "modules/queue/**",
+      "apps/api/**",
+      "packages/api-client/**",
+      "packages/contracts/**"
+    ],
+    "acceptance": [
+      "AssistantAdapter 扩充 \"openhands\"：command 强制留空、默认支持 resume，新增 NEXUS_OPENHANDS_SERVER_URL（仅接受本机回环地址）、NEXUS_OPENHANDS_API_KEY、超时配置与 POST /api/v1/assistants/{assistantId}/probe 探活判定契约（响应零敏感路径与密钥外泄）",
+      "基于 Node 原生 node:http + node:net 实现 127.0.0.1 直连免代理 HTTP/WS 协议桥（会话关闭与 shutdown 显式 destroy 回环 Agent），零新增第三方运行时依赖；完整映射 ready、turn_start、thinking、tool_call（PROJECTS_ROOT 与 DATA_DIR 双重相对路径脱敏摘要 ≤200 码点）、tool_result、text、turn_end，支持 conversation_id 上下文续接（含远端 404 自动单次换号重起 A-20）以及主动 interrupt（pause）与 stop",
+      "严格对齐双通道工作目录：main/chat 走 A-15 默认分支 HEAD 无 .git 临时快照目录（空闲/停止即清，轨迹永留 Postgres）；sandbox 走 A-44 Git worktree，注入 32 字节一次性回执令牌与 6 键回执协议提示，无缝衔接七步 CAS 合入与 onMerged 自动发布钩子",
+      "新增迁移 0030_openhands_adapter.sql 与纯数据 modules/sessions/assistant-schemas.ts 拆分瘦身：sandboxes 与 queue_tasks 增可选 source_session_id（校验归属同工程 main/chat 会话，派发器透传）；assistants 增向后兼容可选 skills 与 mcpServers 槽位（自动扫描工作目录内 AGENTS.md 与 .agents/skills/，防符号链接越界；严守宿主机 stdio 仅系统管理员可配、数据库零明文密钥红线）；同步更新 sessions-assistants-contract、sessions-contract 与 queue-contract 三份契约单测",
+      "真假同契约测试（A-27）：录制样本契约单测 + Node 内存假 OpenHands Agent Server（含 FAKE_OPENHANDS_PORT 独立启动入口）集成测试全覆盖正常回合、续聊 resume、打断取消、6 键回执回流与远端非 2xx 拒绝，Linux CI 零 Python 依赖 100% 验证",
+      "单文件 ≤ 400 行、service.ts ≤ 300 行；不触碰 apps/web/** 与 docs/parity/routes.csv；pnpm contracts、pnpm verify 与 node tools/gates/scope.ts --task T-0113 全绿"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/charter.md",
+      "docs/spec/ai-sessions.md",
+      "docs/changes/2026-12-10-devpage-openhands/proposal.md",
+      "docs/changes/2026-12-10-devpage-openhands/design-1a-openhands.md",
+      "docs/changes/2026-11-26-dev-face/design-04b-assistants.md",
+      "modules/sessions/module.md",
+      "modules/queue/module.md"
+    ]
+  },
+  {
+    "id": "T-0114",
+    "title": "前端与端到端：新一代双通道 /dev 一体化研发工作台、无黑框执行步骤流与 OpenHands 助手配置（Slice 1B）",
+    "domain": "web",
+    "depends_on": ["T-0113"],
+    "scope": ["apps/web/**"],
+    "acceptance": [
+      "新一代 /dev 三区双通道一体化工作台落地：NEXUS_FACE_MODE=prod 下 beforeLoad 重定向 /apps 且对开发面接口发出 0 请求；左栏 ProjectRail 展示可见工程、运行健康灯号、在途沙盒/队列徽标，< 768px 自动折叠为顶部工程切换条，页头保留多工程批量派单与新建工程",
+      "主区通道一（探索与长保留问答）：支持 main + chat 多主题命名会话（name 遵循 TASK_NAME_PATTERN）新建/切换/两步确认收起、永久历史翻查、停止态直接追问自动唤醒 resume 续聊；提供显著「按当前讨论新建沙盒施工」卡内内联转化（自动预填合法 task 短名、可编辑指令摘要与 sourceSessionId，零浏览器原生弹窗，一键开沙盒或入队列并聚焦工位卡）",
+      "主区通道二（A2A 风格施工工位看板）：一句话入队或开沙盒；队列（task.status）与在役沙盒（activeSandboxes 九态排除 merged/discarded）按 sandboxId 去重投影为四阶段工位卡片（排队中 → 沙盒施工中 → 受阻待确认行内回话与 asks[].options 快捷解阻 → 完工待合入，徽标仅用合法 StatusTone）；单卡同屏闭环 ① PreviewPanel（/preview/{slug}/，移除 preview-slot.tsx，零修改 preview-panel.tsx）+ ② 6 键完工回执卡（status: done|blocked|failed、report、asks、emits、text、at）+ ③ 8 秒两步确认 ConfirmButton（合入 / 预检发布 / 废弃与强制废弃）+ ④ 默认折叠按需懒订阅的「执行步骤流」抽屉（callId 配对结构化工具步骤 + 打断/停止钮，彻底无黑框终端、无服务器绝对路径）",
+      "/settings 助手表单与列表支持登记、编辑与探活 OpenHands 种类（免填命令）；/sessions/$projectId 共享无黑框结构化会话组件并增「在工作台打开」深链，存量书签与 sessions*.spec.ts、queue.spec.ts 100% 平稳通过",
+      "严守 ADR-0004 视觉铁律：仅用命名语义类，完整句子仅用 text-foreground / text-ink-2，无 dark: 分支，无内联数值与网络字体，按钮零阴影，时间统一走 formatLocalTime，430px 窄屏零横向溢出；拆分后每个新增/修改文件 ≤ 300 行（硬上限 400 行），不触碰 failure.ts 与 docs/parity/routes.csv",
+      "Playwright E2E 全矩阵（E2E-1 至 E2E-7）、pnpm verify、pnpm gate:l3 与 node tools/gates/scope.ts --task T-0114 全绿"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/charter.md",
+      "docs/adr/0004-视觉语言.md",
+      "docs/spec/ai-sessions.md",
+      "docs/changes/2026-12-10-devpage-openhands/proposal.md",
+      "docs/changes/2026-12-10-devpage-openhands/design-1b-devpage.md",
+      "docs/changes/2026-12-10-devpage-openhands/design-1a-openhands.md",
+      "packages/ui-kit/src/styles.css"
+    ]
+  }
+]
