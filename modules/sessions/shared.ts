@@ -5,7 +5,9 @@ import type { GitRunner } from "@nexus/projects";
 import type { Timers } from "@nexus/timers";
 import type { ZodType } from "zod";
 import { join } from "node:path";
-import type { PlatformCommand } from "./adapter.ts";
+import type { LaunchedProcess, OpenhandsRuntimeConfig, PlatformCommand } from "./adapter.ts";
+
+export type { LaunchedProcess, OpenhandsRuntimeConfig };
 import type { Inspection } from "./inspection.ts";
 import { payloadSchemas } from "./events.ts";
 import type { MessageInspected } from "./notify.ts";
@@ -96,26 +98,7 @@ export interface SessionsLog {
 }
 
 // 定时器 2026-11-30 搬进基础包 @nexus/timers（设计 06b「定时器小包」）：这里不再定义，各文件从包里拿。
-
-/**
- * 一个被拉起的代理进程。监管器只认这个形状，不认 child_process：
- * 缺省实现是 spawn（detached: false），测试换成桩（挂起不就绪、当场抛错的）。
- */
-export interface LaunchedProcess {
-  readonly pid: number | undefined;
-  /** 往代理的标准输入写一行命令。进程已死或写不进去时拒绝。 */
-  writeLine(line: string): void;
-  /** 代理的标准输出：NDJSON 一行一个事件。 */
-  readonly stdout: NodeJS.ReadableStream | null;
-  /** 代理的标准错误：监管器只把它消费掉（不消费，话多的代理会把自己堵死在管道缓冲上）。 */
-  readonly stderr: NodeJS.ReadableStream | null;
-  /** 进程退出了（正常与被杀都算），回调带着退出码，只调一次。拉不起来的也算退出：退出码是 null，第二个参数是底层的原因（2026-12-02 T-0067 加，试一下要把它翻成人话）。 */
-  onExit(callback: (code: number | null, error?: Error) => void): void;
-  /** 请代理退出：POSIX 是 SIGTERM；Windows 的终止无从商量，直接落（宽限只对商量得动的进程有意义）。 */
-  requestExit(): void;
-  /** 强杀整棵进程树（A-64；助手的命令行常带子进程，只杀直系会留孙子，Windows 用 taskkill /T /F）。 */
-  forceKill(): Promise<void>;
-}
+// LaunchedProcess 与 OpenhandsRuntimeConfig 住在更底层的 adapter.ts（防成环），由文件顶部统一转出。
 
 /** 代理进程怎么拉起（A-27 的验收缝）：给命令、环境和（说会话的）工作目录，回一个被监管的进程。 */
 export type ProcessLauncher = (options: {
@@ -225,6 +208,8 @@ export interface SessionsDeps {
   projectsRoot: string;
   /** 附件文件的落点（配置项 DATA_DIR，文件在它下面的 attachments/）。 */
   dataDir: string;
+  /** 常驻 OpenHands Agent Server 运行时注入（2026-12-10 T-0113 设计 1A §1.1）。 */
+  openhands?: OpenhandsRuntimeConfig | undefined;
   /** git 执行器，带超时（规格 A-56 的同一条规矩，执行器复用工程模块出口）。 */
   git: GitRunner;
   /** 看不看得见一个工程（A-05、G-32）。工程模块的 service.canSee 接进来；测试换桩。 */
@@ -235,18 +220,11 @@ export interface SessionsDeps {
   slugOf(projectId: string): Promise<string | undefined>;
   /** 裸仓库的目录规则（P-19）。工程模块的 projectRepoPath 接进来，规则只写一处。 */
   projectRepoPath(projectId: string): string;
-  /**
-   * 助手的种子（配置项 ASSISTANTS，规格 A-07 勘误；2026-12-02 T-0067 起环境变量退成种子）：助手表是空的
-   * 时候灌一次，逐条过规则、坏的跳过，之后库是唯一来路。每项是没校验过的 JSON（config.ts 只查是合法的 JSON
-   * 数组）。不给就是没有种子。
-   */
+  /** 助手种子（配置项 ASSISTANTS，2026-12-02 T-0067）：助手表为空时灌一次，坏项跳过，之后库是唯一来路。 */
   seedAssistants?: readonly unknown[];
   /** 试一下的单次上界（设计 04b「预算」：30 秒，ADR 0007 式的例外），测试拨小；为什么在 assistant-probe.ts。 */
   probeTimeoutMs?: number;
-  /**
-   * 回执要往哪打（环境变量 NEXUS_API_BASE，设计 04「进程」）。应用按 PUBLIC_ORIGIN 或本机端口拼；
-   * 没给就是空串——代理往哪儿交回执是它自己的配置问题，平台不猜。
-   */
+  /** 回执要往哪打（环境变量 NEXUS_API_BASE，设计 04「进程」）；没给就是空串。 */
   apiBase?: string;
   /** 每工程在跑聊天位的上限（规格 A-24，缺省 3）。 */
   chatQuota?: number;
@@ -254,14 +232,9 @@ export interface SessionsDeps {
   sandboxQuota?: number;
   /** 检查件（规格 A-30）。缺省规则层；测试换恒拦、恒放行的桩。 */
   inspect?: Inspection;
-  /** 合入成功那一刻的回调（2026-11-30 第二波，设计 06b「自动发布」；规格 RL-53 的快路）。可省：组合根把发布模块的 onMerged 接进来，在合入的记账事务提交之后调，不等待；回调抛错只记日志，合入照样成功（同 A-55 的口径）。不接时靠发布模块探测的每一轮顺带看。 */
+  /** 合入成功那一刻的回调（2026-11-30 第二波，设计 06b「自动发布」；规格 RL-53 快路）；抛错只记日志。 */
   onMerged?: (input: { projectId: string; commit: string }) => void;
-  /**
-   * 一条消息落了轨迹之后叫一声（2026-12-03 T-0095，设计 12 裁决 1 的 A；只增、可省）：带会话编号、工程、序号、
-   * 落库的那一份文本、检查件的命中和请求号。组合根把安检模块的事后问接进来，在事务提交、推流之后、投递之前调用，
-   * 不等待；回调抛错只记日志，消息照常 201（同 onMerged 的口径）。不给时 sendMessage 一字不变。
-   * 模型层要在事后找到「那条会话」和「那条请求的请求号」，而 Inspection 的入参只有文本、方向、工程（形状不变，IN-22）。
-   */
+  /** 消息落库推流后、投递前的回调（2026-12-03 T-0095，设计 12 裁决 1 的 A）；不等待，抛错只记日志。 */
   onMessageInspected?: (input: MessageInspected) => void;
   /** 代理进程怎么拉起（A-27 的验收缝）。缺省 child_process.spawn；测试换桩。 */
   launcher?: ProcessLauncher;

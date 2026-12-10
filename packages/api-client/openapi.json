@@ -9381,7 +9381,8 @@
                     "type": "string",
                     "enum": [
                       "ndjson",
-                      "claude-code"
+                      "claude-code",
+                      "openhands"
                     ]
                   },
                   "command": {
@@ -9414,6 +9415,101 @@
                   },
                   "isDefault": {
                     "type": "boolean"
+                  },
+                  "skills": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{1,40}$"
+                    },
+                    "maxItems": 32
+                  },
+                  "mcpServers": {
+                    "type": "array",
+                    "items": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "pattern": "^[A-Za-z0-9_-]{1,40}$"
+                            },
+                            "transport": {
+                              "type": "string",
+                              "enum": [
+                                "stdio"
+                              ]
+                            },
+                            "command": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 1024
+                            },
+                            "args": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 1024
+                              },
+                              "maxItems": 32
+                            },
+                            "env": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "string"
+                              }
+                            },
+                            "envNames": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "pattern": "^[A-Z_][A-Z0-9_]*$"
+                              },
+                              "maxItems": 32
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "transport",
+                            "command"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "pattern": "^[A-Za-z0-9_-]{1,40}$"
+                            },
+                            "transport": {
+                              "type": "string",
+                              "enum": [
+                                "http",
+                                "sse"
+                              ]
+                            },
+                            "url": {
+                              "type": "string",
+                              "format": "uri"
+                            },
+                            "authEnvName": {
+                              "type": "string",
+                              "pattern": "^[A-Z_][A-Z0-9_]*$"
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "transport",
+                            "url"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    },
+                    "maxItems": 16
                   }
                 },
                 "additionalProperties": false
@@ -9444,15 +9540,15 @@
                           "type": "string",
                           "enum": [
                             "ndjson",
-                            "claude-code"
+                            "claude-code",
+                            "openhands"
                           ]
                         },
                         "command": {
                           "type": "array",
                           "items": {
                             "type": "string"
-                          },
-                          "minItems": 1
+                          }
                         },
                         "env": {
                           "type": "object",
@@ -9488,6 +9584,101 @@
                         "updatedAt": {
                           "type": "string",
                           "format": "date-time"
+                        },
+                        "skills": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z0-9_-]{1,40}$"
+                          },
+                          "maxItems": 32
+                        },
+                        "mcpServers": {
+                          "type": "array",
+                          "items": {
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "name": {
+                                    "type": "string",
+                                    "pattern": "^[A-Za-z0-9_-]{1,40}$"
+                                  },
+                                  "transport": {
+                                    "type": "string",
+                                    "enum": [
+                                      "stdio"
+                                    ]
+                                  },
+                                  "command": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 1024
+                                  },
+                                  "args": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 1024
+                                    },
+                                    "maxItems": 32
+                                  },
+                                  "env": {
+                                    "type": "object",
+                                    "additionalProperties": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "envNames": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "pattern": "^[A-Z_][A-Z0-9_]*$"
+                                    },
+                                    "maxItems": 32
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "transport",
+                                  "command"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "name": {
+                                    "type": "string",
+                                    "pattern": "^[A-Za-z0-9_-]{1,40}$"
+                                  },
+                                  "transport": {
+                                    "type": "string",
+                                    "enum": [
+                                      "http",
+                                      "sse"
+                                    ]
+                                  },
+                                  "url": {
+                                    "type": "string",
+                                    "format": "uri"
+                                  },
+                                  "authEnvName": {
+                                    "type": "string",
+                                    "pattern": "^[A-Z_][A-Z0-9_]*$"
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "transport",
+                                  "url"
+                                ],
+                                "additionalProperties": false
+                              }
+                            ]
+                          },
+                          "maxItems": 16
                         }
                       },
                       "required": [
@@ -9763,15 +9954,15 @@
                             "type": "string",
                             "enum": [
                               "ndjson",
-                              "claude-code"
+                              "claude-code",
+                              "openhands"
                             ]
                           },
                           "command": {
                             "type": "array",
                             "items": {
                               "type": "string"
-                            },
-                            "minItems": 1
+                            }
                           },
                           "env": {
                             "type": "object",
@@ -9807,6 +9998,101 @@
                           "updatedAt": {
                             "type": "string",
                             "format": "date-time"
+                          },
+                          "skills": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "pattern": "^[A-Za-z0-9_-]{1,40}$"
+                            },
+                            "maxItems": 32
+                          },
+                          "mcpServers": {
+                            "type": "array",
+                            "items": {
+                              "oneOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "name": {
+                                      "type": "string",
+                                      "pattern": "^[A-Za-z0-9_-]{1,40}$"
+                                    },
+                                    "transport": {
+                                      "type": "string",
+                                      "enum": [
+                                        "stdio"
+                                      ]
+                                    },
+                                    "command": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 1024
+                                    },
+                                    "args": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 1024
+                                      },
+                                      "maxItems": 32
+                                    },
+                                    "env": {
+                                      "type": "object",
+                                      "additionalProperties": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "envNames": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "pattern": "^[A-Z_][A-Z0-9_]*$"
+                                      },
+                                      "maxItems": 32
+                                    }
+                                  },
+                                  "required": [
+                                    "name",
+                                    "transport",
+                                    "command"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "name": {
+                                      "type": "string",
+                                      "pattern": "^[A-Za-z0-9_-]{1,40}$"
+                                    },
+                                    "transport": {
+                                      "type": "string",
+                                      "enum": [
+                                        "http",
+                                        "sse"
+                                      ]
+                                    },
+                                    "url": {
+                                      "type": "string",
+                                      "format": "uri"
+                                    },
+                                    "authEnvName": {
+                                      "type": "string",
+                                      "pattern": "^[A-Z_][A-Z0-9_]*$"
+                                    }
+                                  },
+                                  "required": [
+                                    "name",
+                                    "transport",
+                                    "url"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              ]
+                            },
+                            "maxItems": 16
                           }
                         },
                         "required": [
@@ -10001,7 +10287,8 @@
                     "type": "string",
                     "enum": [
                       "ndjson",
-                      "claude-code"
+                      "claude-code",
+                      "openhands"
                     ]
                   },
                   "command": {
@@ -10034,6 +10321,101 @@
                   },
                   "isDefault": {
                     "type": "boolean"
+                  },
+                  "skills": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{1,40}$"
+                    },
+                    "maxItems": 32
+                  },
+                  "mcpServers": {
+                    "type": "array",
+                    "items": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "pattern": "^[A-Za-z0-9_-]{1,40}$"
+                            },
+                            "transport": {
+                              "type": "string",
+                              "enum": [
+                                "stdio"
+                              ]
+                            },
+                            "command": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 1024
+                            },
+                            "args": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 1024
+                              },
+                              "maxItems": 32
+                            },
+                            "env": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "string"
+                              }
+                            },
+                            "envNames": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "pattern": "^[A-Z_][A-Z0-9_]*$"
+                              },
+                              "maxItems": 32
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "transport",
+                            "command"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "pattern": "^[A-Za-z0-9_-]{1,40}$"
+                            },
+                            "transport": {
+                              "type": "string",
+                              "enum": [
+                                "http",
+                                "sse"
+                              ]
+                            },
+                            "url": {
+                              "type": "string",
+                              "format": "uri"
+                            },
+                            "authEnvName": {
+                              "type": "string",
+                              "pattern": "^[A-Z_][A-Z0-9_]*$"
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "transport",
+                            "url"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    },
+                    "maxItems": 16
                   }
                 },
                 "additionalProperties": false
@@ -10064,15 +10446,15 @@
                           "type": "string",
                           "enum": [
                             "ndjson",
-                            "claude-code"
+                            "claude-code",
+                            "openhands"
                           ]
                         },
                         "command": {
                           "type": "array",
                           "items": {
                             "type": "string"
-                          },
-                          "minItems": 1
+                          }
                         },
                         "env": {
                           "type": "object",
@@ -10108,6 +10490,101 @@
                         "updatedAt": {
                           "type": "string",
                           "format": "date-time"
+                        },
+                        "skills": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z0-9_-]{1,40}$"
+                          },
+                          "maxItems": 32
+                        },
+                        "mcpServers": {
+                          "type": "array",
+                          "items": {
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "name": {
+                                    "type": "string",
+                                    "pattern": "^[A-Za-z0-9_-]{1,40}$"
+                                  },
+                                  "transport": {
+                                    "type": "string",
+                                    "enum": [
+                                      "stdio"
+                                    ]
+                                  },
+                                  "command": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 1024
+                                  },
+                                  "args": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 1024
+                                    },
+                                    "maxItems": 32
+                                  },
+                                  "env": {
+                                    "type": "object",
+                                    "additionalProperties": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "envNames": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "pattern": "^[A-Z_][A-Z0-9_]*$"
+                                    },
+                                    "maxItems": 32
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "transport",
+                                  "command"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "name": {
+                                    "type": "string",
+                                    "pattern": "^[A-Za-z0-9_-]{1,40}$"
+                                  },
+                                  "transport": {
+                                    "type": "string",
+                                    "enum": [
+                                      "http",
+                                      "sse"
+                                    ]
+                                  },
+                                  "url": {
+                                    "type": "string",
+                                    "format": "uri"
+                                  },
+                                  "authEnvName": {
+                                    "type": "string",
+                                    "pattern": "^[A-Z_][A-Z0-9_]*$"
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "transport",
+                                  "url"
+                                ],
+                                "additionalProperties": false
+                              }
+                            ]
+                          },
+                          "maxItems": 16
                         }
                       },
                       "required": [
@@ -15174,6 +15651,10 @@
                   "assistant": {
                     "type": "string",
                     "minLength": 1
+                  },
+                  "sourceSessionId": {
+                    "type": "string",
+                    "format": "uuid"
                   }
                 },
                 "required": [
@@ -15281,6 +15762,13 @@
                             "null"
                           ],
                           "format": "date-time"
+                        },
+                        "sourceSessionId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
                         }
                       },
                       "required": [
@@ -15407,6 +15895,13 @@
                             "null"
                           ],
                           "format": "date-time"
+                        },
+                        "sourceSessionId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
                         }
                       },
                       "required": [
@@ -15767,6 +16262,13 @@
                               "null"
                             ],
                             "format": "date-time"
+                          },
+                          "sourceSessionId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "uuid"
                           }
                         },
                         "required": [
@@ -16060,6 +16562,13 @@
                             "null"
                           ],
                           "format": "date-time"
+                        },
+                        "sourceSessionId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
                         }
                       },
                       "required": [
@@ -17437,6 +17946,13 @@
                               "null"
                             ],
                             "minimum": 1
+                          },
+                          "sourceSessionId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "uuid"
                           }
                         },
                         "required": [
@@ -17639,6 +18155,10 @@
                   },
                   "dedupeKey": {
                     "type": "string"
+                  },
+                  "sourceSessionId": {
+                    "type": "string",
+                    "format": "uuid"
                   }
                 },
                 "required": [
@@ -17747,6 +18267,13 @@
                             "null"
                           ],
                           "minimum": 1
+                        },
+                        "sourceSessionId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
                         }
                       },
                       "required": [
@@ -17906,6 +18433,13 @@
                             "null"
                           ],
                           "minimum": 1
+                        },
+                        "sourceSessionId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
                         }
                       },
                       "required": [
@@ -18308,6 +18842,13 @@
                             "null"
                           ],
                           "minimum": 1
+                        },
+                        "sourceSessionId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
                         }
                       },
                       "required": [
@@ -18598,6 +19139,13 @@
                             "null"
                           ],
                           "minimum": 1
+                        },
+                        "sourceSessionId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
                         }
                       },
                       "required": [
@@ -18929,6 +19477,13 @@
                             "null"
                           ],
                           "minimum": 1
+                        },
+                        "sourceSessionId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
                         }
                       },
                       "required": [
@@ -19260,6 +19815,13 @@
                             "null"
                           ],
                           "minimum": 1
+                        },
+                        "sourceSessionId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
                         }
                       },
                       "required": [
@@ -19632,6 +20194,13 @@
                             "null"
                           ],
                           "minimum": 1
+                        },
+                        "sourceSessionId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
                         }
                       },
                       "required": [
@@ -21532,6 +22101,10 @@
                   },
                   "dedupeKey": {
                     "type": "string"
+                  },
+                  "sourceSessionId": {
+                    "type": "string",
+                    "format": "uuid"
                   }
                 },
                 "required": [

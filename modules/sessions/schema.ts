@@ -209,6 +209,11 @@ export const sandboxes = pgTable(
      * 声明在最后一列：ALTER TABLE ADD COLUMN 只会接在表尾，声明的次序、盘上的次序、迁移快照的次序三处一致。
      */
     mergedById: uuid("merged_by_id"),
+    /**
+     * 源自哪段讨论会话（2026-12-10 T-0113，迁移 0030；设计 1A §4）：通道一问答一键转化为沙盒时记录同工程的 main/chat 会话编号。
+     * 不建外键约束，不阻碍会话收起或账号清理；追加在表尾与 ALTER TABLE 次序一致。
+     */
+    sourceSessionId: uuid("source_session_id"),
   },
   (table) => [
     // 在役沙盒不重名；废弃之后名字可以再用（A-57）。
@@ -221,12 +226,12 @@ export const sandboxes = pgTable(
 );
 
 /**
- * 助手配置（设计 04b「表」，2026-12-02 T-0067，规格 A-07 勘误）：管理员在设置页增改、存库，库是唯一来路；
- * 启动配置 ASSISTANTS 只在表空时灌一次种子。
+ * 助手配置（设计 04b「表」，2026-12-02 T-0067，规格 A-07 勘误；2026-12-10 T-0113 迁移 0030 扩 openhands 与 skills/mcp_servers）：
+ * 管理员在设置页增改、存库，库是唯一来路；启动配置 ASSISTANTS 只在表空时灌一次种子。
  *
  * 主键是短名、不是 UUID（别处的编号都是 UUID，这里破例）：会话行上的 assistant 列、路由路径、
  * 试用指引里的「演示助手」都按它认；换成 UUID，种子每次灌出不同的编号，这些全断。
- * adapter 上加检查约束，只许 ndjson、claude-code 两种。
+ * adapter 上加检查约束，只许 ndjson、claude-code、openhands 三种。
  * 「至多一个默认」不建库级约束：设默认是一条事务里的「先清后立」，并发两个请求的输家重读后回 200。
  * 不建指向账号表的外键（同会话、沙盒：建过东西的账号照样能删）。
  */
@@ -236,18 +241,18 @@ export const assistants = pgTable(
     /** 短名（^[A-Za-z0-9_-]{1,40}$，规则在 assistant-rules.ts）。 */
     id: text("id").primaryKey(),
     name: text("name").notNull(),
-    /** ndjson（通用线协议）或 claude-code；检查约束只许这两个值。 */
+    /** ndjson（通用线协议）、claude-code 或 openhands；检查约束只许这三个值。 */
     adapter: text("adapter").notNull(),
-    /** 可执行文件加固定参数（参数数组）。 */
+    /** 可执行文件加固定参数（参数数组；openhands 强制为空数组）。 */
     command: jsonb("command").notNull(),
     /** 固定值的环境变量（对象）。值过安检规则层，凭据样式的值进不来（设计 04b 待裁点 1）。 */
     env: jsonb("env").notNull(),
     /** 按名字从平台自己的环境里透传的变量名（数组）。值不进库。 */
     envNames: jsonb("env_names").notNull(),
-    /** 留空是空串；只对 claude-code 有意义。 */
+    /** 留空是空串；对 claude-code 与 openhands 有意义。 */
     model: text("model").notNull(),
     effort: text("effort").notNull(),
-    /** 支不支持续接；claude-code 恒为真。 */
+    /** 支不支持续接；claude-code 与 openhands 恒为真。 */
     resume: boolean("resume").notNull(),
     isDefault: boolean("is_default").notNull(),
     /** 只存编号，不建指向账号表的外键；种子灌进来的、平台铸的没有创建人，是空。 */
@@ -255,8 +260,15 @@ export const assistants = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
     /** 跟同一条 UPDATE 走（比较并交换，真变了才写）。 */
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
+    /** 技能白名单槽位（2026-12-10 T-0113 迁移 0030；仅 openhands 允许非空）。 */
+    skills: jsonb("skills").default([]).notNull(),
+    /** 受控 MCP 挂载声明槽位（2026-12-10 T-0113 迁移 0030；仅管理员可配、数据库零明文密钥）。 */
+    mcpServers: jsonb("mcp_servers").default([]).notNull(),
   },
   (table) => [
-    check("assistants_adapter_check", sql`${table.adapter} in ('ndjson', 'claude-code')`),
+    check(
+      "assistants_adapter_check",
+      sql`${table.adapter} in ('ndjson', 'claude-code', 'openhands')`,
+    ),
   ],
 );

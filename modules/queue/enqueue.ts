@@ -31,6 +31,8 @@ export interface EnqueueCore {
   /** 经路由的是 api；平台内别的模块是它的模块名（规格 Q-10）。 */
   source: string;
   dedupeKey?: string | undefined;
+  /** 关联的同工程讨论会话编号（2026-12-10 T-0113 §4）。 */
+  sourceSessionId?: string | undefined;
   /** 触发人：有人就给；平台自己触发的没有。 */
   createdById?: string | null | undefined;
   /** 该请求的请求号；平台内那扇门没有。 */
@@ -76,6 +78,9 @@ export function validateEnqueue(input: EnqueueCore): string | undefined {
   if (input.createdById !== undefined && input.createdById !== null) {
     if (!UUID_PATTERN.test(input.createdById)) return "触发人要是账号的编号";
   }
+  if (input.sourceSessionId !== undefined && !UUID_PATTERN.test(input.sourceSessionId)) {
+    return "关联讨论会话要是会话的编号";
+  }
   return undefined;
 }
 
@@ -113,6 +118,7 @@ export async function enqueueCore(ctx: QueueContext, input: EnqueueCore): Promis
     waitingSeq: null,
     disposeSandboxId: null,
     disposedAt: null,
+    sourceSessionId: input.sourceSessionId ?? null,
   };
   // 至多插两回（2026-11-30 T-0041，审查 D-14）：撞了却读不到赢家，是它在这几毫秒里恰好收场了（索引只认在途的），
   // 再插一回就成；再撞说明又来了一个赢家，照旧回它；还读不到才是真出了别的事，原样抛。

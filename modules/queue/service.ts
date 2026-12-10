@@ -31,6 +31,7 @@ export interface EnqueueInput {
   text: string;
   priority?: string | undefined;
   dedupeKey?: string | undefined;
+  sourceSessionId?: string | undefined;
 }
 
 /** 平台内那扇门的入参（规格 Q-10）：优先级必须给，来源是模块名，触发人有人就给。 */
@@ -40,6 +41,7 @@ export interface EnqueueInternalInput {
   priority: string;
   source: string;
   dedupeKey?: string | undefined;
+  sourceSessionId?: string | undefined;
   createdById?: string | undefined;
   traceId?: string | undefined;
 }
@@ -51,7 +53,7 @@ export interface QueueService {
     projectId: string,
     input: EnqueueInput,
     traceId?: string | undefined,
-  ): Promise<EnqueueOutcome | { kind: "not_found" }>;
+  ): Promise<EnqueueOutcome | { kind: "not_found" } | { kind: "source_session_invalid" }>;
   /** 平台内那扇门：队列出口上的入队用例（规格 Q-10、Q-11）。入参不合回 invalid，任务数不变。 */
   enqueueInternal(input: EnqueueInternalInput): Promise<EnqueueResult>;
   /** 清单不翻页：没收场的全部在前，其后最近收场的若干条（规格「路由与总则」）。看不见回 undefined。 */
@@ -123,12 +125,19 @@ export function createQueueService(ctx: QueueContext, dispatcher: Dispatcher): Q
   return {
     async enqueue(caller, projectId, input, traceId) {
       if (!(await ctx.deps.canSeeProject(caller, projectId))) return { kind: "not_found" };
+      if (
+        input.sourceSessionId !== undefined &&
+        !(await ctx.deps.sessions.isTalkSessionOfProject(projectId, input.sourceSessionId))
+      ) {
+        return { kind: "source_session_invalid" };
+      }
       const result = await enqueueCore(ctx, {
         projectId,
         text: input.text,
         priority: input.priority ?? "normal",
         source: "api",
         ...(input.dedupeKey === undefined ? {} : { dedupeKey: input.dedupeKey }),
+        ...(input.sourceSessionId === undefined ? {} : { sourceSessionId: input.sourceSessionId }),
         createdById: caller.id,
         traceId,
       });
@@ -139,6 +148,12 @@ export function createQueueService(ctx: QueueContext, dispatcher: Dispatcher): Q
     async enqueueInternal(input) {
       const invalid = validateEnqueue(input);
       if (invalid !== undefined) return { kind: "invalid", reason: invalid };
+      if (
+        input.sourceSessionId !== undefined &&
+        !(await ctx.deps.sessions.isTalkSessionOfProject(input.projectId, input.sourceSessionId))
+      ) {
+        return { kind: "invalid", reason: "关联的讨论会话不存在或不属于该工程" };
+      }
       const result = await enqueueCore(ctx, input);
       if (result.kind === "created") dispatcher.wake();
       return result;

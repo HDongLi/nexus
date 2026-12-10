@@ -31,6 +31,8 @@ export interface BootOptions {
   sandboxQuota?: number;
   /** 回执要往哪打（NEXUS_API_BASE）。 */
   apiBase?: string;
+  /** 常驻 OpenHands 服务运行时配置（2026-12-10 T-0113 §1.1）。 */
+  openhands?: ComposeInput["openhands"];
   /** 工程模块的可替换件：可见性判定、git 执行器、仓储、Git 端点的三样（执行器、定时器、两个上限）。 */
   projects?: ProjectsOptions;
   /** Git 端点的两个上限（配置项换算来的那份；工程模块的可替换件里给了 limits 就以它为准）。 */

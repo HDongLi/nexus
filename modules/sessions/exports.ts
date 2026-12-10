@@ -59,6 +59,7 @@ export { toAssistantConfig, type AssistantConfig } from "./views.ts";
 export {
   ASSISTANT_ADAPTERS,
   EFFORT_LEVELS,
+  OPENHANDS_COMMAND_MESSAGE,
   SECRET_IN_ENV_MESSAGE,
   assistantIdAccepted,
   checkAssistant,
@@ -66,6 +67,9 @@ export {
   type AssistantAdapter,
   type AssistantFields,
   type AssistantInput,
+  type McpHttpServer,
+  type McpServerConfig,
+  type McpStdioServer,
 } from "./assistant-rules.ts";
 export {
   ASSISTANT_CREATED,
@@ -111,6 +115,7 @@ export type {
   ExitReason,
   LaunchCause,
   LaunchedProcess,
+  OpenhandsRuntimeConfig,
   ProcessLauncher,
   SessionsDeps,
   SessionsLog,
@@ -129,6 +134,9 @@ export {
   assistantSchema,
   assistantConfigSchema,
   assistantAdapterSchema,
+  mcpHttpServerSchema,
+  mcpServerSchema,
+  mcpStdioServerSchema,
   probeResultSchema,
   createAssistantRequest,
   updateAssistantRequest,
@@ -140,6 +148,16 @@ export {
   createSandboxRequest,
   discardSandboxRequest,
 } from "./schemas.ts";
+export { isTalkSessionOfProject } from "./sandbox-handoff.ts";
+export {
+  startFakeOpenhandsServer,
+  type FakeOpenhandsConversation,
+  type FakeOpenhandsOptions,
+  type FakeOpenhandsRequest,
+  type FakeOpenhandsServer,
+  type FakeOpenhandsTurnBehavior,
+  type FakeOpenhandsWsBehavior,
+} from "./testing/fake-openhands-server.ts";
 export type { SandboxState } from "./schemas.ts";
 export { parseAgentLine, formatCommand, LineBuffer } from "./adapter.ts";
 export type { AgentEvent, PlatformCommand } from "./adapter.ts";

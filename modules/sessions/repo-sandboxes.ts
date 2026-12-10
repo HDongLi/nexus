@@ -11,7 +11,9 @@ import { sandboxes, sessions } from "./schema.ts";
  * repo.ts 的接口继承本文件的 SandboxRepo，调用方、测试里的假仓储（都从真仓储展开）都不用改。
  */
 
-export type SandboxRow = typeof sandboxes.$inferSelect;
+export type SandboxRow = Omit<typeof sandboxes.$inferSelect, "sourceSessionId"> & {
+  sourceSessionId?: string | null | undefined;
+};
 export type NewSandbox = typeof sandboxes.$inferInsert;
 
 /** 沙盒的记账字段（ahead、behind、dirty、state 不在库：清单按 A-48 现算）。 */

@@ -11,6 +11,7 @@ import {
   backupTuningOf,
   gitLimitsOf,
   loadConfig,
+  openhandsConfigOf,
   previewRelayTuningOf,
 } from "./config.ts";
 import { logSerializers } from "./http/log-serializers.ts";
@@ -95,6 +96,7 @@ async function main(): Promise<void> {
     drExtensionConfig: config.drExtension,
     previewRelay: { tuning: previewRelayTuningOf(config) },
     seedAssistants: config.ASSISTANTS,
+    openhands: openhandsConfigOf(config),
     // Git 端点的两个上限（规格 GA-19）：配置项换算成字节和毫秒交给工程模块。
     gitLimits: gitLimitsOf(config),
     // AI 网关四项运行上限（设计 P5，2026-12-06）：配置项显式透传，避免生产进程漏接。

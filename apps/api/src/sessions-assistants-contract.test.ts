@@ -42,7 +42,7 @@ const ADMIN_ROUTES = ["configs", "create", "update", "remove", "probe"] as const
 /** 管理员清单里的一条（AssistantConfig）。 */
 const configSchema = (): Schema => field(json(T.configs(), "200"), "assistants").items as Schema;
 
-const CONFIG_KEYS = [
+const REQUIRED_CONFIG_KEYS = [
   "id",
   "name",
   "adapter",
@@ -58,6 +58,8 @@ const CONFIG_KEYS = [
   "updatedAt",
 ].sort();
 
+const CONFIG_KEYS = [...REQUIRED_CONFIG_KEYS, "mcpServers", "skills"].sort();
+
 const PATCHABLE_KEYS = [
   "name",
   "adapter",
@@ -68,6 +70,8 @@ const PATCHABLE_KEYS = [
   "effort",
   "resume",
   "isDefault",
+  "skills",
+  "mcpServers",
 ].sort();
 
 describe("六条路由的访问级别与 operationId（设计 04b「契约」的表）", () => {
@@ -124,13 +128,13 @@ describe("六条路由的访问级别与 operationId（设计 04b「契约」的
   });
 });
 
-describe("AssistantConfig 十三个键；Assistant 仍是三个键（设计 04b「形状」）", () => {
-  it("管理员的清单每条恰好十三个键，十三个都是必填（留空的 model、effort 是空串，不是缺键）", () => {
+describe("AssistantConfig 十五个键（十三必填 + 两可选槽位）；Assistant 仍是三个键（设计 04b + 1A §5.1）", () => {
+  it("管理员的清单每条十五个键，既有十三个必填，skills 与 mcpServers 可选", () => {
     expect(keysOf(configSchema())).toEqual(CONFIG_KEYS);
-    expect(requiredOf(configSchema()).sort()).toEqual(CONFIG_KEYS);
+    expect(requiredOf(configSchema()).sort()).toEqual(REQUIRED_CONFIG_KEYS);
   });
 
-  it("新建、改的回应里 assistant 与清单里的同形（十三个键）；删回 ok: true", () => {
+  it("新建、改的回应里 assistant 与清单里的同形（十五个键）；删回 ok: true", () => {
     expect(keysOf(field(json(T.create(), "201"), "assistant"))).toEqual(CONFIG_KEYS);
     expect(keysOf(field(json(T.update(), "200"), "assistant"))).toEqual(CONFIG_KEYS);
     const removed = json(T.remove(), "200");
@@ -138,8 +142,8 @@ describe("AssistantConfig 十三个键；Assistant 仍是三个键（设计 04b�
     expect(literal(field(removed, "ok"))).toBe(true);
   });
 
-  it("各键的类型：adapter 两个值；command、envNames 字符串数组；env 字符串到字符串；model、effort 是字符串不可空", () => {
-    expect(field(configSchema(), "adapter").enum).toEqual(["ndjson", "claude-code"]);
+  it("各键的类型：adapter 三个值；command、envNames 字符串数组；env 字符串到字符串；model、effort 是字符串不可空", () => {
+    expect(field(configSchema(), "adapter").enum).toEqual(["ndjson", "claude-code", "openhands"]);
     expect(field(configSchema(), "command").type).toBe("array");
     expect((field(configSchema(), "command").items as Schema | undefined)?.type).toBe("string");
     const env = field(configSchema(), "env");

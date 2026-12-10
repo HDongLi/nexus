@@ -6,6 +6,7 @@ import {
   createSessionsModule,
   createSpawnLauncher,
   type Inspection,
+  type OpenhandsRuntimeConfig,
   type ProcessLauncher,
   type SessionsDeps,
   type SessionsModule,
@@ -45,6 +46,8 @@ export interface SessionsOptions {
    * 集成测试换成记数的桩。不给就接到调用方给的那一条。
    */
   onMessageInspected?: SessionsDeps["onMessageInspected"];
+  /** 常驻 OpenHands 服务运行时配置（2026-12-10 T-0113 §1.1）。 */
+  openhands?: OpenhandsRuntimeConfig | undefined;
 }
 
 export interface SessionsWiringInput {
@@ -55,6 +58,8 @@ export interface SessionsWiringInput {
   dataDir: string;
   /** 工程模块的 git 执行器：会话模块跟着用同一个（测试换了桩，两边一起换）。 */
   git: GitRunner;
+  /** 常驻 OpenHands 服务运行时注入（2026-12-10 T-0113 §1.1）。 */
+  openhands?: OpenhandsRuntimeConfig | undefined;
   /** 配置项 ASSISTANTS：助手的种子，只在助手表是空的时候灌一次（规格 A-07 勘误）。 */
   seedAssistants?: readonly unknown[] | undefined;
   /** 配置项 CHAT_QUOTA（规格 A-24）。缺省 3。 */
@@ -107,6 +112,9 @@ export function wireSessions(
     ...(input.chatQuota === undefined ? {} : { chatQuota: input.chatQuota }),
     ...(input.sandboxQuota === undefined ? {} : { sandboxQuota: input.sandboxQuota }),
     ...(input.apiBase === undefined ? {} : { apiBase: input.apiBase }),
+    ...((options?.openhands ?? input.openhands) === undefined
+      ? {}
+      : { openhands: options?.openhands ?? input.openhands }),
     ...(options?.repo === undefined ? {} : { repo: options.repo }),
     ...(options?.timers === undefined ? {} : { timers: options.timers }),
     ...(options?.probeTimeoutMs === undefined ? {} : { probeTimeoutMs: options.probeTimeoutMs }),

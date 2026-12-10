@@ -27,7 +27,7 @@ import type {
 } from "@nexus/projects";
 import type { QueueModule } from "@nexus/queue";
 import type { InspectionModule } from "@nexus/inspection";
-import type { SessionsModule } from "@nexus/sessions";
+import type { OpenhandsRuntimeConfig, SessionsModule } from "@nexus/sessions";
 import type { ServersModule } from "@nexus/servers";
 import type { SystemModule } from "@nexus/system";
 import type { DataMapModule } from "@nexus/data-map";
@@ -139,6 +139,8 @@ export interface ComposeInput {
   sandboxQuota?: number;
   /** 回执要往哪打（NEXUS_SESSION_CREDENTIAL 之外的第三样平台环境，设计 04「进程」）。 */
   apiBase?: string;
+  /** 常驻 OpenHands 服务运行时配置（2026-12-10 T-0113 §1.1）。 */
+  openhands?: OpenhandsRuntimeConfig | undefined;
   /** 当前时间。测试拨表用，不给就是系统时钟。 */
   now?: () => Date;
   /** 身份模块的仓储。不给就是真的；集成测试换一份进来，比如写入之后故意抛错，验事件跟着回滚（规格 I-41）。 */

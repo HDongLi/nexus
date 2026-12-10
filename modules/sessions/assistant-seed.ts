@@ -46,6 +46,10 @@ function inputOf(raw: unknown): AssistantInput | undefined {
     effort: str("effort"),
     resume: typeof record.resume === "boolean" ? record.resume : undefined,
     isDefault: typeof record.isDefault === "boolean" ? record.isDefault : undefined,
+    skills: list("skills"),
+    mcpServers: Array.isArray(record.mcpServers)
+      ? (record.mcpServers as AssistantInput["mcpServers"])
+      : undefined,
   };
 }
 
@@ -74,7 +78,12 @@ export async function seedAssistantsAtBoot(deps: ResolvedDeps): Promise<SeedOutc
       skipped += 1;
       log.warn({ seedId: label, ...info }, "启动配置里的助手种子不合格，跳过了");
     };
-    if (input === undefined || input.id === undefined || !input.name || !input.command) {
+    if (
+      input === undefined ||
+      input.id === undefined ||
+      !input.name ||
+      (input.adapter !== "openhands" && !input.command)
+    ) {
       skip({ reason: "不是对象，或缺编号、名字、命令" });
       continue;
     }

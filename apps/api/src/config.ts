@@ -5,6 +5,7 @@ import { aiGatewayEnvFields } from "./config-ai-gateway.ts";
 import { backupEnvFields, defaultBackupRoot } from "./config-backup.ts";
 import { drExtensionEnvFields, resolveDrExtensionConfig } from "./config-dr-extension.ts";
 import { buildOidcConfig, oidcEnvFields } from "./config-oidc.ts";
+import { openhandsEnvFields, parseOpenhandsServerUrl } from "./config-openhands.ts";
 import {
   defaultPreviewRoot,
   previewRelayEnvFields,
@@ -14,6 +15,7 @@ import {
 export { aiGatewayLimitsOf } from "./config-ai-gateway.ts";
 export { backupTuningOf, defaultBackupRoot } from "./config-backup.ts";
 export { parseOidcUrl } from "./config-oidc.ts";
+export { openhandsConfigOf, parseOpenhandsServerUrl } from "./config-openhands.ts";
 export { defaultPreviewRoot, previewRelayTuningOf } from "./config-preview-relay.ts";
 
 /**
@@ -115,6 +117,7 @@ const schema = z.object({
   ...aiGatewayEnvFields,
   ...drExtensionEnvFields,
   ...previewRelayEnvFields,
+  ...openhandsEnvFields,
 });
 
 /** 工程仓库根目录的缺省值：数据目录下的 projects（规格 P-23）。 */
@@ -219,6 +222,14 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
   } catch (err) {
     throw new Error(`环境变量不合法：\nPUBLIC_ORIGIN: ${(err as Error).message}`, { cause: err });
   }
+  let openhandsServerUrl: string | undefined;
+  try {
+    openhandsServerUrl = parseOpenhandsServerUrl(parsed.data.NEXUS_OPENHANDS_SERVER_URL);
+  } catch (err) {
+    throw new Error(`环境变量不合法：\nNEXUS_OPENHANDS_SERVER_URL: ${(err as Error).message}`, {
+      cause: err,
+    });
+  }
   // 两项配置对不上，单看哪一项都合法，所以放在各项校验之后（设计 06a 裁决第 4 题）。
   if (parsed.data.NODE_ENV === "production" && parsed.data.SERVERS_EXECUTOR === "fake") {
     throw new Error(
@@ -230,6 +241,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
   return {
     ...parsed.data,
     PUBLIC_ORIGIN: publicOrigin,
+    NEXUS_OPENHANDS_SERVER_URL: openhandsServerUrl,
     PROJECTS_ROOT: parsed.data.PROJECTS_ROOT ?? defaultProjectsRoot(parsed.data.DATA_DIR),
     PROJECT_DOCS_ROOT:
       parsed.data.PROJECT_DOCS_ROOT ?? defaultProjectDocsRoot(parsed.data.DATA_DIR),

@@ -121,6 +121,7 @@ describe("平台调用方合入与废弃（规格 Q-24；设计 05 第 7 条）"
       "mergedAt",
       "projectId",
       "sessionId",
+      "sourceSessionId",
       "state",
       "task",
     ]);

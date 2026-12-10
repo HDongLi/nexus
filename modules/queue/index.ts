@@ -82,6 +82,7 @@ export function toTask(row: TaskRow) {
     dispatchedAt: isoOrNull(row.dispatchedAt),
     finishedAt: isoOrNull(row.finishedAt),
     waitingReceiptSeq: row.waitingReceiptSeq,
+    sourceSessionId: row.sourceSessionId ?? null,
   };
 }
 
@@ -137,6 +138,9 @@ export function createQueueModule(deps: QueueDeps): QueueModule {
           traceId(c),
         );
         if (result.kind === "not_found") return notFound(c);
+        if (result.kind === "source_session_invalid") {
+          return fail(c, 400, "invalid_request", "关联的讨论会话不存在或不属于该工程");
+        }
         if (result.kind === "blocked") {
           return fail(
             c,

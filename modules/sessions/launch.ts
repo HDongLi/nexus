@@ -97,6 +97,8 @@ export function createAgentLauncher(parts: LauncherParts): {
     await store.appendSystemEntry(handle.sessionId, "接不上原来的对话，从这里重新开始。");
     // 不是续接的启动、已经重起过一次、或者这几毫秒里有人请了退：说明记下了就够了，剩下的交给进程自己退出。
     if (!handle.resumeRequested || handle.retriedResume || handle.exitReason !== undefined) return;
+    // 2026-12-10 T-0113：发消息自动唤醒（A-23）排进 handle.pending 的待投递消息在换号重起时转交给新句柄，不丢首条唤醒消息。
+    const pending = handle.pending.splice(0);
     retire(handle);
     void handle.proc.forceKill();
     await deps.repo.deleteCredentialsOfSession(deps.db, handle.sessionId);
@@ -109,7 +111,17 @@ export function createAgentLauncher(parts: LauncherParts): {
       { sessionId: handle.sessionId, assistant: handle.assistantId },
       "续不上原来的对话，换了标识重起一次",
     );
-    await launch({ ...handle.launchInput, session: fresh, restarted: true });
+    const outcome = await launch({ ...handle.launchInput, session: fresh, restarted: true });
+    const next = outcome === "launched" ? registry.get(handle.sessionId) : undefined;
+    if (next !== undefined && !next.finalized && pending.length > 0) {
+      if (next.ready) {
+        next.chain = next.chain.then(async () => {
+          for (const item of pending) await store.deliver(next, item);
+        });
+      } else {
+        next.pending.push(...pending);
+      }
+    }
   }
 
   async function launchInner(input: LaunchInput): Promise<LaunchOutcome> {
@@ -163,28 +175,54 @@ export function createAgentLauncher(parts: LauncherParts): {
     let proc: LaunchedProcess;
     let parser: AgentParser;
     try {
+      const adapterAssistant = adapterAssistantOf(assistant);
+      const kind = session.kind as "main" | "chat" | "sandbox";
+      const targetCwd = workspaceDir ?? cwd;
       const prepared = adapter.prepare({
-        assistant: adapterAssistantOf(assistant),
-        kind: session.kind as "main" | "chat" | "sandbox",
+        assistant: adapterAssistant,
+        kind,
         contextId: session.contextId,
         resume: resumeId,
       }).command;
-      const parserContext: ParserContext = { cwd: workspaceDir ?? cwd };
+      const parserContext: ParserContext = {
+        cwd: targetCwd,
+        projectsRoot: deps.projectsRoot,
+        dataDir: deps.dataDir,
+      };
       if (info !== undefined) parserContext.log = (i, m) => info.call(deps.log, i, m);
       parser = adapter.createParser(parserContext);
-      // 启动器当场报错（A-14）：不留进程。Windows 上 bare 名字先经 PATH 和 PATHEXT 解析（待裁点 13）。
-      proc = deps.launcher({
-        command: await resolveLaunchCommand(prepared),
-        env: buildAgentEnv({
-          sessionId: session.id,
-          credential,
-          apiBase: deps.apiBase ?? "",
-          assistant,
-          warn: (infoOfEnv, message) => deps.log.warn(infoOfEnv, message),
-        }),
-        // 说会话站在自己的检出里；沙盒会话站在任务工作树里（只有 cwd，进程退出不摘树）。
-        cwd: workspaceDir ?? cwd,
-      });
+      if (adapter.connect !== undefined) {
+        // 2026-12-10 T-0113 §2.1：常驻服务型适配器（OpenHands）走进程内免代理协议桥，零 OS 子进程开销。
+        proc = adapter.connect({
+          assistant: adapterAssistant,
+          kind,
+          contextId: session.contextId,
+          resume: resumeId,
+          cwd: targetCwd,
+          sessionEnv: {
+            sessionId: session.id,
+            credential,
+            apiBase: deps.apiBase ?? "",
+          },
+          openhands: deps.openhands,
+          warn: (infoOfEnv, message) =>
+            deps.log.warn({ sessionId: session.id, ...infoOfEnv }, message),
+        });
+      } else {
+        // 启动器当场报错（A-14）：不留进程。Windows 上 bare 名字先经 PATH 和 PATHEXT 解析（待裁点 13）。
+        proc = deps.launcher({
+          command: await resolveLaunchCommand(prepared),
+          env: buildAgentEnv({
+            sessionId: session.id,
+            credential,
+            apiBase: deps.apiBase ?? "",
+            assistant,
+            warn: (infoOfEnv, message) => deps.log.warn(infoOfEnv, message),
+          }),
+          // 说会话站在自己的检出里；沙盒会话站在任务工作树里（只有 cwd，进程退出不摘树）。
+          cwd: targetCwd,
+        });
+      }
     } catch (err) {
       // 启动器当场报错：不留进程（A-14）。凭据行删掉、状态回 stopped；底层原因进日志（A-06）。
       await deps.repo.deleteCredentialsOfSession(deps.db, session.id);

@@ -211,6 +211,13 @@
       "when": 1796646346774,
       "tag": "0029_preview_relay",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1796868155244,
+      "tag": "0030_openhands_adapter",
+      "breakpoints": true
     }
   ]
 }

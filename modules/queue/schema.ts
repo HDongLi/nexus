@@ -97,6 +97,11 @@ export const queueTasks = pgTable(
       onDelete: "restrict",
     }),
     disposedAt: timestamp("disposed_at", { withTimezone: true }),
+    /**
+     * 源自哪段讨论会话（2026-12-10 T-0113，迁移 0030；设计 1A §4）：入队时可选记录同工程的 main/chat 会话编号，
+     * 派发建沙盒时原样透传到 sandboxes.source_session_id。不建外键约束。
+     */
+    sourceSessionId: uuid("source_session_id"),
   },
   (table) => [
     // 判重（规格 Q-12）：同一工程里没收场的任务中，键相同的就是同一件活。已收场的不挡新的。

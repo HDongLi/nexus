@@ -116,6 +116,8 @@ const sandboxCreatedPayload = z.strictObject({
   baseCommit: z.string().min(1),
   /** 平台建的沙盒没有操作者，不带这个键（Q-19）。 */
   actorId: id.optional(),
+  /** 关联的同工程讨论会话（2026-12-10 T-0113 §4，仅非空时携带）。 */
+  sourceSessionId: id.optional(),
 });
 
 const sandboxMergedPayload = z.strictObject({
@@ -173,7 +175,7 @@ const shortName = z.string().min(1).max(40);
 export const assistantCreatedPayload = z.strictObject({
   assistantId: shortName,
   name: z.string().max(64),
-  adapter: z.enum(["ndjson", "claude-code"]),
+  adapter: z.enum(["ndjson", "claude-code", "openhands"]),
   actorId: id,
 });
 
@@ -184,8 +186,8 @@ export const assistantDeletedPayload = z.strictObject({
 });
 
 /**
- * changes 只列真变了的键，至少一处（形状上保证）。name、isDefault 记前后值；其余七样只记「变了」——
- * 命令里可能带路径，环境变量里可能带值（A-68；同 06a 对连接档案的做法）。
+ * changes 只列真变了的键，至少一处（形状上保证）。name、isDefault 记前后值；其余九样只记「变了」——
+ * 命令、MCP 配置里可能带路径，环境变量里可能带值（A-68；同 06a 对连接档案的做法；2026-12-10 T-0113 §5.1 增 skills/mcpServers）。
  */
 export const assistantUpdatedPayload = z.strictObject({
   assistantId: shortName,
@@ -201,6 +203,8 @@ export const assistantUpdatedPayload = z.strictObject({
       model: z.strictObject({ changed: z.literal(true) }).optional(),
       effort: z.strictObject({ changed: z.literal(true) }).optional(),
       resume: z.strictObject({ changed: z.literal(true) }).optional(),
+      skills: z.strictObject({ changed: z.literal(true) }).optional(),
+      mcpServers: z.strictObject({ changed: z.literal(true) }).optional(),
     })
     .refine(
       (changes) =>
@@ -212,7 +216,9 @@ export const assistantUpdatedPayload = z.strictObject({
         changes.envNames !== undefined ||
         changes.model !== undefined ||
         changes.effort !== undefined ||
-        changes.resume !== undefined,
+        changes.resume !== undefined ||
+        changes.skills !== undefined ||
+        changes.mcpServers !== undefined,
       { message: "changes 至少一处" },
     ),
 });

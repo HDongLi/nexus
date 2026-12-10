@@ -8,7 +8,9 @@ import { queueTasks } from "./schema.ts";
  * 队列表只有队列模块一个写者，改状态只有一个入口 transition（规格 Q-13、Q-44）。
  */
 
-export type TaskRow = typeof queueTasks.$inferSelect;
+export type TaskRow = Omit<typeof queueTasks.$inferSelect, "sourceSessionId"> & {
+  sourceSessionId?: string | null | undefined;
+};
 export type NewTask = typeof queueTasks.$inferInsert;
 
 /** transition 能改的列。status 给了就是迁到那个状态；不给是状态不动的记账。 */

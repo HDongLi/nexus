@@ -87,6 +87,7 @@ export async function boot(options: BootOptions): Promise<TestApp> {
     ...(options.chatQuota === undefined ? {} : { chatQuota: options.chatQuota }),
     ...(options.sandboxQuota === undefined ? {} : { sandboxQuota: options.sandboxQuota }),
     ...(options.apiBase === undefined ? {} : { apiBase: options.apiBase }),
+    ...(options.openhands === undefined ? {} : { openhands: options.openhands }),
     ...(options.repo === undefined ? {} : { repo: options.repo }),
     ...(options.projects === undefined ? {} : { projects: options.projects }),
     ...(options.gitLimits === undefined ? {} : { gitLimits: options.gitLimits }),

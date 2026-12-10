@@ -209,7 +209,7 @@ describe("十八条路由加 SSE 流的访问级别与参数名（A-01）", () =
     }
     expect(T.sandboxMerge().requestBody).toBeUndefined();
     expect(body(T.sandboxCreate()).additionalProperties).toBe(false);
-    expect(keysOf(body(T.sandboxCreate()))).toEqual(["assistant", "task"]);
+    expect(keysOf(body(T.sandboxCreate()))).toEqual(["assistant", "sourceSessionId", "task"]);
     expect(keysOf(body(T.sandboxDiscard()))).toEqual(["force"]);
   });
 });
@@ -369,6 +369,7 @@ describe("Session、Entry、Receipt 的键集（规格「路由与总则」）",
         "createdAt",
         "mergedAt",
         "lastConflictAt",
+        "sourceSessionId",
       ].sort(),
     );
     const page = T.sandboxList().responses["200"]?.content?.["application/json"]?.schema ?? {};

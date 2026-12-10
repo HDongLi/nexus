@@ -102,7 +102,12 @@ async function tryCreate(ctx: QueueContext, task: TaskRow, name: string): Promis
     return await ctx.deps.sessions.createSandbox(
       platformCaller(task.createdById ?? undefined),
       task.projectId,
-      { task: name },
+      {
+        task: name,
+        ...(task.sourceSessionId === null || task.sourceSessionId === undefined
+          ? {}
+          : { sourceSessionId: task.sourceSessionId }),
+      },
       undefined,
     );
   } catch (err: unknown) {

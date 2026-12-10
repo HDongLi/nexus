@@ -36,6 +36,7 @@ export type QueueSessions = Pick<
   | "listSandboxes"
   | "sandboxSnapshot"
   | "sessionReceipts"
+  | "isTalkSessionOfProject"
 >;
 
 /** 模块要记日志时的最小形状：应用把它的日志器传进来，模块不依赖具体的日志库。 */

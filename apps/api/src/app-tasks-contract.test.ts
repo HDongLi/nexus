@@ -122,6 +122,7 @@ describe("严格入参、11 键令牌与 6 键最小回执、零敏感键（AT-0
     expect(keysOf(body(op("/api/v1/app-tasks", "post")))).toEqual([
       "dedupeKey",
       "priority",
+      "sourceSessionId",
       "text",
     ]);
   });

@@ -1,5 +1,7 @@
+import type { McpServerConfig } from "./assistant-rules.ts";
+
 /**
- * 线协议与通用 NDJSON 的解析（设计 04「进程」）。
+ * 线协议与通用 NDJSON 的解析（设计 04「进程」；2026-12-10 T-0113 设计 1A §2.1 扩 openhands connect 钩子）。
  *
  * 代理进程向标准输出一行一个事件：ready、turn_start、text、thinking、tool_call（带 tool、callId）、
  * tool_result（带 callId）、turn_end。平台向标准输入一行一个命令：resume（续接的上下文标识）、
@@ -7,7 +9,7 @@
  *
  * 退出不靠输出：进程退出事件就是退出（A-21）。2026-12-02 T-0068 起一种助手一个适配器（adapters.ts 登记），
  * 这里留的是线协议本身和通用线协议的解析；每种适配器配一份录好的输出样本一致性测试（A-27）——
- * 通用线协议的在 adapter.test.ts，Claude Code 的在 adapter-claude.test.ts。
+ * 通用线协议的在 adapter.test.ts，Claude Code 的在 adapter-claude.test.ts，OpenHands 的在 adapter-openhands.test.ts。
  *
  * 线协议 2026-12-02 只增三样（设计 04b「适配器的接缝」）：tool_call 可带 text（适配器派生的一行摘要）、
  * notice（平台写的系统条目）、resume_failed（续不上，监管器换标识重起一次）。假助手不发这三样，行为不变。
@@ -51,18 +53,70 @@ export type AgentParser = (line: string) => AgentEvent[];
  */
 export interface ParserContext {
   cwd?: string | undefined;
+  projectsRoot?: string | undefined;
+  dataDir?: string | undefined;
   log?(info: Record<string, unknown>, message: string): void;
 }
 
-/** 适配器要看的助手配置：可执行文件加固定参数、两项可省的设置（Claude Code 的模型与用力程度）。库里的行、接口上的十三键都满足它。 */
+/** 适配器要看的助手配置：可执行文件加固定参数、模型、用力程度及可选技能与 MCP 声明。 */
 export interface AdapterAssistant {
   readonly command: readonly string[];
   readonly model: string;
   readonly effort: string;
+  readonly env?: Readonly<Record<string, string>> | undefined;
+  readonly envNames?: readonly string[] | undefined;
+  readonly skills?: readonly string[] | undefined;
+  readonly mcpServers?: readonly McpServerConfig[] | undefined;
 }
 
 /** 会话的种类对适配器说的四种：说会话两种、沙盒、试一下（试一下不是会话，工具全关）。 */
 export type AdapterKind = "main" | "chat" | "sandbox" | "probe";
+
+/** 一个被拉起的代理进程（或进程内虚拟连接桥）。监管器只认这个形状，不认 child_process。 */
+export interface LaunchedProcess {
+  readonly pid: number | undefined;
+  /** 往代理的标准输入写一行命令。进程已死或写不进去时拒绝。 */
+  writeLine(line: string): void;
+  /** 代理的标准输出：NDJSON 一行一个事件。 */
+  readonly stdout: NodeJS.ReadableStream | null;
+  /** 代理的标准错误：监管器只把它消费掉（不消费，话多的代理会把自己堵死在管道缓冲上）。 */
+  readonly stderr: NodeJS.ReadableStream | null;
+  /** 进程退出了（正常与被杀都算），回调带着退出码，只调一次。拉不起来的退出码是 null，第二个参数是底层原因。 */
+  onExit(callback: (code: number | null, error?: Error) => void): void;
+  /** 请代理退出：POSIX 是 SIGTERM；Windows 的终止无从商量，直接落。 */
+  requestExit(): void;
+  /** 强杀整棵进程树（A-64）。 */
+  forceKill(): Promise<void>;
+}
+
+/** 常驻 OpenHands Agent Server 运行时配置（2026-12-10 T-0113 设计 1A §1.1）。 */
+export interface OpenhandsRuntimeConfig {
+  /** 常驻 OpenHands Agent Server 本机回环地址（如 http://127.0.0.1:18123）；未配或空串为 undefined。 */
+  readonly serverUrl?: string | undefined;
+  /** 可选回环会话密钥：仅驻进程内存，经 X-Session-API-Key 请求头发送。 */
+  readonly apiKey?: string | undefined;
+  /** 单次 REST 控制调用硬超时毫秒数（缺省 15000）。 */
+  readonly requestTimeoutMs?: number | undefined;
+  /** /health 存活检查超时毫秒数（缺省 1500）。 */
+  readonly healthTimeoutMs?: number | undefined;
+}
+
+/** 常驻服务型适配器（OpenHands）直连本机回环的入参（2026-12-10 T-0113 设计 1A §2.1）。 */
+export interface AdapterConnectInput {
+  readonly assistant: AdapterAssistant;
+  readonly kind: AdapterKind;
+  readonly contextId: string | undefined;
+  readonly resume: string | undefined;
+  readonly cwd: string | undefined;
+  readonly sessionEnv: {
+    readonly sessionId: string;
+    readonly credential: string;
+    readonly apiBase: string;
+  };
+  readonly openhands: OpenhandsRuntimeConfig | undefined;
+  readonly platformEnv?: NodeJS.ProcessEnv | undefined;
+  readonly warn?: ((info: Record<string, unknown>, message: string) => void) | undefined;
+}
 
 /**
  * 一种助手和平台之间的翻译（规格 A-27；设计 04b「适配器的接缝」）。每个适配器一个文件，登记在 adapters.ts。
@@ -70,8 +124,8 @@ export type AdapterKind = "main" | "chat" | "sandbox" | "probe";
  * 页面在用，这里不重名（2026-12-02）。
  */
 export interface Adapter {
-  readonly id: "ndjson" | "claude-code";
-  /** 续接是在拉起时决定的（写进命令行）：这种适配器不再收标准输入上的 resume 命令。 */
+  readonly id: "ndjson" | "claude-code" | "openhands";
+  /** 续接是在拉起时决定的（写进命令行或建连路径）：这种适配器不再收标准输入上的 resume 命令。 */
   readonly resumeAtLaunch: boolean;
   /** 拉起之前：把助手配置、会话种类、要不要续接翻成命令行。环境另由 buildAgentEnv 拼。 */
   prepare(input: {
@@ -97,6 +151,10 @@ export interface Adapter {
    * 缺省假：通用线协议的停止序列一个字节不变（A-64 的「本轮中断」系统条目靠进程带着工作态退出来记）。
    */
   readonly interruptBeforeStop?: boolean;
+  /**
+   * 常驻服务型适配器的免子进程连接钩子（2026-12-10 T-0113 §2.1）：实现时替代 deps.launcher 返回进程内虚拟 LaunchedProcess。
+   */
+  connect?(input: AdapterConnectInput): LaunchedProcess;
 }
 
 /** 一行输出翻成一个事件；不是 JSON、不是认识的类型、形状不对，都回 undefined（代理可能打印自己的日志）。 */

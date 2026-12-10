@@ -5,6 +5,7 @@ import {
   defaultProjectDocsRoot,
   gitLimitsOf,
   loadConfig,
+  openhandsConfigOf,
   parsePublicOrigin,
 } from "./config.ts";
 
@@ -269,5 +270,53 @@ describe("模型层的凭据（规格 IN-10，2026-12-03 T-0095）", () => {
       loadConfig({ INSPECTION_MODEL_CREDENTIAL: " zq-not-a-real-credential " })
         .INSPECTION_MODEL_CREDENTIAL,
     ).toBe(" zq-not-a-real-credential ");
+  });
+});
+
+describe("常驻 OpenHands 回环服务配置（设计 1A §1.1，2026-12-10 T-0113）", () => {
+  it("缺省或留空按未配；超时缺省 15000ms 与 1500ms", () => {
+    const def = loadConfig({});
+    expect(openhandsConfigOf(def)).toEqual({
+      serverUrl: undefined,
+      apiKey: undefined,
+      requestTimeoutMs: 15_000,
+      healthTimeoutMs: 1_500,
+    });
+    expect(
+      loadConfig({ NEXUS_OPENHANDS_SERVER_URL: "  ", NEXUS_OPENHANDS_API_KEY: "  " })
+        .NEXUS_OPENHANDS_SERVER_URL,
+    ).toBeUndefined();
+  });
+
+  it("仅允许本机回环（127.0.0.1 / ::1 / [::1] / localhost），禁非回环、账密、查询串与片段", () => {
+    for (const [raw, normalized] of [
+      ["http://127.0.0.1:18123/", "http://127.0.0.1:18123"],
+      ["http://[::1]:18123", "http://[::1]:18123"],
+      ["https://localhost:18443/sub/", "https://localhost:18443/sub"],
+    ] as const) {
+      expect(loadConfig({ NEXUS_OPENHANDS_SERVER_URL: raw }).NEXUS_OPENHANDS_SERVER_URL, raw).toBe(
+        normalized,
+      );
+    }
+    for (const bad of [
+      "http://192.168.1.10:8000",
+      "http://0.0.0.0:8000",
+      "https://openhands.example.com",
+      "ws://127.0.0.1:8000",
+      "http://user:pw@127.0.0.1:8000",
+      "http://127.0.0.1:8000?token=abc",
+      "http://127.0.0.1:8000#frag",
+      "not-a-url",
+    ]) {
+      expect(() => loadConfig({ NEXUS_OPENHANDS_SERVER_URL: bad }), bad).toThrow(
+        /NEXUS_OPENHANDS_SERVER_URL/,
+      );
+    }
+    expect(() => loadConfig({ NEXUS_OPENHANDS_REQUEST_TIMEOUT_MS: "500" })).toThrow(
+      /NEXUS_OPENHANDS_REQUEST_TIMEOUT_MS/,
+    );
+    expect(() => loadConfig({ NEXUS_OPENHANDS_HEALTH_TIMEOUT_MS: "100" })).toThrow(
+      /NEXUS_OPENHANDS_HEALTH_TIMEOUT_MS/,
+    );
   });
 });

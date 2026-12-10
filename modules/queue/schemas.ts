@@ -57,6 +57,8 @@ export const taskSchema = z.strictObject({
   finishedAt: datetime.nullable(),
   /** 触发等人的那份回执的序号；没有（不是等人、或因别的原因等人）是 null。同事件 payload 里的 receiptSeq：从 1 起。 */
   waitingReceiptSeq: z.number().int().min(1).nullable(),
+  /** 关联的同工程讨论会话编号（2026-12-10 T-0113 §4，运行时 toTask 恒回 row.sourceSessionId）。 */
+  sourceSessionId: uuid.nullable().optional(),
 });
 
 /** 脱敏的命中（规格 Q-09）：形状同会话模块发消息那条的 hits，只在脱敏时带。 */
@@ -88,6 +90,7 @@ export const enqueueTaskRequest = z.strictObject({
       `判重键要在 1 到 ${String(DEDUPE_MAX_CODEPOINTS)} 个码点之间`,
     )
     .optional(),
+  sourceSessionId: uuid.optional(),
 });
 
 /** 201 新建、200 判重命中，同一个形状：inspection 只在脱敏时带（编排者 2026-11-29 改判）。 */

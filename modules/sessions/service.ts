@@ -41,6 +41,8 @@ import {
   type DiscardResult,
 } from "./sandboxes.ts";
 import { listSandboxes } from "./sandbox-state.ts";
+import { isTalkSessionOfProject } from "./sandbox-handoff.ts";
+import { destroyAllOpenhandsAgents } from "./openhands-bridge.ts";
 import { mergeSandbox, type MergeResult } from "./merge.ts";
 import { sandboxSnapshot, sessionReceipts } from "./snapshot.ts";
 import type { SandboxSnapshot } from "./snapshot.ts";
@@ -115,10 +117,7 @@ export interface SessionsService extends AssistantService {
     input: { text: string; attachmentIds?: string[] | undefined },
     traceId: string | undefined,
   ): Promise<SendMessageResult>;
-  /**
-   * 给一个会话追加一条系统条目（规格 IN-37；2026-12-03 T-0095 只增）：只收「平台自己」，不挂路由、不改会话状态、不发事件。
-   * 会话不在或文本是空白回 missing。安检模块判了疑似时落那句提示（IN-25）；实现在 notice.ts。
-   */
+  /** 给会话追加一条系统条目（规格 IN-37；2026-12-03 T-0095 只增）：只收「平台自己」，不挂路由、不发事件。 */
   appendSystemEntry(
     actor: PlatformCaller,
     sessionId: string,
@@ -139,9 +138,11 @@ export interface SessionsService extends AssistantService {
   createSandbox(
     actor: Actor,
     projectId: string,
-    input: { task: string; assistant?: string | undefined },
+    input: { task: string; assistant?: string | undefined; sourceSessionId?: string | undefined },
     traceId: string | undefined,
   ): Promise<CreateSandboxResult>;
+  /** 校验 sourceSessionId 是否为同工程 main/chat 会话（2026-12-10 T-0113 §4，只读库）。 */
+  isTalkSessionOfProject(projectId: string, sessionId: string): Promise<boolean>;
   /** 清单（A-47）：状态现算九态；看不见的工程回 undefined。 */
   listSandboxes(actor: Actor, projectId: string): Promise<SandboxView[] | undefined>;
   /** 合入协议（A-49…A-55）：工程锁内七步；冲突回 409 带派单结果。 */
@@ -159,16 +160,11 @@ export interface SessionsService extends AssistantService {
     input: { force?: boolean | undefined },
     traceId: string | undefined,
   ): Promise<DiscardResult>;
-  /**
-   * 一个沙盒和它会话的当前状态（2026-11-29 第 5 片加盖，规格 Q-51）：只读库、不跑 git、不判可见性。
-   * 队列的派发器一拍里靠它判「停了没」「在不在处理」「人回没回话」。沙盒不存在回 undefined。
-   */
+  /** 沙盒与会话当前状态（2026-11-29 第 5 片加盖，规格 Q-51）：只读库、不跑 git、不判可见性。 */
   sandboxSnapshot(sandboxId: string): Promise<SandboxSnapshot | undefined>;
   /** 一个会话在某个序号之后的回执，升序、至多 limit 条（规格 Q-33、Q-51）：只读库。 */
   sessionReceipts(sessionId: string, after: number, limit: number): Promise<ReceiptRow[]>;
-  /**
-   * 删除工程前的一句只读查询（2026-12-02，设计 08）：没结束的会话几个、在役的沙盒几个。只读库，不判可见性。
-   */
+  /** 删除工程前的一句只读查询（2026-12-02，设计 08）：没结束的会话几个、在役的沙盒几个。 */
   projectDeletionCheck(
     projectId: string,
   ): Promise<{ runningSessions: number; activeSandboxes: number }>;
@@ -192,10 +188,7 @@ export interface SessionsService extends AssistantService {
     after: number,
   ): Promise<{ session: SessionRow; entries: EntryRow[] } | undefined>;
   subscribeStream(sessionId: string, listener: (message: StreamMessage) => void): () => void;
-  /**
-   * 启动对账（A-65、A-66、A-78、A-59）：会话半边、收起补账、沙盒残枝、合入临时树。
-   * 组合根在迁移之后、听端口之前调一次。
-   */
+  /** 启动对账（A-65、A-66、A-78、A-59）：会话半边、收起补账、沙盒残枝、合入临时树。 */
   reconcileAtBoot(): Promise<void>;
   /** 一轮附件自净（A-43）。启动时一遍；之后由定时器叫。 */
   runAttachmentCleanup(): Promise<void>;
@@ -251,6 +244,8 @@ export function createSessionsService(deps: ResolvedDeps, supervisor: Supervisor
     uploadAttachment: (request) => uploadAttachment(ctx, request),
     createSandbox: (actor, projectId, input, traceId) =>
       createSandbox(ctx, supervisor, locks, actor, projectId, input, traceId),
+    isTalkSessionOfProject: (projectId, sessionId) =>
+      isTalkSessionOfProject(ctx, projectId, sessionId),
     listSandboxes: (actor, projectId) => listSandboxes(ctx, actor, projectId),
     mergeSandbox: (actor, projectId, sandboxId, traceId) =>
       mergeSandbox({ ctx, supervisor, locks }, actor, projectId, sandboxId, traceId),
@@ -283,6 +278,7 @@ export function createSessionsService(deps: ResolvedDeps, supervisor: Supervisor
       if (cleanupTimer !== undefined) deps.timers.clear(cleanupTimer);
       cleanupTimer = undefined;
       await supervisor.stopAll();
+      destroyAllOpenhandsAgents();
       supervisor.dispose();
     },
   };

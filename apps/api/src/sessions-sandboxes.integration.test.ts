@@ -89,6 +89,7 @@ describe("建沙盒（A-44…A-46）", () => {
         "createdAt",
         "mergedAt",
         "lastConflictAt",
+        "sourceSessionId",
       ].sort(),
     );
     expect(sandbox.task).toBe("fix-login");

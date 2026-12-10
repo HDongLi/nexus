@@ -11,10 +11,11 @@ import {
   type AssistantFields,
   type AssistantInput,
   type Invalid,
+  type McpServerConfig,
 } from "./assistant-rules.ts";
 import type { AssistantRecord } from "./repo.ts";
 import { toAssistantConfig, type AssistantConfig } from "./views.ts";
-import { isAssistantAvailable } from "./overview.ts";
+import { invalidateAssistantAvailability, isAssistantAvailable } from "./overview.ts";
 import type { Caller, ResolvedDeps, SessionsContext } from "./shared.ts";
 import { probeAssistant, type ProbeResult } from "./assistant-probe.ts";
 import { seedAssistantsAtBoot, type SeedOutcome } from "./assistant-seed.ts";
@@ -68,6 +69,10 @@ function mergedInput(current: AssistantRecord, patch: AssistantInput): Assistant
     model: patch.model ?? current.model,
     effort: patch.effort ?? current.effort,
     resume: patch.resume ?? current.resume,
+    skills: patch.skills ?? (Array.isArray(current.skills) ? (current.skills as string[]) : []),
+    mcpServers:
+      patch.mcpServers ??
+      (Array.isArray(current.mcpServers) ? (current.mcpServers as McpServerConfig[]) : []),
   };
 }
 
@@ -93,6 +98,10 @@ export function changesOf(
   if (current.model !== next.model) changes.model = { changed: true };
   if (current.effort !== next.effort) changes.effort = { changed: true };
   if (current.resume !== next.resume) changes.resume = { changed: true };
+  const currentSkills = Array.isArray(current.skills) ? current.skills : [];
+  const currentMcp = Array.isArray(current.mcpServers) ? current.mcpServers : [];
+  if (!same(currentSkills, next.skills)) changes.skills = { changed: true };
+  if (!same(currentMcp, next.mcpServers)) changes.mcpServers = { changed: true };
   return Object.keys(changes).length === 0 ? undefined : changes;
 }
 
@@ -254,16 +263,23 @@ export function createAssistantService(deps: ResolvedDeps, ctx: SessionsContext)
     async probeAssistant(id, traceId) {
       const assistant = await deps.repo.findById(deps.db, id);
       if (assistant === undefined) return { kind: "not_found" } as const;
-      return probeAssistant(
+      // 调 probeAssistant 时主动刷新可用性缓存（2026-12-10 T-0113 设计 1A §1.2）。
+      invalidateAssistantAvailability(deps, assistant.id);
+      const result = await probeAssistant(
         {
           launcher: deps.launcher,
           apiBase: deps.apiBase ?? "",
           log: deps.log,
+          openhands: deps.openhands,
+          projectsRoot: deps.projectsRoot,
+          dataDir: deps.dataDir,
           ...(deps.probeTimeoutMs === undefined ? {} : { timeoutMs: deps.probeTimeoutMs }),
         },
         assistant,
         traceId,
       );
+      invalidateAssistantAvailability(deps, assistant.id);
+      return result;
     },
     seedAssistantsAtBoot: () => seedAssistantsAtBoot(deps),
   };

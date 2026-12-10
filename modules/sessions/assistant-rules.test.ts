@@ -63,9 +63,10 @@ describe("名字", () => {
 });
 
 describe("适配器", () => {
-  it("ndjson、claude-code 二选一；省略按 ndjson（种子那一份沿用旧形状）", () => {
+  it("ndjson、claude-code、openhands 三选一；省略按 ndjson（种子那一份沿用旧形状）", () => {
     expect(valueOf({ ...BASE, adapter: undefined }).adapter).toBe("ndjson");
     expect(valueOf({ ...BASE, adapter: "claude-code" }).adapter).toBe("claude-code");
+    expect(valueOf({ name: "OH", adapter: "openhands" }).adapter).toBe("openhands");
     expect(checkAssistant({ ...BASE, adapter: "gpt" as unknown as "ndjson" })).toMatchObject(
       invalid("adapter"),
     );
@@ -225,7 +226,7 @@ describe("续接与默认", () => {
     expect(valueOf({ ...BASE, adapter: "claude-code", command: ["claude"] }).resume).toBe(true);
   });
 
-  it("缺省值：env 空对象、envNames 空数组、model 与 effort 空串、isDefault 假", () => {
+  it("缺省值：env 空对象、envNames 空数组、model 与 effort 空串、isDefault 假、skills 与 mcpServers 空数组", () => {
     expect(valueOf(BASE)).toEqual({
       name: "甲",
       adapter: "ndjson",
@@ -236,6 +237,74 @@ describe("续接与默认", () => {
       effort: "",
       resume: true,
       isDefault: false,
+      skills: [],
+      mcpServers: [],
     });
+  });
+
+  it("openhands 规则（2026-12-10 T-0113 §2.1 & §5）：command 必须留空，resume 禁 false，skills/mcpServers 仅 openhands 支持且过凭据安检", () => {
+    expect(
+      checkAssistant({ name: "OH", adapter: "openhands", command: ["openhands"] }),
+    ).toMatchObject(invalid("command"));
+    expect(checkAssistant({ name: "OH", adapter: "openhands", resume: false })).toMatchObject(
+      invalid("resume"),
+    );
+    expect(checkAssistant({ ...BASE, skills: ["tdd"] })).toMatchObject(invalid("skills"));
+    expect(
+      checkAssistant({
+        ...BASE,
+        mcpServers: [{ name: "docs", transport: "http", url: "http://127.0.0.1:9000/mcp" }],
+      }),
+    ).toMatchObject(invalid("mcpServers"));
+
+    // MCP stdio env 凭据安检 + http URL 禁账密与密钥
+    expect(
+      checkAssistant({
+        name: "OH",
+        adapter: "openhands",
+        mcpServers: [
+          {
+            name: "bad",
+            transport: "stdio",
+            command: "npx",
+            env: { TOKEN: "sk-ant-abcdefghijklmnopqrstuvwxyz" },
+          },
+        ],
+      }),
+    ).toMatchObject(invalid("mcpServers"));
+    expect(
+      checkAssistant({
+        name: "OH",
+        adapter: "openhands",
+        mcpServers: [{ name: "bad-url", transport: "sse", url: "https://u:p@example.com/sse" }],
+      }),
+    ).toMatchObject(invalid("mcpServers"));
+
+    const ok = valueOf({
+      name: "OH",
+      adapter: "openhands",
+      model: "claude-sonnet-4-5",
+      effort: "high",
+      skills: ["tdd", "code-review"],
+      mcpServers: [
+        {
+          name: "local-mcp",
+          transport: "stdio",
+          command: "npx",
+          args: ["-y", "@modelcontextprotocol/server-memory"],
+          envNames: ["MCP_TOKEN"],
+        },
+        {
+          name: "remote-mcp",
+          transport: "http",
+          url: "https://mcp.example.com/v1",
+          authEnvName: "REMOTE_MCP_TOKEN",
+        },
+      ],
+    });
+    expect(ok.command).toEqual([]);
+    expect(ok.resume).toBe(true);
+    expect(ok.skills).toEqual(["tdd", "code-review"]);
+    expect(ok.mcpServers).toHaveLength(2);
   });
 });

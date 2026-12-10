@@ -1,33 +1,74 @@
+import { checkOpenhandsHealth, parseLoopbackServerUrl } from "./openhands-bridge.ts";
 import { resolveExecutable } from "./process.ts";
 import type { SessionRow } from "./repo.ts";
 import type { Caller, ResolvedDeps, SessionsContext } from "./shared.ts";
 
 /**
- * 总览与助手清单（规格 A-07…A-09）。两样都是只读库加纯文件系统检查：不为任何工程跑 git、
+ * 总览与助手清单（规格 A-07…A-09）。两样都是只读库加纯文件系统或本机回环 /health 检查：不为任何工程跑 git、
  * 不起子进程、不读轨迹（A-09 是硬的，旧系统一次总览每个工程探一次会话、每个沙盒再跑四回 git）。
  */
 
-/** 可用性核对的结果缓存 60 秒（设计 04「配置」）：清单每 5 秒被人拉一次，不能每次都扫 PATH。 */
+/** 可用性核对的结果缓存：true 缓存 60 秒；openhands false 缓存 5 秒（2026-12-10 T-0113 设计 1A §1.2）。 */
 const AVAILABILITY_TTL_MS = 60_000;
-const availabilityCache = new Map<string, { at: number; available: boolean }>();
+const OPENHANDS_FALSE_TTL_MS = 5_000;
+type CacheMap = Map<string, { at: number; ttlMs: number; available: boolean }>;
+const availabilityCaches = new WeakMap<object, CacheMap>();
+
+function cacheOf(deps: ResolvedDeps): CacheMap {
+  let map = availabilityCaches.get(deps);
+  if (map === undefined) {
+    map = new Map();
+    availabilityCaches.set(deps, map);
+  }
+  return map;
+}
+
+/** 调 probeAssistant 时主动刷新该助手的可用性缓存（2026-12-10 T-0113 设计 1A §1.2）。 */
+export function invalidateAssistantAvailability(deps: ResolvedDeps, assistantId: string): void {
+  const map = cacheOf(deps);
+  map.delete(assistantId);
+  const prefix = `${assistantId}:`;
+  for (const key of map.keys()) {
+    if (key.startsWith(prefix)) map.delete(key);
+  }
+}
 
 /**
- * 一个助手此刻能不能用：按 PATH 逐目录找它的可执行文件（Windows 认 PATHEXT），纯文件系统检查，
- * 结果缓存 60 秒——一个子进程都不为它起（设计 04「配置」）。命令找得到就算可用：装了但坏是运行时的事，
- * 启动超时会如实记 start_timeout。命令自带路径分隔符的按字面找。
- * 缓存按助手编号：改了命令之后 60 秒内清单可能还是旧的可用性（设计 04b「形状」：不变）。
+ * 一个助手此刻能不能用（严守 A-07 / A-09）：
+ * - ndjson 与 claude-code：按 PATH 逐目录找可执行文件（Windows 认 PATHEXT），缓存 60 秒，零子进程；
+ * - openhands（2026-12-10 T-0113 §1.2）：不查宿主机 PATH；serverUrl 未配立即回 false（零 IO），
+ *   已配则直连回环 GET /health，按 `${assistant.id}:${serverUrl}` 缓存（true 60s，false 5s，走 deps.now()）。
  */
 export async function isAssistantAvailable(
   deps: ResolvedDeps,
-  assistant: { readonly id: string; readonly command: readonly string[] | unknown },
+  assistant: {
+    readonly id: string;
+    readonly adapter?: string | undefined;
+    readonly command: readonly string[] | unknown;
+  },
 ): Promise<boolean> {
-  const command = assistant.command as readonly string[];
+  const cache = cacheOf(deps);
   const now = deps.now().getTime();
-  const cached = availabilityCache.get(assistant.id);
-  if (cached !== undefined && now - cached.at < AVAILABILITY_TTL_MS) return cached.available;
+  if (assistant.adapter === "openhands") {
+    const serverUrl = deps.openhands?.serverUrl;
+    if (parseLoopbackServerUrl(serverUrl) === undefined) return false;
+    const key = `${assistant.id}:${serverUrl as string}`;
+    const cached = cache.get(key);
+    if (cached !== undefined && now - cached.at < cached.ttlMs) return cached.available;
+    const available = await checkOpenhandsHealth(deps.openhands);
+    cache.set(key, {
+      at: now,
+      ttlMs: available ? AVAILABILITY_TTL_MS : OPENHANDS_FALSE_TTL_MS,
+      available,
+    });
+    return available;
+  }
+  const command = assistant.command as readonly string[];
+  const cached = cache.get(assistant.id);
+  if (cached !== undefined && now - cached.at < cached.ttlMs) return cached.available;
   // 怎么找在 process.ts（2026-12-02 T-0068 挪过去：拉起前的解析和它共用同一套 PATH、PATHEXT 规则）。
   const available = (await resolveExecutable(command[0] ?? "")) !== undefined;
-  availabilityCache.set(assistant.id, { at: now, available });
+  cache.set(assistant.id, { at: now, ttlMs: AVAILABILITY_TTL_MS, available });
   return available;
 }
 

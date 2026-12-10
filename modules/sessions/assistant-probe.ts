@@ -1,9 +1,15 @@
 import { adapterAssistantOf, findAdapter } from "./adapters.ts";
 import type { AgentEvent, AgentParser, ParserContext, StderrRing } from "./adapter.ts";
 import { tapProcess } from "./launch.ts";
+import { parseLoopbackServerUrl } from "./openhands-bridge.ts";
 import { buildAgentEnv, resolveLaunchCommand } from "./process.ts";
 import type { AssistantRecord } from "./repo.ts";
-import type { LaunchedProcess, ResolvedDeps, SessionsLog } from "./shared.ts";
+import type {
+  LaunchedProcess,
+  OpenhandsRuntimeConfig,
+  ResolvedDeps,
+  SessionsLog,
+} from "./shared.ts";
 
 /**
  * 试一下（设计 04b 待裁点 10，2026-12-02 T-0067）：管理员在设置页点一下，就知道这个助手通不通、为什么不通。
@@ -31,17 +37,21 @@ export type ProbeResult =
   | { kind: "not_found" }
   | { kind: "failed"; reason: string };
 
-/** 不通的人话（设计 04b「契约」：失败的理由怎么回）。 */
+/** 不通的人话（设计 04b「契约」+ 2026-12-10 T-0113 设计 1A §1.2）。 */
 export const PROBE_REASONS = {
   /** 30 秒内没有就绪：找不到命令，或者起不来。 */
   noReady: "30 秒内没有就绪：找不到命令，或者起不来",
   /** 起不来（拉起器当场报错，或进程没就绪就退了）。 */
   cannotStart: "起不来：找不到命令，或者起不来",
+  /** OpenHands 未配置常驻回环地址（§1.2）。 */
+  openhandsUnconfigured: "起不来：平台未配置 OpenHands 常驻服务地址",
+  /** OpenHands 回环连接拒绝或建会话返回非 2xx（§1.2）。 */
+  openhandsUnreachable: "起不来：OpenHands 常驻服务不可达或拒绝请求",
   /** 就绪了、发了一句，等不到本轮结束。 */
   noReply: "等模型的回话超时",
   /** 就绪了、这一轮报了错（没登录、连不上接口）：后面跟适配器给的那一句。 */
   modelError: "代理连不上模型",
-  /** 助手表上写着一种没有登记的适配器（规则层只认登记过的两种，这里只是兜底）。 */
+  /** 助手表上写着一种没有登记的适配器（规则层只认登记过的三种，这里只是兜底）。 */
   unsupported: "这种助手还没接进来，试不了",
 } as const;
 
@@ -53,6 +63,10 @@ export interface ProbeDeps {
   timeoutMs?: number | undefined;
   /** 平台进程自己的环境（按名字透传从这里取）；缺省 process.env。 */
   platformEnv?: NodeJS.ProcessEnv | undefined;
+  /** 常驻 OpenHands 服务运行时配置（2026-12-10 T-0113 §1.2）。 */
+  openhands?: OpenhandsRuntimeConfig | undefined;
+  projectsRoot?: string | undefined;
+  dataDir?: string | undefined;
 }
 
 const clip = (text: string): string => [...text].slice(0, REPLY_MAX_CODEPOINTS).join("");
@@ -69,6 +83,13 @@ export function probeAssistant(
   const adapter = findAdapter(assistant.adapter);
   if (adapter === undefined)
     return Promise.resolve({ kind: "failed", reason: PROBE_REASONS.unsupported });
+  const isOpenhands = assistant.adapter === "openhands";
+  if (isOpenhands && parseLoopbackServerUrl(deps.openhands?.serverUrl) === undefined) {
+    return Promise.resolve({ kind: "failed", reason: PROBE_REASONS.openhandsUnconfigured });
+  }
+  const cannotStartReason = isOpenhands
+    ? PROBE_REASONS.openhandsUnreachable
+    : PROBE_REASONS.cannotStart;
   const timeoutMs = deps.timeoutMs ?? PROBE_TIMEOUT_MS;
   const info = deps.log.info;
   return new Promise((resolve) => {
@@ -109,7 +130,7 @@ export function probeAssistant(
           sent = true;
         } catch (err) {
           deps.log.warn({ err, assistantId: assistant.id, requestId }, "试一下：那一句没有送进去");
-          finish({ kind: "failed", reason: PROBE_REASONS.cannotStart });
+          finish({ kind: "failed", reason: cannotStartReason });
         }
         return;
       }
@@ -117,9 +138,10 @@ export function probeAssistant(
       if (event.type === "notice" && event.error === true) failure = event.text;
       if (event.type === "turn_end" && ready) {
         if (failure !== undefined) {
+          const detail = clip(failure.replace(/^代理报错：/, "").split(/\r?\n/)[0] ?? "");
           finish({
             kind: "failed",
-            reason: `${PROBE_REASONS.modelError}：${failure.replace(/^代理报错：/, "")}`,
+            reason: `${PROBE_REASONS.modelError}：${detail}`,
           });
           return;
         }
@@ -138,32 +160,50 @@ export function probeAssistant(
     timer.unref?.();
     void (async () => {
       try {
+        const adapterAssistant = adapterAssistantOf(assistant);
         const prepared = adapter.prepare({
-          assistant: adapterAssistantOf(assistant),
+          assistant: adapterAssistant,
           kind: "probe",
           contextId: undefined,
           resume: undefined,
         });
-        const parserContext: ParserContext = {};
+        const parserContext: ParserContext = {
+          projectsRoot: deps.projectsRoot,
+          dataDir: deps.dataDir,
+        };
         if (info !== undefined) parserContext.log = (i, m) => info.call(deps.log, i, m);
         parser = adapter.createParser(parserContext);
-        proc = deps.launcher({
-          command: await resolveLaunchCommand(prepared.command),
-          // 不铸凭据、不给会话编号：探测不是会话，交不了回执也不该交（NEXUS_SESSION_CREDENTIAL 留空）。
-          env: buildAgentEnv({
-            sessionId: "",
-            credential: "",
-            apiBase: deps.apiBase,
-            assistant,
+        if (adapter.connect !== undefined) {
+          proc = adapter.connect({
+            assistant: adapterAssistant,
+            kind: "probe",
+            contextId: undefined,
+            resume: undefined,
+            cwd: undefined,
+            sessionEnv: { sessionId: "", credential: "", apiBase: deps.apiBase },
+            openhands: deps.openhands,
             ...(deps.platformEnv === undefined ? {} : { platformEnv: deps.platformEnv }),
             warn: (infoOfEnv, message) => deps.log.warn({ ...infoOfEnv, requestId }, message),
-          }),
-          cwd: undefined,
-        });
+          });
+        } else {
+          proc = deps.launcher({
+            command: await resolveLaunchCommand(prepared.command),
+            // 不铸凭据、不给会话编号：探测不是会话，交不了回执也不该交（NEXUS_SESSION_CREDENTIAL 留空）。
+            env: buildAgentEnv({
+              sessionId: "",
+              credential: "",
+              apiBase: deps.apiBase,
+              assistant,
+              ...(deps.platformEnv === undefined ? {} : { platformEnv: deps.platformEnv }),
+              warn: (infoOfEnv, message) => deps.log.warn({ ...infoOfEnv, requestId }, message),
+            }),
+            cwd: undefined,
+          });
+        }
       } catch (err) {
         // 拉起器当场抛错（Windows 的 .cmd 垫片不带 shell 是同步的 EINVAL）：按起不来。原文进日志（A-06）。
         deps.log.warn({ err, assistantId: assistant.id, requestId }, "试一下：拉起器当场报错");
-        finish({ kind: "failed", reason: PROBE_REASONS.cannotStart });
+        finish({ kind: "failed", reason: cannotStartReason });
         return;
       }
       const launched = proc;
@@ -186,16 +226,16 @@ export function probeAssistant(
         );
         finish({
           kind: "failed",
-          reason: ready ? PROBE_REASONS.noReply : PROBE_REASONS.cannotStart,
+          reason: ready ? PROBE_REASONS.noReply : cannotStartReason,
         });
       });
-      // 握手（Claude Code：initialize；通用线协议没有）。
+      // 握手（Claude Code：initialize；通用线协议与 OpenHands 没有）。
       for (const line of adapter.handshake()) {
         try {
           launched.writeLine(line);
         } catch (err) {
           deps.log.warn({ err, assistantId: assistant.id, requestId }, "试一下：握手没有送进去");
-          finish({ kind: "failed", reason: PROBE_REASONS.cannotStart });
+          finish({ kind: "failed", reason: cannotStartReason });
           break;
         }
       }

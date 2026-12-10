@@ -24,7 +24,7 @@ export const A = {
 
 export const ADMIN_PASSWORD = "assistants-admin-pw";
 
-/** AssistantConfig 的十三个键。 */
+/** AssistantConfig 的十五个键（2026-12-10 T-0113 §5.1 增 skills 与 mcpServers）。 */
 export const CONFIG_KEYS = [
   "id",
   "name",
@@ -39,6 +39,8 @@ export const CONFIG_KEYS = [
   "available",
   "createdAt",
   "updatedAt",
+  "skills",
+  "mcpServers",
 ].sort();
 
 /** 直读助手表的一行。 */

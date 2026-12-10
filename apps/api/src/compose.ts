@@ -169,6 +169,7 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
       chatQuota: input.chatQuota,
       sandboxQuota: input.sandboxQuota,
       apiBase: input.apiBase,
+      openhands: input.openhands,
       sessions: input.sessions,
     },
     {

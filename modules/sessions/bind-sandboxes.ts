@@ -49,6 +49,9 @@ export function sandboxBindings(io: SandboxBindingIo): AnyRouteBinding[] {
       if (result.kind === "assistant_unknown") {
         return fail(c, 400, "invalid_request", "没有这个助手编号");
       }
+      if (result.kind === "source_session_invalid") {
+        return fail(c, 400, "invalid_request", "关联的讨论会话不存在或不属于该工程");
+      }
       if (result.kind === "assistant_unavailable") {
         return fail(c, 409, "sessions_assistant_unavailable", "要用的助手现在用不了");
       }

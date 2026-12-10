@@ -117,7 +117,7 @@ describe("条目的形状（Q-07、Q-08、Q-11）", () => {
     expect((fromGet.body as { task: unknown }).task).toEqual(createdTask);
     const task = createdTask;
     expect(Object.keys(task).sort()).toEqual(
-      "attempt createdAt createdById dedupeKey dispatchedAt finishedAt id mergeCommit pinnedAt priority projectId reason sandboxId source status text waitingReceiptSeq".split(
+      "attempt createdAt createdById dedupeKey dispatchedAt finishedAt id mergeCommit pinnedAt priority projectId reason sandboxId source sourceSessionId status text waitingReceiptSeq".split(
         " ",
       ),
     );

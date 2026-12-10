@@ -8,7 +8,12 @@ import { archiveSessionInTx } from "./archive.ts";
 import { SANDBOX_CREATED, SANDBOX_DISCARDED } from "./events.ts";
 import { insertSessionInTx, launchPreparedSession } from "./lifecycle.ts";
 import { isAssistantAvailable } from "./overview.ts";
-import { deleteBranchArgs, describeSandbox, dirExists, sandboxBranch } from "./sandbox-state.ts";
+import {
+  cleanupBranchAndWorktree,
+  isTalkSessionOfProject,
+  reattachWorktree,
+} from "./sandbox-handoff.ts";
+import { describeSandbox, dirExists, sandboxBranch } from "./sandbox-state.ts";
 import type { SandboxRow } from "./repo.ts";
 import type { SandboxView } from "./views.ts";
 import {
@@ -34,6 +39,7 @@ export type CreateSandboxResult =
   | { kind: "name_taken" }
   | { kind: "assistant_unknown" }
   | { kind: "assistant_unavailable" }
+  | { kind: "source_session_invalid" }
   | { kind: "quota_exceeded" };
 
 export type DiscardResult =
@@ -41,27 +47,6 @@ export type DiscardResult =
   | { kind: "not_found" }
   /** 有未合入提交或未提交改动，废弃必须带 force（A-58）。 */
   | { kind: "unmerged"; commits: number; dirty: boolean };
-
-/**
- * 工作树目录不在就重新挂上（A-46 的续挂）：分支在、提交都在。尽力而为：挂不上记警告不拦路——
- * 清单会显成 missing，合入与废弃照样能从裸仓走（分支在裸仓里）。
- */
-async function reattachWorktree(ctx: SessionsContext, row: SandboxRow): Promise<void> {
-  const repoPath = ctx.deps.projectRepoPath(row.projectId);
-  const dir = sandboxWorktreeDir(ctx.deps.projectsRoot, row.projectId, row.task);
-  if (await dirExists(dir)) return;
-  try {
-    await ctx.deps.git.run(["worktree", "add", dir, `refs/heads/${row.branch}`], repoPath);
-  } catch (err: unknown) {
-    // 残登记挡路（目录被手工删了、登记还在）：prune 一把再试一次；还不行就交给清单显 missing。
-    try {
-      await ctx.deps.git.run(["worktree", "prune"], repoPath);
-      await ctx.deps.git.run(["worktree", "add", dir, `refs/heads/${row.branch}`], repoPath);
-    } catch {
-      ctx.deps.log.warn({ sandboxId: row.id, err }, "沙盒的工作树没有挂回去");
-    }
-  }
-}
 
 /**
  * 建沙盒（A-44…A-46）：配额前置查 → 助手可用 → git（worktree add -b，基线是默认分支当时的提交）
@@ -78,10 +63,20 @@ export async function createSandbox(
   locks: ProjectLocks,
   actor: Actor,
   projectId: string,
-  input: { task: string; assistant?: string | undefined },
+  input: {
+    task: string;
+    assistant?: string | undefined;
+    sourceSessionId?: string | undefined;
+  },
   traceId: string | undefined,
 ): Promise<CreateSandboxResult> {
   if (!(await actorCanSee(ctx, actor, projectId))) return { kind: "not_found" };
+  if (
+    input.sourceSessionId !== undefined &&
+    !(await isTalkSessionOfProject(ctx, projectId, input.sourceSessionId))
+  ) {
+    return { kind: "source_session_invalid" };
+  }
   // 清单 2026-12-02 T-0067 起从库读（规格 A-07 勘误）；没点名用默认那条。
   const assistants = await ctx.deps.repo.listAll(ctx.deps.db);
   if (input.assistant !== undefined && !assistants.some((a) => a.id === input.assistant)) {
@@ -146,6 +141,7 @@ export async function createSandbox(
           mergedAt: null,
           discardedAt: null,
           lastConflictAt: null,
+          sourceSessionId: input.sourceSessionId ?? null,
         });
         const session = await insertSessionInTx(
           ctx,
@@ -173,6 +169,9 @@ export async function createSandbox(
             branch,
             baseCommit,
             ...actorIdField(operator),
+            ...(input.sourceSessionId === undefined
+              ? {}
+              : { sourceSessionId: input.sourceSessionId }),
           },
           traceId,
         );
@@ -205,24 +204,6 @@ export async function createSandbox(
       throw err;
     }
   });
-}
-
-/** 摘任务工作树、删任务分支（建沙盒的事务失败退场与废弃共用；尽力而为，失败记日志）。 */
-async function cleanupBranchAndWorktree(
-  ctx: SessionsContext,
-  projectId: string,
-  task: string,
-  branch: string,
-): Promise<void> {
-  const repoPath = ctx.deps.projectRepoPath(projectId);
-  const dir = sandboxWorktreeDir(ctx.deps.projectsRoot, projectId, task);
-  await ctx.deps.git
-    .run(["worktree", "remove", "--force", dir], repoPath)
-    .catch(() => ctx.deps.git.run(["worktree", "prune"], repoPath).then(() => undefined));
-  await rm(dir, { recursive: true, force: true }).catch(() => undefined);
-  // 删分支走 update-ref -d（T-0107，2026-12-04）：branch -D 会改写裸仓的 config，改写那一瞬并发读工程详情的 git log
-  // 退 128、页面 500；审查者取证在 review-11b「范围外的发现」，理由全文见 deleteBranchArgs。
-  await ctx.deps.git.run(deleteBranchArgs(branch), repoPath).catch(() => undefined);
 }
 
 /**

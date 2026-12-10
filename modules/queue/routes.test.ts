@@ -54,7 +54,12 @@ describe("七条路由（规格 Q-01）", () => {
       expect(request?.body, action?.route.operationId).toBeUndefined();
     }
     expect(enqueue?.route.request?.body?.required).toBe(true);
-    expect(Object.keys(enqueueTaskRequest.shape).sort()).toEqual(["dedupeKey", "priority", "text"]);
+    expect(Object.keys(enqueueTaskRequest.shape).sort()).toEqual([
+      "dedupeKey",
+      "priority",
+      "sourceSessionId",
+      "text",
+    ]);
     // 严格对象：多一个键不过。
     expect(enqueueTaskRequest.safeParse({ text: "x", extra: 1 }).success).toBe(false);
   });
@@ -81,6 +86,7 @@ describe("Task 恰好十七个键（规格「路由与总则」；2026-11-30 T-0
         "dispatchedAt",
         "finishedAt",
         "waitingReceiptSeq",
+        "sourceSessionId",
       ].sort(),
     );
     const parsed = taskSchema.safeParse({

@@ -1,9 +1,11 @@
 import type { Executor, Tx } from "@nexus/db";
 import { and, asc, eq, isNull, sql, type SQL } from "drizzle-orm";
+import type { McpServerConfig } from "./assistant-rules.ts";
 import { assistants, sessions } from "./schema.ts";
 
 /**
- * 助手表的 SQL（迁移 0015；设计 04b「表」，2026-12-02 T-0067）。另起一个文件只因为铁律 8 的行数上限：
+ * 助手表的 SQL（迁移 0015；设计 04b「表」，2026-12-02 T-0067；2026-12-10 T-0113 迁移 0030 增 skills 与 mcp_servers）。
+ * 另起一个文件只因为铁律 8 的行数上限：
  * repo.ts 已经贴着 400 行；架构闸认 repo-*.ts（模块卡「规格没写到」里有记）。接口上仍是一个 SessionsRepo
  * （repo.ts 的接口继承这一份），测试里从真仓储展开的假仓储不用改。
  *
@@ -11,7 +13,10 @@ import { assistants, sessions } from "./schema.ts";
  * 回 0 行就是没变，调用方不更新更新时间、不发事件。
  */
 
-export type AssistantRecord = typeof assistants.$inferSelect;
+export type AssistantRecord = Omit<typeof assistants.$inferSelect, "skills" | "mcpServers"> & {
+  skills?: unknown;
+  mcpServers?: unknown;
+};
 export type NewAssistant = typeof assistants.$inferInsert;
 
 /** 改助手时要写的几列（规范化之后的整体；没带的键用例先并进现有值再交下来）。 */
@@ -24,6 +29,8 @@ export interface AssistantPatch {
   model: string;
   effort: string;
   resume: boolean;
+  skills: readonly string[];
+  mcpServers: readonly McpServerConfig[];
 }
 
 export interface AssistantRepo {
@@ -51,7 +58,7 @@ export interface AssistantRepo {
   inUseBySession(ex: Executor, id: string): Promise<boolean>;
 }
 
-/** 七列里至少一列和新值不同（NULL 不可能：七列都是 NOT NULL；IS DISTINCT FROM 照写，省得将来加可空列时漏）。 */
+/** 可改列里至少一列和新值不同（IS DISTINCT FROM 照写，省得将来加可空列时漏）。 */
 const changed = (patch: AssistantPatch): SQL =>
   sql`(${assistants.name} is distinct from ${patch.name}
     or ${assistants.adapter} is distinct from ${patch.adapter}
@@ -60,7 +67,9 @@ const changed = (patch: AssistantPatch): SQL =>
     or ${assistants.envNames} is distinct from ${JSON.stringify(patch.envNames)}::jsonb
     or ${assistants.model} is distinct from ${patch.model}
     or ${assistants.effort} is distinct from ${patch.effort}
-    or ${assistants.resume} is distinct from ${patch.resume})`;
+    or ${assistants.resume} is distinct from ${patch.resume}
+    or ${assistants.skills} is distinct from ${JSON.stringify(patch.skills)}::jsonb
+    or ${assistants.mcpServers} is distinct from ${JSON.stringify(patch.mcpServers)}::jsonb)`;
 
 export function createAssistantRepo(): AssistantRepo {
   return {

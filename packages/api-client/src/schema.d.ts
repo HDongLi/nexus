@@ -7253,7 +7253,7 @@ export interface operations {
                     id?: string;
                     name?: string;
                     /** @enum {string} */
-                    adapter?: "ndjson" | "claude-code";
+                    adapter?: "ndjson" | "claude-code" | "openhands";
                     command?: string[];
                     env?: {
                         [key: string]: string;
@@ -7263,6 +7263,25 @@ export interface operations {
                     effort?: string;
                     resume?: boolean;
                     isDefault?: boolean;
+                    skills?: string[];
+                    mcpServers?: ({
+                        name: string;
+                        /** @enum {string} */
+                        transport: "stdio";
+                        command: string;
+                        args?: string[];
+                        env?: {
+                            [key: string]: string;
+                        };
+                        envNames?: string[];
+                    } | {
+                        name: string;
+                        /** @enum {string} */
+                        transport: "http" | "sse";
+                        /** Format: uri */
+                        url: string;
+                        authEnvName?: string;
+                    })[];
                 };
             };
         };
@@ -7278,7 +7297,7 @@ export interface operations {
                             id: string;
                             name: string;
                             /** @enum {string} */
-                            adapter: "ndjson" | "claude-code";
+                            adapter: "ndjson" | "claude-code" | "openhands";
                             command: string[];
                             env: {
                                 [key: string]: string;
@@ -7293,6 +7312,25 @@ export interface operations {
                             createdAt: string;
                             /** Format: date-time */
                             updatedAt: string;
+                            skills?: string[];
+                            mcpServers?: ({
+                                name: string;
+                                /** @enum {string} */
+                                transport: "stdio";
+                                command: string;
+                                args?: string[];
+                                env?: {
+                                    [key: string]: string;
+                                };
+                                envNames?: string[];
+                            } | {
+                                name: string;
+                                /** @enum {string} */
+                                transport: "http" | "sse";
+                                /** Format: uri */
+                                url: string;
+                                authEnvName?: string;
+                            })[];
                         };
                     };
                 };
@@ -7409,7 +7447,7 @@ export interface operations {
                             id: string;
                             name: string;
                             /** @enum {string} */
-                            adapter: "ndjson" | "claude-code";
+                            adapter: "ndjson" | "claude-code" | "openhands";
                             command: string[];
                             env: {
                                 [key: string]: string;
@@ -7424,6 +7462,25 @@ export interface operations {
                             createdAt: string;
                             /** Format: date-time */
                             updatedAt: string;
+                            skills?: string[];
+                            mcpServers?: ({
+                                name: string;
+                                /** @enum {string} */
+                                transport: "stdio";
+                                command: string;
+                                args?: string[];
+                                env?: {
+                                    [key: string]: string;
+                                };
+                                envNames?: string[];
+                            } | {
+                                name: string;
+                                /** @enum {string} */
+                                transport: "http" | "sse";
+                                /** Format: uri */
+                                url: string;
+                                authEnvName?: string;
+                            })[];
                         }[];
                     };
                 };
@@ -7613,7 +7670,7 @@ export interface operations {
                 "application/json": {
                     name?: string;
                     /** @enum {string} */
-                    adapter?: "ndjson" | "claude-code";
+                    adapter?: "ndjson" | "claude-code" | "openhands";
                     command?: string[];
                     env?: {
                         [key: string]: string;
@@ -7623,6 +7680,25 @@ export interface operations {
                     effort?: string;
                     resume?: boolean;
                     isDefault?: boolean;
+                    skills?: string[];
+                    mcpServers?: ({
+                        name: string;
+                        /** @enum {string} */
+                        transport: "stdio";
+                        command: string;
+                        args?: string[];
+                        env?: {
+                            [key: string]: string;
+                        };
+                        envNames?: string[];
+                    } | {
+                        name: string;
+                        /** @enum {string} */
+                        transport: "http" | "sse";
+                        /** Format: uri */
+                        url: string;
+                        authEnvName?: string;
+                    })[];
                 };
             };
         };
@@ -7638,7 +7714,7 @@ export interface operations {
                             id: string;
                             name: string;
                             /** @enum {string} */
-                            adapter: "ndjson" | "claude-code";
+                            adapter: "ndjson" | "claude-code" | "openhands";
                             command: string[];
                             env: {
                                 [key: string]: string;
@@ -7653,6 +7729,25 @@ export interface operations {
                             createdAt: string;
                             /** Format: date-time */
                             updatedAt: string;
+                            skills?: string[];
+                            mcpServers?: ({
+                                name: string;
+                                /** @enum {string} */
+                                transport: "stdio";
+                                command: string;
+                                args?: string[];
+                                env?: {
+                                    [key: string]: string;
+                                };
+                                envNames?: string[];
+                            } | {
+                                name: string;
+                                /** @enum {string} */
+                                transport: "http" | "sse";
+                                /** Format: uri */
+                                url: string;
+                                authEnvName?: string;
+                            })[];
                         };
                     };
                 };
@@ -9456,6 +9551,8 @@ export interface operations {
                             mergedAt: string | null;
                             /** Format: date-time */
                             lastConflictAt: string | null;
+                            /** Format: uuid */
+                            sourceSessionId?: string | null;
                         }[];
                         quota: number;
                     };
@@ -9531,6 +9628,8 @@ export interface operations {
                 "application/json": {
                     task: string;
                     assistant?: string;
+                    /** Format: uuid */
+                    sourceSessionId?: string;
                 };
             };
         };
@@ -9566,6 +9665,8 @@ export interface operations {
                             mergedAt: string | null;
                             /** Format: date-time */
                             lastConflictAt: string | null;
+                            /** Format: uuid */
+                            sourceSessionId?: string | null;
                         };
                     };
                 };
@@ -9601,6 +9702,8 @@ export interface operations {
                             mergedAt: string | null;
                             /** Format: date-time */
                             lastConflictAt: string | null;
+                            /** Format: uuid */
+                            sourceSessionId?: string | null;
                         };
                     };
                 };
@@ -9740,6 +9843,8 @@ export interface operations {
                             mergedAt: string | null;
                             /** Format: date-time */
                             lastConflictAt: string | null;
+                            /** Format: uuid */
+                            sourceSessionId?: string | null;
                         };
                     };
                 };
@@ -10252,6 +10357,8 @@ export interface operations {
                             /** Format: date-time */
                             finishedAt: string | null;
                             waitingReceiptSeq: number | null;
+                            /** Format: uuid */
+                            sourceSessionId?: string | null;
                         }[];
                     };
                 };
@@ -10328,6 +10435,8 @@ export interface operations {
                     /** @enum {string} */
                     priority?: "low" | "normal" | "high";
                     dedupeKey?: string;
+                    /** Format: uuid */
+                    sourceSessionId?: string;
                 };
             };
         };
@@ -10366,6 +10475,8 @@ export interface operations {
                             /** Format: date-time */
                             finishedAt: string | null;
                             waitingReceiptSeq: number | null;
+                            /** Format: uuid */
+                            sourceSessionId?: string | null;
                         };
                         inspection?: {
                             hits: {
@@ -10410,6 +10521,8 @@ export interface operations {
                             /** Format: date-time */
                             finishedAt: string | null;
                             waitingReceiptSeq: number | null;
+                            /** Format: uuid */
+                            sourceSessionId?: string | null;
                         };
                         inspection?: {
                             hits: {
@@ -10558,6 +10671,8 @@ export interface operations {
                             /** Format: date-time */
                             finishedAt: string | null;
                             waitingReceiptSeq: number | null;
+                            /** Format: uuid */
+                            sourceSessionId?: string | null;
                         };
                     };
                 };
@@ -10664,6 +10779,8 @@ export interface operations {
                             /** Format: date-time */
                             finishedAt: string | null;
                             waitingReceiptSeq: number | null;
+                            /** Format: uuid */
+                            sourceSessionId?: string | null;
                         };
                     };
                 };
@@ -10788,6 +10905,8 @@ export interface operations {
                             /** Format: date-time */
                             finishedAt: string | null;
                             waitingReceiptSeq: number | null;
+                            /** Format: uuid */
+                            sourceSessionId?: string | null;
                         };
                     };
                 };
@@ -10912,6 +11031,8 @@ export interface operations {
                             /** Format: date-time */
                             finishedAt: string | null;
                             waitingReceiptSeq: number | null;
+                            /** Format: uuid */
+                            sourceSessionId?: string | null;
                         };
                     };
                 };
@@ -11054,6 +11175,8 @@ export interface operations {
                             /** Format: date-time */
                             finishedAt: string | null;
                             waitingReceiptSeq: number | null;
+                            /** Format: uuid */
+                            sourceSessionId?: string | null;
                         };
                     };
                 };
@@ -11825,6 +11948,8 @@ export interface operations {
                     /** @enum {string} */
                     priority?: "low" | "normal" | "high";
                     dedupeKey?: string;
+                    /** Format: uuid */
+                    sourceSessionId?: string;
                 };
             };
         };

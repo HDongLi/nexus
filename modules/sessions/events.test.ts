@@ -314,7 +314,17 @@ describe("助手管理的三个事件的形状（设计 04b「事件」）", () 
     expect(
       check?.safeParse({ ...base, changes: { isDefault: { from: false, to: true } } }).success,
     ).toBe(true);
-    for (const key of ["command", "env", "envNames", "model", "effort", "resume", "adapter"]) {
+    for (const key of [
+      "command",
+      "env",
+      "envNames",
+      "model",
+      "effort",
+      "resume",
+      "adapter",
+      "skills",
+      "mcpServers",
+    ]) {
       expect(
         check?.safeParse({ ...base, changes: { [key]: { changed: true } } }).success,
         key,
@@ -339,5 +349,19 @@ describe("助手管理的三个事件的形状（设计 04b「事件」）", () 
       check?.safeParse({ assistantId: "fake", changes: { name: { from: "甲", to: "乙" } } })
         .success,
     ).toBe(false);
+    // openhands 作为 created 的 adapter、sandbox.created 的可选 sourceSessionId（2026-12-10 T-0113）
+    expect(
+      payloadSchemas["sessions.assistant.created"]?.safeParse({
+        ...base,
+        name: "OpenHands",
+        adapter: "openhands",
+      }).success,
+    ).toBe(true);
+    expect(
+      payloadSchemas["sessions.sandbox.created"]?.safeParse({
+        ...WITHOUT_ACTOR["sessions.sandbox.created"],
+        sourceSessionId: U3,
+      }).success,
+    ).toBe(true);
   });
 });

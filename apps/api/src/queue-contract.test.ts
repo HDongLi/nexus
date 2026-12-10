@@ -60,6 +60,7 @@ const TASK_KEYS = [
   "dispatchedAt",
   "finishedAt",
   "waitingReceiptSeq",
+  "sourceSessionId",
 ].sort();
 
 const field = (schema: Schema, name: string): Schema => {
@@ -118,7 +119,7 @@ describe("请求体（Q-02、Q-43）", () => {
     const schema = body(O.enqueue());
     expect(O.enqueue().requestBody?.required).toBe(true);
     expect(schema.additionalProperties).toBe(false);
-    expect(keysOf(schema)).toEqual(["dedupeKey", "priority", "text"]);
+    expect(keysOf(schema)).toEqual(["dedupeKey", "priority", "sourceSessionId", "text"]);
     expect(field(schema, "priority").enum).toEqual(["low", "normal", "high"]);
   });
 
