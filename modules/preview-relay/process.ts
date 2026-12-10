@@ -12,7 +12,7 @@ import type { PreviewLaunchedProcess, PreviewLauncher, PreviewLaunchSpec } from 
 
 export const PREVIEW_LOG_MAX_FILE_BYTES = 2 * 1024 * 1024;
 const MAX_PENDING_LOG_BYTES = 4 * 1024 * 1024;
-const FORCE_KILL_WAIT_MS = 2_000;
+export const FORCE_KILL_WAIT_MS = 2_000;
 
 export const PREVIEW_OS_ENV_KEYS = [
   "PATH",
@@ -321,12 +321,30 @@ export function createDefaultPreviewLauncher(): PreviewLauncher {
     );
 
     let stopping: Promise<void> | undefined;
+    let inGracePhase = false;
+    let graceDeadline = Number.POSITIVE_INFINITY;
+    let nextForceWaitMs = FORCE_KILL_WAIT_MS;
+    let graceTimer: ReturnType<typeof setTimeout> | undefined;
+    let wakeGrace: (() => void) | undefined;
+
     return {
       pid: child.pid,
       exited,
       flushLog: () => writer.flush(),
-      stop(graceMs = 5_000) {
-        if (stopping !== undefined) return stopping;
+      stop(graceMs = 5_000, forceKillWaitMs = FORCE_KILL_WAIT_MS) {
+        if (stopping !== undefined) {
+          // 2026-12-10 PR-10/16：关停期间若对已在途的 SIGTERM 提出更短宽限，立即紧缩计时器确保总帽内完成 SIGKILL。
+          nextForceWaitMs = Math.min(nextForceWaitMs, forceKillWaitMs);
+          const tightened = Date.now() + Math.max(0, graceMs);
+          if (inGracePhase && tightened < graceDeadline && wakeGrace !== undefined) {
+            graceDeadline = tightened;
+            if (graceTimer !== undefined) clearTimeout(graceTimer);
+            graceTimer = setTimeout(wakeGrace, Math.max(0, tightened - Date.now()));
+            graceTimer.unref();
+          }
+          return stopping;
+        }
+        nextForceWaitMs = forceKillWaitMs;
         stopping = (async () => {
           if (settled || child.pid === undefined || child.exitCode !== null) {
             await writer.flush();
@@ -335,19 +353,26 @@ export function createDefaultPreviewLauncher(): PreviewLauncher {
           const pid = child.pid;
           if (isWin) {
             killWindowsTree(pid, () => child.kill("SIGKILL"));
-            const wait = waitUnref(Math.max(graceMs, FORCE_KILL_WAIT_MS));
+            const wait = waitUnref(Math.max(graceMs, nextForceWaitMs));
             await Promise.race([exited, wait.promise]);
             wait.cancel();
             await writer.flush();
             return;
           }
           killPosixGroup(pid, "SIGTERM", () => child.kill("SIGTERM"));
-          const grace = waitUnref(graceMs);
-          await Promise.race([exited, grace.promise]);
-          grace.cancel();
+          inGracePhase = true;
+          graceDeadline = Date.now() + Math.max(0, graceMs);
+          const gracePromise = new Promise<void>((resolve) => {
+            wakeGrace = resolve;
+            graceTimer = setTimeout(resolve, Math.max(0, graceDeadline - Date.now()));
+            graceTimer.unref();
+          });
+          await Promise.race([exited, gracePromise]);
+          inGracePhase = false;
+          if (graceTimer !== undefined) clearTimeout(graceTimer);
           if (!settled) {
             killPosixGroup(pid, "SIGKILL", () => child.kill("SIGKILL"));
-            const hard = waitUnref(FORCE_KILL_WAIT_MS);
+            const hard = waitUnref(nextForceWaitMs);
             await Promise.race([exited, hard.promise]);
             hard.cancel();
           }

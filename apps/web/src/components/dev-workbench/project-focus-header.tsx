@@ -73,7 +73,7 @@ export function ProjectFocusHeader({ row, detail }: ProjectFocusHeaderProps) {
           </span>
         </div>
       ) : detail.loading ? (
-        <p className="text-caption text-ink-3">正在取最新提交……</p>
+        <p className="text-caption text-ink-2">正在取最新提交……</p>
       ) : null}
 
       <nav aria-label="工程快捷入口" className="flex flex-wrap gap-2">

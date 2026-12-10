@@ -77,7 +77,7 @@ describe("单飞互斥、并发上限与小端口池复用（PR-08、PR-09）", 
         const p3 = createdId(await createProject(app.app, alice.cookie, { slug: "cap-3" }));
 
         await pushPreviewDecl(projectRepoPath(projectsRoot, p1), {
-          start: fakeStartCmd("--delay-ms=800"),
+          start: fakeStartCmd("--delay-ms=800 --term-delay-ms=700"),
         });
         await pushPreviewDecl(projectRepoPath(projectsRoot, p2), { start: fakeStartCmd() });
         await pushPreviewDecl(projectRepoPath(projectsRoot, p3), { start: fakeStartCmd() });
@@ -141,6 +141,36 @@ describe("单飞互斥、并发上限与小端口池复用（PR-08、PR-09）", 
           sql`select port from preview_instances where port is not null order by port`,
         );
         expect(portRows.rows.map((r) => (r as { port: number }).port)).toEqual([29200, 29201]);
+
+        // 满载 2 槽 2 端口下：p1 旧进程慢退（700ms）时执行 restart 立回 202（≤ 200ms），并发 p3 start 抢不走槽位（PR-07、PR-08/09）
+        await pushPreviewDecl(projectRepoPath(projectsRoot, p1), {
+          start: fakeStartCmd("--version=restarted"),
+        });
+        const restartAt = performance.now();
+        const [p1Restart, p3Race] = await Promise.all([
+          call(app.app, `/api/v1/projects/${p1}/preview/restart`, {
+            method: "POST",
+            cookie: alice.cookie,
+            body: {},
+          }),
+          call(app.app, `/api/v1/projects/${p3}/preview/start`, {
+            method: "POST",
+            cookie: alice.cookie,
+            body: {},
+          }),
+        ]);
+        const restartElapsed = performance.now() - restartAt;
+        expect(p1Restart.status).toBe(202);
+        expect(restartElapsed).toBeLessThan(200);
+        expect(p3Race.status).toBe(409);
+        expect(p3Race.error?.code).toBe("preview_relay_capacity_reached");
+
+        await pollUntil("p1 原地承接端口重启完成", async () => {
+          const r1 = await call(app.app, `/api/v1/projects/${p1}/preview`, {
+            cookie: alice.cookie,
+          });
+          return (r1.body as { preview: PreviewInstanceView }).preview.status === "running";
+        });
 
         expect(
           (

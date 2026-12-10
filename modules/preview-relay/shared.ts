@@ -76,7 +76,7 @@ export interface PreviewLaunchSpec {
 export interface PreviewLaunchedProcess {
   readonly pid: number | undefined;
   readonly exited: Promise<{ code: number | null; signal: string | null; error?: Error }>;
-  stop(graceMs?: number): Promise<void>;
+  stop(graceMs?: number, forceKillWaitMs?: number): Promise<void>;
   flushLog(): Promise<void>;
 }
 

@@ -108,6 +108,8 @@ export function createUptimeCache(options: UptimeCacheOptions): UptimeCache {
           cache = { ...cache, lastState: "degraded", lastReason: DEGRADED_REASON };
           return cachedReply(cache, "degraded", DEGRADED_REASON);
         }
+        // 2026-12-10 审查 DR-16 修复：超 300s 降级上限探活失败必须失效旧缓存，防止 3s 冷却窗吐过期快照。
+        cache = null;
         return unavailableReply();
       }
     })().finally(() => {
@@ -121,6 +123,9 @@ export function createUptimeCache(options: UptimeCacheOptions): UptimeCache {
   return {
     async getStatus(refresh = false): Promise<UptimeStatusShape> {
       const nowMs = now().getTime();
+      if (cache !== null && nowMs - cache.fetchedAtMs > staleTtlMs) {
+        cache = null;
+      }
       if (!refresh && cache !== null && nowMs - cache.fetchedAtMs < cacheTtlMs) {
         return cachedReply(cache, cache.lastState, cache.lastReason);
       }

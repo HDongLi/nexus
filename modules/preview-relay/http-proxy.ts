@@ -3,9 +3,9 @@ import type { Context } from "hono";
 import { Agent as HttpAgent, request as httpRequest, type IncomingMessage } from "node:http";
 import { previewRelayErrorCodes, previewRelayErrorMessages } from "./codes.ts";
 import { pumpRequestBody, upstreamBodyToWebStream } from "./http-stream.ts";
+import { authorizePreviewProxyAccess } from "./proxy-gate.ts";
 import {
   buildUpstreamHttpHeaders,
-  extractCookieValue,
   parsePreviewProxyTarget,
   sanitizeUpstreamResponseHeaders,
 } from "./proxy-headers.ts";
@@ -78,23 +78,15 @@ export function createPreviewHttpProxy(
         }
       }
 
-      // 3. 平台会话 Cookie 鉴权（PR-03，零读体、零回环免鉴权）
-      const token = extractCookieValue(c.req.header("cookie"), deps.sessionCookieName);
-      if (!token) return fail(c, 401, "auth_required", "请先登录");
-      const session = await deps.authenticateSession(token);
-      if (session === undefined) return fail(c, 401, "auth_required", "请先登录");
-
-      // 4. 工程存在性与可见性统一 404（防枚举，PR-03）
-      const project = await deps.projects.bySlug(parsed.slug);
-      if (project === undefined) return fail(c, 404, "not_found", NOT_FOUND_MESSAGE);
-      const visible = await deps.projects.canSee(
-        { id: session.user.id, isAdmin: session.user.isAdmin, groupIds: [...session.groupIds] },
-        project.id,
-      );
-      if (!visible) return fail(c, 404, "not_found", NOT_FOUND_MESSAGE);
-
-      // 5. 裸前缀 `/preview/<slug>` 规范化重定向 `/preview/<slug>/`（PR-12）
-      if (parsed.needsTrailingSlash && (method === "GET" || method === "HEAD")) {
+      // 3-6. 平台会话 Cookie 鉴权、工程可见性统一 404、裸前缀 302 与端口池防 SSRF（PR-03、PR-12）
+      const gate = await authorizePreviewProxyAccess(deps, supervisor, {
+        cookieHeader: c.req.header("cookie"),
+        slug: parsed.slug,
+        redirectBarePrefix: parsed.needsTrailingSlash && (method === "GET" || method === "HEAD"),
+      });
+      if (gate.kind === "unauthorized") return fail(c, 401, "auth_required", "请先登录");
+      if (gate.kind === "not_found") return fail(c, 404, "not_found", NOT_FOUND_MESSAGE);
+      if (gate.kind === "redirect_slash") {
         const headers = new Headers({
           location: `/preview/${parsed.slug}/${parsed.rawQuery}`,
           "x-content-type-options": "nosniff",
@@ -103,10 +95,7 @@ export function createPreviewHttpProxy(
         });
         return new Response(null, { status: 302, headers });
       }
-
-      // 6. 运行态与端口池范围双重核验防 SSRF（PR-12）
-      const active = supervisor.getActiveTarget(project.id);
-      if (active === undefined || !deps.portPool.isInRange(active.port)) {
+      if (gate.kind === "not_running") {
         return fail(
           c,
           503,
@@ -114,6 +103,7 @@ export function createPreviewHttpProxy(
           previewRelayErrorMessages.preview_relay_not_running,
         );
       }
+      const { projectId, port: activePort, session } = gate;
 
       // 7. 请求体快门限体与活动续命（PR-12、PR-15）
       const declaredLen = declaredContentLength(c.req.header("content-length"));
@@ -125,13 +115,13 @@ export function createPreviewHttpProxy(
           previewRelayErrorMessages.preview_relay_payload_too_large,
         );
       }
-      supervisor.touchActivity(project.id);
+      supervisor.touchActivity(projectId);
 
       // 8. 入站头消毒并流式转发至 127.0.0.1:<port>（PR-12、PR-13）
       const upstreamHeaders = buildUpstreamHttpHeaders({
         headers: c.req.raw.headers,
         slug: parsed.slug,
-        port: active.port,
+        port: activePort,
         sessionCookieName: deps.sessionCookieName,
         user: session.user,
         protocol,
@@ -146,7 +136,7 @@ export function createPreviewHttpProxy(
       const agent = new HttpAgent({ keepAlive: false });
       const upstreamReq = httpRequest({
         host: "127.0.0.1",
-        port: active.port,
+        port: activePort,
         method,
         path: parsed.upstreamPath,
         headers: upstreamHeaders,
@@ -258,7 +248,7 @@ export function createPreviewHttpProxy(
       const responseHeaders = sanitizeUpstreamResponseHeaders(
         outcome.res.headers,
         parsed.slug,
-        active.port,
+        activePort,
         deps.sessionCookieName,
       );
       if (method === "HEAD" || NO_BODY_STATUS.has(status)) {
@@ -272,7 +262,7 @@ export function createPreviewHttpProxy(
       const stream = upstreamBodyToWebStream(
         outcome.res,
         upstreamReq,
-        () => supervisor.touchActivity(project.id),
+        () => supervisor.touchActivity(projectId),
         releaseResources,
       );
       return new Response(stream, { status, headers: responseHeaders });

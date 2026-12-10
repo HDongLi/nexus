@@ -92,7 +92,7 @@ export function ProjectMultiPicker({
       />
 
       {atLimit ? (
-        <p className="text-caption text-ink-3">
+        <p className="text-caption text-ink-2">
           已达单批 {String(BATCH_MAX_PROJECTS)} 个工程上限，如需改选请先移出已选工程。
         </p>
       ) : null}

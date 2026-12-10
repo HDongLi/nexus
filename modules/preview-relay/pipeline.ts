@@ -175,10 +175,8 @@ export async function runStartupPipeline(
     input.onProcess(buildProc);
 
     let timedOut = false;
-    const timeoutAc = new AbortController();
     const timer = setTimeout(() => {
       timedOut = true;
-      timeoutAc.abort();
       void buildProc.stop(deps.tuning.stopGraceMs);
     }, deps.tuning.buildTimeoutMs);
     timer.unref();
@@ -282,9 +280,9 @@ export async function runStartupPipeline(
     return;
   }
 
-  // 5. 就绪：写库翻 running 并发 started 事件，异步清旧运行目录
+  // 5. 就绪：写库翻 running 并发 started 事件，随后收齐旧运行目录清理（纳入 pipelineDone 防重启竞态，2026-12-10）
   banner.write("[nexus-preview] 预览实例已就绪\n");
   await banner.flush();
   await input.onRunning(runDir, proc);
-  void pruneOldRuns(deps.previewRoot, projectId, runId);
+  await pruneOldRuns(deps.previewRoot, projectId, runId);
 }

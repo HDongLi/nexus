@@ -79,6 +79,69 @@ describe("外部存活监控单飞缓存、降级窗与 3 秒刷新冷却（规�
     await cache.shutdown();
   });
 
+  it("缓存超 300s 后上游失败必须失效旧缓存，3s 冷却窗内再 refresh=true 不得吐过期快照（DR-16 回归）", async () => {
+    let nowMs = Date.parse("2026-12-10T01:00:00.000Z");
+    const fake = createFakeUptimeMonitor([
+      {
+        id: "1",
+        name: "主门户",
+        group: "核心",
+        status: "up",
+        uptime24h: 100,
+        pingMs: 8,
+        checkedAt: "2026-12-10T01:00:00.000Z",
+      },
+    ]);
+    const cache = createUptimeCache({
+      adapter: fake.adapter,
+      cacheTtlMs: 30_000,
+      staleTtlMs: 300_000,
+      refreshCooldownMs: 3_000,
+      now: () => new Date(nowMs),
+    });
+
+    // t=0 拉取成功，缓存记为 ok
+    const initial = await cache.getStatus();
+    expect(initial.state).toBe("ok");
+    expect(fake.calls).toBe(1);
+
+    // 场景 A：t=301s（超 300s 降级上限）调 refresh=true 且上游故障 -> 回 unavailable 并清掉过期缓存
+    nowMs += 301_000;
+    fake.failKind = "unreachable";
+    const expiredRefresh = await cache.getStatus(true);
+    expect(expiredRefresh.state).toBe("unavailable");
+    expect(expiredRefresh.cached).toBe(false);
+    expect(expiredRefresh.monitors).toEqual([]);
+    expect(fake.calls).toBe(2);
+
+    // t=302s（位于 3s 冷却窗内）再次调 refresh=true：绝不吐出 t=0 的 ok 过期缓存
+    nowMs += 1_000;
+    const withinCooldown = await cache.getStatus(true);
+    expect(withinCooldown.state).toBe("unavailable");
+    expect(withinCooldown.cached).toBe(false);
+    expect(withinCooldown.monitors).toEqual([]);
+
+    // 场景 B：上游恢复后重新建缓存，t+299s 强制刷新进入 degraded，t+301s（冷却窗内跨过 300s）再刷仍回 unavailable
+    fake.failKind = null;
+    nowMs += 5_000;
+    const recovered = await cache.getStatus(true);
+    expect(recovered.state).toBe("ok");
+
+    fake.failKind = "timed_out";
+    nowMs += 299_000;
+    const edgeDegraded = await cache.getStatus(true);
+    expect(edgeDegraded.state).toBe("degraded");
+    expect(edgeDegraded.cached).toBe(true);
+
+    nowMs += 2_000;
+    const crossedStaleInCooldown = await cache.getStatus(true);
+    expect(crossedStaleInCooldown.state).toBe("unavailable");
+    expect(crossedStaleInCooldown.cached).toBe(false);
+    expect(crossedStaleInCooldown.monitors).toEqual([]);
+
+    await cache.shutdown();
+  });
+
   it("冷启动即遇上游故障回 unavailable", async () => {
     const fake = createFakeUptimeMonitor();
     fake.failKind = "timed_out";

@@ -1,9 +1,9 @@
 import type { IncomingMessage } from "node:http";
 import { connect as netConnect } from "node:net";
 import type { Duplex } from "node:stream";
+import { authorizePreviewProxyAccess } from "./proxy-gate.ts";
 import {
   buildUpstreamWsRequest,
-  extractCookieValue,
   parsePreviewProxyTarget,
   rewriteLocationHeader,
   rewriteSetCookieHeader,
@@ -136,43 +136,28 @@ export function createPreviewWsProxy(
       return;
     }
 
-    // 2. 会话 Cookie 鉴权（零回环免鉴权，PR-03）
-    const token = extractCookieValue(headerString(req.headers.cookie), deps.sessionCookieName);
-    if (!token) {
+    // 2-4. 会话 Cookie 鉴权、工程可见性统一 404 与运行态端口池防 SSRF（PR-03、PR-12）
+    const gate = await authorizePreviewProxyAccess(deps, supervisor, {
+      cookieHeader: headerString(req.headers.cookie),
+      slug: parsed.slug,
+    });
+    if (gate.kind === "unauthorized") {
       rejectUpgrade(socket, 401, "Unauthorized");
       return;
     }
-    const session = await deps.authenticateSession(token);
-    if (session === undefined) {
-      rejectUpgrade(socket, 401, "Unauthorized");
-      return;
-    }
-
-    // 3. 工程存在性与可见性统一 404（防枚举，PR-03）
-    const project = await deps.projects.bySlug(parsed.slug);
-    if (project === undefined) {
+    if (gate.kind === "not_found") {
       rejectUpgrade(socket, 404, "Not Found");
       return;
     }
-    const visible = await deps.projects.canSee(
-      { id: session.user.id, isAdmin: session.user.isAdmin, groupIds: [...session.groupIds] },
-      project.id,
-    );
-    if (!visible) {
-      rejectUpgrade(socket, 404, "Not Found");
-      return;
-    }
-
-    // 4. 运行态与端口池范围双重核验防 SSRF（PR-12）
-    const active = supervisor.getActiveTarget(project.id);
-    if (active === undefined || !deps.portPool.isInRange(active.port)) {
+    if (gate.kind !== "ok") {
       rejectUpgrade(socket, 503, "Service Unavailable");
       return;
     }
     if (socket.destroyed) return;
+    const { projectId, port: activePort, session } = gate;
 
     // 5. 建回环 TCP 原始隧道并登记活跃连接，停机/关停立即销毁（PR-14、PR-16）
-    const upstream = netConnect({ host: "127.0.0.1", port: active.port });
+    const upstream = netConnect({ host: "127.0.0.1", port: activePort });
     let handshakeDone = false;
     let unregister: () => void = () => undefined;
 
@@ -212,19 +197,19 @@ export function createPreviewWsProxy(
         cleanup();
         return;
       }
-      const current = supervisor.getActiveTarget(project.id);
-      if (current === undefined || current.port !== active.port) {
+      const current = supervisor.getActiveTarget(projectId);
+      if (current === undefined || current.port !== activePort) {
         failOnce(503, "Service Unavailable");
         return;
       }
-      unregister = supervisor.registerWsSocket(project.id, cleanup);
-      supervisor.touchActivity(project.id);
+      unregister = supervisor.registerWsSocket(projectId, cleanup);
+      supervisor.touchActivity(projectId);
 
       const upgradeReq = buildUpstreamWsRequest({
         rawHeaders: req.rawHeaders,
         upstreamPath: parsed.upstreamPath,
         slug: parsed.slug,
-        port: active.port,
+        port: activePort,
         sessionCookieName: deps.sessionCookieName,
         user: session.user,
         protocol,
@@ -257,7 +242,7 @@ export function createPreviewWsProxy(
         const sanitized = sanitizeUpstreamWsResponseHead(
           rawHead,
           parsed.slug,
-          active.port,
+          activePort,
           deps.sessionCookieName,
         );
         if (!sanitized.ok) {
@@ -272,11 +257,11 @@ export function createPreviewWsProxy(
         socket.write(sanitized.head, "latin1");
         if (trailing.length > 0) socket.write(trailing);
 
-        supervisor.touchActivity(project.id);
-        upstream.on("data", () => supervisor.touchActivity(project.id));
+        supervisor.touchActivity(projectId);
+        upstream.on("data", () => supervisor.touchActivity(projectId));
         upstream.pipe(socket);
         if (sanitized.statusCode === 101) {
-          socket.on("data", () => supervisor.touchActivity(project.id));
+          socket.on("data", () => supervisor.touchActivity(projectId));
           socket.pipe(upstream);
         } else {
           upstream.end();

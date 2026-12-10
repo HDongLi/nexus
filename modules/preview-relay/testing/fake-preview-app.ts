@@ -24,6 +24,8 @@ function argValue(prefix: string): string | undefined {
 
 const delayMs = Number(argValue("--delay-ms=") ?? "0");
 const crashMs = Number(argValue("--crash-ms=") ?? "-1");
+const termDelayMs = Number(argValue("--term-delay-ms=") ?? "0");
+const ignoreSigterm = process.argv.slice(2).includes("--ignore-sigterm");
 const unhealthy = process.argv.slice(2).includes("--unhealthy");
 const version = argValue("--version=") ?? "v1";
 const logLine = argValue("--log-line=");
@@ -271,10 +273,21 @@ async function main(): Promise<void> {
     attachWsEcho(req, socket);
   });
 
-  const stop = (): void => {
+  const finishStop = (): void => {
     grandchild?.kill("SIGKILL");
     server.close(() => process.exit(0));
     setTimeout(() => process.exit(0), 200).unref();
+  };
+  const stop = (): void => {
+    if (ignoreSigterm) {
+      console.log("fake-preview-ignored-sigterm");
+      return;
+    }
+    if (termDelayMs > 0) {
+      setTimeout(finishStop, termDelayMs).unref();
+      return;
+    }
+    finishStop();
   };
   process.on("SIGTERM", stop);
   process.on("SIGINT", stop);

@@ -147,7 +147,7 @@ export function FocusOpsPanel({
           ) : null}
 
           {dataMap.loading ? (
-            <p className="text-caption text-ink-3">正在取数据地图……</p>
+            <p className="text-caption text-ink-2">正在取数据地图……</p>
           ) : row.dataMap !== undefined ? (
             <div className="space-y-1.5 rounded-control bg-fill px-3 py-2.5 text-caption">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -169,7 +169,7 @@ export function FocusOpsPanel({
               ) : null}
             </div>
           ) : dataMap.data !== null ? (
-            <p className="text-caption text-ink-3">数据地图中暂无该工程落点。</p>
+            <p className="text-caption text-ink-2">数据地图中暂无该工程落点。</p>
           ) : null}
 
           {dataJobs.failure !== null ? (

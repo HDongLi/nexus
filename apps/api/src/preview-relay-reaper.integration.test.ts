@@ -164,6 +164,7 @@ describe("空闲续命回收、启动对账、删工程级联与优雅关停（P
             portMax: 29239,
             healthPollIntervalMs: 50,
             readyTimeoutMs: 10_000,
+            stopGraceMs: 250,
           },
         },
       });
@@ -227,11 +228,11 @@ describe("空闲续命回收、启动对账、删工程级联与优雅关停（P
         await eventuallyDead(delChildPid, 8_000);
         await expect(access(join(previewRoot, delPid))).rejects.toThrow();
 
-        // 3. shutdownApp 终止运行中预览子进程并清零清扫定时器
+        // 3. shutdownApp 对拒退（忽略 SIGTERM）预览子进程在总帽内完成 SIGKILL 连树收并清零清扫定时器（PR-10/16）
         const sdPid = createdId(await createProject(app.app, alice.cookie, { slug: "sd-prev" }));
         const sdChildFile = join(root, "sd-child.pid");
         await pushPreviewDecl(projectRepoPath(projectsRoot, sdPid), {
-          start: fakeStartCmd(`--spawn-child-pid-file=${q(sdChildFile)}`),
+          start: fakeStartCmd(`--ignore-sigterm --spawn-child-pid-file=${q(sdChildFile)}`),
         });
         expect(
           (
@@ -257,7 +258,8 @@ describe("空闲续命回收、启动对账、删工程级联与优雅关停（P
             closed = true;
           },
         });
-        await eventuallyDead(sdChildPid, 8_000);
+        // 关停返回当下 SIGKILL 已完成，孙进程无须再等即已死亡
+        expect(() => process.kill(sdChildPid, 0)).toThrow();
         expect(timers.pendingCount()).toBe(0);
       } finally {
         await app.previewRelay.service.shutdown();

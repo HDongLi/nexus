@@ -84,7 +84,7 @@ export function DrOpsPanel({ model }: { model: DrOpsModel }) {
                     </InlineCode>
                   </p>
                 ) : null}
-                <p className="text-caption text-ink-3">
+                <p className="text-caption text-ink-2">
                   开始于 {formatLocalTime(activeRun.startedAt)}，页面每 3 秒自动刷新进度直至收场。
                 </p>
               </div>
