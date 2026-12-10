@@ -1,0 +1,116 @@
+[
+  {
+    "id": "T-0115",
+    "title": "后端与契约：两级管理员（系统管理员 vs 工程管理员）、Dev 协作者门禁矩阵与 Prod 工程级访问授权（Slice 2A-BE）",
+    "domain": "projects",
+    "depends_on": ["T-0113"],
+    "scope": [
+      "modules/projects/**",
+      "modules/portal/**",
+      "modules/identity/**",
+      "apps/api/**",
+      "packages/api-client/**",
+      "packages/contracts/**"
+    ],
+    "acceptance": [
+      "增量演进零重复造表：新增迁移 0031_two_tier_admin.sql，在 modules/projects 新增唯一关系表 project_members(project_id, user_id, role)（role 限 'admin'|'editor'|'viewer'，复合主键正交隔离），幂等回填存量 projects.created_by_id 为初始 'admin'；同步更新 testing/projects.ts 的 seedProject 与 clearProjects，通过 pnpm --filter @nexus/api migrate:check 迁移重放校验",
+      "角色自动晋升与移交（E1-S4）：普通已登录用户调 POST /api/v1/projects 新建工程时同事务自动写入 project_members(role='admin')（仅发原有 projects.project.created 单事件，不破存量事件计数）；PATCH/DELETE /api/v1/projects/{projectId} 升级为校验 caller.isAdmin || isProjectAdmin（先判可见性 404 再判 403 projects_forbidden）；新增 GET /api/v1/projects/administered（user，必须在 routes 与 bindings 中排在 GET /api/v1/projects/{projectId} 之前防 route-match 误截为 400）、GET /api/v1/projects/{projectId}/admins（user）与 PUT /api/v1/projects/{projectId}/admins（admin，至少保留 1 人，同事务发 projects.admins.changed）",
+      "Dev 面协同编辑赋权与全链路门禁矩阵（E1-S3）：新增纯数据 modules/projects/acl-routes.ts 声明 GET/PUT /api/v1/projects/{projectId}/collaborators（user 级 + 用例层 isAdmin || isProjectAdmin 强门禁，all/dev 挂载、prod 回 404，同事务发 projects.collaborators.changed）；工程模块导出 canEdit/listEditable，组合根将 overview、sessions、sandboxes、queue（/queue/tasks*）、batch-dispatch、preview-relay（7 控制路由+同源代理）、project-docs、deploy（/api/v1/bindings 与 /api/v1/releases 读与发版口）与 Git Smart HTTP 统一接入 canEdit/listEditable（dev 面进一步将 GET /api/v1/projects* 收敛至 devCallerScope），严守 role='viewer' 生产权限绝不上开发面",
+      "Prod 面工程级访问控制与门户卡片自治（E1-S2）：独立新建 modules/identity/acl-queries.ts 导出 listGroupSummaries/groupsExist/usersExist 只读口（零修改已贴近上限的 identity/service.ts 与 repo.ts，不改 17 条身份路由与 Account/Person/CurrentUser 键数）；compose-bindings.ts 的 PROD_PROJECT_OPS 在保留存量 listProjects/getGroupProjects/setGroupProjects 基础上追加新纯库表操作；新增 GET/PUT /api/v1/projects/{projectId}/access（user 级 + 用例层 isAdmin || isProjectAdmin，all/prod 挂载、dev 回 404，同事务更新本工程 project_groups 与 role='viewer' 并发射 projects.access.changed），实时驱动 /api/v1/portal/apps 与 GET /api/auth/check（保持 PA-08 X-Nexus-Role 仅按全局 user.isAdmin 取值）；modules/portal 三条管理路由（listProdAdminApps/upsertPortalAppEntry/resetPortalAppEntry）由 admin 改为 user 级，用例层对无管辖工程普通用户回 403 auth_forbidden、对工程管理员仅返回和允许修改所辖工程 portal_app_entries（工程不存在回 404 not_found，同事务发 portal.entry.updated），ProdAdminApp 增向后兼容可选 directUserCount（12 属性、11 必填）",
+      "同步更新 portal-contract.test.ts（x-auth 四条 user，ProdAdminApp 12 键 / 11 required），保持 projects-contract.test.ts 零修改全绿，新增 projects-acl-contract.test.ts（L1）与 two-tier-admin.integration.test.ts（L2）；单文件 ≤ 400 行、service.ts ≤ 300 行；不触碰 apps/web/** 与 docs/parity/routes.csv；pnpm contracts、pnpm verify 与 node tools/gates/scope.ts --task T-0115 全绿"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/charter.md",
+      "docs/adr/0005-身份与会话的基线.md",
+      "docs/architecture/workspace.dsl",
+      "docs/spec/prod-auth.md",
+      "docs/spec/apps-portal.md",
+      "docs/changes/2026-12-10-two-tier-admin-bridge/proposal.md",
+      "docs/changes/2026-12-10-two-tier-admin-bridge/design-2a-two-tier-admin.md",
+      "modules/projects/module.md",
+      "modules/portal/module.md",
+      "modules/identity/module.md"
+    ]
+  },
+  {
+    "id": "T-0116",
+    "title": "前端与端到端：Dev 工程协作者与管理员抽屉、Prod 工程级访问授权与门户分权界面（Slice 2A-FE）",
+    "domain": "web",
+    "depends_on": ["T-0114", "T-0115"],
+    "scope": ["apps/web/**"],
+    "acceptance": [
+      "新增 use-administered-projects.ts 封装 GET /api/v1/projects/administered 轻量身份感知，全站零探测性 403 请求",
+      "Dev 面协作与权限抽屉（ProjectTeamDrawer）：在 /dev 工作台当前选中工程页头与 /projects/$projectId 详情页头，对系统管理员与本工程管理员展示「协作与权限」入口（普通协作者只读展示身份徽标、隐藏删除与权限写入口）；支持基于 GET /api/v1/people 搜索增删研发协作者（PUT .../collaborators），系统管理员额外可增补或两步确认 ConfirmButton 移交工程管理员（PUT .../admins，禁止清空最后 1 人）",
+      "Prod 面工程级治理分权（/prod 与 /apps）：AppSidebar 对系统管理员与有管辖工程的工程管理员展示 /prod 导航，/apps 对本人所辖工程卡片提供管理快捷深链；/prod 对非系统管理员的工程管理员仅挂载 ProdAppsPanel（隐藏且零请求热备、容灾、巡检等系统管理员专属面板），纯普通用户仍展示 AdminRequired",
+      "ProdAppsPanel 每行新增「访问授权」抽屉/面板（ProdProjectAccessSheet），支持勾选用户组（availableGroups）与搜索多选直接访问用户（GET /api/v1/people → PUT .../access），实时刷新 listProdAdminApps「访问组 + 直接用户」覆盖计数与零覆盖提醒；全部接口错误统一走 failureOf 行内常显提示，零浏览器原生弹窗",
+      "严守 ADR-0004 视觉铁律：仅用命名语义类，完整句子仅用 text-foreground / text-ink-2，无 dark: 分支，无内联像素色值与网络字体，按钮零阴影，时间统一走 formatLocalTime，430×932 窄屏零横向溢出；每个新增/修改前端文件 ≤ 300 行；Playwright two-tier-admin.spec.ts、pnpm verify、pnpm gate:l3 与 node tools/gates/scope.ts --task T-0116 全绿"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/charter.md",
+      "docs/adr/0004-视觉语言.md",
+      "docs/architecture/workspace.dsl",
+      "docs/changes/2026-12-10-two-tier-admin-bridge/proposal.md",
+      "docs/changes/2026-12-10-two-tier-admin-bridge/design-2a-two-tier-admin.md",
+      "docs/changes/2026-12-10-devpage-openhands/design-1b-devpage.md",
+      "packages/ui-kit/src/styles.css"
+    ]
+  },
+  {
+    "id": "T-0117",
+    "title": "后端与契约：Prod ⇄ Dev 跨面协同桥——无口令名单同步、60s 一次性单点换票与跨面意见双向流转（Slice 2B-BE）",
+    "domain": "face-bridge",
+    "depends_on": ["T-0115"],
+    "scope": [
+      "modules/face-bridge/**",
+      "modules/identity/**",
+      "modules/feedback/**",
+      "apps/api/**",
+      "packages/api-client/**",
+      "packages/contracts/**"
+    ],
+    "acceptance": [
+      "新增迁移 0032_cross_face_bridge.sql 与独立模块 modules/face-bridge：扩展 identity_users(source_node, synced_at)、identity_sessions auth_method='bridge'、feedback_items(source_node, remote_feedback_id 部分唯一索引，保持 project_id NOT NULL 不变)、feedback_posts(remote_post_id 部分唯一索引)，建 face_bridge_outbox、face_bridge_tickets（仅存 SHA-256 摘要主键）与 face_bridge_nonces 三表；零新增外部 npm 依赖，通过 pnpm --filter @nexus/api migrate:check 校验",
+      "机间安全鉴权、防重放与防 SSRF：config-face-bridge.ts 从环境变量加载配置（Dev 侧 BRIDGE_PEERS_JSON 按 secretEnvName 间接取密，一机一密、数据库零明文密钥）；app.ts 对 /api/v1/bridge/sso-tickets 与 sso-exchange 前置挂 noStore，将 faceBridgeM2mGuard 严格夹在 accessGuard 与 jsonBodyGuard 之间核验 /api/v1/bridge/m2m/* 的 HMAC-SHA256 常量时间签名、±300s 时间戳窗口与 face_bridge_nonces 原子防重放（不污染 OpenAPI securitySchemes 单 cookieSession 契约锁）；出站 transport.ts 基于 node:http/https 直连免代理、静态对端白名单、10s 超时、256KiB 上限与 0 重定向跟随",
+      "Prod → Dev 无口令名单异步同步（L2DT）：独立拆出 modules/identity/bridge-port.ts；Prod 本地建号/改状态/删号、OIDC 首登 JIT 建号/吸收及启动对账快照经 face_bridge_outbox 指数退避异步推送 { username, displayName, status, sourceNode }（绝不阻塞登录或建号主路径，严禁读取或传输 password_hash）；Dev 物化/更新无口令在场行（禁用同步立即吊销该用户 Dev 全部会话与 Git PAT；严格保护 Dev 本地 source_node IS NULL 原生账号与异源账号不被覆盖或夺权），并提供 GET /api/v1/bridge/synced-users（不改 Account 7 键与 Person 4 键）",
+      "Prod → Dev 60s 一次性单点换票与强防夺权红线：POST /api/v1/bridge/m2m/tickets 强制核验 body.sourceNode === headerNodeId（不符回 403 bridge_node_mismatch），若目标用户名撞上 Dev 原生账号（source_node IS NULL）或异源节点账号一律拒绝签票回 403 bridge_account_conflict，已停用回 403 bridge_user_disabled；校验通过后签发 32 字节高熵票据（库内仅存 SHA-256 摘要，TTL 缺省 60s、在途上限 1000，返回 /bridge/login#ticket=... 防日志与 Referer 泄露，校验安全站内 nextPath 防开放重定向）；Dev POST /api/v1/bridge/sso-exchange 单条 DELETE ... RETURNING 原子销毁并复核同源未停用后签发 auth_method='bridge' 标准 nexus_session Cookie",
+      "Prod ⇄ Dev 跨面意见流转与完结回写（E1-S5）：独立拆出 modules/feedback/bridge-port.ts；Prod 提交意见（POST /api/v1/feedback）与追加留言（POST .../replies）本地即时落库后经 outbox 幂等推送至 Dev（按 projectSlug 匹配 Dev 工程 ID，未匹配时利用 project_id 无外键设计保底写入 remoteProjectId 不丢单；启用跨面桥的 Prod 在 reject/question/note 上回 409 feedback_managed_on_dev 防脑裂）；系统管理员在 Dev 执行 accept/reject/question 及队列完结 onTaskSettled 后，将公开 status（pending|questioned|queued|done|rejected）、mergeCommit 与公开帖子（answer|notice，created_by_id 置 null，严格剥离 internal 内部备注）经 outbox 异步幂等回写源 Prod；itemFields（同步覆盖 feedbackSchema 与 publicFeedbackSchema）增向后兼容可选 sourceNode/remoteFeedbackId，listFeedbackQuery 增可选 sourceNode",
+      "同步更新 feedback-contract.test.ts（保持 /api/v1/feedback* 精确 10 条操作，更新 FEEDBACK_KEYS、query 参数与 note 409 状态码），新增 face-bridge-contract.test.ts（L1）与双独立 PGlite 实例 + 真实 127.0.0.1 HTTP 桥接集成测试 face-bridge-dual.integration.test.ts（L2，含签票防夺权对抗等四大场景全覆盖）；单文件 ≤ 400 行、service.ts ≤ 300 行；不触碰 apps/web/** 与 docs/parity/routes.csv；pnpm contracts、pnpm verify 与 node tools/gates/scope.ts --task T-0117 全绿"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/charter.md",
+      "docs/adr/0005-身份与会话的基线.md",
+      "docs/architecture/workspace.dsl",
+      "docs/changes/2026-12-10-two-tier-admin-bridge/proposal.md",
+      "docs/changes/2026-12-10-two-tier-admin-bridge/design-2b-cross-face-bridge.md",
+      "docs/changes/2026-12-10-two-tier-admin-bridge/design-2a-two-tier-admin.md",
+      "modules/identity/module.md",
+      "modules/feedback/module.md"
+    ]
+  },
+  {
+    "id": "T-0118",
+    "title": "前端与端到端：Prod → Dev 单点换票免密跳转落地页、同步人员来源标识与跨面意见界面（Slice 2B-FE）",
+    "domain": "web",
+    "depends_on": ["T-0116", "T-0117"],
+    "scope": ["apps/web/**"],
+    "acceptance": [
+      "公开路由放行与 Prod 面跨面跳转入口：在 apps/web/src/lib/auth-gate.ts 将 \"/bridge/login\" 登记进 PUBLIC_PATHS（同步更新 auth-gate.test.ts），确保未登录浏览器直达换票落地页不被重定向至 /login 且隐藏已登录侧栏；基于 GET /api/v1/bridge/status，在启用跨面桥的 Prod 面顶栏账号菜单与侧栏提供「前往研发工作台」动作，点击调用 POST /api/v1/bridge/sso-tickets 并顶层跳转，失败在栏内展示 failureOf 常显错误提示（零原生弹窗）",
+      "Dev 面单点换票落地页（/bridge/login）：渲染首帧同步从 window.location.hash 读取 ticket 与 next 并立即执行 history.replaceState(null, \"\", \"/bridge/login\") 擦除地址栏片段，随后调用 POST /api/v1/bridge/sso-exchange 完成会话建立并跳入 /dev；票据过期或重放失败时渲染语义化恢复提示卡片",
+      "跨面同步标识与意见池联动：Dev 面 ProjectTeamDrawer 协作者选人列表与 /people 页关联 GET /api/v1/bridge/synced-users 展示无口令同步用户的来源节点标签；Dev 面 /feedback 支持按 sourceNode 筛选并在 feedback-row.tsx 展示来源节点徽标；Prod 面 /my-feedback 在展开行组件 my-feedback-row.tsx（及 public-timeline.tsx）展示跨面回写的公开处理记录与完结 mergeCommit",
+      "严守 ADR-0004 视觉铁律：仅用命名语义类，完整句子仅用 text-foreground / text-ink-2，无 dark: 分支，无内联像素色值与网络字体，按钮零阴影，时间统一走 formatLocalTime，430×932 窄屏零横向溢出；每个新增/修改前端文件 ≤ 300 行；Playwright cross-face-bridge.spec.ts、pnpm verify、pnpm gate:l3 与 node tools/gates/scope.ts --task T-0118 全绿"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/charter.md",
+      "docs/adr/0004-视觉语言.md",
+      "docs/architecture/workspace.dsl",
+      "docs/changes/2026-12-10-two-tier-admin-bridge/proposal.md",
+      "docs/changes/2026-12-10-two-tier-admin-bridge/design-2b-cross-face-bridge.md",
+      "docs/changes/2026-12-10-two-tier-admin-bridge/design-2a-two-tier-admin.md",
+      "packages/ui-kit/src/styles.css"
+    ]
+  }
+]
