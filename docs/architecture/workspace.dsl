@@ -1,4 +1,4 @@
-workspace "Nexus 平台架构" "基于 nexus2 main (93db711) 真实代码基线（20 已落地模块 + 7 基础包 + 2 应用）与控制芯核规划（2）构建" {
+workspace "Nexus 平台架构" "基于 nexus2 main (ed6ef16) 真实代码基线（21 已落地模块 + 7 已落地基础包 + 2 应用，含 Wave 1 常驻 OpenHands /dev 与 Wave 2 两级管理员 + face-bridge 跨面桥）及 Wave 3 四层正交治理规划（stalker / literature / cybernetics / hall + packages/stalker）构建" {
 
     !impliedRelationships false
 
@@ -35,15 +35,15 @@ workspace "Nexus 平台架构" "基于 nexus2 main (93db711) 真实代码基线�
         nexus_platform = softwareSystem "Nexus 平台内核" "前后端完全分离的研发与托管应用平台：统一身份、AI 会话协作、预览发布、热备容灾、数据工单与控制芯核。" "Core,Implemented" {
             // === L2: 容器视图 (真实进程形态) ===
             group "自建功能域 · 前端与统一接入" {
-                web_spa = container "前端 SPA (apps/web)" "承载全角色 Web 界面（/apps 应用大厅、devpage 开发工作台、权限与意见管理页），仅经 @nexus/api-client 调网关。" "React / Vite / TanStack Router" "Implemented"
+                web_spa = container "前端 SPA (apps/web)" "承载全角色 Web 界面（/apps 大厅、双通道 /dev 一体化研发工作台、两级管理员权限抽屉与跨面单点换票页），仅经 @nexus/api-client 调网关。" "React / Vite / TanStack Router" "Implemented"
                 edge_nginx = container "统一反代与鉴权网关 (Nginx)" "统一流量入口功能：托管 SPA 静态包、承接 Git CLI / OIDC / 事件入站、执行 auth_request 鉴权并分流。" "Nginx / TLS 1.3 / auth_request" "Implemented"
             }
             group "自建功能域 · 生产面治理核心 (prod · 每台生产机独立部署)" {
-                prod_api_server = container "生产面 API 服务 (apps/api · prod)" "生产治理功能核心：承载统一认证、应用大厅、AI 网关、生产热备、数据地图、工单与容灾扩展（屏蔽开发面功能）。" "Node 24+ / Hono · NEXUS_FACE_MODE=prod" "Implemented,ProdFace"
+                prod_api_server = container "生产面 API 服务 (apps/api · prod)" "生产治理核心：统一认证、两级工程访问授权、应用大厅、face-bridge 跨面桥（名单同步/换票/意见流转）、AI 网关、热备、数据地图、工单与容灾扩展。" "Node 24+ / Hono · NEXUS_FACE_MODE=prod" "Implemented,ProdFace"
                 prod_db_storage = container "生产面关系库 & 热备/工单存储" "生产治理域持久化存储：独立关系库与 EventLog、0600 平台注册表快照、定时热备归档与工单暂存。" "PostgreSQL / PGlite / 0600 快照" "Database,Implemented,ProdFace"
             }
             group "自建功能域 · 开发面研发中枢 (dev · 全局唯一发版源)" {
-                dev_api_server = container "开发面 API 引擎 (apps/api · dev)" "研发与控制功能核心：承载 AI 会话、任务队列、安检、服务器与七步发布、工程文档、预览中继、批量派单与控制芯核。" "Node 24+ / Hono · NEXUS_FACE_MODE=dev" "Implemented,DevFace"
+                dev_api_server = container "开发面 API 引擎 (apps/api · dev)" "研发与控制核心：双通道 AI 会话沙盒、两级管理员协作者门禁、face-bridge 跨面桥、任务队列、安检、七步发布、预览中继、批量派单与控制芯核。" "Node 24+ / Hono · NEXUS_FACE_MODE=dev" "Implemented,DevFace"
                 preview_runtime = container "服务端预览池 & OpenHands / AI 沙盒引擎" "单实例常驻 OpenHands Agent Server 与可插拔无头适配器：支撑长保留问答会话与按需 Git 工作树沙盒，预留统一 Skill/MCP 能力网关。" "OpenHands Agent Server (常驻) + 预览端口池" "Implemented,DevFace"
                 dev_db_storage = container "开发面关系库 & Git 裸仓存储" "开发研发域持久化存储：独立数据库（含控制芯核 EventLog 游标）、工程 Git 裸仓与文档分片存储。" "PostgreSQL / PGlite / Git Bare" "Database,Implemented,DevFace"
             }
@@ -55,16 +55,17 @@ workspace "Nexus 平台架构" "基于 nexus2 main (93db711) 真实代码基线�
             }
 
             // === L3: 全模块依赖全景 (apps / modules / packages) ===
-            l3_components_container = container "Nexus 模块架构全景 (L3)" "全仓业务模块、定制扩展、控制芯核规划与底层基础包" "TypeScript Monorepo" "InternalView" {
+            l3_components_container = container "Nexus 模块架构全景 (L3)" "全仓业务模块、定制扩展、四层正交治理模块与底层基础包" "TypeScript Monorepo" "InternalView" {
                 group "前端与应用入口 (apps/* · 按 faceMode 装配)" {
-                    apps_web = component "前端 SPA" "单页路由与页面装配，严禁直接依赖业务模块，仅通过生成的 @nexus/api-client 与后端对话。" "React / Vite / TanStack Router" "Implemented"
-                    apps_api = component "后端组合根" "唯一组合根 compose.ts：挂载中间件栈、按 NEXUS_FACE_MODE 过滤路由、管理优雅启停，零业务。" "Hono / OpenAPIHono / Node 24+" "Implemented"
+                    apps_web = component "前端 SPA" "单页路由与页面装配（含双通道 /dev 工作台、两级管理员抽屉与跨面换票落地页），仅经 @nexus/api-client 对话。" "React / Vite / TanStack Router" "Implemented"
+                    apps_api = component "后端组合根" "唯一组合根 compose.ts：挂载中间件栈、按 NEXUS_FACE_MODE 过滤路由、无环装配 21 模块与优雅启停，零业务。" "Hono / OpenAPIHono / Node 24+" "Implemented"
                 }
                 group "Dev 与 Prod 共用底座 (两类机器均挂载 · 各自独立建库)" {
                     mod_system = component "系统信息" "Dev 机与 Prod 机各自挂载的本机健康探测 (/health)、版本信息与进程启动登记。" "modules/system (Dev & Prod 共用)" "Implemented"
-                    mod_identity = component "身份与会话" "Dev 与 Prod 共用同一代码模块（各自独立落库）：Prod 用它做身份登记、企业 OIDC 单点与 auth_request 验票；Dev 用它做研发会话与 Git 令牌。" "modules/identity (Dev & Prod 共用)" "Implemented"
-                    mod_projects = component "工程与裸仓" "双面共用但按面裁剪：Dev 全量挂载（建项与 Git 裸仓 /git/*）；Prod 仅挂载只读工程清单与用户组访问授权。" "modules/projects (Dev 全量 / Prod 裁剪)" "Implemented"
-                    mod_event_log = component "事件日志" "Dev 机与各 Prod 机本机数据库的事件落点（events 表），同事务追加写；Dev 机的 events 表同时作为控制芯核与文献馆的游标数据源。" "modules/event-log (Dev & Prod 共用)" "Database,Implemented"
+                    mod_identity = component "身份与会话" "双面共用（独立落库）：Prod 管身份、企业 OIDC 与 auth_request 验票；Dev 管研发会话、跨面无口令同步用户与 Git 令牌。" "modules/identity (Dev & Prod 共用)" "Implemented"
+                    mod_projects = component "工程与两级权限" "两级管理员与协作者门禁矩阵：Dev 全量挂载（建项晋升工程管理员、协作者赋权、裸仓 /git/*）；Prod 挂载工程级用户访问授权。" "modules/projects (两级管理员 + 裸仓)" "Implemented"
+                    mod_face_bridge = component "跨面协同桥" "Prod ⇄ Dev 跨面协同桥：HMAC-SHA256 + Nonce 防重放机间鉴权、无口令名单同步、60s 一次性换票防夺权与跨面意见双向流转。" "modules/face-bridge (HMAC + Outbox)" "Implemented"
+                    mod_event_log = component "事件日志" "Dev 机与各 Prod 机本机数据库的事件落点（events 表），同事务追加写；Dev 机的 events 表同时作为追溯、控制芯核与文献馆游标源。" "modules/event-log (Dev & Prod 共用)" "Database,Implemented"
                 }
                 group "仅 Dev 开发机挂载模块 (NEXUS_FACE_MODE=prod 屏蔽)" {
                     mod_sessions = component "AI 会话与沙盒核心" "双通道（长保留问答会话 + 改码工作沙盒七步 CAS 合入）、可插拔适配器（OpenHands 常驻服务 / Claude Code）、6 键回执与 Skill/MCP 挂载槽位。" "modules/sessions (OpenHands / 多适配器)" "Implemented,DevFace"
@@ -86,11 +87,13 @@ workspace "Nexus 平台架构" "基于 nexus2 main (93db711) 真实代码基线�
                     mod_data_jobs = component "数据工单" "导入导出收件、排队、派工交接、Range 取件与暂存盘清扫（含 9 条 /api/datajobs 兼容面）。" "modules/data-jobs" "Implemented,ProdFace"
                 }
                 group "定制扩展 (按配置插拔)" {
-                    mod_dr_extension = component "异地容灾与监控扩展" "零 SDK 腾讯云 COS Auth v5 手动容灾推云（严禁 registry）+ Uptime-Kuma 存活状态只读缓存；未配置零加载。" "modules/dr-extension" "Implemented,ProdFace"
+                    mod_dr_extension = component "异地容灾与监控扩展" "零 SDK 云对象存储 COS Auth v5 手动容灾推云（严禁 registry）+ Uptime-Kuma 存活状态只读缓存；未配置零加载。" "modules/dr-extension" "Implemented,ProdFace"
                 }
-                group "规划中 · 控制芯核 (驻 Dev 机 · 名人堂可选双面)" {
-                    mod_cybernetics = component "控制芯核 & 文献馆 (Cybernetics)" "EventLog 升序游标、文献馆因果案卷、版本化规则与三道跳数熔断、AI 分诊降级、系统管理员审批闸门及系统级职能 Agent 拓扑编排。" "modules/cybernetics (b-core + 系统级职能拓扑)" "Planned,DevFace"
-                    mod_hall = component "名人堂 (Hall)" "独立模块：提名、数据库唯一约束真一人一票、管理员兜底裁决与 @nexus/timers 72h 定时收卷。" "modules/hall (b-core 拆分规划)" "Planned"
+                group "Wave 3 规划 · 四层正交治理模块 (追溯 / 文献馆 / 控制芯核 / 名人堂)" {
+                    mod_stalker = component "在途任务追溯 (Stalker)" "唯一中心球权总账、「待我接球」三秒雷达与 @nexus/timers 死线吹哨裁判；只权威记账亮灯，绝不反向调队列/会话当邮差。" "modules/stalker" "Planned,DevFace"
+                    mod_literature = component "文献馆 (Literature)" "历史档案馆与实证统计：R223 遥测入库、因果归卷、实证转移轨迹归档、吸收马尔可夫预测与人工有效/误报打标。" "modules/literature" "Planned,DevFace"
+                    mod_cybernetics = component "控制芯核 (Cybernetics)" "去官僚化规则引擎：常规故障过三道熔断自动派单执行；仅修改 Prod ai-gateway 模型路由表停靠待确认单并经 face-bridge 下发。" "modules/cybernetics" "Planned,DevFace"
+                    mod_hall = component "名人堂占位 (Hall)" "极简模块骨架占位：与追溯、文献馆、控制芯核正交解耦，预留独立荣誉展示边界。" "modules/hall" "Planned"
                 }
                 group "底层基础包 (packages/* · 零业务)" {
                     pkg_api_client = component "契约客户端" "由 OpenAPI 3.1 自动生成的全量类型与类型安全请求客户端，前后端唯一共享契约。" "packages/api-client" "Implemented"
@@ -99,33 +102,52 @@ workspace "Nexus 平台架构" "基于 nexus2 main (93db711) 真实代码基线�
                     pkg_http_kit = component "HTTP 路由约定" "访问级别声明（public/user/admin）、路由绑定与统一错误形状。" "packages/http-kit" "Implemented"
                     pkg_db = component "双驱动数据库" "进程内 PGlite 与真 PostgreSQL 双驱动接入、迁移执行与共享 Db 类型。" "packages/db" "Implemented"
                     pkg_timers = component "可测定时器" "unref 真定时器与测试拨表假实现，统一承载各模块后台循环与优雅启停。" "packages/timers" "Implemented"
+                    pkg_stalker = component "追溯矩阵协议核" "8×8 守卫状态转移矩阵、三维方向切片、五元组球权/死线纯函数与吸收马尔可夫基本矩阵 N=(I-Q)⁻¹ 协议核，零业务依赖。" "packages/stalker" "Planned"
                     pkg_config = component "工程与架构闸" "全仓 tsconfig、lint/format 规则与 dependency-cruiser 单向依赖护栏。" "packages/config" "Implemented"
                 }
             }
 
-            // === D1: 控制芯核闭环流转节点 ===
-            d1_cybernetics_container = container "控制芯核运行时闭环 (D1)" "EventLog 游标、规则熔断、分诊降级、人工审批与回执闭环" "Cybernetics Engine" "InternalView" {
-                group "① 事件接入与统一总线" {
-                    d1_event_sources = component "事件源与投信入口" "全平台既有模块同事务事件 + 外部机器事件 R223（256 位 Bearer）+ 七类信投信（带安检）。" "15 模块 + R223 Bearer + R246 七类信" "Implemented"
-                    d1_event_log = component "EventLog 升序游标" "全平台唯一事件真相源：按 bigserial 升序游标消费，提交后非阻塞唤醒，零内存队列丢事件。" "events 表 · listAfter(cursorId)" "Database,Implemented"
+            // === D1: 追溯协议与 Stalker 球权/死线监控节点 (D1 / D1S) ===
+            d1_protocol_container = container "D1-1 七类信：智能体三维行为语法与 8×8 状态转移网" "脱离具体业务模块：任意智能体在组织三维方向（横向平级/外部 ↔ · 向上级权威 ↑ · 向下级执行 ↓）上的 6 个在途行为态 + 2 个吸收终态与多分支守卫转移矩阵 A ∈ {0,1}⁸ˣ⁸" "3D Speech-Act 8x8 Guarded Matrix" "InternalView" {
+                group "列1 · 横向来源与问询域（↔ 平级 / 外部）" {
+                    d1_state_opinion = component "意见 (Op · 横向诉求/观点)" "外部或平级输入诉求与观点；严禁 Op→Op 口水对喷；6 路合法出口：向来源提问 / 事实汇报 / 立约承诺 / 越权请示 / 拆解指令 / 权威宣告。" "A[Op,*] → Qu|Rp|Pl|Rq|Dr|Dc · 禁 Op→Op 对喷" "Planned"
+                    d1_state_query = component "提问 (Qu · 事实求证/澄清)" "求证客观事实或澄清任务边界；合法出口：事实汇报 / 观点意见 / 反问提问（守卫 k≤2）/ 满 2 次仍不明强制升格请示防拉扯。" "A[Qu,*] → Rp|Op|Qu(k≤2)|Rq · 满 2 次升格请示" "Planned"
                 }
-                group "② 规则熔断与 AI 分诊" {
-                    d1_rules_breaker = component "规则引擎与三道熔断" "匹配现行规则并过三道防循环硬熔断：① 同指纹折叠窗 ② 跳数上限 hop≤3 ③ 同案卷在途闸。" "Postgres 规则版本 + 硬熔断" "Planned,DevFace"
-                    d1_ai_triage = component "AI 分诊与旁路降级" "经 ai-gateway 内部能力直连绕系统代理；超时或故障标 triage_bypassed 退回确定性模板，绝不阻塞主链。" "ai-gateway 内部口 (triage/draft)" "Planned,ProdFace"
+                group "列2 · 纵向权威与裁决域（↑ 请示 / ↓ 指令）" {
+                    d1_state_request = component "请示 (Rq · 越权/分歧求裁)" "超权或遇分歧带候选方案向上级请求裁决；严禁未批先承诺；合法出口：上级批准下达指令 / 追问提问(k≤2) / 逐级请示(h≤H) / 宣告否决。" "↑ 向上求裁 · 禁未批先承诺 (A[Rq,Pl]=0)" "Planned"
+                    d1_state_directive = component "指令 (Dr · 目标与期限下达)" "上级向下级下达明确目标与期限；6 路合法出口：下级立约承诺 / 提问澄清 / 异议请示改令 / 拆解子指令 / 短任务一步汇报 / 上级撤令宣告。" "↓ 权威派令 · A[Dr,*] → Pl|Qu|Rq|Dr|Rp|Dc" "Planned"
                 }
-                group "③ 案卷透明墙与人工审批闸门" {
-                    d1_case_wall = component "文献馆归卷与判定透明墙" "文献馆（事件文献库）维护案卷状态机与因果时间线，落盘归卷判定透明墙与多维可检索事件档案。" "文献馆 cases / judgments (R244) / L4" "Planned,DevFace"
-                    d1_approval_gate = component "系统管理员审批闸门 (人在环上)" "写副作用默认先产待审批卡片；系统管理员两步 ConfirmButton 审批通过/驳回（pending→executing→approved）并记真实审批人。" "R227/R228 · 两阶段抢占 + actorId" "Planned,DevFace"
+                group "列3 · 执行立约与交付域（当前 / 下级执行 Agent）" {
+                    d1_state_pledge = component "承诺 (Pl · 立约必挂死线 dt)" "接令立约并强制挂死线 dt；严禁 Pl→Pl 原地刷死线、严禁 Pl→Dc 跳过核验自判完结；出口：按期汇报 / 拆解子指令(分形) / 提问 / 受阻请示延期。" "双零元红线：禁 Pl→Pl 刷死线 · 禁 Pl→Dc 自结" "Planned"
+                    d1_state_report = component "汇报 (Rp · 客观事实与证据)" "交付客观事实、证据或执行结果；合法出口：权威或机械闸核验通过转宣告 / 打回发返工指令(h≤H 熔断) / 验收提问追问 / 暴露新风险升格请示。" "A[Rp,*] → Dc|Dr(h≤H)|Qu(k≤2)|Rq" "Planned"
                 }
-                group "④ 派单执行与回执闭环" {
-                    d1_ai_gateway_g5 = component "AI 网关 G5 晋级/回滚" "响应 ai-gateway.health.changed 建降级卡；审批通过后回写能力路由表完成候选模型晋级或回滚。" "ai-gateway.upsertRoute" "Planned,ProdFace"
-                    d1_queue_dispatch = component "任务队列派单 (queue)" "审批通过或护栏自动执行调 enqueueInternal，复用既有判重键、安检闸与 10 秒派发器。" "queue.enqueueInternal" "Implemented,DevFace"
-                    d1_sessions_exec = component "会话执行 (sessions)" "由队列派发或审批通过后直接发话唤醒开发代理，在隔离沙盒内完成修复、核查或改码。" "sessions.sendMessage / 沙盒" "Implemented,DevFace"
-                    d1_receipt_loop = component "6 键回执落库闭环" "代理提交严格 6 键回执，同事务发射 sessions.receipt.recorded 回到 EventLog，触发下一轮归卷/结案。" "POST /api/v1/receipts" "Implemented,DevFace"
+                group "列4 · 吸收终态与死线收敛（谱半径 ρ(Q)<1 零黑洞）" {
+                    d1_state_declare = component "宣告 (Dc · 闭合吸收态)" "仅权威向下切片 A(↓) 与机械核验闸可触发（办结 / 接纳 / 驳回）；球权归零、本卷永久封存（后续异议仅开关联新卷）。" "A[Dc,*]=0 全零吸收行 · 仅 A(↓) 与机械闸触发" "Planned"
+                    d1_state_expired = component "超期违约 (Ex · 时钟违约态)" "任意在途态死线 dt≤0 时由时钟算子自动触发违约转移，消灭静默挂起黑洞；永久记死违约事实，仅允许上级救援指令或宣告收口。" "任意在途态 dt≤0 时钟算子触发 · 零静默挂起" "Planned"
+                }
+            }
+            d1s_stalker_container = container "D1-2 Stalker 中心监控：A2A 分层、矩阵过闸与人类追溯视图" "架在底层 A2A 执行协议之上的组织治理层：packages/stalker 8×8 矩阵 O(1) 拦截非法跳步，modules/stalker 中心总账记球权与死线吹哨，驱动人接球雷达、芯核派单与吸收马尔可夫实证预测" "A2A Layering & Stalker Central Ledger" "InternalView" {
+                group "列1 · 多智能体与平台交互源（底层对齐 A2A 任务态）" {
+                    d1s_source_a2a_agents = component "研发沙盒与工程 Agent (A2A 执行态)" "常驻 OpenHands 沙盒与工程协作 Agent：底层容器生命周期兼容 A2A 标准任务态，顶层行为语义投射为七类信事件。" "A2A submitted/working/input-required/completed/failed" "Implemented,DevFace"
+                    d1s_source_cross_platform = component "跨面意见、发版核验与数据工单" "跨 Prod/Dev 意见双向流转、合入预览发版与生产数据工单：真实业务动作自动投射为顶层七类言语行为。" "face-bridge · feedback · deploy · data-jobs" "Implemented"
+                    d1s_source_kuma_subprojects = component "Kuma 遥测告警与独立业务子工程" "多机 Kuma 掉线/恢复遥测与引入追溯协议包的独立托管业务子工程：底层传输协议与顶层治理矩阵正交解耦。" "tools/kuma-bridge.ts · 任意托管业务子工程" "Planned"
+                }
+                group "列2 · packages/stalker（8×8 守卫转移矩阵核）" {
+                    d1s_pkg_matrix_gate = component "8×8 守卫转移矩阵闸 (packages/stalker)" "零业务依赖协议包：维护五元组 St 与三维方向切片（up/peer/down/clock），O(1) 查表拦截非法跳步并回退件单供 Agent 自纠。" "O(1) 矩阵查表 · 五元组 St=(xt,bt,dt,kt,ht)" "Planned"
+                    d1s_pkg_pure_derivation = component "球权纯函数推导 & 马尔可夫数学核" "纯函数确定性推导当前球权 ballWith 与合法下句 expectedNext；内置零依赖 6×6 吸收马尔可夫基本矩阵 N=(I-Q)⁻¹ 求解器。" "ballWith · expectedNext · N=(I-Q)⁻¹ 高斯消元" "Planned"
+                }
+                group "列3 · modules/stalker（中心球权总账与死线裁判）" {
+                    d1s_mod_central_ledger = component "唯一记账方活任务计分牌 (不当邮差)" "全站唯一中心球权总账：终结多 Agent 点对点私聊黑盒，权威维护在途球权与法定下句；只亮灯记账，绝不反向调队列派单。" "modules/stalker · 终结 Agent 点对点私聊黑盒" "Database,Planned,DevFace"
+                    d1s_mod_deadline_referee = component "@nexus/timers 死线巡检与违约裁判" "定时巡检全部在途活任务死线：一旦 dt≤0 无人接球，同事务原子翻转为 expired 并向 EventLog 发射 stalker.item.overdue 吹哨事件。" "dt≤0 原子翻 expired · 发 stalker.item.overdue" "Planned,DevFace"
+                }
+                group "列4 · 人类可追溯雷达与马尔可夫实证预测" {
+                    d1s_out_human_radar = component "① 人接球：「待我接球」三秒可追溯雷达" "面向人类两级管理员的追溯视图与工位高亮：球在谁手、法定下句该点什么（预览发布/答复裁决/路由确认）、剩余死线三秒看清。" "球在谁手 · 法定下句 · 剩余死线三秒看清" "Planned"
+                    d1s_out_cybernetics_dispatch = component "② 机器接球：modules/cybernetics 听哨派单" "控制芯核听取球权信号与 stalker.item.overdue 吹哨事件，过冷却窗/跳数/在途单飞三道熔断后调用队列派发执行或催办。" "听哨过三道熔断 → 调 modules/queue 派单" "Planned,DevFace"
+                    d1s_out_literature_markov = component "③ 史官与预测：文献馆归卷 & 马尔可夫预测" "文献馆归卷存史并统计实证吸收马尔可夫矩阵 P，经基本矩阵 N=(I-Q)⁻¹ 预测期望剩余结案步数 t=N·1 与办结/超期违约率 B=NR。" "modules/literature · P 矩阵 & N=(I-Q)⁻¹" "Database,Planned,DevFace"
                 }
             }
 
-            // === E1: 六大典型业务与权限事件流节点 (S1..S6) ===
+            // === E1: 八大典型业务、权限与治理事件流节点 (S1..S8) ===
             s1_flow_container = container "E1-1 工程管理员经 devpage 修改并发布软件" "典型行为 ①：工程管理员（如证书工程负责人）通过 devpage 改码、实时预览、过凭据安检并跨机七步发布至独立生产机，全链事件归档文献馆" "Behavioral Event Flow" "InternalView" {
                 group "操作角色" {
                     s1_project_admin = component "工程管理员 (开发者)" "拥有该工程开发权限的工程管理员，登录 devpage 工作台对所辖工程执行修改、预览核验与版本发布。" "具体工程负责人 (如证书工程)" "Implemented,DevFace"
@@ -167,7 +189,7 @@ workspace "Nexus 平台架构" "基于 nexus2 main (93db711) 真实代码基线�
                     s3_collab_developer = component "获赋权用户 (协作编辑者)" "被工程管理员（或系统管理员）授予某具体工程编辑权后，即可进入 devpage 修改该工程、开预览或推拉 Git。" "devpage / Git 访问令牌" "Implemented,DevFace"
                 }
                 group "开发面权限治理中枢 (Dev)" {
-                    s3_dev_acl_registry = component "Dev 工程编辑权与服务器组授权" "校验操作者范围（系统管理员管全局与服务器组 / 工程管理员仅可赋权自己的工程），维护工程编辑协作者清单与服务器绑定范围。" "identity + projects + 工程编辑授权" "Planned,DevFace"
+                    s3_dev_acl_registry = component "Dev 工程编辑权与服务器组授权" "校验操作者范围（系统管理员管全局与服务器组 / 工程管理员仅可赋权自己的工程），维护工程编辑协作者清单与服务器绑定范围。" "identity + projects (project_members 协作者表)" "Implemented,DevFace"
                 }
                 group "研发与发版门禁拦截" {
                     s3_dev_action_guard = component "研发操作门禁 (会话 / Git / 预览 / 发布)" "每次开 AI 会话沙盒、git receive-pack 推送、拉起预览或触发发布前，强制核验调用者对该工程是否具有编辑/管理权限。" "sessions / git / preview / deploy 闸" "Implemented,DevFace"
@@ -199,7 +221,7 @@ workspace "Nexus 平台架构" "基于 nexus2 main (93db711) 真实代码基线�
                 }
                 group "生产面意见端 (各独立 Prod 机)" {
                     s5_prod_feedback = component "Prod 意见入口 (/my-feedback)" "各独立生产机接收用户提交的意见与追问补充，展示个人意见处理时间线（隐藏内部备注）。" "POST /api/v1/feedback (user)" "Implemented,ProdFace"
-                    s5_prod_dev_bridge = component "Prod ⇄ Dev 跨面意见流转桥" "打通独立生产库与开发面中枢库：将各 Prod 机新意见与用户追问汇聚至 Dev，并将处理状态回写 Prod。" "跨机汇聚投递与状态回传" "Planned"
+                    s5_prod_dev_bridge = component "Prod ⇄ Dev 跨面协同桥 (face-bridge)" "已落地跨面协同桥：经退避发件箱与 HMAC+Nonce 防重放将各 Prod 机新意见与追问幂等汇聚至 Dev，并将公开结论回写源 Prod。" "modules/face-bridge · HMAC-SHA256 + Outbox" "Implemented"
                 }
                 group "开发面意见中枢与系统管理员接收 (Dev)" {
                     s5_dev_feedback_pool = component "Dev 中枢意见池 (modules/feedback)" "全局唯一分拣池：汇总来自各 Prod 机流转及 Dev 直接提交的全部意见，同事务写 feedback.item.* 事件。" "5 态 12 转移状态机 · feedback_items" "Database,Implemented,DevFace"
@@ -207,59 +229,63 @@ workspace "Nexus 平台架构" "基于 nexus2 main (93db711) 真实代码基线�
                 }
                 group "队列执行、回写闭环与文献馆" {
                     s5_queue_execution = component "任务队列派单与沙盒合入 (queue)" "系统管理员点『接受』后原子入队（写意见失败自动取消孤儿任务），派发 AI 会话修复并合入提交。" "enqueueInternal (feedback:<id>)" "Implemented,DevFace"
-                    s5_settle_and_archive = component "完结回写提问人 & 文献馆归档" "任务收场自动置意见为完结（附 mergeCommit）同步回 Prod 提问人可见，全链事件归档文献馆（不含敏感正文）。" "onTaskSettled + 文献馆索引" "Planned"
+                    s5_settle_and_archive = component "完结跨面回写提问人 & 文献馆归档" "任务收场自动置意见为完结（附 mergeCommit）经 face-bridge 幂等回写源 Prod 提问人可见，全链事件归档文献馆。" "face-bridge 回写 (已落地) + 文献馆索引 (规划)" "Planned"
                 }
             }
-            s6_flow_container = container "E1-6 事件经文献馆处理形成可检索的事件记录" "典型行为 ⑥：全平台业务事件与监控告警写入 EventLog 后，经文献馆信息闸校验、规则标注与因果归卷，形成多维可检索的文献馆档案" "Behavioral Event Flow" "InternalView" {
-                group "全平台事件源" {
-                    s6_all_event_sources = component "业务模块 & 监控告警事件源" "15+ 业务模块与业务写库同事务发出的领域事件，以及自建 Kuma 告警桥与 R223 外部机器事件。" "发布 / 权限 / 意见 / 热备 / Kuma" "Implemented"
+            s6_flow_container = container "E1-6 事件经文献馆归档实证状态转移轨迹与现实反馈打标" "典型行为 ⑥：全平台事件、七类信状态转移轨迹与 R223 遥测经文献馆信息闸脱敏与因果归卷，形成可检索 /why 档案与吸收马尔可夫实证样本，并支持人工回标「有效处置 / 误报噪音」" "Behavioral Event Flow" "InternalView" {
+                group "全平台事件与七类信轨迹源" {
+                    s6_all_event_sources = component "业务模块 / Stalker 转移 / R223 遥测" "全平台业务模块同事务事件、Stalker 七类信状态转移与超期吹哨事件，以及 Kuma 监控桥与 R223 256 位 Bearer 外部遥测。" "发布 / 权限 / 意见 / 8×8 状态转移 / R223" "Implemented"
                 }
                 group "唯一事件真相源" {
-                    s6_event_log_table = component "EventLog 升序事件日志" "只追加不篡改的统一事件表：强校验 Zod 信封、记录 source / subject / actorId / traceId。" "events 表 · bigserial 游标" "Database,Implemented"
+                    s6_event_log_table = component "EventLog 升序事件日志" "只追加不篡改的统一事件表：强校验 Zod 信封，记录 source / subject / actorId / traceId。" "events 表 · bigserial 游标" "Database,Implemented"
                 }
-                group "文献馆处理流水线 (校验 · 标注 · 归卷)" {
-                    s6_archive_info_gate = component "文献馆 · 信息闸与词表标准化" "通过升序游标 listAfter 消费新事件，核验来源词表与对象命名规范，确保入馆记录零凭据敏感词。" "信封核验 / 词表闸 / 脱敏校验" "Planned,DevFace"
-                    s6_archive_correlator = component "文献馆 · 规则标注与案卷关联" "执行级别与标签标注，按 traceId、工程与因果链把离散事件自动归并进同一案卷（Case）时间线。" "确定性车道 + 因果骨架归卷" "Planned,DevFace"
+                group "文献馆流水线 (信息闸 · 因果归卷 · 轨迹归档)" {
+                    s6_archive_info_gate = component "文献馆 · 信息闸与词表标准化" "通过升序游标 listAfter 消费新事件并承接 R223 入库，核验词表与命名规范，确保入馆档案零凭据敏感词。" "R223 Bearer 鉴权 / 词表闸 / 脱敏校验" "Planned,DevFace"
+                    s6_archive_correlator = component "文献馆 · 因果归卷与转移轨迹归档" "纯粹历史档案馆（不越权派单）：按 traceId/主机/工程把离散事件与七类信实证状态转移轨迹自动归并进案卷时间线。" "因果归卷 + 实证状态转移轨迹 + /why 骨架" "Planned,DevFace"
                 }
-                group "文献馆检索库与按权查阅" {
-                    s6_archive_index_db = component "文献馆可检索档案与索引库" "持久化标准化事件记录、案卷骨架时间线与判定透明墙，构建按工程/来源/人物/时间/关键词的高速索引。" "PostgreSQL 全文与多维索引" "Database,Planned"
-                    s6_archive_search_ui = component "文献馆检索接口与时间线视图" "提供统一的文献馆检索界面：支持关键词检索、时间轴回放、同案卷事件跳转与决策出处追溯。" "多维过滤 / 案卷下钻 / L4 溯源" "Planned"
-                    s6_archive_readers = component "系统管理员 / 工程管理员 (查阅)" "系统管理员检索全平台治理与故障演进史；工程管理员按权限检索所辖工程的发版、工单与告警记录。" "系统管理员查全站 · 工程管理员查本工程" "Implemented"
+                group "多维检索、马尔可夫实证与现实反馈打标" {
+                    s6_archive_index_db = component "可检索档案、实证轨迹与反馈标签库" "持久化案卷因果链、实证状态转移轨迹（供吸收马尔可夫 P 与 N=(I-Q)⁻¹ 统计预测）及人工『有效处置 / 误报噪音』反馈标签。" "全文索引 + 状态转移样本 + 有效/误报标签" "Database,Planned"
+                    s6_archive_search_ui = component "多维检索、/why 溯源与现实反馈打标台" "支持按工程/来源/时间检索、/why 因果轨迹回放与期望结案步数展示，并提供『有效处置 / 误报噪音』一键现实反馈打标。" "多维检索 · 实证预测指标 · 有效/误报打标" "Planned"
+                    s6_archive_readers = component "两级管理员 (按权查阅与反馈打标)" "系统管理员查全站、工程管理员查本工程历史案卷与状态轨迹；事后人工回标『有效处置』或『误报噪音』持续校准治理规则。" "查全站或本工程 · 回标有效处置/误报噪音" "Implemented"
                 }
             }
-            s7_flow_container = container "E1-7 Kuma 每机探测、本机直读与跨机告警事件流" "典型行为 ⑦：每台服务器本机 :8290 无头 Kuma 探活并供本机 Prod 直读；单独驻留在 Dev 开发机上的 kuma-bridge 跨机拉取状态，经同机回环推告警入芯核与文献馆" "Behavioral Event Flow" "InternalView" {
-                group "各 Prod 生产机本机闭环 (每台 Prod 机各驻 :8290)" {
+            s7_flow_container = container "E1-7 Kuma 每机探活、kuma-bridge 防抖合并与掉线自动排障流" "典型行为 ⑦：tools/kuma-bridge.ts 连续 2 次失败防抖、整机 ≥3 服务掉线合并为 1 卷防刷屏、恢复记时长自动结案；单服务掉线过 30m 熔断自动派 Dev OpenHands 沙盒修码，Stalker 将发版球切给工程管理员预览合入发布" "Behavioral Event Flow" "InternalView" {
+                group "各 Prod 生产机本机闭环 (每机 :8290)" {
                     s7_prod_hosted_apps = component "本机托管业务应用 & 平台服务" "运行在某台 Prod 生产机本机的各工程线上业务应用与网关，暴露轻量健康探活端点。" "各工程线上进程 · HTTP /health" "Implemented,ProdFace"
-                    s7_local_kuma_sensor = component "本机无头 Kuma 传感器 (:8290)" "每台服务器在 127.0.0.1:8290 独立运行一份无头 Kuma 传感器，本机回环探活，不依赖外网或跨机隧道。" "uptime-kuma.service (每机一份)" "Implemented"
-                    s7_prod_uptime_panel = component "本机 Prod 状态缓存与存活面板" "本机 Nexus prod 经 127.0.0.1:8290 零隧道只读拉取状态快照；哪怕跨网断线，本机生产面板仍照常显示灯号。" "dr-extension (TTL 缓存 + 陈旧兜底)" "Implemented,ProdFace"
+                    s7_local_kuma_sensor = component "本机无头 Kuma 传感器 (:8290)" "每台服务器在 127.0.0.1:8290 独立运行无头 Kuma 传感器，本机回环探活，不依赖外网或跨机隧道。" "uptime-kuma.service (每机一份)" "Implemented"
+                    s7_prod_uptime_panel = component "本机 Prod 状态缓存与存活面板" "本机 Nexus prod 经 127.0.0.1:8290 零隧道只读拉取状态快照；哪怕跨网断线，本机面板仍照常显示灯号。" "dr-extension (TTL 缓存 + 陈旧兜底)" "Implemented,ProdFace"
                 }
-                group "驻 Dev 开发中枢机 · kuma-bridge 监控桥" {
-                    s7_dev_kuma_bridge = component "kuma-bridge 多机监控桥 (驻 Dev 开发机)" "只运行在 Dev 开发中枢机上（不放在 Prod 机上，防止 Prod 整机宕机时无人报警）：定时跨机拉取各台 Prod 的 Kuma 心跳并合并整机离线告警。" "驻 Dev 机本机 · 跨机拉取 + 故障合并" "Implemented,DevFace"
+                group "驻 Dev 机 · tools/kuma-bridge.ts" {
+                    s7_dev_kuma_bridge = component "tools/kuma-bridge.ts 多机监控桥" "驻 Dev 机拉取各台 Kuma：连续 2 次失败防抖滤瞬断，整机 ≥3 服务掉线合并为 1 卷防刷屏，恢复绿灯记宕机时长自动结案。" "2 次失败防抖 · 整机 ≥3 掉线并 1 卷 · 恢复记时长" "Implemented,DevFace"
                 }
-                group "驻 Dev 开发中枢机 · 控制芯核与文献馆" {
-                    s7_r223_archive = component "事件入口 (R223) & 文献馆归卷" "与 kuma-bridge 同驻 Dev 开发机：接收同机回环推来的离线告警写入 EventLog，经文献馆词表校验与因果归卷生成可检索档案。" "驻 Dev 机 · POST /api/event → 文献馆" "Database,Planned,DevFace"
-                    s7_core_triage = component "控制芯核防风暴分诊与派单" "消费服务掉线与整机离线事件：做同源防抖熔断，生成排障摘要与待审批处置建议（不擅自盲目重启生产机）。" "驻 Dev 机 · modules/cybernetics" "Planned,DevFace"
+                group "驻 Dev 机 · 文献馆、芯核自动派沙盒与 Stalker" {
+                    s7_r223_archive = component "R223 遥测入库 & 文献馆自动归卷结案" "接收单服务掉线、整机 ≥3 掉线合并卷与恢复事件入 EventLog，文献馆归并同源案卷并在恢复绿灯时记时长自动结案。" "POST /api/event (Bearer) → modules/literature" "Database,Planned,DevFace"
+                    s7_core_triage = component "控制芯核过 30m 熔断自动派沙盒" "单服务掉线过 30m 冷却熔断后，免人工审批自动派入队列唤醒 Dev OpenHands 沙盒排障修码（整机 ≥3 掉线卷直报系统管理员）。" "modules/cybernetics → Dev OpenHands 沙盒" "Planned,DevFace"
+                    s7_stalker_handoff = component "沙盒修码回执 & Stalker 切发版球" "OpenHands 沙盒完成排障修码提交 6 键回执后，Stalker 自动将发版球切给所辖工程管理员预览合入发布。" "6 键回执 → modules/stalker 切球挂死线" "Planned,DevFace"
                 }
-                group "两级管理员感知与处置" {
-                    s7_two_tier_admins = component "系统管理员 & 所辖工程管理员" "系统管理员接收整机离线与全局告警并决定恢复动作；工程管理员关注所辖工程可用性并检索文献馆故障记录。" "告警感知 / 审批处置 / 文献馆检索" "Implemented"
+                group "两级管理员接球发版与恢复结案" {
+                    s7_system_admin_host = component "系统管理员 (处置整机 ≥3 掉线 1 卷告警)" "接收整机 ≥3 服务同时掉线合并成的 1 卷告警排查主机网络（严禁机器盲目远端重启失联主机），恢复后记时长自动结案。" "整机 ≥3 掉线并 1 卷防刷屏 · 主机恢复" "Implemented"
+                    s7_project_admin_release = component "工程管理员 (接球预览合入发布)" "在『待我接球』接过沙盒修码提案，拉起实时预览、合入裸仓并触发七步发布；Kuma 恢复绿灯记时长自动宣告办结。" "待我接球 → 预览合入 → 七步发布恢复" "Implemented"
                 }
             }
-            s8_flow_container = container "E1-8 系统管理员基于控制芯核的全平台治理闭环" "典型行为 ⑧：系统管理员配置治理规则与熔断条件，控制芯核汇聚全站信号归卷并由 AI 生成处置建议；写操作经管理员查看 /why 溯源后审批执行，回执自动核销入文献馆复盘" "Behavioral Event Flow" "InternalView" {
-                group "全平台运行信号源 (Prod & Dev)" {
-                    s8_prod_signals = component "多机 Prod 信号 (流转意见 / Kuma 告警)" "来自各台生产机的用户与管理员意见反馈，以及多机监控桥捕获的服务掉线与整机离线告警。" "跨面意见汇入 · Kuma 掉线与整机离线告警" "Implemented,ProdFace"
-                    s8_dev_runtime_signals = component "Dev 信号 (安检告警 / 网关健康 / 受阻回执)" "来自开发面的安全安检命中告警、上游 AI 模型健康异动、发布失败以及 AI 会话上报的受阻需确认回执。" "inspection · ai-gateway · receipts" "Implemented,DevFace"
+            s8_flow_container = container "E1-8 控制芯核去官僚化自动排障与跨面路由治理闭环" "典型行为 ⑧（全套唯一的控制芯核治理流）：常规故障过三道熔断自动派单执行（去官僚化）；仅修改 Prod ai-gateway 模型路由表停靠系统管理员待确认单，确认后经 face-bridge 跨面签名下发 Prod 并归档文献馆" "Behavioral Event Flow" "InternalView" {
+                group "全平台运行信号源 (Prod / Dev / Stalker)" {
+                    s8_prod_signals = component "多机 Prod 信号 (Kuma 告警 / 网关健康)" "来自各台生产机的 Kuma 掉线告警、Prod ai-gateway 上游模型健康异动信号，以及经 face-bridge 跨面汇入的用户意见。" "kuma-bridge (R223) · ai-gateway · face-bridge" "Implemented,ProdFace"
+                    s8_dev_runtime_signals = component "Dev 信号 (Stalker 超期吹哨 / 安检 / 回执)" "来自开发面的 Stalker 死线超期吹哨事件、安全安检命中告警、发版探活失败及 OpenHands 沙盒 6 键回执。" "stalker.item.overdue · inspection · receipts" "Planned,DevFace"
                 }
-                group "控制芯核感知、归卷与分诊中枢" {
-                    s8_eventlog_case_ledger = component "EventLog 总线 & 文献馆因果案卷" "全平台事件唯一真相源：文献馆过信息闸按主机/工程/因果链自动归并进案卷（Cases），消除碎片刷屏并提供 L4 全链溯源。" "升序游标摄入 · 同源归卷 · /why 溯源" "Database,Planned,DevFace"
-                    s8_rules_triage_engine = component "版本化规则引擎 + 三道熔断 + AI 分诊" "先过指纹折叠/跳数上限/同卷在途三道硬熔断，再匹配现行规则版本并调 AI 分诊（故障自动旁路降级）生成结构化治理建议单。" "Postgres 规则表 · 防循环熔断 · AI 生成建议" "Planned,DevFace"
+                group "控制芯核感知、三道熔断与双轨分流" {
+                    s8_eventlog_case_ledger = component "EventLog 游标 & 文献馆因果案卷" "全平台事件唯一真相源：文献馆按主机/工程/因果链自动归并案卷，提供 /why 全链溯源与有效/误报现实反馈参考。" "listAfter 游标 · modules/literature /why 溯源" "Database,Planned,DevFace"
+                    s8_rules_triage_engine = component "去官僚化规则引擎 & 三道防循环熔断" "先过指纹冷却窗、跳数上限与同卷在途单飞三道熔断：常规故障免审自动派单，仅改 Prod ai-gateway 路由表才停靠待确认单。" "指纹冷却窗 · 跳数 hop≤3 · 同卷在途单飞" "Planned,DevFace"
                 }
-                group "系统管理员控制中心管理台" {
-                    s8_system_admin_governor = component "系统管理员 (全平台治理)" "人始终在环上：平时维护版本化治理规则与自动/人工边界；查看案卷状态与 /why 因果溯源，对治理建议单做批准或驳回。" "配置规则 · 查看溯源 · 审批决策" "Implemented,DevFace"
-                    s8_human_approval_gate = component "治理建议单与人工审批闸门" "所有带写副作用动作默认停靠审批闸门：两阶段条件更新防并发重放，强制记录真实审批人 actorId 与规则版本。" "pending → executing → approved/rejected" "Planned,DevFace"
+                group "去官僚化双轨（常规免审直派 vs 唯一路由待确认单）" {
+                    s8_system_admin_governor = component "系统管理员 (配规则 / 查 /why / 确认路由)" "日常零官僚审批打扰：平时配置规则与熔断阈值，仅在修改 Prod ai-gateway 模型路由表时查看 /why 并确认放行。" "维护规则阈值 · 查 /why · 批路由待确认单" "Implemented,DevFace"
+                    s8_route_confirm_card = component "待确认单 (仅改 Prod ai-gateway 路由表)" "全套唯一需人工确认的芯核停靠单：仅当拟修改 Prod ai-gateway 模型能力路由表（降级/切换/回滚）时停靠系统管理员。" "两阶段原子抢占 · 记真实确认人 actorId" "Planned,DevFace"
+                    s8_direct_auto_dispatch = component "常规故障免审直派 (队列 & OpenHands 沙盒)" "去官僚化自动快车道：服务掉线、超期催办与常规排障过三道熔断后直接自动派单入队列、唤醒常驻 OpenHands 沙盒执行。" "queue.enqueueInternal → Dev OpenHands 沙盒" "Implemented,DevFace"
                 }
-                group "受控执行与回执核销闭环" {
-                    s8_controlled_actuators = component "受控执行面 (队列 / AI 会话 / 模型路由)" "按获批指令（或低风险白名单规则）调用各执行模块：将修复任务派入工程队列、唤醒 AI 编码会话、切换/回滚模型路由或并卷结案。" "enqueueInternal · sendMessage · upsertRoute" "Implemented"
-                    s8_receipt_settlement = component "执行回执核销 & 文献馆治理档案" "执行产生的完工回执与状态变更自动回流核销对应案卷，在文献馆沉淀『信号 → 规则版本 → 管理员审批 → 回执结果』完整记录。" "完工回执自动核销案卷 · 历史可检索" "Database,Planned,DevFace"
+                group "face-bridge 跨面下发 Prod 与文献馆归档" {
+                    s8_receipt_settlement = component "文献馆归档核销 & 现实反馈复盘" "Prod 路由切换生效回执与沙盒排障回执回写 EventLog 自动归档文献馆，沉淀完整治理因果链供现实反馈打标复盘。" "跨面回执与沙盒回执归档 · 有效/误报打标" "Database,Planned,DevFace"
+                    s8_face_bridge_ai_gateway = component "face-bridge 跨面签名下发 Prod 路由表" "系统管理员批准待确认单后，复用已落地 face-bridge 跨面 HMAC+Nonce 签名通道下发目标 Prod，更新 ai-gateway 模型路由表。" "face-bridge HMAC-SHA256 → Prod ai-gateway" "Planned,ProdFace"
+                    s8_openhands_stalker_ball = component "Dev 沙盒排障回执 & Stalker 切球" "常驻 OpenHands 沙盒完成排障修码并提交 6 键回执；涉改码发版时由 Stalker 把球权切给工程管理员预览发布。" "6 键回执落库 → Stalker 移交预览发版球" "Planned,DevFace"
                 }
             }
         }
@@ -312,16 +338,16 @@ workspace "Nexus 平台架构" "基于 nexus2 main (93db711) 真实代码基线�
         mod_event_log -> pkg_contracts "事件名与信封校验" "Zod" "SyncFlow"
         pkg_config -> apps_api "架构闸与 TS7 类型守卫" "depcruise / L0-L2" "ContractFlow"
         mod_identity -> mod_projects "resolveAppAccess (auth_request)" "组合根闭包" "SyncFlow"
-        mod_projects -> mod_identity "groupExists 校验组存在" "只读出口" "SyncFlow"
+        mod_projects -> mod_identity "groupExists + aclQueries 协作者门禁" "只读出口" "SyncFlow"
         mod_projects -> mod_sessions "删工程前查活跃会话" "deletionChecks" "SyncFlow"
         mod_projects -> mod_deploy "删工程前查在途发布" "deletionChecks" "SyncFlow"
         mod_projects -> mod_queue "删工程前查排队任务" "deletionChecks" "SyncFlow"
-        mod_sessions -> mod_projects "canSee / list / repoPath" "只读出口" "SyncFlow"
+        mod_sessions -> mod_projects "canSee / canEdit / repoPath" "只读出口" "SyncFlow"
         mod_sessions -> mod_inspection "消息同步安检与事后问" "inspect / review" "SyncFlow"
         mod_sessions -> mod_deploy "onMerged 唤醒自动发布" "组合根回调" "SyncFlow"
         mod_inspection -> mod_sessions "appendSystemEntry 追加告警" "组合根闭包" "SyncFlow"
         mod_queue -> mod_sessions "拉起会话 / 发话 / 查态" "单向出口" "SyncFlow"
-        mod_queue -> mod_projects "canSee 工程可见性" "只读出口" "SyncFlow"
+        mod_queue -> mod_projects "canEdit 工程研发权限" "只读出口" "SyncFlow"
         mod_queue -> mod_inspection "入队文本同步安检" "inspect" "SyncFlow"
         mod_queue -> mod_feedback "onSettled 任务收场写回" "组合根回调" "SyncFlow"
         mod_feedback -> mod_queue "enqueueInternal 接受入队" "QueuePort" "SyncFlow"
@@ -332,10 +358,10 @@ workspace "Nexus 平台架构" "基于 nexus2 main (93db711) 真实代码基线�
         mod_batch_dispatch -> mod_projects "canSee 逐工程鉴权" "只读出口" "SyncFlow"
         mod_servers -> mod_identity "groupExists 校验授权组" "只读出口" "SyncFlow"
         mod_deploy -> mod_servers "SSH 执行器与连接信息" "Executor" "SyncFlow"
-        mod_deploy -> mod_projects "canSee / 裸仓只读检出" "GitRunner" "SyncFlow"
+        mod_deploy -> mod_projects "canEdit / 裸仓只读检出" "GitRunner" "SyncFlow"
         mod_deploy -> mod_data_jobs "预检查在跑数据工单数" "runningCount" "SyncFlow"
         mod_deploy -> mod_data_map "onReleaseSucceeded 发成即量" "组合根回调" "SyncFlow"
-        mod_project_docs -> mod_projects "canSee 文档权限校验" "只读出口" "SyncFlow"
+        mod_project_docs -> mod_projects "canEdit 文档权限校验" "只读出口" "SyncFlow"
         mod_backup -> mod_deploy "listAllBindings 发现绑定" "只读出口" "SyncFlow"
         mod_backup -> mod_servers "SSH 远端数据热备拉取" "Executor" "SyncFlow"
         mod_backup -> mod_projects "slugOf / 读数据声明" "只读出口" "SyncFlow"
@@ -346,9 +372,13 @@ workspace "Nexus 平台架构" "基于 nexus2 main (93db711) 真实代码基线�
         mod_data_jobs -> mod_deploy "deployedTargetOf 定位目标" "只读出口" "SyncFlow"
         mod_data_jobs -> mod_servers "SSH 派工与文件交接" "Executor" "SyncFlow"
         mod_data_jobs -> mod_projects "canSee / bySlug / list" "只读出口" "SyncFlow"
-        mod_portal -> mod_projects "工程清单与零组覆盖告警" "只读出口" "SyncFlow"
+        mod_portal -> mod_projects "工程清单与工程级访问可见性" "只读出口" "SyncFlow"
         mod_portal -> mod_deploy "上线绑定与目标状态" "只读出口" "SyncFlow"
         mod_portal -> mod_servers "factsOf 只读服务器信息" "只读出口" "SyncFlow"
+        mod_face_bridge -> mod_identity "无口令名单物化与 60s 单点换票建会话" "IdentityBridgePort" "SyncFlow"
+        mod_face_bridge -> mod_feedback "跨面意见幂等汇聚与公开结论回写" "FeedbackBridgePort" "SyncFlow"
+        mod_face_bridge -> mod_projects "bySlug 解析源工程短名" "只读出口" "SyncFlow"
+        mod_face_bridge -> pkg_timers "退避发件箱投递与过期票据/Nonce 清扫" "@nexus/timers" "SyncFlow"
         mod_preview_relay -> mod_projects "canSee / bySlug / FK CASCADE" "只读出口 + 外键" "SyncFlow"
         mod_preview_relay -> mod_sessions "归档解包与沙盒只读快照" "sandboxSnapshot" "SyncFlow"
         mod_dr_extension -> mod_backup "listLatestRetainedArtifacts (排除 registry)" "只读出口" "SyncFlow"
@@ -364,26 +394,59 @@ workspace "Nexus 平台架构" "基于 nexus2 main (93db711) 真实代码基线�
         mod_data_jobs -> mod_event_log "data-jobs.job.queued / succeeded" "EventLog.emit" "EventFlow"
         mod_preview_relay -> mod_event_log "preview-relay.instance.*" "EventLog.emit" "EventFlow"
         mod_dr_extension -> mod_event_log "dr-extension.run.* + 读 backup.run.*" "EventLog emit/list" "EventFlow"
-        mod_cybernetics -> mod_event_log "升序游标 listAfter(id) + 唤醒消费" "EventLog Cursor" "PlannedFlow"
-        mod_cybernetics -> mod_sessions "读回执详情 & 派单发话 sendMessage" "组合根窄端口" "PlannedFlow"
-        mod_cybernetics -> mod_queue "规则派单 / 审批执行 enqueueInternal" "组合根窄端口" "PlannedFlow"
-        mod_cybernetics -> mod_ai_gateway "内部能力分诊 & G5 审批回写 upsertRoute" "内部能力口" "PlannedFlow"
-        mod_cybernetics -> mod_inspection "投信与起草文本同步安检 inspect" "Sync Guard" "PlannedFlow"
-        mod_cybernetics -> mod_projects "校验工程存在性与归属" "只读出口" "PlannedFlow"
-        mod_hall -> mod_event_log "提名 / 一人一票 / 72h 收卷事件" "EventLog.emit" "PlannedFlow"
+        mod_face_bridge -> mod_event_log "face-bridge.outbox.failed 告警事件" "EventLog.emit" "EventFlow"
+        mod_stalker -> pkg_stalker "8×8 守卫转移矩阵与五元组球权/死线纯函数" "STALKER_TRANSITION_MATRIX" "PlannedFlow"
+        mod_stalker -> mod_event_log "升序游标记账 & 发 stalker.item.overdue" "EventLog Cursor + emit" "PlannedFlow"
+        mod_stalker -> pkg_timers "未结活任务死线定时巡检 (dt≤0)" "@nexus/timers" "PlannedFlow"
+        mod_literature -> mod_event_log "R223 遥测入库 & 升序游标归卷状态轨迹" "EventLog emit + listAfter" "PlannedFlow"
+        mod_literature -> mod_inspection "外部事件与检索入馆脱敏安检" "Sync Guard" "PlannedFlow"
+        mod_literature -> pkg_stalker "调用吸收马尔可夫基本矩阵 N=(I-Q)⁻¹ 统计预测" "computeMarkovAbsorptionMetrics" "PlannedFlow"
+        mod_cybernetics -> mod_stalker "只读订阅球权状态与 overdue 吹哨信号" "单向只读出口" "PlannedFlow"
+        mod_cybernetics -> mod_literature "读取归卷上下文、/why 溯源与打标反馈" "单向只读出口" "PlannedFlow"
+        mod_cybernetics -> mod_queue "过三道熔断自动派单排障 enqueueInternal" "QueuePort" "PlannedFlow"
+        mod_cybernetics -> mod_sessions "唤醒常驻 OpenHands 沙盒排障与读回执" "组合根窄端口" "PlannedFlow"
+        mod_cybernetics -> mod_face_bridge "批准确认单后经跨面桥 HMAC 签名下发" "face-bridge M2M" "PlannedFlow"
+        mod_cybernetics -> mod_ai_gateway "跨面更新 Prod ai-gateway 模型路由表" "face-bridge → upsertRoute" "PlannedFlow"
+        mod_cybernetics -> mod_event_log "记录熔断判定、自动派单与路由确认事件" "EventLog.emit" "PlannedFlow"
+        mod_hall -> pkg_http_kit "极简模块骨架占位路由声明" "@nexus/http-kit" "PlannedFlow"
 
-        // D1 控制芯核闭环流转关系
-        d1_event_sources -> d1_event_log "同事务写 / R223" "SQL TX / Bearer" "EventFlow"
-        d1_event_log -> d1_rules_breaker "升序游标 + 唤醒" "listAfter(id)" "EventFlow"
-        d1_rules_breaker -> d1_ai_triage "过三道熔断调分诊" "triage / draft" "PlannedFlow"
-        d1_ai_triage -> d1_case_wall "分诊结论 / 超时旁路" "triage_bypassed" "PlannedFlow"
-        d1_case_wall -> d1_approval_gate "归卷留痕并产审批卡" "pending card" "PlannedFlow"
-        d1_approval_gate -> d1_queue_dispatch "批准：任务入队" "enqueueInternal" "SyncFlow"
-        d1_approval_gate -> d1_sessions_exec "批准：直接发话" "sendMessage" "SyncFlow"
-        d1_approval_gate -> d1_ai_gateway_g5 "批准：G5 路由晋级" "upsertRoute" "PlannedFlow"
-        d1_queue_dispatch -> d1_sessions_exec "10s 派发唤醒代理" "Queue → Sessions" "SyncFlow"
-        d1_sessions_exec -> d1_receipt_loop "收工提交 6 键回执" "POST /api/v1/receipts" "SyncFlow"
-        d1_receipt_loop -> d1_event_log "sessions.receipt.recorded 闭环" "EventLog 同事务" "EventFlow"
+        // D1-1 七类信三维行为语法与 8x8 状态转移矩阵关系
+        d1_state_opinion -> d1_state_query "向来源提问澄清 (禁 Op→Op 对喷)" "A[Op,Qu]=1 · A[Op,Op]=0" "PlannedFlow"
+        d1_state_query -> d1_state_opinion "观点答复意见 (反问 Qu↺Qu 限 k≤2)" "A[Qu,Op]=1 · k≤2" "PlannedFlow"
+        d1_state_opinion -> d1_state_request "越权诉求：带方案向上级请示 (↑)" "A[Op,Rq]=1" "PlannedFlow"
+        d1_state_opinion -> d1_state_directive "接纳诉求：拆解下达指令 (或平级承诺/汇报)" "A[Op,Dr|Pl|Rp]=1" "PlannedFlow"
+        d1_state_query -> d1_state_request "满 2 次追问仍不明：强制升格请示" "k=2 → A[Qu,Rq]=1" "PlannedFlow"
+        d1_state_request -> d1_state_query "上级向下追问求证细节 (守卫 k≤2)" "A[Rq,Qu]=1 · k≤2" "PlannedFlow"
+        d1_state_directive -> d1_state_query "对指令存疑 (或执行/验收中) 提问澄清" "A[Dr|Pl|Rp,Qu]=1" "PlannedFlow"
+        d1_state_request -> d1_state_directive "上级批准下达指令 (禁 Rq→Pl 擅自立约)" "A[Rq,Dr]=1 · A[Rq,Pl]=0" "PlannedFlow"
+        d1_state_directive -> d1_state_request "异议请示改令 (逐级请示 Rq↺Rq 限 h≤H)" "A[Dr,Rq]=1 · h≤H" "PlannedFlow"
+        d1_state_pledge -> d1_state_request "受阻请示变更延期 (禁 Pl→Pl 原地刷死线)" "A[Pl,Rq]=1 · A[Pl,Pl]=0" "PlannedFlow"
+        d1_state_directive -> d1_state_pledge "下级接令立约：承诺并强制挂死线 dt" "A[Dr,Pl]=1 · dt>0" "PlannedFlow"
+        d1_state_pledge -> d1_state_directive "分形同构拆解：向下级派发子指令 (↓)" "A[Pl,Dr]=1 · Dr↺Dr" "PlannedFlow"
+        d1_state_report -> d1_state_request "汇报暴露新风险：升格请示上级裁决" "A[Rp,Rq]=1" "PlannedFlow"
+        d1_state_directive -> d1_state_report "短任务免拆解一步直接交付汇报" "A[Dr,Rp]=1" "PlannedFlow"
+        d1_state_report -> d1_state_directive "核验未过打回：发返工指令 (h≤H 熔断)" "A[Rp,Dr]=1 · h≤H" "PlannedFlow"
+        d1_state_pledge -> d1_state_report "按期交付客观事实 (禁 Pl→Dc 自判完结)" "A[Pl,Rp]=1 · A[Pl,Dc]=0" "PlannedFlow"
+        d1_state_opinion -> d1_state_declare "权威向下切片 A(↓) 直接宣告接纳或驳回" "A(↓)[Op,Dc]=1" "PlannedFlow"
+        d1_state_request -> d1_state_declare "上级否决请示或撤回指令 → 宣告终止 (A↓)" "A(↓)[Rq|Dr,Dc]=1" "PlannedFlow"
+        d1_state_query -> d1_state_report "求证得实：直接交付客观事实汇报 (↔)" "A[Qu,Rp]=1" "PlannedFlow"
+        d1_state_report -> d1_state_declare "权威切片 A(↓) 或机械闸核验通过 → 宣告" "A(↓)[Rp,Dc]=1 · 永久封存" "PlannedFlow"
+        d1_state_pledge -> d1_state_expired "履约死线 dt≤0：时钟算子自动翻超期违约" "Clock(dt≤0) → Ex" "EventFlow"
+        d1_state_report -> d1_state_expired "任意在途态逾死线 dt≤0 → 违约消灭黑洞" "∀x∉{Dc,Ex}: dt≤0 → Ex" "EventFlow"
+        d1_state_expired -> d1_state_declare "记死违约事实后：上级救援或宣告收口" "breachedAt 固化 → A(↓) 收口" "PlannedFlow"
+
+        // D1-2 Stalker 中心监控、A2A 分层与马尔可夫追溯关系
+        d1s_source_a2a_agents -> d1s_pkg_matrix_gate "A2A 任务态投射为七类信事件" "A2A → 七类信投射" "SyncFlow"
+        d1s_pkg_matrix_gate -> d1s_source_a2a_agents "非法跳步 O(1) 拦截回退件单自纠" "回退 allowedNext 自纠" "PlannedFlow"
+        d1s_source_cross_platform -> d1s_pkg_matrix_gate "跨面意见 / 发版 / 工单过矩阵闸" "Event / Action Input" "SyncFlow"
+        d1s_source_kuma_subprojects -> d1s_pkg_matrix_gate "Kuma 遥测与子工程接入协议核" "通用协议包复用" "PlannedFlow"
+        d1s_pkg_matrix_gate -> d1s_pkg_pure_derivation "合法步进五元组 St=(xt,bt,dt,kt,ht)" "方向切片 + 守卫通过" "PlannedFlow"
+        d1s_pkg_pure_derivation -> d1s_mod_central_ledger "纯函数写入 ballWith / 法定下句 / dt" "原子更新中心球权账本" "PlannedFlow"
+        d1s_mod_central_ledger -> d1s_mod_deadline_referee "在途活任务挂死线 dt 接受定时巡检" "@nexus/timers 巡检" "PlannedFlow"
+        d1s_mod_central_ledger -> d1s_out_human_radar "球在人手：「待我接球」三秒看清" "只读雷达 · 不当邮差" "PlannedFlow"
+        d1s_mod_central_ledger -> d1s_out_cybernetics_dispatch "球在机器：发事件唤醒控制芯核" "EventLog 唤醒芯核" "EventFlow"
+        d1s_mod_deadline_referee -> d1s_out_cybernetics_dispatch "dt≤0 翻 expired 发 overdue 吹哨" "stalker.item.overdue" "EventFlow"
+        d1s_mod_deadline_referee -> d1s_out_literature_markov "归卷存史 · N=(I-Q)⁻¹ 预测步数/违约" "吸收马尔可夫实证统计" "PlannedFlow"
 
         // E1-1 工程管理员经 devpage 修改并发布软件 关系
         s1_project_admin -> s1_devpage_sandbox "登录 devpage 在沙盒改码" "HTTPS / SSE" "SyncFlow"
@@ -403,7 +466,7 @@ workspace "Nexus 平台架构" "基于 nexus2 main (93db711) 真实代码基线�
 
         // E1-3 系统管理员 / 工程管理员经 Dev 控制工程开发与编辑权限 关系
         s3_system_admin -> s3_dev_acl_registry "管控全局工程开发权与服务器组" "全局 Dev 治理" "SyncFlow"
-        s3_project_admin -> s3_dev_acl_registry "赋予/收回他人编辑本工程权限" "本工程协同赋权" "PlannedFlow"
+        s3_project_admin -> s3_dev_acl_registry "赋予/收回他人编辑本工程权限" "project_members 协同赋权" "SyncFlow"
         s3_dev_acl_registry -> s3_dev_acl_archive "同事务落库并归档编辑权变更事件" "EventLog → 文献馆" "EventFlow"
         s3_collab_developer -> s3_dev_action_guard "获赋权用户编辑该工程 / 预览 / 推 Git" "Cookie / Git Token" "SyncFlow"
         s3_dev_action_guard -> s3_dev_acl_registry "实时核验调用者对该工程的编辑权限" "工程级编辑权校验" "SyncFlow"
@@ -419,41 +482,45 @@ workspace "Nexus 平台架构" "基于 nexus2 main (93db711) 真实代码基线�
         // E1-5 意见经 Prod 与 Dev 跨面流转并由系统管理员最终接收 关系
         s5_all_submitters -> s5_prod_feedback "在 Prod 应用/大厅提交工程意见" "POST /api/v1/feedback" "SyncFlow"
         s5_all_submitters -> s5_dev_feedback_pool "或在 Dev 工作台直提意见汇入同池" "Dev 同源提交" "SyncFlow"
-        s5_prod_feedback -> s5_prod_dev_bridge "独立 Prod 机新意见触发跨面流转" "Prod → Bridge" "PlannedFlow"
-        s5_prod_dev_bridge -> s5_dev_feedback_pool "跨面汇入 Dev 中枢意见池并发事件" "feedback.item.created" "PlannedFlow"
+        s5_prod_feedback -> s5_prod_dev_bridge "独立 Prod 机新意见入发件箱跨面流转" "face_bridge_outbox" "SyncFlow"
+        s5_prod_dev_bridge -> s5_dev_feedback_pool "HMAC 签名幂等汇入 Dev 意见池并发事件" "POST /bridge/m2m/feedback" "SyncFlow"
         s5_dev_feedback_pool -> s5_sys_admin_receiver "系统管理员集中接收待分拣意见" "GET /api/v1/feedback" "SyncFlow"
         s5_sys_admin_receiver -> s5_queue_execution "系统管理员接收裁决：接受并原子入队" "POST .../accept" "SyncFlow"
         s5_queue_execution -> s5_settle_and_archive "任务收场置完结并沉淀入文献馆" "feedback.item.completed" "EventFlow"
-        s5_settle_and_archive -> s5_prod_feedback "回写 Prod 端通知提问人处理结果" "时间线状态同步" "PlannedFlow"
+        s5_settle_and_archive -> s5_prod_feedback "经 face-bridge 回写源 Prod 通知提问人" "POST /bridge/m2m/feedback-updates" "SyncFlow"
 
-        // E1-6 事件经文献馆处理形成可检索的事件记录 关系
-        s6_all_event_sources -> s6_event_log_table "业务同事务 emit 与监控事件入库" "EventLog.emit / R223" "EventFlow"
+        // E1-6 事件经文献馆归档实证状态转移轨迹与现实反馈打标 关系
+        s6_all_event_sources -> s6_event_log_table "业务/状态转移 emit 与 R223 遥测入库" "EventLog.emit / R223" "EventFlow"
         s6_event_log_table -> s6_archive_info_gate "升序游标 listAfter 零遗漏摄入" "Cursor Poll + Wakeup" "PlannedFlow"
-        s6_archive_info_gate -> s6_archive_correlator "过信息闸与词表规范化处理" "Schema & Vocab Gate" "PlannedFlow"
-        s6_archive_correlator -> s6_archive_index_db "规则打标、因果归卷并写入检索索引" "Case Correlation + Index" "PlannedFlow"
-        s6_archive_index_db -> s6_archive_search_ui "生成可检索事件记录与案卷时间线" "Indexed Query" "PlannedFlow"
-        s6_archive_search_ui -> s6_archive_readers "按全局或所辖工程多维检索事件史" "文献馆 Web 视图" "SyncFlow"
+        s6_archive_info_gate -> s6_archive_correlator "过信息闸脱敏与词表规范化校验" "Schema & Vocab Gate" "PlannedFlow"
+        s6_archive_correlator -> s6_archive_index_db "因果归卷 + 实证状态转移轨迹归档入库" "轨迹归档 + 马尔可夫样本" "PlannedFlow"
+        s6_archive_index_db -> s6_archive_search_ui "输出检索、/why 轨迹回放与实证预测指标" "Indexed Query + N=(I-Q)⁻¹" "PlannedFlow"
+        s6_archive_search_ui -> s6_archive_readers "按全局或所辖工程查阅案卷与转移史" "文献馆 Web 视图" "SyncFlow"
+        s6_archive_readers -> s6_archive_search_ui "人工打标「有效处置 / 误报噪音」落库" "现实反馈标签沉淀" "PlannedFlow"
 
-        // E1-7 Kuma 每机探测、本机直读与跨机告警事件流 关系
+        // E1-7 Kuma 每机探活、kuma-bridge 防抖合并与掉线自动排障流 关系
         s7_local_kuma_sensor -> s7_prod_hosted_apps "本机回环高频探活 (/health)" "127.0.0.1 HTTP/TCP" "SyncFlow"
         s7_local_kuma_sensor -> s7_prod_uptime_panel "本机 Prod 零隧道直读状态灯号" "127.0.0.1:8290 TTL 缓存" "SyncFlow"
-        s7_local_kuma_sensor -> s7_dev_kuma_bridge "Dev 机跨机拉取各 Prod 心跳" "单跳隧道 / HTTPS" "EventFlow"
-        s7_dev_kuma_bridge -> s7_r223_archive "Dev 同机回环推入离线告警 (R223)" "127.0.0.1 POST /api/event" "PlannedFlow"
-        s7_r223_archive -> s7_core_triage "文献馆因果归卷 · 游标唤醒芯核" "EventLog 游标 + 案卷归档" "PlannedFlow"
-        s7_core_triage -> s7_two_tier_admins "防风暴熔断后推告警与处置建议" "告警通知 / 人工审批" "PlannedFlow"
-        s7_r223_archive -> s7_two_tier_admins "在文献馆检索宕机与恢复案卷" "文献馆多维检索" "PlannedFlow"
+        s7_local_kuma_sensor -> s7_dev_kuma_bridge "跨机拉取心跳 · 连续 2 次失败防抖" "tools/kuma-bridge.ts" "EventFlow"
+        s7_dev_kuma_bridge -> s7_r223_archive "整机≥3掉线并1卷 / 单掉线 / 恢复记时长" "127.0.0.1 POST /api/event" "PlannedFlow"
+        s7_r223_archive -> s7_core_triage "文献馆因果归卷 · 游标唤醒控制芯核" "EventLog 游标 + 案卷归档" "PlannedFlow"
+        s7_r223_archive -> s7_system_admin_host "整机≥3服务掉线合并 1 卷报系统管理员" "防刷屏告警 & 存史" "PlannedFlow"
+        s7_core_triage -> s7_stalker_handoff "单服务掉线过 30m 熔断自动派沙盒修码" "queue → Dev OpenHands 沙盒" "PlannedFlow"
+        s7_stalker_handoff -> s7_project_admin_release "Stalker 将发版球切给工程管理员预览发布" "ballWith=工程管理员" "PlannedFlow"
 
-        // E1-8 系统管理员基于控制芯核的全平台治理闭环 关系
-        s8_system_admin_governor -> s8_rules_triage_engine "配置版本化治理规则与熔断条件" "PUT /api/rules (可回滚)" "PlannedFlow"
-        s8_prod_signals -> s8_eventlog_case_ledger "汇入跨面意见与 Kuma 离线告警" "跨面桥 / R223" "EventFlow"
-        s8_dev_runtime_signals -> s8_eventlog_case_ledger "汇入安检告警、网关异动与受阻回执" "EventLog.emit" "EventFlow"
-        s8_eventlog_case_ledger -> s8_rules_triage_engine "同源归并案卷 · 过熔断与 AI 分诊" "游标唤醒 + 分诊降级" "PlannedFlow"
-        s8_rules_triage_engine -> s8_human_approval_gate "生成待批治理建议单 (低风险按规直派)" "附规则与分诊依据" "PlannedFlow"
-        s8_eventlog_case_ledger -> s8_system_admin_governor "展示案卷总账与 /why 全链因果溯源" "控制中心溯源视图" "PlannedFlow"
-        s8_system_admin_governor -> s8_human_approval_gate "系统管理员批准 / 驳回 (记 actorId)" "POST /cards/{id}/decide" "PlannedFlow"
-        s8_human_approval_gate -> s8_controlled_actuators "原子抢占派单：入队列 / 唤醒会话 / 切路由" "两阶段受控执行" "PlannedFlow"
-        s8_controlled_actuators -> s8_receipt_settlement "完工回执自动核销案卷并归档文献馆" "sessions.receipt → 结案" "EventFlow"
-        s8_receipt_settlement -> s8_system_admin_governor "查看处理结果复盘 · 优化下一版规则" "文献馆治理复盘" "PlannedFlow"
+        // E1-8 控制芯核去官僚化自动排障与跨面路由治理闭环 关系
+        s8_prod_signals -> s8_eventlog_case_ledger "汇入 Kuma 告警、网关异动与跨面意见" "R223 / face-bridge" "EventFlow"
+        s8_dev_runtime_signals -> s8_eventlog_case_ledger "汇入 Stalker 超期吹哨、安检与回执" "EventLog.emit" "EventFlow"
+        s8_eventlog_case_ledger -> s8_rules_triage_engine "同源因果归卷 · 游标唤醒规则引擎" "listAfter 游标唤醒" "PlannedFlow"
+        s8_rules_triage_engine -> s8_direct_auto_dispatch "常规故障过三道熔断：免审批自动派单" "去官僚化自动派单" "PlannedFlow"
+        s8_direct_auto_dispatch -> s8_openhands_stalker_ball "入队列唤醒 Dev OpenHands 沙盒排障" "enqueueInternal → 沙盒" "SyncFlow"
+        s8_rules_triage_engine -> s8_route_confirm_card "仅改 Prod ai-gateway 路由：停靠待确认单" "附规则版本与分诊依据" "PlannedFlow"
+        s8_eventlog_case_ledger -> s8_system_admin_governor "提供案卷总账与 /why 全链因果溯源" "文献馆溯源视图" "PlannedFlow"
+        s8_system_admin_governor -> s8_route_confirm_card "系统管理员批准待确认单 (记真实 actorId)" "两阶段原子确认" "PlannedFlow"
+        s8_route_confirm_card -> s8_face_bridge_ai_gateway "经 face-bridge 跨面签名下发 Prod 生效" "HMAC 跨面签名 → upsertRoute" "PlannedFlow"
+        s8_face_bridge_ai_gateway -> s8_receipt_settlement "Prod 路由生效回执归档文献馆核销" "跨面回执归档" "EventFlow"
+        s8_openhands_stalker_ball -> s8_receipt_settlement "沙盒 6 键回执归档文献馆沉淀治理史" "receipts → 结案归档" "EventFlow"
+        s8_receipt_settlement -> s8_system_admin_governor "回标有效/误报复盘 · 校准熔断与规则" "文献馆现实反馈打标" "PlannedFlow"
 
         // === L2-D 现状多机部署拓扑 (3 机借隧道过渡态) ===
         current_multi_server_env = deploymentEnvironment "CurrentMultiServer" {
@@ -522,7 +589,7 @@ workspace "Nexus 平台架构" "基于 nexus2 main (93db711) 真实代码基线�
             }
             deploymentNode "左3 · 纯粹公网 Dev 中枢专机（独立公网域名 · 0 生产业务载荷）" "" "Deployment Zone" {
                 target_dev_runtime = infrastructureNode "常驻 OpenHands 引擎 + 预览池 + 开发库/裸仓" "单实例常驻 OpenHands Agent Server（毫秒级唤醒长保留问答与沙盒工位，预留统一 Skill/MCP 网关）、实时预览池、Git 裸仓与开发库全部在本机闭环。" "单实例 OpenHands Server / 预览池 / Git 裸仓" "Database,Implemented,DevFace"
-                target_dev_core = infrastructureNode "公网 Dev 网关 & 开发面 API 中枢" "纯粹公网开发中枢：自带域名与算力，0 生产载荷；接收各 Prod 同步来的在册用户名单（物化无口令在场行，支撑跨面单点票与工程管理员授权）与意见；单跳发版并承载控制芯核/文献馆。" "独立公网域名 Nginx + NEXUS_FACE_MODE=dev" "Planned,DevFace"
+                target_dev_core = infrastructureNode "公网 Dev 网关 & 开发面 API 中枢" "纯粹公网开发中枢：0 生产载荷；经已落地的 modules/face-bridge 接收各 Prod 同步的无口令用户名单、60s 单点换票与跨面意见；单跳发版并承载控制芯核/文献馆。" "Nginx + NEXUS_FACE_MODE=dev + face-bridge" "Implemented,DevFace"
                 target_dev_kuma_bridge = infrastructureNode "本机 Kuma (:8290) + kuma-bridge (驻公网 Dev 专机)" "与控制芯核同驻公网 Dev 专机本机：本机 Kuma 探测 Dev 自身；kuma-bridge 跨机拉取各台 Prod 机的 Kuma 心跳，同机 127.0.0.1 回环把离线告警推入芯核。" "驻公网 Dev 专机本机：Kuma + kuma-bridge" "Implemented"
             }
             deploymentNode "左4 · 边界外纯外部第三方云服务" "" "Deployment Zone" {
@@ -531,15 +598,15 @@ workspace "Nexus 平台架构" "基于 nexus2 main (93db711) 真实代码基线�
             }
 
             // L2-D 期望多机部署架构 (纯粹公网 Dev 专机 + 纯粹 Prod 服务器群) 连接关系
-            target_dev_terminal -> target_dev_core "公网直连研发台 / Git (或单点票进入)" "HTTPS 443 直连" "PlannedFlow"
+            target_dev_terminal -> target_dev_core "公网直连 /dev 或 60s 单点换票进入" "HTTPS 443 直连 / #fragment 换票" "SyncFlow"
             target_prod_browser -> target_prod_core "公网口令登录 / 内网单点访问" "HTTPS 443" "SyncFlow"
             target_enterprise_oidc -> target_prod_core "仅内网 Prod 启用 OIDC 单点回调" "OIDC PKCE (按需启用)" "ExternalFlow"
             target_prod_core -> target_prod_apps "auth_request 单点验票 · 本机热备" "127.0.0.1 / fs" "SyncFlow"
             target_prod_apps -> target_prod_kuma "本机 Kuma 探测与零隧道直读" "127.0.0.1:8290" "SyncFlow"
-            target_dev_core -> target_dev_runtime "本机起停预览与沙盒 · 读写开发库/裸仓" "127.0.0.1 / git / Drizzle" "SyncFlow"
+            target_dev_core -> target_dev_runtime "起停常驻 OpenHands 与预览 · 读写库仓" "127.0.0.1 / git / Drizzle" "SyncFlow"
             target_dev_kuma_bridge -> target_dev_core "多机监控桥聚合状态变化推芯核 (R223)" "127.0.0.1 POST /api/event" "PlannedFlow"
-            target_prod_core -> target_dev_core "同步用户名单(无口令) · 发单点票" "Prod→Dev 名册同步 / 换票" "PlannedFlow"
-            target_prod_core -> target_dev_core "用户意见跨面上报与完结状态回写" "HTTPS 跨面意见桥" "PlannedFlow"
+            target_prod_core -> target_dev_core "face-bridge 无口令名单同步与换票" "HMAC-SHA256 M2M + Nonce 防重放" "SyncFlow"
+            target_prod_core -> target_dev_core "face-bridge 跨面意见上报与结论回写" "Outbox 退避发件箱 + HMAC M2M" "SyncFlow"
             target_dev_core -> target_prod_apps "单跳七步发布 (直连 / 单跳隧道)" "SSH / 单跳运维隧道" "SyncFlow"
             target_prod_kuma -> target_dev_kuma_bridge "拉取各 Prod 机 Kuma 心跳与离线告警" "单跳隧道 → kuma-bridge" "EventFlow"
             target_dev_core -> target_cloud_ai "开发面 AI 会话推理 / 安检 / 分诊" "HTTPS SSE (绕代理)" "ExternalFlow"
@@ -589,18 +656,23 @@ workspace "Nexus 平台架构" "基于 nexus2 main (93db711) 真实代码基线�
             autoLayout tb
         }
 
-        dynamic d1_cybernetics_container "D1_CyberneticsLoop" "D1 控制芯核闭环流转" {
-            d1_event_sources -> d1_event_log "同事务写 / R223"
-            d1_event_log -> d1_rules_breaker "升序游标 + 唤醒"
-            d1_rules_breaker -> d1_ai_triage "过三道熔断调分诊"
-            d1_ai_triage -> d1_case_wall "分诊结论 / 超时旁路"
-            d1_case_wall -> d1_approval_gate "归卷留痕并产审批卡"
-            d1_approval_gate -> d1_queue_dispatch "批准：任务入队"
-            d1_approval_gate -> d1_sessions_exec "批准：直接发话"
-            d1_approval_gate -> d1_ai_gateway_g5 "批准：G5 路由晋级"
-            d1_queue_dispatch -> d1_sessions_exec "10s 派发唤醒代理"
-            d1_sessions_exec -> d1_receipt_loop "收工提交 6 键回执"
-            d1_receipt_loop -> d1_event_log "sessions.receipt.recorded 闭环"
+        component d1_protocol_container "D1_SevenLettersMatrix" "D1-1 七类信：智能体三维行为语法与 8×8 状态转移网" {
+            include *
+            autoLayout lr
+        }
+
+        dynamic d1s_stalker_container "D1S_StalkerMonitoring" "D1-2 Stalker 中心监控：A2A 分层、矩阵过闸与人类追溯视图" {
+            d1s_source_a2a_agents -> d1s_pkg_matrix_gate "A2A 任务态投射为七类信事件"
+            d1s_pkg_matrix_gate -> d1s_source_a2a_agents "非法跳步 O(1) 拦截回退件单自纠"
+            d1s_source_cross_platform -> d1s_pkg_matrix_gate "跨面意见 / 发版 / 工单过矩阵闸"
+            d1s_source_kuma_subprojects -> d1s_pkg_matrix_gate "Kuma 遥测与子工程接入协议核"
+            d1s_pkg_matrix_gate -> d1s_pkg_pure_derivation "合法步进五元组 St=(xt,bt,dt,kt,ht)"
+            d1s_pkg_pure_derivation -> d1s_mod_central_ledger "纯函数写入 ballWith / 法定下句 / dt"
+            d1s_mod_central_ledger -> d1s_mod_deadline_referee "在途活任务挂死线 dt 接受定时巡检"
+            d1s_mod_central_ledger -> d1s_out_human_radar "球在人手：「待我接球」三秒看清"
+            d1s_mod_central_ledger -> d1s_out_cybernetics_dispatch "球在机器：发事件唤醒控制芯核"
+            d1s_mod_deadline_referee -> d1s_out_cybernetics_dispatch "dt≤0 翻 expired 发 overdue 吹哨"
+            d1s_mod_deadline_referee -> d1s_out_literature_markov "归卷存史 · N=(I-Q)⁻¹ 预测步数/违约"
             autoLayout lr
         }
 
@@ -646,47 +718,51 @@ workspace "Nexus 平台架构" "基于 nexus2 main (93db711) 真实代码基线�
         dynamic s5_flow_container "E1_5_CrossFaceFeedback" "E1-5 意见经 Prod 与 Dev 跨面流转并由系统管理员最终接收" {
             s5_all_submitters -> s5_prod_feedback "在 Prod 应用/大厅提交工程意见"
             s5_all_submitters -> s5_dev_feedback_pool "或在 Dev 工作台直提意见汇入同池"
-            s5_prod_feedback -> s5_prod_dev_bridge "独立 Prod 机新意见触发跨面流转"
-            s5_prod_dev_bridge -> s5_dev_feedback_pool "跨面汇入 Dev 中枢意见池并发事件"
+            s5_prod_feedback -> s5_prod_dev_bridge "独立 Prod 机新意见入发件箱跨面流转"
+            s5_prod_dev_bridge -> s5_dev_feedback_pool "HMAC 签名幂等汇入 Dev 意见池并发事件"
             s5_dev_feedback_pool -> s5_sys_admin_receiver "系统管理员集中接收待分拣意见"
             s5_sys_admin_receiver -> s5_queue_execution "系统管理员接收裁决：接受并原子入队"
             s5_queue_execution -> s5_settle_and_archive "任务收场置完结并沉淀入文献馆"
-            s5_settle_and_archive -> s5_prod_feedback "回写 Prod 端通知提问人处理结果"
+            s5_settle_and_archive -> s5_prod_feedback "经 face-bridge 回写源 Prod 通知提问人"
             autoLayout lr
         }
 
-        dynamic s6_flow_container "E1_6_ArchiveSearch" "E1-6 事件经文献馆处理形成可检索的事件记录" {
-            s6_all_event_sources -> s6_event_log_table "业务同事务 emit 与监控事件入库"
+        dynamic s6_flow_container "E1_6_ArchiveSearch" "E1-6 事件经文献馆归档实证状态转移轨迹与现实反馈打标" {
+            s6_all_event_sources -> s6_event_log_table "业务/状态转移 emit 与 R223 遥测入库"
             s6_event_log_table -> s6_archive_info_gate "升序游标 listAfter 零遗漏摄入"
-            s6_archive_info_gate -> s6_archive_correlator "过信息闸与词表规范化处理"
-            s6_archive_correlator -> s6_archive_index_db "规则打标、因果归卷并写入检索索引"
-            s6_archive_index_db -> s6_archive_search_ui "生成可检索事件记录与案卷时间线"
-            s6_archive_search_ui -> s6_archive_readers "按全局或所辖工程多维检索事件史"
+            s6_archive_info_gate -> s6_archive_correlator "过信息闸脱敏与词表规范化校验"
+            s6_archive_correlator -> s6_archive_index_db "因果归卷 + 实证状态转移轨迹归档入库"
+            s6_archive_index_db -> s6_archive_search_ui "输出检索、/why 轨迹回放与实证预测指标"
+            s6_archive_search_ui -> s6_archive_readers "按全局或所辖工程查阅案卷与转移史"
+            s6_archive_readers -> s6_archive_search_ui "人工打标「有效处置 / 误报噪音」落库"
             autoLayout lr
         }
 
-        dynamic s7_flow_container "E1_7_KumaMonitoringFlow" "E1-7 Kuma 每机探测、本机直读与跨机告警事件流" {
+        dynamic s7_flow_container "E1_7_KumaMonitoringFlow" "E1-7 Kuma 每机探活、kuma-bridge 防抖合并与掉线自动排障流" {
             s7_local_kuma_sensor -> s7_prod_hosted_apps "本机回环高频探活 (/health)"
             s7_local_kuma_sensor -> s7_prod_uptime_panel "本机 Prod 零隧道直读状态灯号"
-            s7_local_kuma_sensor -> s7_dev_kuma_bridge "Dev 机跨机拉取各 Prod 心跳"
-            s7_dev_kuma_bridge -> s7_r223_archive "Dev 同机回环推入离线告警 (R223)"
-            s7_r223_archive -> s7_core_triage "文献馆因果归卷 · 游标唤醒芯核"
-            s7_core_triage -> s7_two_tier_admins "防风暴熔断后推告警与处置建议"
-            s7_r223_archive -> s7_two_tier_admins "在文献馆检索宕机与恢复案卷"
+            s7_local_kuma_sensor -> s7_dev_kuma_bridge "跨机拉取心跳 · 连续 2 次失败防抖"
+            s7_dev_kuma_bridge -> s7_r223_archive "整机≥3掉线并1卷 / 单掉线 / 恢复记时长"
+            s7_r223_archive -> s7_core_triage "文献馆因果归卷 · 游标唤醒控制芯核"
+            s7_r223_archive -> s7_system_admin_host "整机≥3服务掉线合并 1 卷报系统管理员"
+            s7_core_triage -> s7_stalker_handoff "单服务掉线过 30m 熔断自动派沙盒修码"
+            s7_stalker_handoff -> s7_project_admin_release "Stalker 将发版球切给工程管理员预览发布"
             autoLayout lr
         }
 
-        dynamic s8_flow_container "E1_8_SysAdminCoreGovernance" "E1-8 系统管理员基于控制芯核的全平台治理闭环" {
-            s8_system_admin_governor -> s8_rules_triage_engine "配置版本化治理规则与熔断条件"
-            s8_prod_signals -> s8_eventlog_case_ledger "汇入跨面意见与 Kuma 离线告警"
-            s8_dev_runtime_signals -> s8_eventlog_case_ledger "汇入安检告警、网关异动与受阻回执"
-            s8_eventlog_case_ledger -> s8_rules_triage_engine "同源归并案卷 · 过熔断与 AI 分诊"
-            s8_rules_triage_engine -> s8_human_approval_gate "生成待批治理建议单 (低风险按规直派)"
-            s8_eventlog_case_ledger -> s8_system_admin_governor "展示案卷总账与 /why 全链因果溯源"
-            s8_system_admin_governor -> s8_human_approval_gate "系统管理员批准 / 驳回 (记 actorId)"
-            s8_human_approval_gate -> s8_controlled_actuators "原子抢占派单：入队列 / 唤醒会话 / 切路由"
-            s8_controlled_actuators -> s8_receipt_settlement "完工回执自动核销案卷并归档文献馆"
-            s8_receipt_settlement -> s8_system_admin_governor "查看处理结果复盘 · 优化下一版规则"
+        dynamic s8_flow_container "E1_8_SysAdminCoreGovernance" "E1-8 控制芯核去官僚化自动排障与跨面路由治理闭环" {
+            s8_prod_signals -> s8_eventlog_case_ledger "汇入 Kuma 告警、网关异动与跨面意见"
+            s8_dev_runtime_signals -> s8_eventlog_case_ledger "汇入 Stalker 超期吹哨、安检与回执"
+            s8_eventlog_case_ledger -> s8_rules_triage_engine "同源因果归卷 · 游标唤醒规则引擎"
+            s8_rules_triage_engine -> s8_direct_auto_dispatch "常规故障过三道熔断：免审批自动派单"
+            s8_direct_auto_dispatch -> s8_openhands_stalker_ball "入队列唤醒 Dev OpenHands 沙盒排障"
+            s8_rules_triage_engine -> s8_route_confirm_card "仅改 Prod ai-gateway 路由：停靠待确认单"
+            s8_eventlog_case_ledger -> s8_system_admin_governor "提供案卷总账与 /why 全链因果溯源"
+            s8_system_admin_governor -> s8_route_confirm_card "系统管理员批准待确认单 (记真实 actorId)"
+            s8_route_confirm_card -> s8_face_bridge_ai_gateway "经 face-bridge 跨面签名下发 Prod 生效"
+            s8_face_bridge_ai_gateway -> s8_receipt_settlement "Prod 路由生效回执归档文献馆核销"
+            s8_openhands_stalker_ball -> s8_receipt_settlement "沙盒 6 键回执归档文献馆沉淀治理史"
+            s8_receipt_settlement -> s8_system_admin_governor "回标有效/误报复盘 · 校准熔断与规则"
             autoLayout lr
         }
 
