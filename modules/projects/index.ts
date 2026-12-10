@@ -1,5 +1,6 @@
 import { bind, fail, requireUser, type AnyRouteBinding, type AppEnv } from "@nexus/http-kit";
 import type { Context } from "hono";
+import { listAdministeredBinding, projectAclBindings } from "./acl-bindings.ts";
 import { deleteBlockedMessage, projectsErrorCodes } from "./codes.ts";
 import { createGitEndpoint, type GitEndpoint } from "./git-endpoint.ts";
 import type { ProjectRecord } from "./repo.ts";
@@ -77,6 +78,8 @@ export function createProjectsModule(deps: ProjectsServiceDeps): ProjectsModule 
           "工程没建起来，什么都没留下。稍后再试；还不行就带上请求号找管理员",
         );
       }),
+      // 静态段 /projects/administered 必须排在 /projects/{projectId} 之前，避免被参数段误截为 400（2026-12-10 T-0115，设计 2A §6.1）。
+      listAdministeredBinding(service),
       bind(detailRoute, async (c) => {
         const found = await service.get(caller(c), c.req.valid("param").projectId);
         if (!found) return notFound(c);
@@ -91,7 +94,12 @@ export function createProjectsModule(deps: ProjectsServiceDeps): ProjectsModule 
         );
         if (result.kind === "ok") return c.json({ project: toProject(result.project) }, 200);
         if (result.kind === "forbidden") {
-          return fail(c, 403, projectsErrorCodes.forbidden, "只有创建者和管理员能改这个工程");
+          return fail(
+            c,
+            403,
+            projectsErrorCodes.forbidden,
+            "只有系统管理员或本工程管理员能改这个工程",
+          );
         }
         return notFound(c);
       }),
@@ -105,7 +113,12 @@ export function createProjectsModule(deps: ProjectsServiceDeps): ProjectsModule 
         );
         if (result.kind === "ok") return c.json({ ok: true }, 200);
         if (result.kind === "forbidden") {
-          return fail(c, 403, projectsErrorCodes.forbidden, "只有创建者和管理员能删除这个工程");
+          return fail(
+            c,
+            403,
+            projectsErrorCodes.forbidden,
+            "只有系统管理员或本工程管理员能删除这个工程",
+          );
         }
         if (result.kind === "blocked") {
           return fail(
@@ -118,6 +131,7 @@ export function createProjectsModule(deps: ProjectsServiceDeps): ProjectsModule 
         }
         return notFound(c);
       }),
+      ...projectAclBindings(service, caller, notFound),
       bind(getGroupProjectsRoute, async (c) => {
         const result = await service.listGroupProjects(c.req.valid("param").groupId);
         if (result.kind === "ok") return c.json({ projectIds: result.projectIds }, 200);
@@ -147,33 +161,76 @@ export { DELETE_BLOCKERS, projectsErrorCodes } from "./codes.ts";
 export type { DeleteBlocker } from "./codes.ts";
 export { createProjectsRepo } from "./repo.ts";
 export { createProjectsService } from "./service.ts";
-// 缺省的可见性范围（管理员全部；否则创建者或组员），2026-11-28 起随出口导出，组合根当缺省用。
-export { callerScope } from "./shared.ts";
+// 缺省的可见性范围与双面编辑范围（2026-11-28 起导出 callerScope；2026-12-10 T-0115 增 devCallerScope 与 editCallerScope）。
+export { callerScope, devCallerScope, editCallerScope } from "./shared.ts";
 export { createGitRunner, GIT_IDENTITY, GIT_TIMEOUT_MS, GitError } from "./git.ts";
 export type { GitOutput, GitRunner, GitRunnerOptions } from "./git.ts";
 export { DEFAULT_BRANCH, INITIAL_FILES } from "./initial-files.ts";
 export { eraseRepository, projectRepoPath, renameRepository } from "./repository.ts";
 export type { EraseRepository, EraseResult, EraseStep, ProjectHead } from "./repository.ts";
-export { projectGroups, projects } from "./schema.ts";
+export {
+  PROJECT_MEMBER_ROLES,
+  projectGroups,
+  projectMembers,
+  projects,
+  type ProjectMemberRole,
+} from "./schema.ts";
 // 2026-11-30 第 6 片第二波（T-0052，设计 06b「表」）：加导出 projects 表定义——发布模块的绑定表和发布记录
 // 对它建引用约束（不许删，规格 RL-22）。引用的是出口导出的表定义，不伸进 schema.ts（ADR 0006 决定 1；
 // 同第 5 片给队列加导出 sandboxes 的先例）。只增，已有的导出一字没动。
-export type { NewProject, ProjectRecord, ProjectRepo } from "./repo.ts";
+export type {
+  NewProject,
+  NewProjectMember,
+  ProjectAclRepo,
+  ProjectMemberRecord,
+  ProjectRecord,
+  ProjectRepo,
+} from "./repo.ts";
 export type { ProjectsService } from "./service.ts";
 export type { GroupProjectsResult } from "./group-visibility.ts";
+export type {
+  GetProjectAccessResult,
+  GetProjectAdminsResult,
+  GetProjectCollaboratorsResult,
+  SetProjectAccessResult,
+  SetProjectAdminsResult,
+  SetProjectCollaboratorsResult,
+} from "./acl.ts";
 export {
   GIT_PUSHED,
+  PROJECT_ACCESS_CHANGED,
+  PROJECT_ADMINS_CHANGED,
+  PROJECT_COLLABORATORS_CHANGED,
   PROJECT_CREATED,
   PROJECT_DELETED,
   PROJECT_UPDATED,
   VISIBILITY_CHANGED,
   gitPushedPayload,
+  projectAccessChangedPayload,
+  projectAdminsChangedPayload,
+  projectCollaboratorsChangedPayload,
   projectCreatedPayload,
   projectDeletedPayload,
   projectUpdatedPayload,
   visibilityChangedPayload,
 } from "./events.ts";
-export type { Caller, GroupExists, Visibility } from "./shared.ts";
+export type {
+  GitPushedPayload,
+  ProjectAccessChangedPayload,
+  ProjectAdminsChangedPayload,
+  ProjectCollaboratorsChangedPayload,
+  ProjectCreatedPayload,
+  ProjectDeletedPayload,
+  ProjectUpdatedPayload,
+  VisibilityChangedPayload,
+} from "./events.ts";
+export type {
+  Caller,
+  GroupExists,
+  ProjectGroupSummary,
+  ProjectIdentityQueries,
+  Visibility,
+} from "./shared.ts";
 // 范围的形状跟着仓储走（repo.ts 定义，shared.ts 的判定交出它）；转出口给测试换桩用。
 export type { VisibilityScope } from "./repo.ts";
 export type {

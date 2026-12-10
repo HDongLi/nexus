@@ -1,33 +1,60 @@
 import type { Executor, Tx } from "@nexus/db";
 import { and, asc, desc, eq, inArray, or, sql, type SQL } from "drizzle-orm";
-import { projectGroups, projects } from "./schema.ts";
+import {
+  createProjectAclRepo,
+  type NewProjectMember,
+  type ProjectAclRepo,
+  type ProjectMemberRecord,
+} from "./repo-acl.ts";
+import {
+  PROJECT_MEMBER_ROLES,
+  projectGroups,
+  projectMembers,
+  projects,
+  type ProjectMemberRole,
+} from "./schema.ts";
 import { SLUG_PATTERN } from "./slug.ts";
 
 /**
- * 可见性的「范围」：仓储照它在库里过滤（设计 03「工程模块这一侧」，规格 G-32）。
- * 管理员是全部；否则「创建者是我」或者「关系表里有我的任何一个组」。
- * 形状住在这里（SQL 要下推到仓储，形状跟着仓储走）；判定函数在 shared.ts，从这转出口。
+ * 可见性的「范围」：仓储照它在库里过滤（设计 03「工程模块这一侧」，规格 G-32；2026-12-10 T-0115 扩展 roles）。
+ * 系统管理员是全部；否则「project_members 命中允许角色（缺省三角色全含，Dev 编辑范围排除 viewer）」或者「project_groups 命中 groupIds」。
+ * 保留字段名 creatorId 表示调用者账号编号，兼容既有测试的恒假范围替身。
  */
 export type VisibilityScope =
   | { kind: "all" }
-  | { kind: "filtered"; creatorId: string; groupIds: string[] };
+  | {
+      kind: "filtered";
+      creatorId: string;
+      groupIds: string[];
+      roles?: readonly ProjectMemberRole[];
+    };
 
 /**
- * 本模块唯一写 SQL 的地方（铁律 4）。做成接口是为了能单独换成假的来测用例，也能在写入后故意抛错，
- * 来验「回到什么都没发生过」（规格 P-20）。每个方法都收一个执行者：连接池，或者调用方打开的事务。
+ * 本模块写 SQL 的地方（铁律 4，工程级成员 SQL 拆在姊妹文件 repo-acl.ts）。做成接口是为了能单独换成假的来测用例，
+ * 也能在写入后故意抛错来验「回到什么都没发生过」（规格 P-20）。每个方法都收一个执行者：连接池，或者调用方打开的事务。
  */
 
 export type ProjectRecord = typeof projects.$inferSelect;
 export type NewProject = typeof projects.$inferInsert;
+export type { NewProjectMember, ProjectAclRepo, ProjectMemberRecord };
 
 /**
- * 可见性的范围拼成 SQL 里的条件（规格 G-32，2026-11-28）：管理员（all）不加条件；
- * 否则「创建者是我」，或者「关系表里有我的任何一个组」。
- * 判定交出的是范围这个纯数据，SQL 只住在这里（铁律 4）。
+ * 可见性的范围拼成 SQL 里的条件（规格 G-32；2026-12-10 T-0115 改为基于 project_members + project_groups）：
+ * 系统管理员（all）不加条件；否则查 project_members（按允许的角色子集）或 project_groups（按调用者所属组）。
  */
 function scopeCondition(ex: Executor, scope: VisibilityScope): SQL | undefined {
   if (scope.kind === "all") return undefined;
-  const conditions: SQL[] = [eq(projects.createdById, scope.creatorId)];
+  const roles = scope.roles ?? PROJECT_MEMBER_ROLES;
+  const conditions: SQL[] = [];
+  if (roles.length > 0) {
+    const byMember = ex
+      .select({ id: projectMembers.projectId })
+      .from(projectMembers)
+      .where(
+        and(eq(projectMembers.userId, scope.creatorId), inArray(projectMembers.role, [...roles])),
+      );
+    conditions.push(inArray(projects.id, byMember));
+  }
   if (scope.groupIds.length > 0) {
     // 子查询：关系表里有我的任何一个组的那些工程。
     const visible = ex
@@ -36,10 +63,11 @@ function scopeCondition(ex: Executor, scope: VisibilityScope): SQL | undefined {
       .where(inArray(projectGroups.groupId, scope.groupIds));
     conditions.push(inArray(projects.id, visible));
   }
+  if (conditions.length === 0) return sql`false`;
   return conditions.length === 1 ? conditions[0] : or(...conditions);
 }
 
-export interface ProjectRepo {
+export interface ProjectRepo extends ProjectAclRepo {
   findBySlug(ex: Executor, slug: string): Promise<ProjectRecord | undefined>;
   findById(ex: Executor, id: string): Promise<ProjectRecord | undefined>;
   /** 全部记录，新的在前：创建时间降序，同一时刻的按编号降序（规格 P-08）。测试用来对账。 */
@@ -87,6 +115,7 @@ export interface ProjectRepo {
 export function createProjectsRepo(): ProjectRepo {
   const order = [desc(projects.createdAt), desc(projects.id)] as const;
   return {
+    ...createProjectAclRepo(),
     async findBySlug(ex, slug) {
       const rows = await ex.select().from(projects).where(eq(projects.slug, slug));
       return rows[0];

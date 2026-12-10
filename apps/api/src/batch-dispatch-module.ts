@@ -56,7 +56,7 @@ export function wireBatchDispatch(
     eventLog: parts.eventLog,
     canSeeProject:
       options?.canSeeProject ??
-      ((caller, projectId) => parts.projects.service.canSee(caller, projectId)),
+      ((caller, projectId) => parts.projects.service.canEdit(caller, projectId)),
     queue: {
       enqueueInternal:
         options?.enqueueInternal ?? ((enqueueInput) => queuePort.enqueueInternal(enqueueInput)),

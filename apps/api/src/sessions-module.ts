@@ -103,9 +103,9 @@ export function wireSessions(
     projectsRoot: input.projectsRoot,
     dataDir: input.dataDir,
     git: input.git,
-    canSeeProject: (caller, projectId) => parts.projects.service.canSee(caller, projectId),
+    canSeeProject: (caller, projectId) => parts.projects.service.canEdit(caller, projectId),
     listVisibleProjects: (caller) =>
-      parts.projects.service.list(caller).then((rows) => rows.map((row) => row.id)),
+      parts.projects.service.listEditable(caller).then((rows) => rows.map((row) => row.id)),
     slugOf: (projectId) => parts.projects.service.slugOf(projectId),
     projectRepoPath: (projectId) => projectRepoPath(input.projectsRoot, projectId),
     ...(input.seedAssistants === undefined ? {} : { seedAssistants: input.seedAssistants }),

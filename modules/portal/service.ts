@@ -6,13 +6,14 @@ import {
   sameEntryConfig,
   validateEntryConfig,
 } from "./rules.ts";
-import type { AppEntryConfig, PortalApp, ProdAdminApp } from "./schemas.ts";
+import type { AppEntryConfig, PortalApp } from "./schemas.ts";
 import {
   DEFAULT_ENTRY,
   isForeignKeyViolation,
   isUniqueViolation,
   toAppEntryConfig,
   type Caller,
+  type ListAdminAppsResult,
   type PortalContext,
   type ResetEntryResult,
   type UpsertEntryResult,
@@ -26,8 +27,8 @@ import {
 export interface PortalService {
   /** 用户应用大厅读面：可见 + 存在权威生效绑定 + published=true，按 sortOrder、slug 升序（AP-08）。 */
   listUserApps(caller: Caller): Promise<PortalApp[]>;
-  /** 生产管理台读面：全量工程 + 权威快照 + 授权组数与零组告警，已部署在前（AP-09）。 */
-  listAdminApps(caller: Caller): Promise<ProdAdminApp[]>;
+  /** 生产管理台读面：系统管理员全量、工程管理员所辖子集、无管辖工程普通用户回 forbidden（AP-09、2026-12-10 T-0115）。 */
+  listAdminApps(caller: Caller): Promise<ListAdminAppsResult>;
   /** 配置或更新工程入口元数据：校验规则、冲突防撞、同事务发事件、原值重发幂等（AP-02、AP-06、AP-07、AP-10）。 */
   upsertEntry(
     caller: Caller,
@@ -60,10 +61,14 @@ async function upsertEntry(
   input: AppEntryConfig,
   traceId: string | undefined,
 ): Promise<UpsertEntryResult> {
+  const { deps } = ctx;
+  if (!caller.isAdmin && !(await deps.projects.isProjectAdmin(projectId, caller.id))) {
+    return { kind: "forbidden" };
+  }
+
   const validated = validateEntryConfig(input);
   if (!validated.ok) return validated;
 
-  const { deps } = ctx;
   const slug = await deps.projects.slugOf(projectId);
   if (slug === undefined) return { kind: "not_found" };
 
@@ -143,6 +148,9 @@ async function resetEntry(
   traceId: string | undefined,
 ): Promise<ResetEntryResult> {
   const { deps } = ctx;
+  if (!caller.isAdmin && !(await deps.projects.isProjectAdmin(projectId, caller.id))) {
+    return { kind: "forbidden" };
+  }
   const slug = await deps.projects.slugOf(projectId);
   if (slug === undefined) return { kind: "not_found" };
 

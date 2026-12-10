@@ -5,9 +5,11 @@ import { join } from "node:path";
 import { createProjectsService } from "../service.ts";
 import {
   callerScope,
+  editCallerScope,
   type Caller,
   type GroupExists,
   type ProjectDeletionChecks,
+  type ProjectIdentityQueries,
   type Visibility,
 } from "../shared.ts";
 import type { EraseRepository } from "../repository.ts";
@@ -68,8 +70,10 @@ export async function setup(
     seed?: Parameters<typeof createFakeRepo>[0];
     git?: FakeGit;
     canSee?: Visibility;
+    canEdit?: Visibility;
     /** 「组在不在」的桩。缺省恒真：单元测试不关心组。 */
     groupExists?: GroupExists;
+    aclQueries?: ProjectIdentityQueries;
     /** 设了就换掉仓储（造「查重之后撞上唯一约束」那种交错）。 */
     repo?: FakeRepo;
     /** 删除前的三句查询。缺省都回「没有」。 */
@@ -93,7 +97,9 @@ export async function setup(
     root,
     git,
     canSee: options.canSee ?? callerScope,
+    canEdit: options.canEdit ?? options.canSee ?? editCallerScope,
     groupExists: options.groupExists ?? (async () => true),
+    ...(options.aclQueries === undefined ? {} : { aclQueries: options.aclQueries }),
     deletionChecks: options.deletionChecks ?? NOTHING_BLOCKING,
     erase,
     log,

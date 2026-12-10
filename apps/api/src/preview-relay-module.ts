@@ -70,10 +70,10 @@ export function wirePreviewRelay(
     repoPathOf: (projectId) => projectRepoPath(input.projectsRoot, projectId),
     projects: {
       list: async (caller) => {
-        const rows = await parts.projects.service.list(caller);
+        const rows = await parts.projects.service.listEditable(caller);
         return rows.map((row) => ({ id: row.id, slug: row.slug }));
       },
-      canSee: (caller, projectId) => parts.projects.service.canSee(caller, projectId),
+      canSee: (caller, projectId) => parts.projects.service.canEdit(caller, projectId),
       slugOf: (projectId) => parts.projects.service.slugOf(projectId),
       bySlug: (slug) => parts.projects.service.bySlug(slug),
     },

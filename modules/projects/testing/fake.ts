@@ -3,12 +3,14 @@ import type { EmitInput, EventRecord } from "@nexus/event-log";
 import { GitError, type GitOutput, type GitRunner } from "../git.ts";
 import type { NewProject, ProjectRecord, ProjectRepo } from "../repo.ts";
 import type { VisibilityScope } from "../repo.ts";
+import { PROJECT_MEMBER_ROLES } from "../schema.ts";
 import {
   eraseRepository,
   renameRepository,
   type EraseRepository,
   type EraseStep,
 } from "../repository.ts";
+import { createFakeAclRepo, type FakeMemberRow } from "./fake-acl.ts";
 
 /**
  * 给单元测试用的替身：仓储、数据库、事件日志、git 执行器、时钟都在内存里，不碰真的库。
@@ -37,6 +39,8 @@ export interface FakeRepo extends ProjectRepo {
     projects: ProjectRecord[];
     /** 关系表的行：(projectId, groupId)。可见性的范围过滤照它算。 */
     groups: Array<{ projectId: string; groupId: string }>;
+    /** 工程级成员角色表的行（2026-12-10 T-0115）：(projectId, userId, role)。 */
+    members: FakeMemberRow[];
     /** 删过的工程编号，按删的先后。 */
     deleted: string[];
   };
@@ -48,9 +52,17 @@ export interface FakeRepo extends ProjectRepo {
 
 export function createFakeRepo(seed: ProjectRecord[] = []): FakeRepo {
   // 预置的行复制一份再收：用例会就地改它们，直接收引用的话，一个测试改过的行会漏给下一个测试。
+  // 与迁移 0031 回填及 seedProject 一致：每条预置工程自动回填初始创建者为 role = 'admin'。
   const state: FakeRepo["state"] = {
     projects: seed.map((project) => ({ ...project })),
     groups: [],
+    members: seed.map((project) => ({
+      projectId: project.id,
+      userId: project.createdById,
+      role: "admin" as const,
+      grantedById: project.createdById,
+      createdAt: new Date(project.createdAt.getTime()),
+    })),
     deleted: [],
   };
   const find = (id: string): ProjectRecord | undefined => state.projects.find((p) => p.id === id);
@@ -58,6 +70,7 @@ export function createFakeRepo(seed: ProjectRecord[] = []): FakeRepo {
     state.groups.some((row) => row.projectId === projectId && groupIds.includes(row.groupId));
   const repo: FakeRepo = {
     state,
+    ...createFakeAclRepo(state),
     async findBySlug(_ex, slug) {
       return state.projects.find((p) => p.slug === slug);
     },
@@ -132,6 +145,7 @@ export function createFakeRepo(seed: ProjectRecord[] = []): FakeRepo {
       if (index < 0) return false;
       state.projects.splice(index, 1);
       state.groups = state.groups.filter((row) => row.projectId !== id);
+      state.members = state.members.filter((row) => row.projectId !== id);
       state.deleted.push(id);
       if (repo.failAfterDelete !== undefined) throw repo.failAfterDelete;
       return true;
@@ -149,7 +163,16 @@ export function createFakeRepo(seed: ProjectRecord[] = []): FakeRepo {
   /** 照可见性的范围算一条记录看不看得见（和 repo.ts 的 scopeCondition 同一条）。 */
   function visible(project: ProjectRecord, scope: VisibilityScope): boolean {
     if (scope.kind === "all") return true;
-    if (project.createdById === scope.creatorId) return true;
+    const roles = scope.roles ?? PROJECT_MEMBER_ROLES;
+    const byMember =
+      roles.length > 0 &&
+      state.members.some(
+        (row) =>
+          row.projectId === project.id &&
+          row.userId === scope.creatorId &&
+          roles.includes(row.role),
+      );
+    if (byMember) return true;
     return scope.groupIds.length > 0 && groupVisible(project.id, scope.groupIds);
   }
   return repo;

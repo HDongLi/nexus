@@ -1,3 +1,22 @@
+import {
+  canEdit,
+  getProjectAccess,
+  getProjectAdmins,
+  getProjectCollaborators,
+  isProjectAdmin,
+  listAdministeredProjectIds,
+  listEditable,
+  setProjectAccess,
+  setProjectAdmins,
+  setProjectCollaborators,
+  viewerCoverageByProject,
+  type GetProjectAccessResult,
+  type GetProjectAdminsResult,
+  type GetProjectCollaboratorsResult,
+  type SetProjectAccessResult,
+  type SetProjectAdminsResult,
+  type SetProjectCollaboratorsResult,
+} from "./acl.ts";
 import { PROJECT_UPDATED, type ProjectUpdatedChanges } from "./events.ts";
 import { create } from "./create.ts";
 import {
@@ -79,6 +98,40 @@ export interface ProjectsService {
    * 门户生产管理台计算「零组授权告警」用。只读库、不跑 git、不判可见性；未出现的工程即 0 个组。
    */
   groupCoverageByProject(): Promise<Map<string, number>>;
+  /** Dev 研发编辑门禁：排除 role = 'viewer'，dev 模式下进一步忽略 project_groups（2026-12-10 T-0115，设计 2A §4.1）。 */
+  canEdit(caller: Caller, projectId: string): Promise<boolean>;
+  /** Dev 研发可编辑工程清单，次序同 list（2026-12-10 T-0115，设计 2A §4.1）。 */
+  listEditable(caller: Caller): Promise<ProjectRecord[]>;
+  /** 是否为指定工程的工程管理员（仅查 project_members.role = 'admin'）。 */
+  isProjectAdmin(projectId: string, userId: string): Promise<boolean>;
+  /** 返回该用户直接担任 role = 'admin' 的全部工程编号（按 projectId 升序）。 */
+  listAdministeredProjectIds(userId: string): Promise<string[]>;
+  /** 各工程直接授权 Prod 访问用户（role = 'viewer'）的人数映射。 */
+  viewerCoverageByProject(): Promise<ReadonlyMap<string, number>>;
+  getProjectAdmins(caller: Caller, projectId: string): Promise<GetProjectAdminsResult>;
+  setProjectAdmins(
+    actorId: string,
+    projectId: string,
+    userIds: readonly string[],
+    traceId?: string | undefined,
+  ): Promise<SetProjectAdminsResult>;
+  getProjectCollaborators(
+    caller: Caller,
+    projectId: string,
+  ): Promise<GetProjectCollaboratorsResult>;
+  setProjectCollaborators(
+    caller: Caller,
+    projectId: string,
+    userIds: readonly string[],
+    traceId?: string | undefined,
+  ): Promise<SetProjectCollaboratorsResult>;
+  getProjectAccess(caller: Caller, projectId: string): Promise<GetProjectAccessResult>;
+  setProjectAccess(
+    caller: Caller,
+    projectId: string,
+    input: { groupIds: readonly string[]; userIds: readonly string[] },
+    traceId?: string | undefined,
+  ): Promise<SetProjectAccessResult>;
 }
 
 export function createProjectsService(deps: ProjectsServiceDeps): ProjectsService {
@@ -99,6 +152,20 @@ export function createProjectsService(deps: ProjectsServiceDeps): ProjectsServic
       return record === undefined ? undefined : { id: record.id };
     },
     groupCoverageByProject: () => ctx.deps.repo.groupCoverageByProject(ctx.deps.db),
+    canEdit: (caller, projectId) => canEdit(ctx, caller, projectId),
+    listEditable: (caller) => listEditable(ctx, caller),
+    isProjectAdmin: (projectId, userId) => isProjectAdmin(ctx, projectId, userId),
+    listAdministeredProjectIds: (userId) => listAdministeredProjectIds(ctx, userId),
+    viewerCoverageByProject: () => viewerCoverageByProject(ctx),
+    getProjectAdmins: (caller, projectId) => getProjectAdmins(ctx, caller, projectId),
+    setProjectAdmins: (actorId, projectId, userIds, traceId) =>
+      setProjectAdmins(ctx, actorId, projectId, userIds, traceId),
+    getProjectCollaborators: (caller, projectId) => getProjectCollaborators(ctx, caller, projectId),
+    setProjectCollaborators: (caller, projectId, userIds, traceId) =>
+      setProjectCollaborators(ctx, caller, projectId, userIds, traceId),
+    getProjectAccess: (caller, projectId) => getProjectAccess(ctx, caller, projectId),
+    setProjectAccess: (caller, projectId, input, traceId) =>
+      setProjectAccess(ctx, caller, projectId, input, traceId),
   };
 }
 
@@ -143,10 +210,12 @@ async function update(
   traceId: string | undefined,
 ): Promise<UpdateProjectResult> {
   const { deps } = ctx;
-  const record = await deps.repo.visibleById(deps.db, id, deps.canSee(caller));
+  const record = await deps.repo.visibleById(deps.db, id, ctx.editScope(caller));
   if (record === undefined) return { kind: "not_found" };
-  // 只有创建者和管理员能改；看得见但不属这两种的回 403（规格 P-29）。
-  if (record.createdById !== caller.id && !caller.isAdmin) return { kind: "forbidden" };
+  // 2026-12-10 T-0115（E1-S4）：仅系统管理员或本工程管理员能改；可见但非本工程管理员回 403 projects_forbidden（规格 P-29）。
+  if (!caller.isAdmin && !(await deps.repo.hasMemberRole(deps.db, id, caller.id, "admin"))) {
+    return { kind: "forbidden" };
+  }
 
   const displayName =
     input.displayName === undefined ? record.displayName : normalizeDisplayName(input.displayName);

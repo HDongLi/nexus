@@ -5,11 +5,17 @@ import type { Timers } from "@nexus/timers";
 import type { ZodType } from "zod";
 import {
   GIT_PUSHED,
+  PROJECT_ACCESS_CHANGED,
+  PROJECT_ADMINS_CHANGED,
+  PROJECT_COLLABORATORS_CHANGED,
   PROJECT_CREATED,
   PROJECT_DELETED,
   PROJECT_UPDATED,
   VISIBILITY_CHANGED,
   gitPushedPayload,
+  projectAccessChangedPayload,
+  projectAdminsChangedPayload,
+  projectCollaboratorsChangedPayload,
   projectCreatedPayload,
   projectDeletedPayload,
   projectUpdatedPayload,
@@ -45,11 +51,41 @@ export type Caller = Pick<CurrentUser, "id" | "isAdmin"> & { groupIds: string[] 
  */
 export type Visibility = (caller: Caller) => VisibilityScope;
 
-/** 缺省的可见性：管理员全部；否则创建者是我，或我的任何一个组看得见。 */
+/** 缺省的可见性（Prod 与 all 通用可见性）：系统管理员全部；否则 project_members 三角色任一或所属用户组可见（2026-12-10 T-0115）。 */
 export const callerScope: Visibility = (caller) =>
   caller.isAdmin
     ? { kind: "all" }
     : { kind: "filtered", creatorId: caller.id, groupIds: caller.groupIds };
+
+/** 一体模式（all）下的研发编辑范围：严格排除 role = 'viewer'，兑现「生产权限不上开发面」（2026-12-10 T-0115，设计 2A §4.1）。 */
+export const editCallerScope: Visibility = (caller) =>
+  caller.isAdmin
+    ? { kind: "all" }
+    : {
+        kind: "filtered",
+        creatorId: caller.id,
+        groupIds: caller.groupIds,
+        roles: ["admin", "editor"],
+      };
+
+/** 纯粹开发面（NEXUS_FACE_MODE=dev）下的可见与编辑范围：仅认系统管理员与本工程 admin/editor，忽略 viewer 与 project_groups（设计 2A §4.1）。 */
+export const devCallerScope: Visibility = (caller) =>
+  caller.isAdmin
+    ? { kind: "all" }
+    : { kind: "filtered", creatorId: caller.id, groupIds: [], roles: ["admin", "editor"] };
+
+export interface ProjectGroupSummary {
+  id: string;
+  name: string;
+  memberCount: number;
+}
+
+/** 面向工程级 ACL 的身份只读查询口（由组合根注入 modules/identity 的 createIdentityAclQueries，2026-12-10 T-0115）。 */
+export interface ProjectIdentityQueries {
+  listGroupSummaries(): Promise<ProjectGroupSummary[]>;
+  groupsExist(groupIds: readonly string[]): Promise<boolean>;
+  usersExist(userIds: readonly string[]): Promise<boolean>;
+}
 
 /**
  * 「这个用户组在不在」（规格 G-31）。身份模块的唯一公开查询，由组合根接到这里；
@@ -112,8 +148,12 @@ export interface ProjectsServiceDeps {
   /** git 执行器，带超时。测试换桩。 */
   git: GitRunner;
   canSee: Visibility;
+  /** 研发编辑范围判定（canEdit / listEditable / Git 端点用，2026-12-10 T-0115）。缺省 editCallerScope（严格排除 viewer）。 */
+  canEdit?: Visibility;
   /** 「用户组在不在」。身份模块的公开查询，组合根接线；测试换桩（规格 G-31）。 */
   groupExists: GroupExists;
+  /** 身份模块只读组摘要与批量用户/组存在性核验口（2026-12-10 T-0115）；不给时回退到 groupExists 与空列表替身。 */
+  aclQueries?: ProjectIdentityQueries;
   /** 删除前要问的三句（规格 P-40）。组合根接线；不给就是没法删——问不出来不能说「不挡」。 */
   deletionChecks: ProjectDeletionChecks;
   /** 删仓库目录那一步（规格 P-43）。缺省是真实现；测试换成记调用的桩、失败的桩。 */
@@ -169,6 +209,8 @@ export interface ProjectDetail {
 
 export interface ProjectsContext {
   deps: ProjectsServiceDeps;
+  editScope: Visibility;
+  aclQueries: ProjectIdentityQueries;
   now(): Date;
   /** 发一条事件，和同一个事务里的业务写入一起成、一起败（规格 P-24、P-33）。 */
   /** 发一条事件，和同一个事务里的业务写入一起成、一起败（规格 P-24、P-33）；推送事件没有写入，不开事务（规格 GA-21）。 */
@@ -200,12 +242,26 @@ const PAYLOAD_SCHEMAS: Record<string, ZodType> = {
   [PROJECT_DELETED]: projectDeletedPayload,
   [VISIBILITY_CHANGED]: visibilityChangedPayload,
   [GIT_PUSHED]: gitPushedPayload,
+  [PROJECT_ADMINS_CHANGED]: projectAdminsChangedPayload,
+  [PROJECT_COLLABORATORS_CHANGED]: projectCollaboratorsChangedPayload,
+  [PROJECT_ACCESS_CHANGED]: projectAccessChangedPayload,
 };
 
 export function createProjectsContext(deps: ProjectsServiceDeps): ProjectsContext {
   const now = deps.now ?? ((): Date => new Date());
+  const editScope = deps.canEdit ?? editCallerScope;
+  const aclQueries: ProjectIdentityQueries = deps.aclQueries ?? {
+    listGroupSummaries: async () => [],
+    groupsExist: async (ids) => {
+      const checks = await Promise.all([...new Set(ids)].map((id) => deps.groupExists(id)));
+      return checks.every(Boolean);
+    },
+    usersExist: async () => true,
+  };
   return {
     deps,
+    editScope,
+    aclQueries,
     now,
     // 写成 async：形状不对时拒绝，而不是同步抛。调用方一律 await，两种写法到了那里都一样。
     async emit(tx, type, subject, payload, traceId) {

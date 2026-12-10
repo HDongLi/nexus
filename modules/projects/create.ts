@@ -55,6 +55,14 @@ export async function create(
   try {
     const project = await deps.db.transaction(async (tx) => {
       const inserted = await deps.repo.insert(tx, row);
+      // 2026-12-10 T-0115（E1-S4）：新建工程同事务自动晋升创建者为初始工程管理员；仅发既有 projects.project.created 事件，不破事件计数。
+      await deps.repo.insertMember(tx, {
+        projectId: id,
+        userId: caller.id,
+        role: "admin",
+        grantedById: caller.id,
+        createdAt: at,
+      });
       await ctx.emit(
         tx,
         PROJECT_CREATED,

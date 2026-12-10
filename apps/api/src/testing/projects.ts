@@ -1,13 +1,7 @@
 import type { Db } from "@nexus/db";
 import type { UserRecord } from "@nexus/identity";
 import { createIdentityRepo } from "@nexus/identity";
-import {
-  createGitRunner,
-  createProjectsRepo,
-  type GitRunner,
-  type ProjectRecord,
-} from "@nexus/projects";
-import { execFile } from "node:child_process";
+import { createProjectsRepo, type ProjectRecord } from "@nexus/projects";
 import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -15,6 +9,7 @@ import { join } from "node:path";
 import { sql, type SQL } from "drizzle-orm";
 import type { ProjectsOptions } from "../compose.ts";
 import { T0, boot, call, loginAs, seedUser, type Reply, type TestApp } from "./kit.ts";
+export { CANNED_HEAD, cannedGit, countingGit, failingGit, git } from "./projects-git.ts";
 
 /**
  * 工程模块集成测试的公用件：仓库根目录的临时目录、查表、测试自己用的真 git、几样桩。
@@ -114,7 +109,8 @@ export async function seedProject(
   root?: string,
 ): Promise<ProjectRecord> {
   const at = input.createdAt ?? T0;
-  const row = await createProjectsRepo().insert(db, {
+  const repo = createProjectsRepo();
+  const row = await repo.insert(db, {
     id: randomUUID(),
     slug: input.slug,
     displayName: input.displayName ?? "",
@@ -122,6 +118,14 @@ export async function seedProject(
     createdById: input.createdById,
     createdAt: at,
     updatedAt: at,
+  });
+  // 与迁移 0031 回填及建工程自动晋升一致：直接种入的工程同步写入初始创建者的 admin 成员行（2026-12-10 T-0115）。
+  await repo.insertMember(db, {
+    projectId: row.id,
+    userId: input.createdById,
+    role: "admin",
+    grantedById: input.createdById,
+    createdAt: at,
   });
   if (root !== undefined) await mkdir(join(root, `${row.id}.git`), { recursive: true });
   return row;
@@ -286,6 +290,7 @@ export async function projectsEvents(db: Db, type?: string): Promise<EventRow[]>
 
 /** 清掉工程模块的表和它发的事件。要先于 clearIdentity：工程记录引用着账号，关系表引用着组。 */
 export async function clearProjects(db: Db): Promise<void> {
+  await db.execute(sql`delete from project_members`);
   await db.execute(sql`delete from project_groups`);
   await db.execute(sql`delete from projects`);
   await db.execute(sql`delete from events where source = 'projects'`);
@@ -324,76 +329,4 @@ export async function signIn(
   const reply = await loginAs(app, username, PASSWORD);
   if (reply.status !== 200) throw new Error(`${username} 没登录上：${String(reply.status)}`);
   return { user, cookie: reply.cookie };
-}
-
-/** 测试自己用的真 git：读仓库、克隆仓库来断言。带的是调用方给的进程环境，不给就是开发者本机的配置。 */
-export function git(args: string[], cwd?: string, env?: NodeJS.ProcessEnv): Promise<string> {
-  return new Promise((resolve, reject) => {
-    execFile(
-      "git",
-      args,
-      {
-        cwd,
-        env: env === undefined ? undefined : { ...process.env, ...env },
-        encoding: "utf8",
-        windowsHide: true,
-      },
-      (err, stdout, stderr) => {
-        if (err) reject(new Error(`git ${args.join(" ")}：${stderr || err.message}`));
-        else resolve(stdout);
-      },
-    );
-  });
-}
-
-/** 一个像样的最新提交：编号、提交时间、标题。 */
-export const CANNED_HEAD = `${"a".repeat(40)}
-2026-11-27T00:00:00+00:00
-Initial commit
-`;
-
-/**
- * 只会读最新提交的 git 桩：`log` 那条命令回 CANNED_HEAD，别的命令直接失败。
- * 记录是直接种进表的、没有仓库，但用例要看「详情回得出来」时用它，不必为一条记录去起真 git。
- */
-export function cannedGit(): GitRunner {
-  return {
-    async run(args) {
-      if (args.includes("log")) return { stdout: CANNED_HEAD, stderr: "" };
-      throw new Error(`这个桩只会读最新提交，收到的是 git ${args.join(" ")}`);
-    },
-  };
-}
-
-/** 数调用次数的执行器，底下还是真的 git。清单那一条不许跑 git（规格 P-09），详情恰好一次（P-25）。 */
-export function countingGit(real: GitRunner = createGitRunner()): GitRunner & { count(): number } {
-  let calls = 0;
-  return {
-    count: () => calls,
-    async run(args, cwd) {
-      calls += 1;
-      return real.run(args, cwd);
-    },
-  };
-}
-
-/**
- * 第 n 次（从 1 数）调用不跑、直接失败的执行器；之前的照常跑真的 git。
- * 这样每一步失败时，前面几步留下的东西是真的留在了盘上（规格 P-20 的「k 取遍每一步」）。
- */
-export function failingGit(
-  failAt: number,
-  real: GitRunner = createGitRunner(),
-): GitRunner & { calls: string[][] } {
-  const calls: string[][] = [];
-  return {
-    calls,
-    async run(args, cwd) {
-      calls.push([...args]);
-      if (calls.length === failAt) {
-        throw Object.assign(new Error(`桩命令故意失败：git ${args.join(" ")}`), { stub: true });
-      }
-      return real.run(args, cwd);
-    },
-  };
 }

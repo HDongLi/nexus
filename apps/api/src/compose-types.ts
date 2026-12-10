@@ -21,6 +21,7 @@ import type {
   GitRunner,
   GroupExists,
   ProjectDeletionChecks,
+  ProjectIdentityQueries,
   ProjectRepo,
   ProjectsModule,
   Visibility,
@@ -62,8 +63,12 @@ import type { ServersOptions } from "./servers-module.ts";
 export interface ProjectsOptions {
   /** 可见性判定：比如换成恒假、恒真（范围形状见 @nexus/projects 的 VisibilityScope）。 */
   canSee?: Visibility;
+  /** 研发编辑范围判定（2026-12-10 T-0115）。不给时跟随自定义 canSee 或按 faceMode 取缺省编辑范围。 */
+  canEdit?: Visibility;
   /** 「用户组在不在」的查询：换成恒假、恒真的桩验两条组路由的反应（规格 G-31）。 */
   groupExists?: GroupExists;
+  /** 身份模块组摘要与批量用户/组存在性核验桩（2026-12-10 T-0115）。 */
+  aclQueries?: ProjectIdentityQueries;
   /** git 执行器：比如换成会失败、会挂起的桩。 */
   git?: GitRunner;
   /** 仓储：换成写入之后故意抛错的，验事件跟着回滚、刚建的仓库被扔掉（规格 P-20）。 */

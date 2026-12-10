@@ -22,6 +22,11 @@ const USER: Caller = {
   isAdmin: false,
   groupIds: ["20000000-0000-4000-8000-000000000001"],
 };
+const PROJ_ADMIN: Caller = {
+  id: "10000000-0000-4000-8000-000000000003",
+  isAdmin: false,
+  groupIds: [],
+};
 const PROJ_A = "30000000-0000-4000-8000-000000000001";
 const PROJ_B = "30000000-0000-4000-8000-000000000002";
 const PROJ_C = "30000000-0000-4000-8000-000000000003";
@@ -57,6 +62,8 @@ interface HarnessState {
   projects: PortalProject[];
   visibleForUser: Set<string>;
   groups: Map<string, number>;
+  viewers: Map<string, number>;
+  projectAdmins: Map<string, Set<string>>;
   bindings: BindingShape[];
   targets: Map<string, DeployedTarget>;
   servers: Map<string, ServerFacts>;
@@ -76,6 +83,8 @@ function setup(initial: Partial<HarnessState> = {}) {
     ],
     visibleForUser: new Set([PROJ_A, PROJ_C]),
     groups: new Map([[PROJ_A, 1]]),
+    viewers: new Map(),
+    projectAdmins: new Map([[PROJ_B, new Set([PROJ_ADMIN.id])]]),
     bindings: [
       makeBinding({ id: BIND_A, projectId: PROJ_A }),
       makeBinding({ id: BIND_B, projectId: PROJ_B, health: "unhealthy", runningVersion: "0.9.0" }),
@@ -158,31 +167,27 @@ function setup(initial: Partial<HarnessState> = {}) {
           },
         },
         projects: {
-          async list(caller) {
-            return caller.isAdmin
+          list: async (caller) =>
+            caller.isAdmin
               ? state.projects
-              : state.projects.filter((project) => state.visibleForUser.has(project.id));
-          },
-          async slugOf(projectId) {
-            return state.projects.find((project) => project.id === projectId)?.slug;
-          },
-          async groupCoverageByProject() {
-            return state.groups;
-          },
+              : state.projects.filter((project) => state.visibleForUser.has(project.id)),
+          slugOf: async (projectId) =>
+            state.projects.find((project) => project.id === projectId)?.slug,
+          groupCoverageByProject: async () => state.groups,
+          isProjectAdmin: async (projectId, userId) =>
+            state.projectAdmins.get(projectId)?.has(userId) ?? false,
+          listAdministeredProjectIds: async (userId) =>
+            [...state.projectAdmins.entries()]
+              .filter(([, admins]) => admins.has(userId))
+              .map(([projectId]) => projectId)
+              .sort(),
+          viewerCoverageByProject: async () => state.viewers,
         },
         deploy: {
-          async listAllBindings() {
-            return state.bindings;
-          },
-          async deployedTargetOf(projectId) {
-            return state.targets.get(projectId);
-          },
+          listAllBindings: async () => state.bindings,
+          deployedTargetOf: async (projectId) => state.targets.get(projectId),
         },
-        servers: {
-          async factsOf(serverId) {
-            return state.servers.get(serverId);
-          },
-        },
+        servers: { factsOf: async (serverId) => state.servers.get(serverId) },
         now: () => T0,
       }),
     ),
@@ -218,11 +223,14 @@ describe("门户用例（AP-05 至 AP-10）", () => {
       },
     ]);
 
-    const adminApps = await service.listAdminApps(ADMIN);
+    const adminResult = await service.listAdminApps(ADMIN);
+    if (adminResult.kind !== "ok") throw new Error("expected ok");
+    const adminApps = adminResult.apps;
     expect(adminApps.map((item) => item.slug)).toEqual(["alpha", "beta", "gamma"]);
     expect(adminApps[0]).toMatchObject({
       deployed: true,
       groupCount: 1,
+      directUserCount: 0,
       zeroGroupWarning: false,
       resolvedEntryUrl: "/alpha/",
       authority: { serverId: SRV_1, serverName: "prod-box", health: "healthy" },
@@ -230,15 +238,40 @@ describe("门户用例（AP-05 至 AP-10）", () => {
     expect(adminApps[1]).toMatchObject({
       deployed: true,
       groupCount: 0,
+      directUserCount: 0,
       zeroGroupWarning: true,
       authority: { serverId: SRV_1, serverName: "prod-box", health: "unhealthy" },
     });
     expect(adminApps[2]).toMatchObject({
       deployed: false,
       groupCount: 0,
+      directUserCount: 0,
       zeroGroupWarning: false,
       authority: null,
     });
+  });
+
+  it("两级管理员分权：普通用户被拒，工程管理员仅见所辖工程且可改写入口，直接用户消除零覆盖告警（2026-12-10 T-0115）", async () => {
+    const { state, service } = setup({ viewers: new Map([[PROJ_B, 2]]) });
+    expect(await service.listAdminApps(USER)).toEqual({ kind: "forbidden" });
+    expect(await service.upsertEntry(USER, PROJ_B, config())).toEqual({ kind: "forbidden" });
+    expect(await service.resetEntry(USER, PROJ_B)).toEqual({ kind: "forbidden" });
+
+    const sub = await service.listAdminApps(PROJ_ADMIN);
+    expect(sub).toEqual({
+      kind: "ok",
+      apps: [
+        expect.objectContaining({ projectId: PROJ_B, directUserCount: 2, zeroGroupWarning: false }),
+      ],
+    });
+    expect(await service.upsertEntry(PROJ_ADMIN, PROJ_A, config())).toEqual({ kind: "forbidden" });
+    expect(
+      await service.upsertEntry(PROJ_ADMIN, PROJ_B, config({ description: "自管" })),
+    ).toMatchObject({
+      kind: "ok",
+    });
+    expect(state.upsertCalls).toBe(1);
+    expect(await service.resetEntry(PROJ_ADMIN, PROJ_B)).toEqual({ kind: "ok" });
   });
 
   it("历史上落库的不安全外链在大厅读面不透出，回退为 /<slug>/（AP-08）", async () => {

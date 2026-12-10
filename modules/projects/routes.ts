@@ -1,5 +1,14 @@
 import { API_PREFIX, errors, json, route } from "@nexus/http-kit";
 import { z } from "zod";
+import {
+  getProjectAccessRoute,
+  getProjectAdminsRoute,
+  getProjectCollaboratorsRoute,
+  listAdministeredProjectsRoute,
+  setProjectAccessRoute,
+  setProjectAdminsRoute,
+  setProjectCollaboratorsRoute,
+} from "./acl-routes.ts";
 import { DELETE_BLOCKERS } from "./codes.ts";
 import { AVATAR_RULE, avatarAccepted, DISPLAY_NAME_RULE, displayNameAccepted } from "./names.ts";
 import { SLUG_PATTERN, SLUG_RULE } from "./slug.ts";
@@ -217,15 +226,22 @@ export const setGroupProjectsRoute = route("admin", {
   },
 });
 
-/** 契约文档需要的全部内容。 */
+/** 契约文档需要的全部内容；listAdministeredProjects 必须先于 detailRoute 注册（设计 2A §6.1）。 */
 export const projectsContract = {
   name: "projects",
   routes: [
     listRoute,
     createRoute,
+    listAdministeredProjectsRoute,
     detailRoute,
     updateRoute,
     deleteRoute,
+    getProjectAdminsRoute,
+    setProjectAdminsRoute,
+    getProjectCollaboratorsRoute,
+    setProjectCollaboratorsRoute,
+    getProjectAccessRoute,
+    setProjectAccessRoute,
     getGroupProjectsRoute,
     setGroupProjectsRoute,
   ],

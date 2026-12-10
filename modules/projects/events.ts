@@ -27,6 +27,12 @@ export const GIT_PUSHED = "projects.git.pushed" as const;
  * subject 是组编号。删组时关系表的行随外键没了，这条不发（规格 G-39）。
  */
 export const VISIBILITY_CHANGED = "projects.visibility.changed" as const;
+/** 系统管理员变更或移交工程管理员（2026-12-10 T-0115，设计 2A §6.2）。 */
+export const PROJECT_ADMINS_CHANGED = "projects.admins.changed" as const;
+/** 系统管理员或本工程管理员变更 Dev 工程协作者（2026-12-10 T-0115，设计 2A §6.2）。 */
+export const PROJECT_COLLABORATORS_CHANGED = "projects.collaborators.changed" as const;
+/** 系统管理员或本工程管理员变更 Prod 工程访问组与直接访问用户（2026-12-10 T-0115，设计 2A §6.2）。 */
+export const PROJECT_ACCESS_CHANGED = "projects.access.changed" as const;
 
 const id = z.string().uuid();
 const slug = z.string().regex(SLUG_PATTERN);
@@ -94,6 +100,33 @@ export const gitPushedPayload = z
     "applied 和 rejected 要么都有、要么都没有",
   );
 
+export const projectAdminsChangedPayload = z.strictObject({
+  projectId: id,
+  actorId: id,
+  addedUserIds: z.array(id),
+  removedUserIds: z.array(id),
+  userIds: z.array(id),
+});
+
+export const projectCollaboratorsChangedPayload = z.strictObject({
+  projectId: id,
+  actorId: id,
+  addedUserIds: z.array(id),
+  removedUserIds: z.array(id),
+  userIds: z.array(id),
+});
+
+export const projectAccessChangedPayload = z.strictObject({
+  projectId: id,
+  actorId: id,
+  groupIds: z.array(id),
+  userIds: z.array(id),
+  addedGroupIds: z.array(id),
+  removedGroupIds: z.array(id),
+  addedUserIds: z.array(id),
+  removedUserIds: z.array(id),
+});
+
 export type ProjectUpdatedChanges = {
   displayName?: { from: string; to: string };
   avatar?: { from: string; to: string };
@@ -104,3 +137,8 @@ export type ProjectUpdatedPayload = z.output<typeof projectUpdatedPayload>;
 export type ProjectDeletedPayload = z.output<typeof projectDeletedPayload>;
 export type VisibilityChangedPayload = z.output<typeof visibilityChangedPayload>;
 export type GitPushedPayload = z.output<typeof gitPushedPayload>;
+export type ProjectAdminsChangedPayload = z.output<typeof projectAdminsChangedPayload>;
+export type ProjectCollaboratorsChangedPayload = z.output<
+  typeof projectCollaboratorsChangedPayload
+>;
+export type ProjectAccessChangedPayload = z.output<typeof projectAccessChangedPayload>;

@@ -113,9 +113,9 @@ export function createGitEndpoint(deps: ProjectsServiceDeps): GitEndpoint {
     // 1 形状
     const request = matchGitRequest(c.req.method, c.req.path, url.searchParams);
     if (request === undefined) return fail(c, 404, "not_found", NOT_FOUND_MESSAGE);
-    // 2 可见性：看不见和不存在同一句
+    // 2 研发编辑权核验（2026-12-10 T-0115 E1-S3）：走 editScope 排除 viewer 生产访问权；无权和不存在同一句 404
     const { caller, tokenId } = callerOf(c);
-    const record = await deps.repo.visibleBySlug(deps.db, request.slug, deps.canSee(caller));
+    const record = await deps.repo.visibleBySlug(deps.db, request.slug, ctx.editScope(caller));
     if (record === undefined) return fail(c, 404, "not_found", NOT_FOUND_MESSAGE);
     // 3 快门：声明就超过上限的，一个字节都不读、不起进程
     const declared = declaredLength(c.req.header("content-length"));

@@ -61,7 +61,7 @@ export function wireProjectDocs(
     root: input.projectDocsRoot,
     canSeeProject:
       options.canSeeProject ??
-      ((caller, projectId) => parts.projects.service.canSee(caller, projectId)),
+      ((caller, projectId) => parts.projects.service.canEdit(caller, projectId)),
     timers: options.timers ?? createRealTimers(),
     ...(options.repo === undefined ? {} : { repo: options.repo }),
     ...(options.tuning === undefined ? {} : { tuning: options.tuning }),

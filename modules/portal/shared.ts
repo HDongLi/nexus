@@ -7,7 +7,7 @@ import type { ServerFacts } from "@nexus/servers";
 import type { ZodType } from "zod";
 import { payloadSchemas } from "./events.ts";
 import { createPortalRepo, type PortalEntryRow, type PortalRepo } from "./repo.ts";
-import type { AppEntryConfig } from "./schemas.ts";
+import type { AppEntryConfig, ProdAdminApp } from "./schemas.ts";
 
 /**
  * 门户模块的共享类型、默认入口配置与上下文（设计 P2「模块边界」，2026-12-06 W2-P2-BE）。
@@ -47,6 +47,9 @@ export interface PortalProjectsPort {
   list(caller: Caller): Promise<PortalProject[]>;
   slugOf(projectId: string): Promise<string | undefined>;
   groupCoverageByProject(): Promise<Map<string, number>>;
+  isProjectAdmin(projectId: string, userId: string): Promise<boolean>;
+  listAdministeredProjectIds(userId: string): Promise<string[]>;
+  viewerCoverageByProject(): Promise<ReadonlyMap<string, number>>;
 }
 
 export interface PortalDeployPort {
@@ -85,15 +88,18 @@ export interface PortalContext {
   ): Promise<EventRecord>;
 }
 
+export type ListAdminAppsResult = { kind: "ok"; apps: ProdAdminApp[] } | { kind: "forbidden" };
+
 export type UpsertEntryResult =
   | { kind: "ok"; entry: AppEntryConfig; resolvedEntryUrl: string }
+  | { kind: "forbidden" }
   | { kind: "not_found" }
   | { kind: "invalid"; field: string; message: string }
   | { kind: "subpath_reserved"; segment: string }
   | { kind: "insecure_entry_url" }
   | { kind: "subpath_taken" };
 
-export type ResetEntryResult = { kind: "ok" } | { kind: "not_found" };
+export type ResetEntryResult = { kind: "ok" } | { kind: "forbidden" } | { kind: "not_found" };
 
 export function resolvePortalDeps(deps: PortalDeps): ResolvedPortalDeps {
   return {

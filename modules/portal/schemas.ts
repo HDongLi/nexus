@@ -55,7 +55,7 @@ export const authoritySnapshotSchema = z.strictObject({
 });
 export type AuthoritySnapshot = z.output<typeof authoritySnapshotSchema>;
 
-/** ProdAdminApp 恰好十一个键（规格「形状定义」）。 */
+/** ProdAdminApp 十二个键（11 必填 + 向后兼容可选 directUserCount，2026-12-10 T-0115 设计 2A §5.2）。 */
 export const prodAdminAppSchema = z.strictObject({
   projectId: uuid,
   slug: z.string(),
@@ -64,6 +64,7 @@ export const prodAdminAppSchema = z.strictObject({
   deployed: z.boolean(),
   enabledBindingCount: z.number().int().min(0),
   groupCount: z.number().int().min(0),
+  directUserCount: z.number().int().min(0).optional(),
   zeroGroupWarning: z.boolean(),
   entry: appEntryConfigSchema,
   authority: authoritySnapshotSchema.nullable(),

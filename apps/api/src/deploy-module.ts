@@ -71,7 +71,7 @@ export function wireDeploy(
   return createDeployModule({
     db: input.db,
     eventLog: parts.eventLog,
-    canSeeProject: (caller, projectId) => parts.projects.service.canSee(caller, projectId),
+    canSeeProject: (caller, projectId) => parts.projects.service.canEdit(caller, projectId),
     servers: {
       canSee: parts.servers.service.canSee,
       connectionOf: parts.servers.service.connectionOf,

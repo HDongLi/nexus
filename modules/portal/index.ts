@@ -45,8 +45,11 @@ export function createPortalModule(deps: PortalDeps): PortalModule {
         return c.json({ apps }, 200);
       }),
       bind(listProdAdminAppsRoute, async (c) => {
-        const apps = await service.listAdminApps(callerOf(c));
-        return c.json({ apps }, 200);
+        const result = await service.listAdminApps(callerOf(c));
+        if (result.kind === "forbidden") {
+          return fail(c, 403, "auth_forbidden", "需要管理员或工程管理员权限");
+        }
+        return c.json({ apps: result.apps }, 200);
       }),
       bind(upsertPortalAppEntryRoute, async (c) => {
         const result = await service.upsertEntry(
@@ -57,6 +60,9 @@ export function createPortalModule(deps: PortalDeps): PortalModule {
         );
         if (result.kind === "ok") {
           return c.json({ entry: result.entry, resolvedEntryUrl: result.resolvedEntryUrl }, 200);
+        }
+        if (result.kind === "forbidden") {
+          return fail(c, 403, "auth_forbidden", "只有系统管理员或本工程管理员可以管理应用入口");
         }
         if (result.kind === "not_found") {
           return fail(c, 404, "not_found", PROJECT_NOT_FOUND);
@@ -83,6 +89,9 @@ export function createPortalModule(deps: PortalDeps): PortalModule {
           c.req.valid("param").projectId,
           traceId(c),
         );
+        if (result.kind === "forbidden") {
+          return fail(c, 403, "auth_forbidden", "只有系统管理员或本工程管理员可以管理应用入口");
+        }
         if (result.kind === "not_found") {
           return fail(c, 404, "not_found", PROJECT_NOT_FOUND);
         }
@@ -150,6 +159,7 @@ export {
   DEFAULT_ENTRY,
   toAppEntryConfig,
   type Caller,
+  type ListAdminAppsResult,
   type PortalDeployPort,
   type PortalDeps,
   type PortalProject,

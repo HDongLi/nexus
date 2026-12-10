@@ -13,6 +13,7 @@ export interface BootOptions {
   clock?: Clock;
   log?: MemoryLog;
   publicOrigin?: string | undefined;
+  faceMode?: ComposeInput["faceMode"];
   passwordMinLength?: number;
   repo?: IdentityRepoInput;
   /** 工程仓库的根目录。建工程的用例必须指一个临时目录进来。 */

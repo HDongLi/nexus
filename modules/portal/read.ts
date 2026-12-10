@@ -7,7 +7,12 @@ import {
   zeroGroupWarningOf,
 } from "./rules.ts";
 import type { AuthoritySnapshot, PortalApp, ProdAdminApp } from "./schemas.ts";
-import { toAppEntryConfig, type Caller, type PortalContext } from "./shared.ts";
+import {
+  toAppEntryConfig,
+  type Caller,
+  type ListAdminAppsResult,
+  type PortalContext,
+} from "./shared.ts";
 
 /**
  * 门户模块的两条只读聚合路径（规格 AP-04、AP-05、AP-08、AP-09，2026-12-06 W2-P2-BE）。
@@ -82,14 +87,30 @@ export async function listUserApps(ctx: PortalContext, caller: Caller): Promise<
   return ranked.map((item) => item.app);
 }
 
-export async function listAdminApps(ctx: PortalContext, caller: Caller): Promise<ProdAdminApp[]> {
+export async function listAdminApps(
+  ctx: PortalContext,
+  caller: Caller,
+): Promise<ListAdminAppsResult> {
   const { deps } = ctx;
-  const projects = await deps.projects.list({ id: caller.id, isAdmin: true, groupIds: [] });
-  if (projects.length === 0) return [];
+  // 2026-12-10 T-0115（设计 2A §5.2）：非系统管理员按所辖工程过滤；未担任任何工程管理员的普通用户立即回 forbidden（403）。
+  let administeredSet: Set<string> | undefined;
+  if (!caller.isAdmin) {
+    const administeredIds = await deps.projects.listAdministeredProjectIds(caller.id);
+    if (administeredIds.length === 0) return { kind: "forbidden" };
+    administeredSet = new Set(administeredIds);
+  }
 
-  const [entries, groupCoverage, targetEntries] = await Promise.all([
+  const allProjects = await deps.projects.list({ id: caller.id, isAdmin: true, groupIds: [] });
+  const projects =
+    administeredSet === undefined
+      ? allProjects
+      : allProjects.filter((project) => administeredSet.has(project.id));
+  if (projects.length === 0) return { kind: "ok", apps: [] };
+
+  const [entries, groupCoverage, viewerCoverage, targetEntries] = await Promise.all([
     deps.repo.listAll(deps.db),
     deps.projects.groupCoverageByProject(),
+    deps.projects.viewerCoverageByProject(),
     Promise.all(
       projects.map(
         async (project) => [project.id, await deps.deploy.deployedTargetOf(project.id)] as const,
@@ -144,6 +165,7 @@ export async function listAdminApps(ctx: PortalContext, caller: Caller): Promise
             healthCheckedAt: authBinding.healthCheckedAt,
           };
     const groupCount = groupCoverage.get(project.id) ?? 0;
+    const directUserCount = viewerCoverage.get(project.id) ?? 0;
 
     return {
       projectId: project.id,
@@ -153,7 +175,8 @@ export async function listAdminApps(ctx: PortalContext, caller: Caller): Promise
       deployed,
       enabledBindingCount: enabledCountByProject.get(project.id) ?? 0,
       groupCount,
-      zeroGroupWarning: zeroGroupWarningOf(deployed, groupCount),
+      directUserCount,
+      zeroGroupWarning: zeroGroupWarningOf(deployed, groupCount, directUserCount),
       entry,
       authority,
       resolvedEntryUrl: resolveEntryUrl(project.slug, entry),
@@ -161,5 +184,5 @@ export async function listAdminApps(ctx: PortalContext, caller: Caller): Promise
   });
 
   apps.sort(compareAdminApps);
-  return apps;
+  return { kind: "ok", apps };
 }

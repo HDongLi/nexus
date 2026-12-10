@@ -77,6 +77,7 @@ export async function boot(options: BootOptions): Promise<TestApp> {
     version: "9.9.9",
     runtime: "vtest",
     publicOrigin: options.publicOrigin,
+    ...(options.faceMode === undefined ? {} : { faceMode: options.faceMode }),
     passwordMinLength: options.passwordMinLength ?? 8,
     now: time.now,
     projectsRoot: options.projectsRoot ?? unusedProjectsRoot,

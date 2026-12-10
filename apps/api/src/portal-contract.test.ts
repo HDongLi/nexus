@@ -105,9 +105,9 @@ describe("四条门户路由与访问级别（AP-01、AP-03）", () => {
 
     expect([listUser["x-auth"], listAdmin["x-auth"], upsert["x-auth"], reset["x-auth"]]).toEqual([
       "user",
-      "admin",
-      "admin",
-      "admin",
+      "user",
+      "user",
+      "user",
     ]);
     expect([
       listUser.operationId,
@@ -182,7 +182,15 @@ describe("严格 Schema 形状（规格「形状定义」）", () => {
     const adminEntry = at(adminApp, "entry");
     const authority = at(adminApp, "authority");
     strict(adminRoot, ["apps"], "listProdAdminApps 200");
-    strict(adminApp, PROD_ADMIN_APP_KEYS, "ProdAdminApp");
+    // 2026-12-10 T-0115（设计 2A §5.2、§7.2）：ProdAdminApp 12 键，其中 directUserCount 为向后兼容可选键（必填仍为原 11 键）。
+    expect(keysOf(adminApp), "ProdAdminApp").toEqual(
+      [...PROD_ADMIN_APP_KEYS, "directUserCount"].sort(),
+    );
+    expect(requiredOf(adminApp).sort(), "ProdAdminApp 的 required").toEqual(
+      [...PROD_ADMIN_APP_KEYS].sort(),
+    );
+    expect(adminApp.additionalProperties, "ProdAdminApp 的 additionalProperties").toBe(false);
+    expect(field(adminApp, "directUserCount")).toMatchObject({ type: "integer", minimum: 0 });
     strict(adminEntry, APP_ENTRY_KEYS, "ProdAdminApp.entry");
     strict(authority, AUTHORITY_KEYS, "AuthoritySnapshot");
     expect(field(adminApp, "authority").type).toContain("null");

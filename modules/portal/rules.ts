@@ -276,9 +276,13 @@ export function sameEntryConfig(left: EntryConfigLike, right: EntryConfigLike): 
   );
 }
 
-/** 零组授权告警判定（AP-09）：已部署上线且被授权的用户组数为 0。 */
-export function zeroGroupWarningOf(deployed: boolean, groupCount: number): boolean {
-  return deployed && groupCount === 0;
+/** 零访问覆盖告警判定（AP-09；2026-12-10 T-0115 扩展 directUserCount）：已部署上线且访问组与直接访问用户均为 0。 */
+export function zeroGroupWarningOf(
+  deployed: boolean,
+  groupCount: number,
+  directUserCount = 0,
+): boolean {
+  return deployed && groupCount === 0 && directUserCount === 0;
 }
 
 const compareAscii = (left: string, right: string): number =>

@@ -1,11 +1,17 @@
 import { createEventLog } from "@nexus/event-log";
 import type { FeedbackModule } from "@nexus/feedback";
-import { createIdentityModule, createIdentityRepo } from "@nexus/identity";
+import {
+  createIdentityAclQueries,
+  createIdentityModule,
+  createIdentityRepo,
+} from "@nexus/identity";
 import {
   callerScope,
   createGitRunner,
   createProjectsModule,
   createProjectsRepo,
+  devCallerScope,
+  editCallerScope,
   type ProjectsModule,
 } from "@nexus/projects";
 import { createQueueModule } from "@nexus/queue";
@@ -108,14 +114,18 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
   let deploy: DeployModule | undefined;
   // 数据工单模块排在发布模块之后建（要用它的出口）；发布模块预检要问它的一句只读查询是稍后才装好的闭包（同 onMerged 的接法）。
   let dataJobs: DataJobsModule | undefined;
+  const defaultCanSee = faceMode === "dev" ? devCallerScope : callerScope;
+  const defaultCanEdit = faceMode === "dev" ? devCallerScope : editCallerScope;
   const projects = createProjectsModule({
     db: input.db,
     repo: input.projects?.repo ?? createProjectsRepo(),
     eventLog,
     root: input.projectsRoot,
     git: input.projects?.git ?? createGitRunner(),
-    canSee: input.projects?.canSee ?? callerScope,
+    canSee: input.projects?.canSee ?? defaultCanSee,
+    canEdit: input.projects?.canEdit ?? input.projects?.canSee ?? defaultCanEdit,
     groupExists: input.projects?.groupExists ?? identity.service.groupExists,
+    aclQueries: input.projects?.aclQueries ?? createIdentityAclQueries(input.db),
     deletionChecks: input.projects?.deletionChecks ?? {
       sessions: (projectId) => sessions.service.projectDeletionCheck(projectId),
       // 问不出来不能说「不挡」：发布模块没装好时宁可这一句抛错（500），也不回「没有」。
@@ -192,7 +202,7 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
   const queue = createQueueModule({
     db: input.db,
     eventLog,
-    canSeeProject: (caller, projectId) => projects.service.canSee(caller, projectId),
+    canSeeProject: (caller, projectId) => projects.service.canEdit(caller, projectId),
     sessions:
       input.queue?.wrapSessions === undefined
         ? sessions.service
@@ -297,7 +307,7 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
     portal,
   };
   const app = mountComposedApp(
-    { log: input.log, publicOrigin: input.publicOrigin, isProdFace },
+    { log: input.log, publicOrigin: input.publicOrigin, faceMode },
     mods,
   );
 

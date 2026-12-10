@@ -1,5 +1,6 @@
 import { identityGroups, identityUsers } from "@nexus/identity";
-import { index, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { check, index, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
 
 /**
  * 工程模块的一张表（设计 02「表」）。只声明表，不依赖本模块的任何别的文件。
@@ -51,5 +52,34 @@ export const projectGroups = pgTable(
     primaryKey({ columns: [table.projectId, table.groupId] }),
     // 按组读可见的工程、认证时按人取组再查关系，都走这个索引（设计 03「表」）。
     index("project_groups_group_id_idx").on(table.groupId),
+  ],
+);
+
+/** 工程级直接人员角色（2026-12-10 T-0115，设计 2A §1.2）：admin 双面工程管理员，editor 仅 Dev 协作者，viewer 仅 Prod 直接访问用户。 */
+export const PROJECT_MEMBER_ROLES = ["admin", "editor", "viewer"] as const;
+export type ProjectMemberRole = (typeof PROJECT_MEMBER_ROLES)[number];
+
+/**
+ * 工程级人员角色关系表（2026-12-10 T-0115，设计 2A §1.2、§3.1）：
+ * 复合主键 `(project_id, user_id, role)` 使同一用户在 Dev (`editor`) 与 Prod (`viewer`) 的授权正交隔离、互不覆盖；
+ * 删工程或删无创建记录的账号时随外键级联清理；`granted_by_id` 仅作审计留痕，不建阻塞式外键。
+ */
+export const projectMembers = pgTable(
+  "project_members",
+  {
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => identityUsers.id, { onDelete: "cascade" }),
+    role: text("role").notNull(),
+    grantedById: uuid("granted_by_id"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.projectId, table.userId, table.role] }),
+    index("project_members_user_id_idx").on(table.userId),
+    check("project_members_role_check", sql`${table.role} in ('admin', 'editor', 'viewer')`),
   ],
 );

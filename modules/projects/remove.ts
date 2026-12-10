@@ -84,11 +84,13 @@ export async function remove(
   traceId: string | undefined,
 ): Promise<RemoveProjectResult> {
   const { deps } = ctx;
-  // 2. 看不看得见：和详情、改同一条查询；看不见和不存在回得一样（规格 P-11、P-39）。
-  const record = await deps.repo.visibleById(deps.db, id, deps.canSee(caller));
+  // 2. 看不看得见：走研发编辑范围 editScope（排除 viewer 生产访问权，2026-12-10 T-0115）；看不见和不存在回得一样（规格 P-11、P-39）。
+  const record = await deps.repo.visibleById(deps.db, id, ctx.editScope(caller));
   if (record === undefined) return { kind: "not_found" };
-  // 3. 能不能删：只有创建者和管理员；先 404 后 403，旁人探不出「存在但看不见」的工程（P-11）。
-  if (record.createdById !== caller.id && !caller.isAdmin) return { kind: "forbidden" };
+  // 3. 能不能删（2026-12-10 T-0115 E1-S4）：仅系统管理员或本工程管理员；先 404 后 403，旁人探不出「存在但看不见」的工程（P-11）。
+  if (!caller.isAdmin && !(await deps.repo.hasMemberRole(deps.db, id, caller.id, "admin"))) {
+    return { kind: "forbidden" };
+  }
 
   // 4. 有没有挡着的：这时什么都没动。
   const reasons = blockersOf(await countsOf(ctx, id));

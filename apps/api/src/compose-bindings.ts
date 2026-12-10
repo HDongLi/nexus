@@ -7,7 +7,7 @@ import { dataMapContract, type DataMapModule } from "@nexus/data-map";
 import { deployContract, type DeployModule } from "@nexus/deploy";
 import { drExtensionContract, type DrExtensionModule } from "@nexus/dr-extension";
 import { feedbackContract, type FeedbackModule } from "@nexus/feedback";
-import { identityContract, type IdentityModule } from "@nexus/identity";
+import { identityContract, type FaceMode, type IdentityModule } from "@nexus/identity";
 import { inspectionContract, type InspectionModule } from "@nexus/inspection";
 import { portalContract, type PortalModule } from "@nexus/portal";
 import { previewRelayContract, type PreviewRelayModule } from "@nexus/preview-relay";
@@ -29,8 +29,25 @@ import { createIdentityVerifier } from "./http/identity-verifier.ts";
  * 在 all 与 prod 模式均挂载；sessions、queue、servers、deploy、inspection、projectDocs 与 /git/* 在 prod 下屏蔽。
  */
 
-/** 生产面（NEXUS_FACE_MODE=prod）下保留的工程只读与组可见性操作（规格 PA-24、设计 P1）。 */
-const PROD_PROJECT_OPS = new Set(["listProjects", "getGroupProjects", "setGroupProjects"]);
+/** 生产面（NEXUS_FACE_MODE=prod）下保留的工程纯库表只读与工程级/组级访问授权操作（PA-24；2026-12-10 T-0115 设计 2A §5.1）。 */
+const PROD_PROJECT_OPS = new Set([
+  "listProjects",
+  "getGroupProjects",
+  "setGroupProjects",
+  "listAdministeredProjects",
+  "getProjectAdmins",
+  "setProjectAdmins",
+  "getProjectAccess",
+  "setProjectAccess",
+]);
+
+/** 纯粹开发面（NEXUS_FACE_MODE=dev）屏蔽的生产访问控制与门户管理操作（2026-12-10 T-0115 设计 2A §5.1、§6.1）。 */
+const DEV_EXCLUDED_PROJECT_OPS = new Set(["getProjectAccess", "setProjectAccess"]);
+const DEV_EXCLUDED_PORTAL_OPS = new Set([
+  "listProdAdminApps",
+  "upsertPortalAppEntry",
+  "resetPortalAppEntry",
+]);
 
 export interface MountAppModules {
   system: SystemModule;
@@ -55,15 +72,31 @@ export interface MountAppModules {
 }
 
 export function mountComposedApp(
-  options: { log: Logger; publicOrigin?: string | undefined; isProdFace: boolean },
+  options: {
+    log: Logger;
+    publicOrigin?: string | undefined;
+    faceMode?: FaceMode | undefined;
+    isProdFace?: boolean | undefined;
+  },
   mods: MountAppModules,
 ): ReturnType<typeof createApp>["app"] {
-  const { isProdFace } = options;
+  const mode: FaceMode = options.faceMode ?? (options.isProdFace ? "prod" : "all");
+  const isProdFace = mode === "prod";
+  const isDevFace = mode === "dev";
   const projectBindings = isProdFace
     ? mods.projects.bindings.filter((binding) =>
         PROD_PROJECT_OPS.has(binding.route.operationId ?? ""),
       )
-    : mods.projects.bindings;
+    : isDevFace
+      ? mods.projects.bindings.filter(
+          (binding) => !DEV_EXCLUDED_PROJECT_OPS.has(binding.route.operationId ?? ""),
+        )
+      : mods.projects.bindings;
+  const portalBindings = isDevFace
+    ? mods.portal.bindings.filter(
+        (binding) => !DEV_EXCLUDED_PORTAL_OPS.has(binding.route.operationId ?? ""),
+      )
+    : mods.portal.bindings;
   const feedbackBindings = isProdFace
     ? mods.feedback.bindings.filter((binding) => binding.route.operationId !== "acceptFeedback")
     : mods.feedback.bindings;
@@ -86,7 +119,7 @@ export function mountComposedApp(
       { name: backupContract.name, bindings: mods.backup.bindings },
       { name: drExtensionContract.name, bindings: drExtensionBindings },
       { name: dataMapContract.name, bindings: mods.dataMap.bindings },
-      { name: portalContract.name, bindings: mods.portal.bindings },
+      { name: portalContract.name, bindings: portalBindings },
       { name: aiGatewayContract.name, bindings: mods.aiGateway.bindings },
       ...(isProdFace
         ? []

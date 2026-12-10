@@ -258,4 +258,6 @@ export type {
   NewAccessToken,
 } from "./repo-tokens.ts";
 export type { IdentityRepo, NewSession, NewUser, SessionRecord, UserRecord } from "./repo.ts";
+export { createIdentityAclQueries } from "./acl-queries.ts";
+export type { IdentityAclQueries, IdentityAclRepo, IdentityGroupSummary } from "./acl-queries.ts";
 export type { IdentityService };

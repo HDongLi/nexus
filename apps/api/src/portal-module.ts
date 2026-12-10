@@ -39,6 +39,11 @@ export function wirePortal(
       list: (caller) => parts.projects.service.list(caller),
       slugOf: (projectId) => parts.projects.service.slugOf(projectId),
       groupCoverageByProject: () => parts.projects.service.groupCoverageByProject(),
+      isProjectAdmin: (projectId, userId) =>
+        parts.projects.service.isProjectAdmin(projectId, userId),
+      listAdministeredProjectIds: (userId) =>
+        parts.projects.service.listAdministeredProjectIds(userId),
+      viewerCoverageByProject: () => parts.projects.service.viewerCoverageByProject(),
     },
     deploy: {
       listAllBindings: () => parts.deploy.service.listAllBindings(),
