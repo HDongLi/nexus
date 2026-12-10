@@ -24,11 +24,8 @@ const MAX_RECENT_JOBS = 5;
 const MAX_WARNING_REASONS = 3;
 
 /**
- * 聚焦区「发布、数据与回执」三段紧凑卡（Phase 2A D1，DW-12、DW-13，2026-12-07）：
- * - 发布绑定与数据地图直接从已拉取的全局源按当前工程本地过滤（零额外请求）；
- * - 数据工单展示当前工程最近 5 条；
- * - 近期回执直接从全局 useReceiptInbox 本地裁剪最近 5 条；
- * - 任一数据源失败均仅在对应子区块内常显 Notice（带 requestId）并保留既有快照。
+ * 工程级部署绑定、数据态势与近期回执摘要面板（2026-12-07 DW-12..DW-13；2026-12-10 T-0114 设计 1B §6 精简 ≤ 300 行）：
+ * 任一数据源失败均在对应子区块常显带 `requestId` 的 `Notice` 并保留既有 `lastGood` 快照。
  */
 export function FocusOpsPanel({
   row,
@@ -41,10 +38,8 @@ export function FocusOpsPanel({
 }: FocusOpsPanelProps) {
   const projectId = row.project.id;
   const serverNameById = new Map<string, string>();
-  if (row.dataMap !== undefined) {
-    for (const loc of row.dataMap.locations) {
-      if (loc.serverName !== "") serverNameById.set(loc.serverId, loc.serverName);
-    }
+  for (const loc of row.dataMap?.locations ?? []) {
+    if (loc.serverName !== "") serverNameById.set(loc.serverId, loc.serverName);
   }
   const recentJobs =
     dataJobs.data !== null ? dataJobs.data.dataJobs.slice(0, MAX_RECENT_JOBS) : null;
@@ -52,7 +47,6 @@ export function FocusOpsPanel({
   return (
     <Panel title="发布、数据与回执" icon={<Server />} aria-label="聚焦发布数据与回执">
       <div className="divide-y divide-border">
-        {/* 1. 发布绑定 */}
         <section aria-label="本工程发布绑定" className="space-y-3 pb-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-ui font-medium text-foreground">
@@ -62,13 +56,11 @@ export function FocusOpsPanel({
               前往服务器
             </Link>
           </div>
-
           {bindings.failure !== null ? (
             <Notice tone="error" title="发布绑定拉取失败" requestId={bindings.failure.requestId}>
               {bindings.failure.detail}
             </Notice>
           ) : null}
-
           {bindings.loading ? (
             <p className="text-ink-2">正在取发布绑定……</p>
           ) : bindings.data === null ? null : row.bindings.length === 0 ? (
@@ -85,7 +77,6 @@ export function FocusOpsPanel({
                     : binding.deployedCommit !== ""
                       ? shortReleaseCommit(binding.deployedCommit)
                       : "未发布";
-
                 return (
                   <li
                     key={binding.id}
@@ -122,7 +113,6 @@ export function FocusOpsPanel({
           )}
         </section>
 
-        {/* 2. 数据工单与数据地图 */}
         <section aria-label="本工程数据工单与数据地图" className="space-y-3 py-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-ui font-medium text-foreground">数据工单与数据地图</h3>
@@ -139,13 +129,11 @@ export function FocusOpsPanel({
               </Link>
             </div>
           </div>
-
           {dataMap.failure !== null ? (
             <Notice tone="error" title="数据地图拉取失败" requestId={dataMap.failure.requestId}>
               {dataMap.failure.detail}
             </Notice>
           ) : null}
-
           {dataMap.loading ? (
             <p className="text-caption text-ink-2">正在取数据地图……</p>
           ) : row.dataMap !== undefined ? (
@@ -177,7 +165,6 @@ export function FocusOpsPanel({
               {dataJobs.failure.detail}
             </Notice>
           ) : null}
-
           {dataJobs.loading ? (
             <p className="text-ink-2">正在取数据工单……</p>
           ) : recentJobs !== null ? (
@@ -216,7 +203,6 @@ export function FocusOpsPanel({
           ) : null}
         </section>
 
-        {/* 3. 近期回执 */}
         <section aria-label="本工程近期回执" className="space-y-3 pt-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-ui font-medium text-foreground">
@@ -226,13 +212,11 @@ export function FocusOpsPanel({
               全部回执
             </Link>
           </div>
-
           {receiptFailure !== null ? (
             <Notice tone="error" title="回执拉取失败" requestId={receiptFailure.requestId}>
               {receiptFailure.detail}
             </Notice>
           ) : null}
-
           {!receiptsLoaded && receiptFailure === null ? (
             <p className="text-ink-2">正在取回执……</p>
           ) : receipts.length === 0 ? (

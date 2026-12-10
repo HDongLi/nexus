@@ -13,29 +13,32 @@ import {
 } from "./dev-workbench.ts";
 import { explainFailure, type Explanation } from "./failure.ts";
 import type { Project, ProjectList } from "./projects.ts";
-import { upsertTask, type EnqueueResult, type QueueTaskList } from "./queue.ts";
-import { useEndpoint, useOutcome } from "./use-endpoint.ts";
+import {
+  fetchReceiptPage,
+  hasRuling,
+  receiptOfSeq,
+  receiptRefetch,
+  upsertTask,
+  type EnqueueResult,
+  type QueueTaskList,
+  type ReceiptPage,
+} from "./queue.ts";
+import type { Receipt } from "./receipt-inbox.ts";
+import type { Sandbox, SandboxList } from "./sessions.ts";
+import { useEndpoint, useOutcome, useOutcomes } from "./use-endpoint.ts";
 import { feedbackCountsKey } from "./use-feedback.ts";
 import { useReceiptInbox } from "./use-receipt-inbox.ts";
+import { useSessionList } from "./use-session-list.ts";
 
-/**
- * 开发者工作台（`/dev`）的数据编排钩子（Phase 2A D1，DW-08、DW-13、DW-14、DW-15，2026-12-07）：
- * - 全局态势 4 源 + 全局单实例回执收件箱，全部复用既有查询缓存键；
- * - 单工程聚焦 4 源严格受 enabled: selectedId !== null 约束，切换工程时旧工程轮询立即停止（零 N+1）；
- * - 每个数据源独立保留 lastGood 快照，轮询失败仅在该区块常显错误与请求号，不清空已有数据。
- */
+/** 开发者工作台（`/dev`）数据编排钩子（2026-12-07 DW-08..DW-15；2026-12-10 T-0114 设计 1B §1.2、§6）。 */
 
 const FAST_POLL_MS = 5_000;
 const SLOW_POLL_MS = 15_000;
 
 export interface StickySource<T> {
-  /** 本轮成功取新数据，本轮失败沿用最近一次同 scope 的成功快照（DW-13）。 */
   data: T | null;
-  /** 本轮失败的中文说明与请求号；成功或首次加载中为 null。 */
   failure: Explanation | null;
-  /** 既没有可用快照也没有失败，正在首轮加载。 */
   loading: boolean;
-  /** 后台是否正在取数。 */
   fetching: boolean;
   refetch: () => void;
 }
@@ -43,11 +46,8 @@ export interface StickySource<T> {
 function useStickyOutcome<T>(query: UseQueryResult<Outcome<T>>, scopeKey: string): StickySource<T> {
   const [cached, setCached] = useState<{ key: string; data: T } | null>(null);
   const outcome = query.data;
-
   useEffect(() => {
-    if (outcome?.ok === true) {
-      setCached({ key: scopeKey, data: outcome.data });
-    }
+    if (outcome?.ok === true) setCached({ key: scopeKey, data: outcome.data });
   }, [outcome, scopeKey]);
 
   const lastGood = cached !== null && cached.key === scopeKey ? cached.data : null;
@@ -69,20 +69,29 @@ function useStickyOutcome<T>(query: UseQueryResult<Outcome<T>>, scopeKey: string
 export function useDevWorkbench(requestedProjectId: string | undefined, isAdmin: boolean) {
   const queryClient = useQueryClient();
 
-  // ---- 全局态势源（与选中工程无关，全部复用既有缓存键）----
-  const projectsQuery = useEndpoint(["projects", "list"], () => api.GET("/api/v1/projects"));
+  const projectsQuery = useEndpoint(
+    ["projects", "list"],
+    () => api.GET("/api/v1/projects"),
+    FAST_POLL_MS,
+  );
   const overviewQuery = useEndpoint(
     ["sessions", "overview"],
     () => api.GET("/api/v1/overview"),
     FAST_POLL_MS,
   );
-  const bindingsQuery = useOutcome(bindingsKey, fetchBindings, SLOW_POLL_MS);
+  const bindingsQuery = useOutcome(bindingsKey, fetchBindings, FAST_POLL_MS);
   const dataMapQuery = useEndpoint(
     ["data-map"],
     () => api.GET("/api/v1/data-map"),
     DATA_MAP_POLL_MS,
   );
   const receipts = useReceiptInbox();
+  const refreshReceipts = receipts.refresh;
+
+  useEffect(() => {
+    const timer = window.setInterval(refreshReceipts, FAST_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [refreshReceipts]);
 
   const projects = useStickyOutcome(projectsQuery, "global");
   const overview = useStickyOutcome(overviewQuery, "global");
@@ -94,51 +103,49 @@ export function useDevWorkbench(requestedProjectId: string | undefined, isAdmin:
   const focusId = selectedId ?? "";
   const hasFocus = selectedId !== null;
 
-  // ---- 单工程聚焦源（仅对当前选中的 1 个工程开启，彻底杜绝 N+1，DW-08）----
+  const focusParams = { params: { path: { projectId: focusId } } };
   const detailQuery = useEndpoint(
     ["projects", "detail", focusId],
-    () => api.GET("/api/v1/projects/{projectId}", { params: { path: { projectId: focusId } } }),
+    () => api.GET("/api/v1/projects/{projectId}", focusParams),
     undefined,
+    hasFocus,
+  );
+  const sessionsQuery = useEndpoint(
+    ["sessions", "list", focusId],
+    () => api.GET("/api/v1/projects/{projectId}/sessions", focusParams),
+    FAST_POLL_MS,
     hasFocus,
   );
   const queueQuery = useEndpoint(
     ["queue", "tasks", focusId],
-    () =>
-      api.GET("/api/v1/projects/{projectId}/queue/tasks", {
-        params: { path: { projectId: focusId } },
-      }),
+    () => api.GET("/api/v1/projects/{projectId}/queue/tasks", focusParams),
     FAST_POLL_MS,
     hasFocus,
   );
   const sandboxesQuery = useEndpoint(
     ["sandboxes", "list", focusId],
-    () =>
-      api.GET("/api/v1/projects/{projectId}/sandboxes", {
-        params: { path: { projectId: focusId } },
-      }),
+    () => api.GET("/api/v1/projects/{projectId}/sandboxes", focusParams),
     FAST_POLL_MS,
     hasFocus,
   );
   const dataJobsQuery = useEndpoint(
     dataJobsKeys.list(focusId),
-    () =>
-      api.GET("/api/v1/projects/{projectId}/data-jobs", {
-        params: { path: { projectId: focusId } },
-      }),
+    () => api.GET("/api/v1/projects/{projectId}/data-jobs", focusParams),
     SLOW_POLL_MS,
     hasFocus,
   );
 
   const detail = useStickyOutcome(detailQuery, focusId);
+  const sessions = useStickyOutcome(sessionsQuery, focusId);
   const queue = useStickyOutcome(queueQuery, focusId);
   const sandboxes = useStickyOutcome(sandboxesQuery, focusId);
   const dataJobs = useStickyOutcome(dataJobsQuery, focusId);
+  const { writeSession, dropSession } = useSessionList(focusId);
 
   const unreadByProject = useMemo(
     () => unreadReceiptsByProject(receipts.user, receipts.platform),
     [receipts.user, receipts.platform],
   );
-
   const rows = useMemo(
     () =>
       buildWorkbenchProjects({
@@ -150,52 +157,75 @@ export function useDevWorkbench(requestedProjectId: string | undefined, isAdmin:
       }),
     [visibleProjects, overview.data, bindings.data, dataMap.data, unreadByProject],
   );
-
   const summary = useMemo(() => summarizeWorkbench(rows), [rows]);
-
   const selectedRow = useMemo(
     () => rows.find((row) => row.project.id === selectedId) ?? null,
     [rows, selectedId],
   );
-
-  const selectedReceipts = useMemo(
+  const projectAllReceipts = useMemo(
     () =>
-      selectedId === null ? [] : projectReceiptsOf(selectedId, receipts.user, receipts.platform, 5),
+      selectedId === null ? [] : projectReceiptsOf(selectedId, receipts.user, receipts.platform),
     [selectedId, receipts.user, receipts.platform],
   );
+  const selectedReceipts = useMemo(() => projectAllReceipts.slice(0, 5), [projectAllReceipts]);
 
-  /** 页头手动刷新：一并重取全局态势与当前选中工程聚焦源（DW-14）；非管理员不触碰意见计数键。 */
-  const refreshAll = useCallback((): void => {
-    projects.refetch();
+  const missingRulingSeqs = useMemo(() => {
+    if (selectedId === null || queue.data === null) return [];
+    const known = new Set(projectAllReceipts.map((r) => r.receipt.seq));
+    const seqs: number[] = [];
+    for (const task of queue.data.tasks) {
+      if (hasRuling(task) && !known.has(task.waitingReceiptSeq)) seqs.push(task.waitingReceiptSeq);
+    }
+    return [...new Set(seqs)];
+  }, [selectedId, queue.data, projectAllReceipts]);
+
+  const rulingResults = useOutcomes<ReceiptPage>(
+    missingRulingSeqs.map((seq) => ({
+      key: ["receipt", focusId, String(seq)],
+      fetch: () => fetchReceiptPage(focusId, seq - 1),
+      refetch: receiptRefetch,
+    })),
+  );
+  const rulingReceipts = useMemo(() => {
+    const map = new Map<number, Receipt>();
+    missingRulingSeqs.forEach((seq, idx) => {
+      const outcome = rulingResults[idx]?.data;
+      const found = outcome?.ok === true ? receiptOfSeq(seq, outcome.data) : undefined;
+      if (found !== undefined) map.set(seq, found);
+    });
+    return map;
+  }, [missingRulingSeqs, rulingResults]);
+
+  const refreshFocused = useCallback((): void => {
+    refreshReceipts();
     overview.refetch();
     bindings.refetch();
-    dataMap.refetch();
-    receipts.refresh();
-    if (isAdmin) {
-      void queryClient.invalidateQueries({ queryKey: feedbackCountsKey });
-    }
     if (selectedId !== null) {
       detail.refetch();
+      sessions.refetch();
       queue.refetch();
       sandboxes.refetch();
       dataJobs.refetch();
     }
   }, [
-    projects,
+    refreshReceipts,
     overview,
     bindings,
-    dataMap,
-    receipts,
-    isAdmin,
-    queryClient,
     selectedId,
     detail,
+    sessions,
     queue,
     sandboxes,
     dataJobs,
   ]);
 
-  /** 页头新建工程成功后写入共享工程清单缓存，不等二次拉取即可选中（DW-15）。 */
+  const refreshAll = useCallback((): void => {
+    projects.refetch();
+    dataMap.refetch();
+    if (isAdmin) void queryClient.invalidateQueries({ queryKey: feedbackCountsKey });
+    refreshFocused();
+  }, [projects, dataMap, isAdmin, queryClient, refreshFocused]);
+
   const recordCreatedProject = useCallback(
     (project: Project): void => {
       queryClient.setQueryData<Outcome<ProjectList>>(["projects", "list"], (old) => {
@@ -203,14 +233,12 @@ export function useDevWorkbench(requestedProjectId: string | undefined, isAdmin:
         const rest = old.data.projects.filter((item) => item.id !== project.id);
         return { ok: true, data: { projects: [project, ...rest] } };
       });
-      void queryClient.invalidateQueries({ queryKey: ["sessions", "overview"] });
-      void queryClient.invalidateQueries({ queryKey: bindingsKey });
-      void queryClient.invalidateQueries({ queryKey: ["data-map"] });
+      for (const queryKey of [["sessions", "overview"], bindingsKey, ["data-map"]] as const) {
+        void queryClient.invalidateQueries({ queryKey });
+      }
     },
     [queryClient],
   );
-
-  /** 快速入队成功后立即把新任务写回共享队列缓存并触发一次轻刷新（DW-10）。 */
   const recordEnqueuedTask = useCallback(
     (projectId: string, result: EnqueueResult): void => {
       const key = ["queue", "tasks", projectId];
@@ -223,7 +251,20 @@ export function useDevWorkbench(requestedProjectId: string | undefined, isAdmin:
     },
     [queryClient],
   );
-
+  const recordCreatedSandbox = useCallback(
+    (projectId: string, sandbox: Sandbox): void => {
+      const key = ["sandboxes", "list", projectId];
+      queryClient.setQueryData<Outcome<SandboxList>>(key, (old) => {
+        if (old === undefined || !old.ok) return old;
+        const rest = old.data.sandboxes.filter((b) => b.id !== sandbox.id);
+        return { ok: true, data: { quota: old.data.quota, sandboxes: [sandbox, ...rest] } };
+      });
+      for (const queryKey of [key, ["sessions", "list", projectId], ["sessions", "overview"]]) {
+        void queryClient.invalidateQueries({ queryKey });
+      }
+    },
+    [queryClient],
+  );
   return {
     projects,
     overview,
@@ -235,14 +276,19 @@ export function useDevWorkbench(requestedProjectId: string | undefined, isAdmin:
     selectedId,
     selectedRow,
     selectedReceipts,
+    projectAllReceipts,
+    rulingReceipts,
     detail,
+    sessions,
     queue,
     sandboxes,
     dataJobs,
+    writeSession,
+    dropSession,
+    refreshFocused,
     refreshAll,
     recordCreatedProject,
     recordEnqueuedTask,
+    recordCreatedSandbox,
   };
 }
-
-export type DevWorkbenchModel = ReturnType<typeof useDevWorkbench>;

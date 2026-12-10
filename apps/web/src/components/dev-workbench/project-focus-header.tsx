@@ -1,36 +1,61 @@
-import { InlineCode, ItemAvatar, Notice, Panel, StatusBadge, buttonClass } from "@nexus/ui-kit";
+import {
+  Button,
+  InlineCode,
+  ItemAvatar,
+  Notice,
+  Panel,
+  StatusBadge,
+  buttonClass,
+} from "@nexus/ui-kit";
 import { Link } from "@tanstack/react-router";
 import {
   Database,
+  FlaskConical,
   FolderGit2,
   FolderOpen,
   GitCommitHorizontal,
   ListTodo,
   MessagesSquare,
 } from "lucide-react";
-import type { WorkbenchProjectRow } from "../../lib/dev-workbench.ts";
+import {
+  projectHealthBadge,
+  type DevChannel,
+  type WorkbenchProjectRow,
+} from "../../lib/dev-workbench.ts";
 import { avatarOf, displayNameOf, shortCommit, type ProjectDetail } from "../../lib/projects.ts";
-import { overviewDot } from "../../lib/sessions.ts";
 import { formatLocalTime } from "../../lib/time.ts";
 import type { StickySource } from "../../lib/use-dev-workbench.ts";
 
 export interface ProjectFocusHeaderProps {
   row: WorkbenchProjectRow;
   detail: StickySource<{ project: ProjectDetail }>;
+  channel: DevChannel;
+  onChannelChange: (next: DevChannel) => void;
+  topicCount: number;
+  workstationCount: number;
+  blockedCount: number;
 }
 
 /**
- * 选中工程聚焦区抬头卡（Phase 2A D1，DW-09、DW-13、DW-18，2026-12-07）：
- * 展示头像、显示名、短名、主会话态、默认分支最新提交（8 位短哈希 + 本地时间 + 标题）
- * 以及 5 个直达专项页面的深链按钮。
+ * 聚焦工程摘要头与双通道分段切换器（2026-12-07 DW-09；2026-12-10 T-0114 设计 1B §1.1、§6）：
+ * - 展示工程身份、运行健康灯号、默认分支最新提交及专项页快捷链接；
+ * - 提供「探索与问答（channel=ask）」与「施工工位（channel=build）」分段切换器。
  */
-export function ProjectFocusHeader({ row, detail }: ProjectFocusHeaderProps) {
+export function ProjectFocusHeader({
+  row,
+  detail,
+  channel,
+  onChannelChange,
+  topicCount,
+  workstationCount,
+  blockedCount,
+}: ProjectFocusHeaderProps) {
   const { project } = row;
-  const dot = overviewDot({ session: row.sessionState?.session ?? null });
+  const health = projectHealthBadge(row);
   const head = detail.data?.project.head;
 
   return (
-    <Panel aria-label="选中工程抬头" bodyClassName="space-y-4 p-5">
+    <Panel aria-label="选中工程抬头" bodyClassName="space-y-3.5 p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
           <ItemAvatar letter={avatarOf(project)} className="size-10 text-body" />
@@ -39,14 +64,49 @@ export function ProjectFocusHeader({ row, detail }: ProjectFocusHeaderProps) {
               <h2 className="truncate text-body font-semibold text-foreground">
                 {displayNameOf(project)}
               </h2>
-              <StatusBadge tone={dot.tone}>{dot.label}</StatusBadge>
+              <StatusBadge tone={health.tone}>{health.label}</StatusBadge>
             </div>
             <div className="flex flex-wrap items-center gap-2 text-caption text-ink-3">
               <InlineCode>{project.slug}</InlineCode>
-              {row.conflictSandboxes > 0 ? <StatusBadge tone="warn">有冲突记录</StatusBadge> : null}
+              {row.conflictSandboxes > 0 ? <StatusBadge tone="fail">有冲突记录</StatusBadge> : null}
             </div>
           </div>
         </div>
+
+        <nav aria-label="工程快捷入口" className="flex flex-wrap gap-1.5">
+          <Link
+            to="/projects/$projectId"
+            params={{ projectId: project.id }}
+            className={buttonClass({ variant: "ghost", size: "sm" })}
+          >
+            <FolderGit2 />
+            详情
+          </Link>
+          <Link
+            to="/projects/$projectId/docs"
+            params={{ projectId: project.id }}
+            className={buttonClass({ variant: "ghost", size: "sm" })}
+          >
+            <FolderOpen />
+            文档
+          </Link>
+          <Link
+            to="/projects/$projectId/data"
+            params={{ projectId: project.id }}
+            className={buttonClass({ variant: "ghost", size: "sm" })}
+          >
+            <Database />
+            数据
+          </Link>
+          <Link
+            to="/projects/$projectId/queue"
+            params={{ projectId: project.id }}
+            className={buttonClass({ variant: "ghost", size: "sm" })}
+          >
+            <ListTodo />
+            队列
+          </Link>
+        </nav>
       </div>
 
       {detail.failure !== null ? (
@@ -76,48 +136,44 @@ export function ProjectFocusHeader({ row, detail }: ProjectFocusHeaderProps) {
         <p className="text-caption text-ink-2">正在取最新提交……</p>
       ) : null}
 
-      <nav aria-label="工程快捷入口" className="flex flex-wrap gap-2">
-        <Link
-          to="/sessions/$projectId"
-          params={{ projectId: project.id }}
-          className={buttonClass({ variant: "secondary", size: "sm" })}
+      <div
+        role="group"
+        aria-label="工作台通道"
+        className="flex flex-wrap items-center gap-2 rounded-control bg-fill p-1"
+      >
+        <Button
+          variant={channel === "ask" ? "default" : "ghost"}
+          size="sm"
+          aria-pressed={channel === "ask"}
+          className="flex-1 justify-center"
+          onClick={() => onChannelChange("ask")}
         >
           <MessagesSquare />
-          会话
-        </Link>
-        <Link
-          to="/projects/$projectId/queue"
-          params={{ projectId: project.id }}
-          className={buttonClass({ variant: "secondary", size: "sm" })}
+          <span>探索与问答</span>
+          {topicCount > 0 ? (
+            <span className="font-mono text-caption tabular-nums opacity-85">
+              ({String(topicCount)})
+            </span>
+          ) : null}
+        </Button>
+
+        <Button
+          variant={channel === "build" ? "default" : "ghost"}
+          size="sm"
+          aria-pressed={channel === "build"}
+          className="flex-1 justify-center"
+          onClick={() => onChannelChange("build")}
         >
-          <ListTodo />
-          队列
-        </Link>
-        <Link
-          to="/projects/$projectId"
-          params={{ projectId: project.id }}
-          className={buttonClass({ variant: "secondary", size: "sm" })}
-        >
-          <FolderGit2 />
-          详情
-        </Link>
-        <Link
-          to="/projects/$projectId/docs"
-          params={{ projectId: project.id }}
-          className={buttonClass({ variant: "secondary", size: "sm" })}
-        >
-          <FolderOpen />
-          文档
-        </Link>
-        <Link
-          to="/projects/$projectId/data"
-          params={{ projectId: project.id }}
-          className={buttonClass({ variant: "secondary", size: "sm" })}
-        >
-          <Database />
-          数据
-        </Link>
-      </nav>
+          <FlaskConical />
+          <span>施工工位</span>
+          <span className="font-mono text-caption tabular-nums opacity-85">
+            ({String(workstationCount)})
+          </span>
+          {blockedCount > 0 ? (
+            <StatusBadge tone="warn">待确认 {String(blockedCount)}</StatusBadge>
+          ) : null}
+        </Button>
+      </div>
     </Panel>
   );
 }

@@ -18,6 +18,7 @@ const apiPort = Number(process.env.E2E_API_PORT ?? 4260);
 const webPort = Number(process.env.E2E_WEB_PORT ?? apiPort + 1);
 const modelPort = Number(process.env.E2E_MODEL_PORT ?? apiPort + 2);
 const aiUpstreamPort = Number(process.env.E2E_AI_UPSTREAM_PORT ?? apiPort + 4);
+const openhandsPort = Number(process.env.E2E_OPENHANDS_PORT ?? apiPort + 5);
 const dataDir = process.env.E2E_DATA_DIR ?? join(tmpdir(), "nexus-e2e");
 const api = `http://127.0.0.1:${apiPort}`;
 // Read from Vite's own manifest: its `exports` does not expose bin/, so resolving that path
@@ -76,6 +77,16 @@ const fakeAiUpstream = join(
   "fake-upstream.ts",
 );
 const AI_GATEWAY_E2E_CREDENTIAL = "nexus-e2e-ai-gateway-key";
+// OpenHands 假服务端（2026-12-10 T-0114 设计 1A §6.3 / 1B §6）：第五个服务，承接探活、问答续聊与沙盒步骤流。
+const fakeOpenhandsServer = join(
+  import.meta.dirname,
+  "..",
+  "..",
+  "modules",
+  "sessions",
+  "testing",
+  "fake-openhands-server.ts",
+);
 
 export default defineConfig({
   testDir: "./e2e",
@@ -87,9 +98,9 @@ export default defineConfig({
     {
       name: "chromium",
       use: { browserName: "chromium" },
-      // 安检、AI 网关、备份恢复的走查均修改全平台状态，单独排在 chromium-platform 串行项目
-      // （设计 12「端到端」2026-12-03 T-0096；设计 P5 2026-12-07 W2-P5-FE）。
-      testIgnore: /(inspection|ai-gateway|backup)\.spec\.ts$/,
+      // 安检、AI 网关、备份恢复与切换全平台默认 OpenHands 助手的走查均修改全平台状态，单独排在 chromium-platform 串行项目
+      // （设计 12「端到端」2026-12-03 T-0096；设计 P5 2026-12-07 W2-P5-FE；2026-12-10 T-0114）。
+      testIgnore: /(inspection|ai-gateway|backup|assistants-openhands|dev-dual-channel)\.spec\.ts$/,
     },
     {
       // dependencies 让它等前一个项目全跑完再跑，不和并行套件抢全平台状态；串行执行避免互相干扰。
@@ -97,7 +108,7 @@ export default defineConfig({
       name: "chromium-platform",
       use: { browserName: "chromium" },
       fullyParallel: false,
-      testMatch: /(inspection|ai-gateway|backup)\.spec\.ts$/,
+      testMatch: /(inspection|ai-gateway|backup|assistants-openhands|dev-dual-channel)\.spec\.ts$/,
       dependencies: ["chromium"],
     },
   ],
@@ -135,6 +146,7 @@ export default defineConfig({
         // 工程文档的走查（设计 10「端到端」，2026-12-03 T-0092）：文档根也写明在本轮的数据目录下，和 PROJECTS_ROOT 同一个写法——
         // 缺省本来就在数据目录下，写明是为了 project-docs-kit.ts 往里直接放文件时有据可依。
         PROJECT_DOCS_ROOT: join(dataDir, "project-docs"),
+        NEXUS_OPENHANDS_SERVER_URL: `http://127.0.0.1:${String(openhandsPort)}`,
       },
     },
     {
@@ -164,6 +176,14 @@ export default defineConfig({
         FAKE_UPSTREAM_PORT: String(aiUpstreamPort),
         FAKE_UPSTREAM_CREDENTIAL: AI_GATEWAY_E2E_CREDENTIAL,
       },
+    },
+    {
+      // OpenHands 假服务端：只认回环地址，/health 回 200 表示就绪（2026-12-10 T-0114）。
+      command: `node "${fakeOpenhandsServer}"`,
+      url: `http://127.0.0.1:${String(openhandsPort)}/health`,
+      reuseExistingServer: false,
+      timeout: 30_000,
+      env: { ...process.env, FAKE_OPENHANDS_PORT: String(openhandsPort) },
     },
   ],
 });

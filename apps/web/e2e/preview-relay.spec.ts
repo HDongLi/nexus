@@ -1,145 +1,20 @@
-// Server-side dev preview relay end-to-end walkthrough (Phase 2A D2-FE, spec PR-19..PR-20, 2026-12-07):
-// Self-contained & concurrency-safe: zero imports from `modules/*` (web-only-via-contract), unique
-// timestamped project, real git push via `/git/<slug>.git` with `nexus.preview.json` + minimal Node
-// HTTP/WS echo script, real `/preview/<slug>/` tab + WebSocket echo through Vite proxy, stale check,
-// restart catch-up, log dialog, `/projects/$projectId` panel, dark theme + 430px narrow fit,
-// two-step stop, prod faceMode zero-request guard, and deterministic `finally` cleanup.
-import { writeFile } from "node:fs/promises";
-import { join } from "node:path";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+// Server-side dev preview relay end-to-end walkthrough (Phase 2A D2-FE, spec PR-19..PR-20, 2026-12-07;
+// updated 2026-12-10 T-0114 for `/dev?channel=build` workstation channel).
+import { expect, test } from "@playwright/test";
 import { ACCOUNTS } from "./accounts.ts";
-import { GitWork, runGit } from "./git-access-kit.ts";
+import { GitWork } from "./git-access-kit.ts";
+import {
+  commitFiles,
+  logDialog,
+  previewDeclarationJson,
+  previewPanel,
+  previewServerScript,
+} from "./preview-relay-kit.ts";
 import { expectFitsHorizontally, recordRequests } from "./servers-kit.ts";
 import { fillLoginForm, signIn } from "./sign-in.ts";
 import { watchForMistakes } from "./watch.ts";
 
 const stamp = Date.now().toString(36);
-const previewPanel = (page: Page): Locator => page.getByRole("region", { name: "开发预览" });
-const logDialog = (page: Page): Locator => page.getByRole("dialog", { name: "预览运行日志" });
-
-function previewDeclarationJson(): string {
-  return JSON.stringify(
-    {
-      start: "node server.mjs",
-      healthPath: "/api/health",
-      readyTimeoutSeconds: 30,
-    },
-    null,
-    2,
-  );
-}
-
-/** 极简回环 HTTP + RFC 6455 WebSocket 回显脚本：仅用 Node 内建模块，零外部依赖。 */
-function previewServerScript(version: string): string {
-  return `import { createHash } from "node:crypto";
-import { createServer } from "node:http";
-
-const VERSION = ${JSON.stringify(version)};
-const PORT = Number(process.env.PORT ?? process.env.NEXUS_PREVIEW_PORT ?? "0");
-const HOST = process.env.HOST ?? "127.0.0.1";
-const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
-
-function encodeTextFrame(text) {
-  const payload = Buffer.from(text, "utf8");
-  const header = Buffer.alloc(2);
-  header[0] = 0x81;
-  header[1] = payload.length;
-  return Buffer.concat([header, payload]);
-}
-
-const server = createServer((req, res) => {
-  const url = req.url ?? "/";
-  if (url === "/api/health") {
-    res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify({ ok: true, version: VERSION }));
-    return;
-  }
-  const user = String(req.headers["x-nexus-user"] ?? "");
-  const role = String(req.headers["x-nexus-role"] ?? "");
-  const preview = String(req.headers["x-nexus-preview"] ?? "");
-  const prefix = String(req.headers["x-forwarded-prefix"] ?? "");
-  const hasSession = String(req.headers.cookie ?? "").includes("nexus_session");
-  res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-  res.end(
-    \`<!doctype html><html><body><h1 id="ver">preview-e2e-\${VERSION}</h1><p id="meta">user:\${user}|role:\${role}|preview:\${preview}|prefix:\${prefix}|cookie:\${hasSession ? "leaked" : "none"}</p></body></html>\`,
-  );
-});
-
-server.on("upgrade", (req, socket) => {
-  const key = req.headers["sec-websocket-key"];
-  if (typeof key !== "string" || key === "") {
-    socket.destroy();
-    return;
-  }
-  const accept = createHash("sha1").update(key + WS_GUID).digest("base64");
-  socket.write(
-    [
-      "HTTP/1.1 101 Switching Protocols",
-      "Upgrade: websocket",
-      "Connection: Upgrade",
-      \`Sec-WebSocket-Accept: \${accept}\`,
-      "",
-      "",
-    ].join("\\r\\n"),
-  );
-  let buf = Buffer.alloc(0);
-  socket.on("data", (chunk) => {
-    buf = Buffer.concat([buf, chunk]);
-    while (buf.length >= 2) {
-      const opcode = buf[0] & 0x0f;
-      const masked = (buf[1] & 0x80) !== 0;
-      const len = buf[1] & 0x7f;
-      if (len >= 126) return;
-      const need = 2 + (masked ? 4 : 0) + len;
-      if (buf.length < need) return;
-      const mask = masked ? buf.subarray(2, 6) : null;
-      const payload = Buffer.from(buf.subarray(masked ? 6 : 2, need));
-      buf = buf.subarray(need);
-      if (mask) {
-        for (let i = 0; i < payload.length; i += 1) payload[i] ^= mask[i % 4];
-      }
-      if (opcode === 0x08) {
-        socket.end();
-        return;
-      }
-      if (opcode === 0x01) {
-        socket.write(encodeTextFrame("echo:" + payload.toString("utf8")));
-      }
-    }
-  });
-  socket.on("error", () => socket.destroy());
-});
-
-const shutdown = () => {
-  server.close(() => process.exit(0));
-  setTimeout(() => process.exit(0), 200).unref();
-};
-process.on("SIGTERM", shutdown);
-process.on("SIGINT", shutdown);
-
-server.listen(PORT, HOST, () => {
-  console.log(\`preview-e2e-ready version=\${VERSION}\`);
-});
-`;
-}
-
-async function commitFiles(
-  work: GitWork,
-  files: Record<string, string>,
-  message: string,
-): Promise<string> {
-  for (const [name, content] of Object.entries(files)) {
-    await writeFile(join(work.dir, name), content, "utf8");
-  }
-  const opts = { secret: undefined, emptyConfig: work.emptyConfig };
-  const added = await runGit(work.dir, opts, ["add", "-A"]);
-  if (added.code !== 0) throw new Error(`git add 失败：${added.output}`);
-  const committed = await runGit(work.dir, opts, ["commit", "-q", "-m", message]);
-  if (committed.code !== 0) throw new Error(`git commit 失败：${committed.output}`);
-  const head = await runGit(work.dir, opts, ["rev-parse", "HEAD"]);
-  if (head.code !== 0) throw new Error(`git rev-parse 失败：${head.output}`);
-  return head.output.trim();
-}
 
 test.describe("服务端开发预览中继（D2-FE，PR-19..PR-20）", () => {
   test("无声明报错 → 推码启动 → 同源页面与 WS 互通 → 核对落后 → 更新重启 → 日志抽屉 → 详情页深色 430px 适配与两步停止", async ({
@@ -174,8 +49,8 @@ test.describe("服务端开发预览中继（D2-FE，PR-19..PR-20）", () => {
       expect([200, 201]).toContain(sbRes.status());
       sandboxId = ((await sbRes.json()) as { sandbox: { id: string } }).sandbox.id;
 
-      // 1. 尚无 nexus.preview.json 时点击启动：422 缺少预览声明在卡内以 Notice tone="error"（含请求号）常显。
-      await page.goto(`/dev?project=${projectId}`);
+      // 1. 尚无 nexus.preview.json 时在通道二（channel=build）点击启动：422 缺少预览声明在卡内常显。
+      await page.goto(`/dev?project=${projectId}&channel=build`);
       const panel = previewPanel(page);
       await expect(panel).toBeVisible({ timeout: 15_000 });
       await expect(panel).toContainText("已停止", { timeout: 15_000 });
@@ -212,7 +87,7 @@ test.describe("服务端开发预览中继（D2-FE，PR-19..PR-20）", () => {
       );
       await work.push(secret);
 
-      // 3. 在 /dev 启动预览，轮询至运行中，核对提交号、到期时间与同源打开链接。
+      // 3. 在 /dev 通道二启动预览，轮询至运行中，核对提交号、到期时间与同源打开链接。
       await panel.getByRole("button", { name: "启动", exact: true }).click();
       await expect(panel).toContainText("运行中", { timeout: 30_000 });
       await expect(panel).toContainText(commitV1.slice(0, 8));
@@ -317,7 +192,6 @@ test.describe("服务端开发预览中继（D2-FE，PR-19..PR-20）", () => {
 
       clean();
     } finally {
-      // 无论中途是否失败均幂等停机释放端口、清理临时工作区与沙盒、吊销临时令牌并删工程。
       await page.request.post(`/api/v1/projects/${projectId}/preview/stop`).catch(() => undefined);
       if (sandboxId !== "") {
         await page.request

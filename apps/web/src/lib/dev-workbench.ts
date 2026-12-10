@@ -1,33 +1,26 @@
-import { auditReasonText, backupInfo, kindMismatchLabel, type ProjectData } from "./data-map.ts";
+import type { StatusTone } from "@nexus/ui-kit";
+import type { ProjectData } from "./data-map.ts";
 import type { Binding } from "./deploy.ts";
+import { projectDataWarningsOf, type ProjectDataWarningSummary } from "./dev-workbench-warnings.ts";
 import { displayNameOf, isProjectId, type Project } from "./projects.ts";
 import type { ColumnState, Receipt } from "./receipt-inbox.ts";
-import type { ProjectState } from "./sessions.ts";
+import { overviewDot, type ProjectState } from "./sessions.ts";
 
-/**
- * 开发者工作台（`/dev`）的纯逻辑与聚合推导（Phase 2A D1，规格 DW-05 至 DW-12，2026-12-07）：
- * 全部形状复用既有契约模块，不手写接口路径或重复定义实体。单元测试见 dev-workbench.test.ts。
- */
+export { projectDataWarningsOf, type ProjectDataWarningSummary };
 
-/** `/dev` 路由地址栏查询参数。 */
+/** 工作台双通道标识：通道一管「探索与问答」，通道二管「施工工位」（2026-12-10 T-0114 设计 1B §1.2）。 */
+export type DevChannel = "ask" | "build";
+
+/** `/dev` 路由地址栏查询参数（设计 1B §1.2）。 */
 export interface DevWorkbenchSearch {
   project?: string;
+  channel?: DevChannel;
+  session?: string;
+  sandbox?: string;
 }
 
-/** 工程切换轨状态筛选档位（DW-06）。 */
 export type WorkbenchFilter = "all" | "working" | "attention";
 
-/** 单个工程在数据地图上的异常/陈旧摘要（DW-05、DW-12）。 */
-export interface ProjectDataWarningSummary {
-  total: number;
-  problemLocations: number;
-  pathIssues: number;
-  auditIssues: number;
-  backupIssues: number;
-  reasons: string[];
-}
-
-/** 工作台聚合后的单行工程模型（DW-05、DW-06）。 */
 export interface WorkbenchProjectRow {
   project: Project;
   sessionState: ProjectState | undefined;
@@ -45,7 +38,6 @@ export interface WorkbenchProjectRow {
   needsAttention: boolean;
 }
 
-/** 顶部四张态势卡所需的汇总计数（DW-05）。 */
 export interface WorkbenchSummary {
   totalProjects: number;
   workingSessions: number;
@@ -58,24 +50,29 @@ export interface WorkbenchSummary {
   attentionProjects: number;
 }
 
-/** 聚焦区展示的单条近期回执（附是否未读，DW-12）。 */
 export interface WorkbenchReceiptItem {
   receipt: Receipt;
   unread: boolean;
 }
 
-/** 地址栏 `?project=` 只接收非空字符串；其他类型静默忽略（DW-01、DW-07）。 */
+/** 解析 `/dev` 四键查询参数；空串与词表外取值静默忽略（设计 1B §1.2）。 */
 export function parseDevWorkbenchSearch(search: Record<string, unknown>): DevWorkbenchSearch {
-  const value = search.project;
-  if (typeof value === "string" && value !== "") return { project: value };
-  return {};
+  const out: DevWorkbenchSearch = {};
+  if (typeof search.project === "string" && search.project !== "") out.project = search.project;
+  if (search.channel === "ask" || search.channel === "build") out.channel = search.channel;
+  if (typeof search.session === "string" && search.session !== "") out.session = search.session;
+  if (typeof search.sandbox === "string" && search.sandbox !== "") out.sandbox = search.sandbox;
+  return out;
 }
 
-/**
- * 校验并解析当前应选中的工程编号（DW-07、P-11）：
- * 仅当 requested 是合法 UUID 且在当前可见工程清单中存在时采纳；否则静默回落首项（列表空则回 null），
- * 绝不向用户泄露「工程存在但你无权查看」。
- */
+/** 解析当前激活通道：显式 channel 优先；带了 sandbox 深链时落入 build，其余缺省 ask（设计 1B §1.2）。 */
+export function resolveDevChannel(search: DevWorkbenchSearch): DevChannel {
+  if (search.channel === "ask" || search.channel === "build") return search.channel;
+  if (search.sandbox !== undefined && search.sandbox !== "") return "build";
+  return "ask";
+}
+
+/** 仅当 requested 是合法 UUID 且在当前可见工程清单中存在时采纳；否则静默回落首项（DW-07、P-11）。 */
 export function resolveSelectedProjectId(
   projects: readonly Pick<Project, "id">[],
   requested: string | undefined,
@@ -90,7 +87,6 @@ export function resolveSelectedProjectId(
   return projects[0]?.id ?? null;
 }
 
-/** 启用绑定中视为不健康/不可达/停滞的健康态（DW-05、设计 D1）。 */
 export function isUnhealthyBinding(binding: Pick<Binding, "enabled" | "health">): boolean {
   if (!binding.enabled) return false;
   return (
@@ -100,89 +96,21 @@ export function isUnhealthyBinding(binding: Pick<Binding, "enabled" | "health">)
   );
 }
 
-/**
- * 计算单个工程在 `/api/v1/data-map` 下的异常与陈旧告警摘要（DW-05、DW-12）。
- * 仅检查已启用的落点；未声明数据路径（missing/not_deployed）与未接入备份（null）不视作告警。
- */
-export function projectDataWarningsOf(
-  projectData: ProjectData | undefined,
-  now: number = Date.now(),
-): ProjectDataWarningSummary {
-  const summary: ProjectDataWarningSummary = {
-    total: 0,
-    problemLocations: 0,
-    pathIssues: 0,
-    auditIssues: 0,
-    backupIssues: 0,
-    reasons: [],
-  };
-  if (projectData === undefined) return summary;
-
-  for (const location of projectData.locations) {
-    if (!location.enabled) continue;
-    const prefix = location.serverName !== "" ? `${location.serverName}：` : "";
-
-    if (location.problem !== "") {
-      summary.problemLocations += 1;
-      summary.reasons.push(`${prefix}${location.problem}`);
-    }
-
-    if (location.declaration.source === "invalid" || location.declaration.source === "unreadable") {
-      summary.problemLocations += 1;
-      const fallback =
-        location.declaration.source === "invalid" ? "数据声明不合形" : "数据声明读不出来";
-      summary.reasons.push(
-        `${prefix}${location.declaration.reason !== "" ? location.declaration.reason : fallback}`,
-      );
-    }
-
-    let locPathIssues = 0;
-    for (const entry of location.paths) {
-      if (
-        entry.state === "missing" ||
-        entry.state === "unreadable" ||
-        kindMismatchLabel(entry) !== null
-      ) {
-        locPathIssues += 1;
-      }
-    }
-    if (locPathIssues > 0) {
-      summary.pathIssues += locPathIssues;
-      summary.reasons.push(`${prefix}${String(locPathIssues)} 处数据路径异常或缺失`);
-    }
-
-    if (location.audit.findings.length > 0) {
-      summary.auditIssues += location.audit.findings.length;
-      summary.reasons.push(
-        `${prefix}发现 ${String(location.audit.findings.length)} 个不在代码里的大目录`,
-      );
-    }
-    if (location.audit.reason !== "") {
-      summary.auditIssues += 1;
-      summary.reasons.push(`${prefix}${auditReasonText(location.audit.reason)}`);
-    }
-
-    if (location.backup !== null) {
-      const info = backupInfo(location.backup, now);
-      if (info.tone === "warn") {
-        summary.backupIssues += 1;
-        summary.reasons.push(`${prefix}超过一天没有备份`);
-      }
-      if (info.failedLine !== null) {
-        summary.backupIssues += 1;
-        summary.reasons.push(`${prefix}${info.failedLine}`);
-      }
-    }
+/** 综合线上部署绑定健康态与主会话/沙盒活跃态的工程运行健康灯号（设计 1B §2.1）。 */
+export function projectHealthBadge(row: WorkbenchProjectRow): { tone: StatusTone; label: string } {
+  if (row.unhealthyBindings > 0) return { tone: "fail", label: "线上异常" };
+  if (row.conflictSandboxes > 0) return { tone: "fail", label: "沙盒冲突" };
+  if (row.isWorking) return { tone: "warn", label: "在干活" };
+  if (row.enabledBindings > 0) {
+    const enabled = row.bindings.filter((b) => b.enabled);
+    if (enabled.some((b) => b.health === "healthy")) return { tone: "ok", label: "线上健康" };
+    if (enabled.some((b) => b.health === "unknown")) return { tone: "warn", label: "探测异常" };
   }
-
-  summary.total =
-    summary.problemLocations + summary.pathIssues + summary.auditIssues + summary.backupIssues;
-  return summary;
+  return overviewDot({ session: row.sessionState?.session ?? null });
 }
 
 type ReceiptColumnLike = Pick<ColumnState, "loaded" | "items" | "cursor">;
 
-/** 按工程统计两栏回执的未读条数（直接基于全局 useReceiptInbox 状态，零额外请求）。 */
 export function unreadReceiptsByProject(
   user: ReceiptColumnLike,
   platform: ReceiptColumnLike,
@@ -191,20 +119,18 @@ export function unreadReceiptsByProject(
   for (const column of [user, platform]) {
     if (!column.loaded) continue;
     for (const item of column.items) {
-      if (item.seq > column.cursor) {
+      if (item.seq > column.cursor)
         counts.set(item.projectId, (counts.get(item.projectId) ?? 0) + 1);
-      }
     }
   }
   return counts;
 }
 
-/** 筛选出属于指定工程的近期回执（合两栏、按序号倒序取前 limit 条，DW-12）。 */
 export function projectReceiptsOf(
   projectId: string,
   user: ReceiptColumnLike,
   platform: ReceiptColumnLike,
-  limit: number = 5,
+  limit?: number,
 ): WorkbenchReceiptItem[] {
   const matched: WorkbenchReceiptItem[] = [];
   for (const column of [user, platform]) {
@@ -215,7 +141,7 @@ export function projectReceiptsOf(
     }
   }
   matched.sort((a, b) => b.receipt.seq - a.receipt.seq);
-  return matched.slice(0, Math.max(0, limit));
+  return limit === undefined ? matched : matched.slice(0, Math.max(0, limit));
 }
 
 export interface BuildWorkbenchProjectsInput {
@@ -227,7 +153,6 @@ export interface BuildWorkbenchProjectsInput {
   now?: number;
 }
 
-/** 把四路全局态势源按可见工程清单合成逐行模型；任一辅助源尚未到或失败时降级展示而不崩溃。 */
 export function buildWorkbenchProjects({
   projects,
   overview,
@@ -237,23 +162,15 @@ export function buildWorkbenchProjects({
   now = Date.now(),
 }: BuildWorkbenchProjectsInput): WorkbenchProjectRow[] {
   const overviewById = new Map<string, ProjectState>();
-  if (overview !== undefined) {
-    for (const state of overview) overviewById.set(state.projectId, state);
-  }
-
+  for (const state of overview ?? []) overviewById.set(state.projectId, state);
   const bindingsById = new Map<string, Binding[]>();
-  if (bindings !== undefined) {
-    for (const binding of bindings) {
-      const bucket = bindingsById.get(binding.projectId);
-      if (bucket === undefined) bindingsById.set(binding.projectId, [binding]);
-      else bucket.push(binding);
-    }
+  for (const binding of bindings ?? []) {
+    const bucket = bindingsById.get(binding.projectId);
+    if (bucket === undefined) bindingsById.set(binding.projectId, [binding]);
+    else bucket.push(binding);
   }
-
   const dataMapById = new Map<string, ProjectData>();
-  if (dataMap !== undefined) {
-    for (const entry of dataMap) dataMapById.set(entry.projectId, entry);
-  }
+  for (const entry of dataMap ?? []) dataMapById.set(entry.projectId, entry);
 
   return projects.map((project) => {
     const sessionState = overviewById.get(project.id);
@@ -301,10 +218,6 @@ export function buildWorkbenchProjects({
   });
 }
 
-/**
- * 工程切换轨的本地筛选、大小写不敏感搜索与优先级排序（DW-06）：
- * 需关注优先，其次在干活，其余保持工程清单原序。
- */
 export function filterWorkbenchProjects(
   rows: readonly WorkbenchProjectRow[],
   filter: WorkbenchFilter,
@@ -317,22 +230,17 @@ export function filterWorkbenchProjects(
       if (filter === "working" && !row.isWorking) return false;
       if (filter === "attention" && !row.needsAttention) return false;
       if (needle === "") return true;
-      const name = displayNameOf(row.project).toLowerCase();
-      const slug = row.project.slug.toLowerCase();
-      return name.includes(needle) || slug.includes(needle);
+      return (
+        displayNameOf(row.project).toLowerCase().includes(needle) ||
+        row.project.slug.toLowerCase().includes(needle)
+      );
     });
-
-  const priority = (row: WorkbenchProjectRow): number => {
-    if (row.needsAttention) return 0;
-    if (row.isWorking) return 1;
-    return 2;
-  };
-
+  const priority = (row: WorkbenchProjectRow): number =>
+    row.needsAttention ? 0 : row.isWorking ? 1 : 2;
   filtered.sort((a, b) => priority(a.row) - priority(b.row) || a.index - b.index);
   return filtered.map((entry) => entry.row);
 }
 
-/** 汇总顶部态势条的全局计数（DW-05）。 */
 export function summarizeWorkbench(rows: readonly WorkbenchProjectRow[]): WorkbenchSummary {
   const summary: WorkbenchSummary = {
     totalProjects: rows.length,
@@ -358,10 +266,6 @@ export function summarizeWorkbench(rows: readonly WorkbenchProjectRow[]): Workbe
   return summary;
 }
 
-/**
- * 窄屏（<768px）下工程切换轨的折叠可见集合（DW-18）：
- * 超过 limit（缺省 5）项时保留「当前选中工程 + 其余前 limit-1 项」，返回可见编号集与隐藏条数。
- */
 export function collapseRailIds(
   rows: readonly WorkbenchProjectRow[],
   selectedId: string | null,
@@ -372,8 +276,9 @@ export function collapseRailIds(
     return { visibleIds: new Set(rows.map((row) => row.project.id)), hiddenCount: 0 };
   }
   const visibleIds = new Set<string>();
-  const hasSelected = selectedId !== null && rows.some((row) => row.project.id === selectedId);
-  if (hasSelected) visibleIds.add(selectedId);
+  if (selectedId !== null && rows.some((row) => row.project.id === selectedId)) {
+    visibleIds.add(selectedId);
+  }
   for (const row of rows) {
     if (visibleIds.size >= safeLimit) break;
     visibleIds.add(row.project.id);

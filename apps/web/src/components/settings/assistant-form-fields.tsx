@@ -1,11 +1,11 @@
 import { SelectInput, Switch, TextArea, TextInput } from "@nexus/ui-kit";
 import { useRef, type ReactNode, type RefObject } from "react";
+import type { AssistantAdapter } from "../../lib/assistants.ts";
 import type { AssistantFormErrors, AssistantFormState } from "../../lib/assistant-form.ts";
 
 /**
- * 登记和编辑助手的输入框（设计 04b「页面」，2026-12-02 T-0069）。从对话框里拆出来是为了那个文件的 400 行上限：
- * 对话框只留保存的逻辑，这里只有输入框和它们的写法。
- * 输入框一律各占一整行、上下叠着放（设计 04b「页面」的窄窗口一条）：宽屏窄屏同一个样子，对话框自己内部滚动。
+ * 登记和编辑助手的输入框（设计 04b 2026-12-02 T-0069；2026-12-10 T-0114 扩 OpenHands 免命令与技能白名单）。
+ * 输入框一律各占一整行、上下叠着放，宽屏窄屏同一个样子。
  */
 
 export interface AssistantFormInputs {
@@ -16,9 +16,9 @@ export interface AssistantFormInputs {
   effort: RefObject<HTMLInputElement | null>;
   envNames: RefObject<HTMLTextAreaElement | null>;
   env: RefObject<HTMLTextAreaElement | null>;
+  skills: RefObject<HTMLTextAreaElement | null>;
 }
 
-/** 七个会出错的输入框的引用：校验没过时把焦点送到出错的那个框。 */
 export function useAssistantFormInputs(): AssistantFormInputs {
   return {
     name: useRef<HTMLInputElement>(null),
@@ -28,18 +28,23 @@ export function useAssistantFormInputs(): AssistantFormInputs {
     effort: useRef<HTMLInputElement>(null),
     envNames: useRef<HTMLTextAreaElement>(null),
     env: useRef<HTMLTextAreaElement>(null),
+    skills: useRef<HTMLTextAreaElement>(null),
   };
 }
 
 interface FieldProps {
   state: AssistantFormState;
   errors: AssistantFormErrors;
-  /** 改了哪个框就带哪个键（种类换了由对话框按 switchAdapter 处理可执行文件）。 */
   onEdit: (patch: Partial<AssistantFormState>) => void;
   inputs: AssistantFormInputs;
 }
 
-/** 名字和种类。种类换了，下面的命令、模型几块跟着变（设计 04b「页面」）。 */
+function parseAdapterValue(raw: string): AssistantAdapter {
+  if (raw === "claude-code") return "claude-code";
+  if (raw === "openhands") return "openhands";
+  return "ndjson";
+}
+
 export function AssistantKindFields({ state, errors, onEdit, inputs }: FieldProps) {
   return (
     <>
@@ -59,44 +64,47 @@ export function AssistantKindFields({ state, errors, onEdit, inputs }: FieldProp
         label="种类"
         name="adapter"
         value={state.adapter}
-        onChange={(event) =>
-          onEdit({ adapter: event.target.value === "claude-code" ? "claude-code" : "ndjson" })
-        }
+        onChange={(event) => onEdit({ adapter: parseAdapterValue(event.target.value) })}
       >
         <option value="claude-code">Claude Code</option>
+        <option value="openhands">OpenHands</option>
         <option value="ndjson">通用线协议</option>
       </SelectInput>
     </>
   );
 }
 
-/**
- * 命令：可执行文件；通用线协议另有固定参数（一行一个）和「支持续接」；Claude Code 另有模型和用力程度（可留空）。
- * 只对另一种种类有意义的框不画，但内容留在表单里——切回去还在（lib/assistant-form.ts 的 switchAdapter）。
- */
 export function AssistantCommandFields({ state, errors, onEdit, inputs }: FieldProps) {
   const claude = state.adapter === "claude-code";
-  // 切到 Claude Code 之后固定参数收起来了：它对这个种类不生效，明说一句，别让人以为存上了。
-  const argsHidden = claude && state.args.trim() !== "";
+  const openhands = state.adapter === "openhands";
+  const argsHidden = (claude || openhands) && state.args.trim() !== "";
+
   return (
     <>
-      <TextInput
-        ref={inputs.executable}
-        label="可执行文件"
-        name="executable"
-        placeholder={claude ? "claude" : "node"}
-        hint={
-          claude
-            ? "服务器 PATH 上的命令，或绝对路径。Claude Code 的参数由平台自己拼，这里只填这一项。"
-            : "服务器 PATH 上的命令，或绝对路径。"
-        }
-        autoComplete="off"
-        spellCheck={false}
-        value={state.executable}
-        onChange={(event) => onEdit({ executable: event.target.value })}
-        error={errors.executable}
-      />
-      {claude ? (
+      {openhands ? (
+        <p className="rounded-control bg-fill px-3 py-2 text-caption text-ink-2">
+          OpenHands 连接平台本机回环常驻服务，无需填写启动命令，默认支持上下文续接。
+        </p>
+      ) : (
+        <TextInput
+          ref={inputs.executable}
+          label="可执行文件"
+          name="executable"
+          placeholder={claude ? "claude" : "node"}
+          hint={
+            claude
+              ? "服务器 PATH 上的命令，或绝对路径。Claude Code 的参数由平台自己拼，这里只填这一项。"
+              : "服务器 PATH 上的命令，或绝对路径。"
+          }
+          autoComplete="off"
+          spellCheck={false}
+          value={state.executable}
+          onChange={(event) => onEdit({ executable: event.target.value })}
+          error={errors.executable}
+        />
+      )}
+
+      {claude || openhands ? (
         <>
           <TextInput
             ref={inputs.model}
@@ -120,6 +128,20 @@ export function AssistantCommandFields({ state, errors, onEdit, inputs }: FieldP
             onChange={(event) => onEdit({ effort: event.target.value })}
             error={errors.effort}
           />
+          {openhands ? (
+            <TextArea
+              ref={inputs.skills}
+              label="技能白名单"
+              name="skills"
+              rows={2}
+              hint="可省，一行一个技能短名；留空自动挂载仓库内全部合规技能。"
+              autoComplete="off"
+              spellCheck={false}
+              value={state.skills ?? ""}
+              onChange={(event) => onEdit({ skills: event.target.value })}
+              error={errors.skills}
+            />
+          ) : null}
         </>
       ) : (
         <>
@@ -143,16 +165,16 @@ export function AssistantCommandFields({ state, errors, onEdit, inputs }: FieldP
           />
         </>
       )}
+
       {argsHidden ? (
-        <p className="text-caption text-ink-3">
-          固定参数对 Claude Code 不生效，保存时不带；切回通用线协议它还在。
+        <p className="text-caption text-ink-2">
+          固定参数对当前种类不生效，保存时不带；切回通用线协议它还在。
         </p>
       ) : null}
     </>
   );
 }
 
-/** 环境变量那一块（设计 04b 待裁点 1：平台不存任何密钥）。failure：这一块的保存失败，常显在这一块里。 */
 export function AssistantEnvFields({
   state,
   errors,
@@ -161,11 +183,11 @@ export function AssistantEnvFields({
   failure,
 }: FieldProps & { failure?: ReactNode }) {
   const claude = state.adapter === "claude-code";
+  const openhands = state.adapter === "openhands";
   return (
     <div className="space-y-4 border-t border-border pt-4">
       <div>
         <h3 className="text-ui font-medium text-foreground">环境变量</h3>
-        {/* 常显的一句（设计 04b「页面」）：凭据放哪、这里为什么只填名字。 */}
         <p className="text-caption text-ink-2">
           密钥请放进运行平台那个账号的环境变量，这里只填名字，值不经过平台。
         </p>
@@ -179,7 +201,9 @@ export function AssistantEnvFields({
         hint={
           claude
             ? "一行一个名字。例如 ANTHROPIC_AUTH_TOKEN、ANTHROPIC_BASE_URL。"
-            : "一行一个名字。"
+            : openhands
+              ? "一行一个名字。例如 OPENAI_API_KEY、OPENAI_BASE_URL。"
+              : "一行一个名字。"
         }
         autoComplete="off"
         spellCheck={false}

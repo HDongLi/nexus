@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
-  assistantLetter,
+  OPENHANDS_UNAVAILABLE_HINT,
+  UNAVAILABLE_HINT,
   adapterLabel,
+  assistantLetter,
   availabilityInfo,
-  probeInfo,
   formatLatency,
+  probeInfo,
   removeArmedText,
+  unavailableHint,
   upsertAssistant,
   withDefault,
   type AssistantConfig,
@@ -28,22 +31,26 @@ const config = (patch: Partial<AssistantConfig> = {}): AssistantConfig => ({
   ...patch,
 });
 
-describe("助手清单的展示逻辑（设计 04b「页面」）", () => {
+describe("助手清单的展示逻辑（设计 04b + T-0114 OpenHands）", () => {
   it("头像字是名字的第一个字，按码点取", () => {
     expect(assistantLetter("演示助手")).toBe("演");
-    // 一个四字节字符是一个码点，不能取半个代理对。
     expect(assistantLetter("𝒜 助手")).toBe("𝒜");
     expect(assistantLetter("")).toBe("?");
   });
 
-  it("种类的两种说法", () => {
+  it("三种助手种类的展示名", () => {
     expect(adapterLabel("claude-code")).toBe("Claude Code");
+    expect(adapterLabel("openhands")).toBe("OpenHands");
     expect(adapterLabel("ndjson")).toBe("通用线协议");
   });
 
-  it("能不能用的徽章：圆点不是唯一的提示，词说清楚", () => {
+  it("能不能用的徽章与不可用提示区分命令型与常驻 OpenHands", () => {
     expect(availabilityInfo(true)).toEqual({ tone: "ok", label: "找得到命令" });
     expect(availabilityInfo(false)).toEqual({ tone: "fail", label: "找不到命令" });
+    expect(availabilityInfo(true, "openhands")).toEqual({ tone: "ok", label: "服务在线" });
+    expect(availabilityInfo(false, "openhands")).toEqual({ tone: "fail", label: "服务未就绪" });
+    expect(unavailableHint("ndjson")).toBe(UNAVAILABLE_HINT);
+    expect(unavailableHint("openhands")).toBe(OPENHANDS_UNAVAILABLE_HINT);
   });
 
   it("试一下的结果翻成一句：通是成功提示，带秒数和回话；不通是服务器那句原因", () => {
@@ -71,27 +78,16 @@ describe("助手清单的展示逻辑（设计 04b「页面」）", () => {
     expect(removeArmedText()).toContain("对话记录都还在");
   });
 
-  it("清单缓存里放进一条：已有的原位换掉，新的接在末尾（真实次序靠紧跟着的重取）", () => {
-    const a = config({ id: "a", name: "甲" });
+  it("清单缓存更新与单默认徽章切换", () => {
+    const a = config({ id: "a", name: "甲", isDefault: true });
     const b = config({ id: "b", name: "乙" });
-    const renamed = config({ id: "a", name: "改过的甲" });
+    const renamed = config({ id: "a", name: "改过的甲", isDefault: true });
     expect(upsertAssistant([a, b], renamed)).toEqual([renamed, b]);
     const c = config({ id: "c", name: "丙" });
     expect(upsertAssistant([a, b], c)).toEqual([a, b, c]);
-  });
-
-  it("设了默认之后清单里只有那一条带默认：别的几条先摘掉，不让两枚徽章同框", () => {
-    const a = config({ id: "a", isDefault: true });
-    const b = config({ id: "b" });
-    const next = withDefault([a, b], "b");
-    expect(next.map((item) => item.isDefault)).toEqual([false, true]);
-    // 两条件都没有的行原样留着（同一个对象）；摘掉默认的和立起来的那两条是新的对象。
-    const c = config({ id: "c" });
-    const again = withDefault([a, b, c], "b");
-    expect(again[2]).toBe(c);
-    expect(again[0]).toEqual({ ...a, isDefault: false });
-    expect(again[1]).toEqual({ ...b, isDefault: true });
-    // 点名的编号不在清单里：什么都不变。
+    const next = withDefault([a, b, c], "b");
+    expect(next.map((item) => item.isDefault)).toEqual([false, true, false]);
+    expect(next[2]).toBe(c);
     expect(withDefault([a, b], "zzz")).toEqual([a, b]);
   });
 });

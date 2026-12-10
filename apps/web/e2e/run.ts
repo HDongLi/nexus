@@ -179,6 +179,9 @@ const projectPort = await freePort(modelPort + 1);
 // AI 网关的走查需要仓内假 OpenAI/Ollama 上游（设计 P5「Wave 2 并行任务拆分」，2026-12-07 W2-P5-FE）：
 // 由 playwright.config.ts 当第四个服务拉起，端口在这里探一次（接在工程页端口后面），经环境带进去。
 const aiUpstreamPort = await freePort(projectPort + 1);
+// OpenHands 助手与双通道工作台走查需要仓内假 OpenHands Agent Server（2026-12-10 T-0114 设计 1A §6.3 / 1B §6）：
+// 由 playwright.config.ts 当第五个服务拉起，端口在这里定一次，经环境带进去。
+const openhandsPort = await freePort(aiUpstreamPort + 1);
 
 const env = {
   ...process.env,
@@ -187,6 +190,7 @@ const env = {
   E2E_MODEL_PORT: String(modelPort),
   E2E_PROJECT_PORT: String(projectPort),
   E2E_AI_UPSTREAM_PORT: String(aiUpstreamPort),
+  E2E_OPENHANDS_PORT: String(openhandsPort),
   E2E_DATA_DIR: dataDir,
 };
 let status = 1;

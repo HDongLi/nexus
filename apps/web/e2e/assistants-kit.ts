@@ -49,16 +49,21 @@ export async function openSettings(page: Page): Promise<void> {
 
 export interface AssistantForm {
   name: string;
+  adapter?: "ndjson" | "claude-code" | "openhands";
   executable?: string;
   args?: string;
   model?: string;
   effort?: string;
+  skills?: string;
   envNames?: string;
   env?: string;
 }
 
 /** Fills the fields that are given; the others are left as the dialog opened with. */
 export async function fillAssistantForm(dialog: Locator, form: AssistantForm): Promise<void> {
+  if (form.adapter !== undefined) {
+    await dialog.getByLabel("种类", { exact: true }).selectOption(form.adapter);
+  }
   const text = async (label: string, value: string | undefined): Promise<void> => {
     if (value !== undefined) await dialog.getByLabel(label, { exact: true }).fill(value);
   };
@@ -67,6 +72,7 @@ export async function fillAssistantForm(dialog: Locator, form: AssistantForm): P
   await text("固定参数", form.args);
   await text("模型", form.model);
   await text("用力程度", form.effort);
+  await text("技能白名单", form.skills);
   await text("按名字透传", form.envNames);
   await text("固定值", form.env);
 }
@@ -85,7 +91,7 @@ export async function registerAssistant(page: Page, form: AssistantForm): Promis
 export interface AssistantRow {
   id: string;
   name: string;
-  adapter: "ndjson" | "claude-code";
+  adapter: "ndjson" | "claude-code" | "openhands";
   isDefault: boolean;
   available: boolean;
 }
