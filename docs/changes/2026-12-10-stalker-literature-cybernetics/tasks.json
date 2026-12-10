@@ -1,0 +1,118 @@
+[
+  {
+    "id": "T-0119",
+    "title": "协议底座、监控桥与名人堂占位：@nexus/stalker 8×8 守卫转移矩阵与马尔可夫协议包、tools/kuma-bridge.ts 人话监控桥与 modules/hall 极简骨架（Slice 3-0）",
+    "domain": "stalker",
+    "depends_on": [],
+    "scope": ["packages/stalker/**", "tools/kuma-bridge*.ts", "modules/hall/**"],
+    "acceptance": [
+      "零业务依赖通用任务追溯协议包 packages/stalker（包名 @nexus/stalker，仅依赖 zod，零数据库/网络/业务模块反向依赖）：以声明式 8×8 布尔状态转移矩阵 STALKER_TRANSITION_MATRIX（有序状态基：opinion、query、request、directive、pledge、report、declare、expired）+ 三维方向与权限切片（up | peer | down | clock，其中 declare 列仅对权威向下切片 down 与机械核验闸开放，expired 列仅对 clock 开放）+ 五元组守卫状态 S_t=(x_t, b_t, d_t, k_t, h_t) 为唯一真源；显式锁死零元禁令 A[Op,Op]=0（禁对喷）、A[Pl,Dc]=0（禁跳过汇报核验自判完结）、A[Pl,Pl]=0（禁原地刷死线，延期必经 Pl→Rq→Dr→Pl）、A[Rq,Pl]=0（禁未获批指令前擅自立约）、Dc 行全零封存吸收，以及多分支与守卫（Qu→{Op,Qu(k<2),Rq,Rp}、Rq→{Qu(k<2),Rq(h<maxHops),Dr,Dc}、Dr→{Qu,Rq,Dr(h<maxHops),Pl,Rp,Dc}、Pl→{Qu,Rq,Dr(h<maxHops),Rp}、Rp→{Qu(k<2),Rq,Dr(h<maxHops),Dc}、任意在途态 d_t<=0→Ex 永久锁死 breachedAt 并允许 down 切片 Ex→{Dr,Dc} 救援收口）；融合 6 键回执 deriveStepsFromReceipt 与通用两步收口引理 deriveClosureSteps（无改码轻案及在 Qu/Pl 态收到权威收口/监控恢复时自动按 x_t→Rp→Dc 两步过闸，严守 A[Qu,Dc]=0 与 A[Pl,Dc]=0），并提供零外部依赖纯数学函数 computeMarkovAbsorptionMetrics(transitions)（6×6 列主元高斯消元求解基本矩阵 N=(I-Q)^(-1)、期望剩余结案步数 t=N·1 与办结/超期吸收概率矩阵 B=N·R，奇异或空样本安全回退）；表驱动单测 packages/stalker/src/stalker.test.ts 全绿",
+      "人话多机监控桥 tools/kuma-bridge.ts（及纯状态机 tools/kuma-bridge-core.ts，零外部 npm 依赖，独立 Agent 强制绕过 HTTP_PROXY/HTTPS_PROXY/NODE_USE_ENV_PROXY=1、零重定向跟随、环境变量间接读取 nx_lit_ Bearer 令牌）：① 单服务连续 2 次探测失败（约 60s）才推 kuma.service.down，单次闪断零告警；② 同机 Kuma 连续 2 次不可达或同机 >= 3 个服务同时确认掉线自动抑制单服务刷屏，合并为 1 条「生产服务器连接中断」事件（kuma.host.down）；③ 恢复后发送携带精确 durationSeconds 与相同 correlationKey 的 kuma.service.recovered / kuma.host.recovered 驱动原案卷自动结案；配 tools/kuma-bridge.test.ts（使用 node:test + node:assert/strict 拉起真本地 127.0.0.1 HTTP 假 Kuma 与假 R223 闭环验证，含坏代理直连验证）",
+      "名人堂极简占位模块 modules/hall（包名 @nexus/hall）：不建提名/投票复杂表与定时收卷，仅提供合规模块骨架、module.md、只读占位路由 GET /api/v1/hall/status（user 级，返回 { status: 'placeholder', enabled: false, summary }）与单元测试 modules/hall/hall.test.ts；本任务卡零触碰 apps/api/**、apps/web/**、packages/api-client/** 与 docs/parity/routes.csv；单文件 ≤ 400 行，pnpm gate:l0、pnpm gate:l1 与 node tools/gates/scope.ts --task T-0119 全绿"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/charter.md",
+      "docs/architecture/workspace.dsl",
+      "docs/changes/2026-12-10-stalker-literature-cybernetics/proposal.md",
+      "docs/changes/2026-12-10-stalker-literature-cybernetics/design-3a-stalker-and-literature.md",
+      "docs/changes/2026-12-10-stalker-literature-cybernetics/design-3b-cybernetics-kuma-hall.md",
+      "modules/sessions/schemas.ts",
+      "modules/dr-extension/kuma-client.ts"
+    ]
+  },
+  {
+    "id": "T-0120",
+    "title": "后端与契约：0033 迁移、modules/stalker 球权计分牌与死线吹哨人、modules/literature 纯粹文献馆（含 R223 Bearer 入库）及组合根挂载（Slice 3A-BE）",
+    "domain": "literature",
+    "depends_on": ["T-0117", "T-0119"],
+    "scope": [
+      "modules/stalker/**",
+      "modules/literature/**",
+      "modules/hall/**",
+      "apps/api/**",
+      "packages/api-client/**",
+      "packages/contracts/**"
+    ],
+    "acceptance": [
+      "顺延主干 0032 新增迁移 0033_stalker_and_literature.sql（idx: 33）：建立 stalker_cursors、stalker_items（持久化五元组 matrix_state/ball_*/deadline_at/query_streak/hop_count 与 breached_at）、stalker_steps（持久化 from_state/to_state/direction 供马尔可夫聚合）与 literature_cursors、literature_source_tokens、literature_cases、literature_entries（含 (source, external_id) 部分唯一索引）、literature_case_feedbacks 八张表，零跨模块共享表、零阻塞工程删除外键，通过 pnpm --filter @nexus/api migrate:check（34 条）重放校验",
+      "在途任务球权计分牌与死线吹哨人 modules/stalker（package.json 包名 @nexus/stalker-module 防同名冲突，契约与事件 source 为 stalker）：严守「绝不当派单邮差」边界，零 import / 零调用 sessions、queue、deploy、face-bridge、feedback、cybernetics；经 EventLog 升序游标（listAfter + subscribe + @nexus/timers 兜底，跳过自身 stalker.* 事件）将意见（含 feedback.item.returned 退回开关联新周期子卷守住 Dc 封存不变）、入队、沙盒创建/启动（对齐主干先 session.created 后 sandbox.created 时序按 sandbox_task_tag 归并同项零重复行，Rq 续跑走 Rq→Dr→Pl、Qu 续跑走 Qu→Op→Pl 严守 A[Qu,Dr]=0）、6 键回执（blocked 带 asks → Pl→Rq 切球工程管理员；done 手动改码沙盒 → Pl→Rp 切球工程管理员，无改码诊断任务按 Pl→Rp→Dc 两步过闸直结；failed → 切球工程管理员；正式退役 POST /api/letters 与 POST /api/receipt 确保回 404）、沙盒合入/废弃、发布成功与 Kuma 恢复（经 deriveClosureSteps 在 Qu/Pl 自动补 →Rp 后过闸 →Dc）自动映射为 @nexus/stalker 8×8 矩阵步进；@nexus/timers 定时扫描 deadlineAt <= now 未结项经 clock 切片原子 CAS 翻为 expired（永久锁死 breached_at）并同事务发 stalker.item.overdue 后调 eventLog.notify()；提供 my-ball、overdue、metrics（调用 computeMarkovAbsorptionMetrics）、items、items/{itemId}（静态路径全部排在 {itemId} 之前）与 POST /api/v1/stalker/steps，按两级管理员 canEdit/listEditable 严格过滤（all/dev 挂载，prod 回 404）",
+      "纯粹文献馆 modules/literature（零规则引擎、零 AI 调用、零外部派单副作用，all/dev 挂载、prod 回 404）：实现 R223 外部机器事件入库（POST /api/v1/literature/ingest 与兼容路由 POST /api/event 共用 literatureIngestGuard，严格挂在 app.ts accessGuard 与 jsonBodyGuard 之间：按源签发 nx_lit_ 256 位随机 Bearer 令牌仅存 SHA-256 散列、恒时比对、零旧版静态 HMAC 三段票兼容，未授权 401 零读体、256KiB 限体 413、FOR UPDATE 分钟/日限频 429、(source, externalId) 幂等键、完整保留 UTF-8 中文并经 inspection.inspect 9 类凭据脱敏/422 拦截，首次入库同事务发 literature.telemetry.ingested）；经 EventLog 游标摄入全站事件按确定性关联键归入不可篡改文献案卷；提供多维检索、案卷时间线、/why 四层（L1..L4）因果溯源、人工现实反馈打标（PUT .../cases/{caseId}/feedback 标 valid / false_positive 留痕，明确不做连续 3 次误报自动停规则）及 5 条 admin 令牌管理路由；同步将 modules/hall 挂入组合根与契约源",
+      "新增 stalker-contract.test.ts、literature-contract.test.ts、hall-contract.test.ts（L1，核验 OpenAPI securitySchemes 仍唯一为 cookieSession 且旧路径 404）与 stalker-flow.integration.test.ts、literature-archive.integration.test.ts（L2）；单文件 ≤ 400 行、service.ts ≤ 300 行；不触碰 apps/web/** 与 docs/parity/routes.csv；pnpm contracts、pnpm verify 与 node tools/gates/scope.ts --task T-0120 全绿"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/charter.md",
+      "docs/adr/0008-事件日志游标与唤醒.md",
+      "docs/architecture/workspace.dsl",
+      "docs/changes/2026-12-10-stalker-literature-cybernetics/proposal.md",
+      "docs/changes/2026-12-10-stalker-literature-cybernetics/design-3a-stalker-and-literature.md",
+      "docs/changes/2026-12-10-stalker-literature-cybernetics/design-3b-cybernetics-kuma-hall.md",
+      "docs/changes/2026-12-10-two-tier-admin-bridge/design-2a-two-tier-admin.md",
+      "modules/event-log/module.md",
+      "modules/sessions/module.md",
+      "modules/queue/module.md",
+      "modules/app-tasks/module.md",
+      "modules/inspection/module.md"
+    ]
+  },
+  {
+    "id": "T-0121",
+    "title": "后端与契约：0034 迁移、modules/cybernetics 去官僚化控制芯核（三道熔断自动排障）与 face-bridge 跨面 AI 网关路由签名下发（Slice 3B-BE）",
+    "domain": "cybernetics",
+    "depends_on": ["T-0120"],
+    "scope": [
+      "modules/cybernetics/**",
+      "modules/face-bridge/**",
+      "apps/api/**",
+      "packages/api-client/**",
+      "packages/contracts/**"
+    ],
+    "acceptance": [
+      "新增迁移 0034_cybernetics_and_gateway_bridge.sql（idx: 34）：扩展 face_bridge_outbox_kind_check 支持 'ai_gateway_telemetry' 并建 face_bridge_gateway_snapshots 表；建立 cybernetics_cursors、cybernetics_rules（含数据库 CHECK 强制 action_kind = 'upsert_ai_gateway_route' 时 require_approval = true）、cybernetics_rule_versions、cybernetics_cooldowns、cybernetics_approvals（含同节点同能力 pending|executing 部分唯一索引）、cybernetics_evaluations 六张表，通过 pnpm --filter @nexus/api migrate:check（35 条）重放校验",
+      "去官僚化控制芯核与三道防循环硬熔断（modules/cybernetics，all/dev 挂载、prod 回 404）：启动幂等灌入 3 条内置种子规则，修改规则递增 version 并写不可变快照；每次触发按序过 ① 同指纹冷却窗（缺省 30m）② 因果跳数上限（hop <= 3）③ 同卷/同对象在途互斥（查本模块 cybernetics_evaluations 最近 auto_executed task_id 并调主干既有 queue.service.taskFactsOf 核验 queued|running|waiting，叠加在途确认单唯一索引，零改动 modules/queue），所有自动执行与熔断拦截均落库 cybernetics_evaluations 并发 cybernetics.evaluation.recorded 供文献馆 /why L2 溯源",
+      "Kuma 生产掉线自动排障闭环（零侵入 modules/queue 严防自动合入与裸发 Prod）：消费 literature.telemetry.ingested，遇到 kuma.host.down（整机/隧道离线）仅记 alert_only 归卷告警系统管理员、绝不派代码沙盒；遇到已登记工程的 kuma.service.down（单服务连续掉线），过 30m 冷却与在途互斥后零前置审批自动调 queue.service.enqueueInternal(source='cybernetics', priority='high') 唤醒 Dev OpenHands 隔离沙盒定位根因、在沙盒分支提交候选修复并交 status='blocked' 带结构化 asks 的 6 键回执（使队列停在 waiting 保活沙盒、阻断自动合入与 deploy.autoRelease），由 Stalker 经 Pl→Rq 自动将球切给工程管理员在 /dev 预览、两步确认合入与七步发版，Kuma 恢复后自动落锤 declare 结案",
+      "跨面修改 Prod 机 ai-gateway 模型路由表闭环（无缝衔接主干 modules/face-bridge，新增逻辑拆入 routes-gateway.ts / repo-gateway.ts / gateway-sync.ts 守住 service.ts ≤ 300 行，且契约参数采用 params:{temperature,topP,maxOutput} 严守 face-bridge-contract.test.ts 零 token/key 敏感字段名正则不放宽）：增量实现 Prod → Dev 网关遥测异步同步（POST /api/v1/bridge/m2m/ai-gateway-telemetry → face_bridge_gateway_snapshots + GET /api/v1/bridge/ai-gateway-nodes）与 Dev → Prod 签名路由下发（POST /api/v1/bridge/m2m/ai-gateway-routes，复用 m2mGuard HMAC-SHA256 + Nonce 防重放，在 Prod 侧直调 aiGateway.service.upsertRoute 生效）；系统管理员对路由切换确认单调 approve 执行两阶段原子 CAS（pending → executing → approved，记真实 actorId，远端失败安全退回 pending 并记脱敏 lastError）跨面下发 Prod 并发 cybernetics.approval.decided 回写文献馆核销",
+      "新增 cybernetics-contract.test.ts（L1，同步扩充 face-bridge-contract.test.ts 至 11 条操作且保持敏感词正则原样全绿）、cybernetics-kuma.integration.test.ts 与双独立 PGlite 实例 + 真 127.0.0.1 HTTP 签名桥集成测试 cybernetics-gateway-dual.integration.test.ts（L2）；单文件 ≤ 400 行、service.ts ≤ 300 行；不触碰 modules/ai-gateway/**、apps/web/** 与 docs/parity/routes.csv；pnpm contracts、pnpm verify 与 node tools/gates/scope.ts --task T-0121 全绿"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/charter.md",
+      "docs/adr/0008-事件日志游标与唤醒.md",
+      "docs/architecture/workspace.dsl",
+      "docs/changes/2026-12-10-stalker-literature-cybernetics/proposal.md",
+      "docs/changes/2026-12-10-stalker-literature-cybernetics/design-3a-stalker-and-literature.md",
+      "docs/changes/2026-12-10-stalker-literature-cybernetics/design-3b-cybernetics-kuma-hall.md",
+      "docs/changes/2026-12-10-two-tier-admin-bridge/design-2b-cross-face-bridge.md",
+      "modules/face-bridge/module.md",
+      "modules/ai-gateway/module.md",
+      "modules/queue/module.md",
+      "modules/event-log/module.md"
+    ]
+  },
+  {
+    "id": "T-0122",
+    "title": "前端与端到端：待我接球（Stalker 8×8 矩阵雷达与马尔可夫预测）、文献馆（多维检索 + /why + 现实反馈打标）与控制芯核（规则版本 + 熔断审计 + 路由切换确认单）（Slice 3-FE）",
+    "domain": "web",
+    "depends_on": ["T-0118", "T-0121"],
+    "scope": ["apps/web/**"],
+    "acceptance": [
+      "侧栏导航与 prod 面零泄漏隔离：在 AppSidebar 的 ALL_NAV_GROUPS（非 prod 面）新增「待我接球」（/stalker，带 StalkerNavBadge）、「文献馆」（/literature）与系统管理员专属「控制芯核」（/cybernetics，adminOnly: true，带待确认单计数 CyberneticsNavBadge），PROD_NAV_GROUPS 不挂载；三条新路由在 faceMode === 'prod' 时于 beforeLoad 立即重定向至 /apps 且发出 0 个研发治理 API 请求",
+      "待我接球页面（/stalker）：顶部展示基于 GET /api/v1/stalker/metrics 的吸收马尔可夫实证可预测性摘要栏（期望剩余结案步数与按期办结率/违约率，样本不足展示积累提示），提供「待我接球」「超期悬空榜」「工程在途总览」三视图切换，清晰展示每项八态基徽标（意见/提问/请示/指令/承诺/汇报/宣告/超期违约）、当前球权归属与法定下句 expectedNext、formatLocalTime 死线/违约时长、完整步进历史抽屉，以及一键跳往 /dev 对应工程沙盒工位或 /feedback 的深链",
+      "文献馆页面（/literature）：提供关键词/工程/来源/严重度/反馈标签多维检索、案卷不可篡改时间线、/why 四层（L1 触发信号 → L2 规则与熔断版本 → L3 球权与人工决策 → L4 回执与核销）因果溯源视图、管理员一键打「有效处置（valid）/ 误报噪音（false_positive）」现实反馈标签，以及系统管理员外部事件源 nx_lit_ 256 位 Bearer 令牌签发/轮换/吊销抽屉",
+      "控制芯核页面（/cybernetics）：非系统管理员访问展示 AdminRequired 且零越权请求；系统管理员可查看与拟定跨面/本机 ai-gateway 模型路由切换确认单（基于 GET /api/v1/bridge/ai-gateway-nodes 选节点、能力与模型），经 8 秒两步确认 ConfirmButton 批准跨面下发或驳回；可查看/启停规则、调整冷却秒数并查阅不可变规则版本历史，以及按结论筛选三道熔断与自动派单透明审计流；全部接口错误走 failureOf 行内常显提示，零浏览器原生弹窗",
+      "严守 ADR-0004 视觉铁律：仅用命名语义类，完整句子仅用 text-foreground / text-ink-2，无 dark: 分支，无硬编码像素色值与网络字体，按钮零阴影，时间统一经 formatLocalTime 格式化，430×932 窄屏零横向溢出；每个新增/修改前端文件 ≤ 300 行；Playwright wave3-stalker-cybernetics.spec.ts、pnpm verify、pnpm gate:l3 与 node tools/gates/scope.ts --task T-0122 全绿"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/charter.md",
+      "docs/adr/0004-视觉语言.md",
+      "docs/architecture/workspace.dsl",
+      "docs/changes/2026-12-10-stalker-literature-cybernetics/proposal.md",
+      "docs/changes/2026-12-10-stalker-literature-cybernetics/design-3a-stalker-and-literature.md",
+      "docs/changes/2026-12-10-stalker-literature-cybernetics/design-3b-cybernetics-kuma-hall.md",
+      "docs/changes/2026-12-10-devpage-openhands/design-1b-devpage.md",
+      "packages/ui-kit/src/styles.css"
+    ]
+  }
+]
