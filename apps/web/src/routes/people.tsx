@@ -18,6 +18,7 @@ import {
 } from "../lib/oidc.ts";
 import { accountTitle, type Account, type AccountList } from "../lib/people.ts";
 import { useCurrentUser, useExpireSession } from "../lib/session.ts";
+import { useBridgeSyncedUsers } from "../lib/use-bridge-status.ts";
 import { useEndpoint } from "../lib/use-endpoint.ts";
 
 const EMPTY_LINKS: readonly OidcLink[] = [];
@@ -54,6 +55,7 @@ function PeoplePage() {
   const oidcLinks = useEndpoint(["identity", "oidc-links"], () =>
     api.GET("/api/v1/identity/oidc-links"),
   );
+  const syncedUsers = useBridgeSyncedUsers();
   const expire = useExpireSession();
   const queryClient = useQueryClient();
   const [createOpen, setCreateOpen] = useState(false);
@@ -81,6 +83,7 @@ function PeoplePage() {
     setAbsorbedNote(null);
     void accounts.refetch();
     void oidcLinks.refetch();
+    void syncedUsers.refetch();
   };
 
   const onCreated = (): void => {
@@ -164,6 +167,7 @@ function PeoplePage() {
                       key={account.id}
                       account={account}
                       oidcLinks={userLinks}
+                      syncedUser={syncedUsers.syncedByUserId.get(account.id)}
                       absorbTargets={absorbTargets}
                       deletable={undeletable[account.id] !== true}
                       failure={rowFailures[account.id]}

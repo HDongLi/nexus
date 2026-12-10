@@ -3,6 +3,7 @@ import { ShieldCheck } from "lucide-react";
 import { useRef, useState } from "react";
 import { avatarLetter } from "../account-menu.tsx";
 import { api, callApi } from "../../lib/api.ts";
+import { formatSyncedSourceLabel, type BridgeSyncedUser } from "../../lib/face-bridge.ts";
 import { explainFailure, type Explanation } from "../../lib/failure.ts";
 import { canAbsorbSource, type OidcLink } from "../../lib/oidc.ts";
 import { accountTitle, type Account } from "../../lib/people.ts";
@@ -17,6 +18,8 @@ export interface UserRowProps {
   account: Account;
   /** 该账号在 OIDC 绑定表里的记录；空数组表示未绑定 SSO（设计 P1，不改动 Account 七键）。 */
   oidcLinks: readonly OidcLink[];
+  /** 跨面协同桥无口令同步来源信息（2026-12-10 T-0118，不改动 Account 七键）。 */
+  syncedUser?: BridgeSyncedUser | undefined;
   /** 允许并入的目标账号候选（已排除自身与同 issuer 已绑定账号）。 */
   absorbTargets: readonly Account[];
   /** 建过工程的账号删不掉（规格 G-24）：收到那次 409 之后，这一行就不再画「删除」。 */
@@ -38,6 +41,7 @@ export interface UserRowProps {
 export function UserRow({
   account,
   oidcLinks,
+  syncedUser,
   absorbTargets,
   deletable,
   failure,
@@ -126,8 +130,22 @@ export function UserRow({
               {formatLocalTime(account.createdAt)}
             </time>
             {" 建号"}
+            {syncedUser !== undefined ? (
+              <>
+                {" · "}
+                <time dateTime={syncedUser.syncedAt} title={syncedUser.syncedAt}>
+                  {formatLocalTime(syncedUser.syncedAt)}
+                </time>
+                {" 同步"}
+              </>
+            ) : null}
           </div>
         </div>
+        {syncedUser !== undefined ? (
+          <StatusBadge tone="neutral" className="shrink-0">
+            {formatSyncedSourceLabel(syncedUser.sourceNode)}
+          </StatusBadge>
+        ) : null}
         {hasSso ? (
           <StatusBadge tone="neutral" className="shrink-0">
             SSO

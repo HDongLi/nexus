@@ -1,6 +1,8 @@
 import {
+  Notice,
   SidebarBrand,
   SidebarFooter,
+  SidebarItem,
   SidebarLabel,
   SidebarNav,
   sidebarItemClass,
@@ -10,6 +12,7 @@ import {
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
   Activity,
+  ArrowUpRight,
   Database,
   FolderGit2,
   Inbox,
@@ -35,6 +38,7 @@ import { ReceiptNavBadge } from "./receipts/nav-badge.tsx";
 import { useFaceMode } from "../lib/face-mode.ts";
 import { useCurrentUser } from "../lib/session.ts";
 import { useAdministeredProjects } from "../lib/use-administered-projects.ts";
+import { useJumpToDevWorkbench } from "../lib/use-bridge-status.ts";
 
 interface NavItem {
   to: string;
@@ -192,6 +196,7 @@ export function AppSidebar({
   const currentUser = useCurrentUser();
   const administered = useAdministeredProjects();
   const faceMode = useFaceMode();
+  const bridgeJump = useJumpToDevWorkbench();
   const isAdmin = currentUser.data?.isAdmin ?? false;
   const canSeeProd = isAdmin || (faceMode !== "dev" && administered.hasAnyAdministeredProject);
   const groups = faceMode === "prod" ? PROD_NAV_GROUPS : ALL_NAV_GROUPS;
@@ -218,9 +223,34 @@ export function AppSidebar({
           );
         })}
       </SidebarNav>
-      <SidebarFooter>
+      <SidebarFooter className="flex-col items-stretch gap-2">
+        {bridgeJump.canJumpToDev ? (
+          <SidebarItem
+            disabled={bridgeJump.jumping}
+            aria-busy={bridgeJump.jumping}
+            onClick={() => void bridgeJump.jumpToDev()}
+          >
+            <ArrowUpRight />
+            {bridgeJump.busy ? "正在前往工作台…" : "前往研发工作台"}
+          </SidebarItem>
+        ) : null}
+        {bridgeJump.failure !== null ? (
+          <Notice
+            tone="error"
+            title={bridgeJump.failure.title}
+            requestId={bridgeJump.failure.requestId}
+            className="break-words"
+          >
+            {bridgeJump.failure.detail}
+          </Notice>
+        ) : null}
         {currentUser.data !== undefined ? (
-          <AccountMenu user={currentUser.data} onNotice={onNotice} />
+          <AccountMenu
+            user={currentUser.data}
+            onNotice={onNotice}
+            canJumpToDev={bridgeJump.canJumpToDev}
+            onJumpToDev={() => void bridgeJump.jumpToDev()}
+          />
         ) : null}
       </SidebarFooter>
     </>

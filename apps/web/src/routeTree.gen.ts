@@ -22,6 +22,7 @@ import { Route as PeopleRouteImport } from './routes/people'
 import { Route as ProdRouteImport } from './routes/prod'
 import { Route as ReceiptsRouteImport } from './routes/receipts'
 import { Route as SettingsRouteImport } from './routes/settings'
+import { Route as BridgeLoginRouteImport } from './routes/bridge.login'
 import { Route as GroupsIndexRouteImport } from './routes/groups/index'
 import { Route as GroupsGroupIdRouteImport } from './routes/groups/$groupId'
 import { Route as ProjectsIndexRouteImport } from './routes/projects/index'
@@ -98,6 +99,11 @@ const SettingsRoute = SettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
+const BridgeLoginRoute = BridgeLoginRouteImport.update({
+  id: '/bridge/login',
+  path: '/bridge/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const GroupsIndexRoute = GroupsIndexRouteImport.update({
   id: '/groups/',
   path: '/groups/',
@@ -163,6 +169,7 @@ export interface FileRoutesByFullPath {
   '/prod': typeof ProdRoute
   '/receipts': typeof ReceiptsRoute
   '/settings': typeof SettingsRoute
+  '/bridge/login': typeof BridgeLoginRoute
   '/groups/$groupId': typeof GroupsGroupIdRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
   '/sessions/$projectId': typeof SessionsProjectIdRoute
@@ -188,6 +195,7 @@ export interface FileRoutesByTo {
   '/prod': typeof ProdRoute
   '/receipts': typeof ReceiptsRoute
   '/settings': typeof SettingsRoute
+  '/bridge/login': typeof BridgeLoginRoute
   '/groups/$groupId': typeof GroupsGroupIdRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
   '/sessions/$projectId': typeof SessionsProjectIdRoute
@@ -214,6 +222,7 @@ export interface FileRoutesById {
   '/prod': typeof ProdRoute
   '/receipts': typeof ReceiptsRoute
   '/settings': typeof SettingsRoute
+  '/bridge/login': typeof BridgeLoginRoute
   '/groups/$groupId': typeof GroupsGroupIdRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
   '/sessions/$projectId': typeof SessionsProjectIdRoute
@@ -241,6 +250,7 @@ export interface FileRouteTypes {
     | '/prod'
     | '/receipts'
     | '/settings'
+    | '/bridge/login'
     | '/groups/$groupId'
     | '/projects/$projectId'
     | '/sessions/$projectId'
@@ -266,6 +276,7 @@ export interface FileRouteTypes {
     | '/prod'
     | '/receipts'
     | '/settings'
+    | '/bridge/login'
     | '/groups/$groupId'
     | '/projects/$projectId'
     | '/sessions/$projectId'
@@ -291,6 +302,7 @@ export interface FileRouteTypes {
     | '/prod'
     | '/receipts'
     | '/settings'
+    | '/bridge/login'
     | '/groups/$groupId'
     | '/projects/$projectId'
     | '/sessions/$projectId'
@@ -317,6 +329,7 @@ export interface RootRouteChildren {
   ProdRoute: typeof ProdRoute
   ReceiptsRoute: typeof ReceiptsRoute
   SettingsRoute: typeof SettingsRoute
+  BridgeLoginRoute: typeof BridgeLoginRoute
   GroupsGroupIdRoute: typeof GroupsGroupIdRoute
   ProjectsProjectIdRoute: typeof ProjectsProjectIdRoute
   SessionsProjectIdRoute: typeof SessionsProjectIdRoute
@@ -422,6 +435,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/bridge/login': {
+      id: '/bridge/login'
+      path: '/bridge/login'
+      fullPath: '/bridge/login'
+      preLoaderRoute: typeof BridgeLoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/groups/': {
       id: '/groups/'
       path: '/groups'
@@ -509,6 +529,7 @@ const rootRouteChildren: RootRouteChildren = {
   ProdRoute: ProdRoute,
   ReceiptsRoute: ReceiptsRoute,
   SettingsRoute: SettingsRoute,
+  BridgeLoginRoute: BridgeLoginRoute,
   GroupsGroupIdRoute: GroupsGroupIdRoute,
   ProjectsProjectIdRoute: ProjectsProjectIdRoute,
   SessionsProjectIdRoute: SessionsProjectIdRoute,

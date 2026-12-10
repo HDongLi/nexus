@@ -127,13 +127,25 @@ export function publicPostAuthor(
   currentUserId: string | undefined,
   people: readonly Person[] | undefined,
 ): string {
-  if (post.createdById === null) return "平台";
+  if (post.createdById === null) {
+    return post.kind === "answer" ? "研发工作台" : "平台";
+  }
   if (post.kind === "user" || (currentUserId !== undefined && post.createdById === currentUserId)) {
     return "我";
   }
   if (people === undefined) return "处理人";
   const found = findPerson(post.createdById, people);
   return found === undefined ? `${shortId(post.createdById)}（已停用）` : accountTitle(found);
+}
+
+/** 研发工作台经跨面协同桥回写至生产节点的公开答复帖（created_by_id 原生置空，与系统通知区分）。 */
+export function isCrossFaceReplyPost(post: PublicFeedbackPost): boolean {
+  return post.createdById === null && post.kind === "answer";
+}
+
+/** 该条意见是否已包含来自研发工作台跨面回写的公开答复记录。 */
+export function hasCrossFaceWriteback(item: MyFeedbackItem): boolean {
+  return item.posts.some((post) => isCrossFaceReplyPost(post));
 }
 
 /** 追加留言时是否会自动重开并回到待分拣（规格 FB-14：追问中、完结、已驳回三种会重开）。 */

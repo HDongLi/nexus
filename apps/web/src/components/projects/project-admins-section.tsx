@@ -10,6 +10,7 @@ import {
 } from "@nexus/ui-kit";
 import { X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { formatSyncedSourceLabel, type BridgeSyncedUser } from "../../lib/face-bridge.ts";
 import type { Explanation } from "../../lib/failure.ts";
 import { accountTitle, findPerson, shortId, type Person } from "../../lib/people.ts";
 import {
@@ -23,6 +24,7 @@ import { DisabledBadge } from "../groups/pick-row.tsx";
 
 export interface ProjectAdminsSectionProps {
   people: readonly Person[] | undefined;
+  syncedByUserId?: ReadonlyMap<string, BridgeSyncedUser> | undefined;
   serverAdminIds: readonly string[];
   draftAdminIds: readonly string[];
   isSystemAdmin: boolean;
@@ -40,6 +42,7 @@ export interface ProjectAdminsSectionProps {
  */
 export function ProjectAdminsSection({
   people,
+  syncedByUserId,
   serverAdminIds,
   draftAdminIds,
   isSystemAdmin,
@@ -108,6 +111,7 @@ export function ProjectAdminsSection({
         <ItemList aria-label="当前工程管理员清单">
           {draftAdminIds.map((id) => {
             const person = people === undefined ? undefined : findPerson(id, people);
+            const synced = syncedByUserId?.get(id);
             const removable = canRemoveProjectAdmin(draftAdminIds, id);
             return (
               <li key={id} className="flex flex-wrap items-center gap-3 rounded-control px-3 py-2">
@@ -119,6 +123,11 @@ export function ProjectAdminsSection({
                     <span className="inline-flex flex-wrap items-center gap-1.5">
                       <span>{person !== undefined ? accountTitle(person) : shortId(id)}</span>
                       <StatusBadge tone="ok">工程管理员</StatusBadge>
+                      {synced !== undefined ? (
+                        <StatusBadge tone="neutral">
+                          {formatSyncedSourceLabel(synced.sourceNode)}
+                        </StatusBadge>
+                      ) : null}
                       {person === undefined && people !== undefined ? <DisabledBadge /> : null}
                     </span>
                   }
@@ -177,24 +186,39 @@ export function ProjectAdminsSection({
           ) : (
             <div className="max-h-40 overflow-y-auto rounded-control border border-border p-1.5">
               <ItemList aria-label="工程管理员候选人清单">
-                {candidates.map((person) => (
-                  <li
-                    key={person.id}
-                    className="flex flex-wrap items-center gap-3 rounded-control px-3 py-2"
-                  >
-                    <ItemAvatar letter={avatarLetter(accountTitle(person))} />
-                    <ItemMain title={accountTitle(person)} subtitle={`@${person.username}`} />
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={busy}
-                      onClick={() => onChangeDraft([...draftAdminIds, person.id])}
-                      className="shrink-0"
+                {candidates.map((person) => {
+                  const synced = syncedByUserId?.get(person.id);
+                  return (
+                    <li
+                      key={person.id}
+                      className="flex flex-wrap items-center gap-3 rounded-control px-3 py-2"
                     >
-                      设为管理员
-                    </Button>
-                  </li>
-                ))}
+                      <ItemAvatar letter={avatarLetter(accountTitle(person))} />
+                      <ItemMain
+                        title={
+                          <span className="inline-flex flex-wrap items-center gap-1.5">
+                            <span>{accountTitle(person)}</span>
+                            {synced !== undefined ? (
+                              <StatusBadge tone="neutral">
+                                {formatSyncedSourceLabel(synced.sourceNode)}
+                              </StatusBadge>
+                            ) : null}
+                          </span>
+                        }
+                        subtitle={`@${person.username}`}
+                      />
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => onChangeDraft([...draftAdminIds, person.id])}
+                        className="shrink-0"
+                      >
+                        设为管理员
+                      </Button>
+                    </li>
+                  );
+                })}
               </ItemList>
             </div>
           )}

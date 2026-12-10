@@ -86,11 +86,12 @@ export const KIND_LABELS: Record<PostKind, string> = {
   internal: "内部备注",
 };
 
-/** 三个筛选，空串是「全部」（规格 FB-31）。 */
+/** 四个筛选，空串或省略是「全部」（规格 FB-31；2026-12-10 T-0118 增加跨面来源节点 sourceNode）。 */
 export interface FeedbackFilter {
   projectId: string;
   status: string;
   type: string;
+  sourceNode?: string | undefined;
 }
 
 export const EMPTY_FILTER: FeedbackFilter = { projectId: "", status: "", type: "" };
@@ -104,28 +105,45 @@ function isType(value: string): value is FeedbackType {
 }
 
 /**
- * 筛选到接口的查询串：三个都可省，选了「全部」的那个键不出现（契约是严格对象，带空串回 400）。
+ * 筛选到接口的查询串：各项都可省，选了「全部」的那个键不出现（契约是严格对象，带空串回 400）。
  * 不是词表里的值（地址栏里手滑的）也当没选，不去问接口要一个「请求不合法」。
  */
 export function feedbackQuery(filter: FeedbackFilter): {
   projectId?: string;
+  sourceNode?: string;
   status?: FeedbackStatus;
   type?: FeedbackType;
 } {
-  const query: { projectId?: string; status?: FeedbackStatus; type?: FeedbackType } = {};
+  const query: {
+    projectId?: string;
+    sourceNode?: string;
+    status?: FeedbackStatus;
+    type?: FeedbackType;
+  } = {};
   if (filter.projectId !== "") query.projectId = filter.projectId;
+  if (filter.sourceNode !== undefined && filter.sourceNode !== "") {
+    query.sourceNode = filter.sourceNode;
+  }
   if (isStatus(filter.status)) query.status = filter.status;
   if (isType(filter.type)) query.type = filter.type;
   return query;
 }
 
 export function filterActive(filter: FeedbackFilter): boolean {
-  return filter.projectId !== "" || filter.status !== "" || filter.type !== "";
+  return (
+    filter.projectId !== "" ||
+    filter.status !== "" ||
+    filter.type !== "" ||
+    (filter.sourceNode !== undefined && filter.sourceNode !== "")
+  );
 }
 
-/** 清单那条查询的键：筛选一变就换一条（设计 11「页面」）。 */
+/** 清单那条查询的键：筛选一变就换一条（设计 11「页面」；未选 sourceNode 时保持原有五元键兼容单测）。 */
 export function feedbackListKey(filter: FeedbackFilter): string[] {
-  return ["feedback", "list", filter.projectId, filter.status, filter.type];
+  const base = ["feedback", "list", filter.projectId, filter.status, filter.type];
+  return filter.sourceNode !== undefined && filter.sourceNode !== ""
+    ? [...base, filter.sourceNode]
+    : base;
 }
 
 /**

@@ -17,6 +17,7 @@ import {
   TYPE_LABELS,
   canReply,
   codepointLength,
+  hasCrossFaceWriteback,
   projectGoneForUser,
   projectNameOf,
   replyButtonLabel,
@@ -28,6 +29,7 @@ import {
 import type { Person } from "../../lib/people.ts";
 import { shortCommit, type Project } from "../../lib/projects.ts";
 import { formatLocalTime } from "../../lib/time.ts";
+import { useBridgeStatus } from "../../lib/use-bridge-status.ts";
 import type { ReplyNoticeKind } from "../../lib/use-my-feedback.ts";
 import { PublicTimeline } from "./public-timeline.tsx";
 
@@ -67,12 +69,14 @@ export function MyFeedbackRow({
 }: MyFeedbackRowProps) {
   const [replyText, setReplyText] = useState("");
   const [replyAttempted, setReplyAttempted] = useState(false);
+  const bridge = useBridgeStatus();
 
   const status = STATUS_INFO[item.status];
   const project = projectNameOf(item.projectId, projects);
   const gone = projectGoneForUser(item, projects);
   const contextNote = statusContextNote(item.status);
   const replyAllowed = canReply(item.status);
+  const crossFace = bridge.status?.mode === "prod" || hasCrossFaceWriteback(item);
 
   const replyProblem = requiredTextProblem(replyText);
   const replyCount = codepointLength(replyText);
@@ -113,6 +117,9 @@ export function MyFeedbackRow({
             <>
               {project} · {TYPE_LABELS[item.type]} · 赞 {String(item.likeCount)}
               {item.posts.length > 0 ? ` · 记录 ${String(item.posts.length)}` : ""}
+              {item.status === "done" && item.mergeCommit !== ""
+                ? ` · 合并提交 ${shortCommit(item.mergeCommit)}`
+                : ""}
               {/* 窄屏时右侧 ItemMeta 藏起来，时间单独占一行落到下方，不被省略号吃掉。 */}
               <span className="block md:hidden">{moment}</span>
             </>
@@ -147,6 +154,8 @@ export function MyFeedbackRow({
             {gone ? (
               <span className="text-caption text-ink-3">所属工程已删除或不可见，暂不能点赞</span>
             ) : null}
+
+            {crossFace ? <StatusBadge tone="neutral">研发工作台协同处理</StatusBadge> : null}
 
             {item.status === "queued" && item.taskId !== "" ? (
               <span className="text-caption text-ink-2">

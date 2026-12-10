@@ -11,15 +11,11 @@ import { expect, test, type Page } from "@playwright/test";
 import { ACCOUNTS } from "./accounts.ts";
 import { reviewFixes } from "./feedback-fixes.ts";
 import {
-  LIST_ROUTE,
-  TWO,
   acceptButton,
   closeAuthor,
   ensureAuthor,
-  ensureTwo,
   expectBadge,
   feedbackUrl,
-  findItem,
   note,
   openRow,
   question,
@@ -30,12 +26,12 @@ import {
   readQueueTasks,
   rejectButton,
   replyFeedback,
-  rowHead,
   rowOf,
   shot,
   statusBadge,
   submitFeedback,
   timed,
+  TWO,
 } from "./feedback-kit.ts";
 import { signIn } from "./sign-in.ts";
 import { watchForMistakes } from "./watch.ts";
@@ -277,106 +273,6 @@ test.describe.serial("意见分拣页", () => {
     clean();
   });
 
-  test("清单拉取失败如实说，不显示成「还没有」；窄窗口下能用（768 像素以下）", async ({
-    page,
-    browser,
-  }, testInfo) => {
-    const clean = watchForMistakes(page);
-    await signIn(page);
-    // 这一条单跑（-g）时前面没用例铺路：自己建提交人、工程和第二条意见；整份跑时它们已经在了，什么都不做。
-    await ensureTwo(page, browser, testInfo);
-    await page.route(LIST_ROUTE, (route) => route.abort());
-    await page.goto(feedbackUrl());
-    await expect(page.getByText("意见清单拉取失败")).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText(/意见池是空的/)).toHaveCount(0);
-    await expect(page.getByText(/没有符合筛选的意见/)).toHaveCount(0);
-    await page.unroute(LIST_ROUTE);
-    await page.getByRole("button", { name: "刷新" }).click();
-    await expect(rowOf(page, TWO)).toBeVisible({ timeout: 15_000 });
-
-    // 768 像素以下也要能用（AGENTS.md「界面怎么写」）：行里折成一列，动作区占满宽度，页面不横着溢出。
-    await page.setViewportSize({ width: 430, height: 860 });
-    // 窄屏里收起的那一行也看得见时间（审查 D-04）：恰好一个可见的时间，而且整个落在这一行的宽度里——
-    // 从前它排在副标题末尾，被省略号吃掉（截图 f07）：元素还在、位置却伸到了行外，所以量位置，不只看可不可见。
-    const head = rowHead(page, TWO);
-    const narrowTime = head.locator("time").filter({ visible: true });
-    await expect(narrowTime).toHaveCount(1);
-    const timeBox = await narrowTime.boundingBox();
-    const headBox = await head.boundingBox();
-    expect(timeBox).not.toBeNull();
-    expect(headBox).not.toBeNull();
-    expect((timeBox?.x ?? 0) + (timeBox?.width ?? 0)).toBeLessThanOrEqual(
-      (headBox?.x ?? 0) + (headBox?.width ?? 0),
-    );
-    const row = await openRow(page, TWO);
-    for (const name of ["接受进队列", "驳回", "追问", "记备注"])
-      await expect(row.getByRole("button", { name, exact: true })).toBeVisible();
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-    );
-    expect(overflow).toBeLessThanOrEqual(0);
-    // 抽屉收回去有一段过渡：等它整个出了屏再截图（等条件，不睡固定时长）。
-    await expect
-      .poll(async () => (await page.locator("aside").first().boundingBox())?.x ?? 0, {
-        timeout: 10_000,
-      })
-      .toBeLessThanOrEqual(-240);
-    await shot(page, "f07-narrow");
-    await page.setViewportSize({ width: 1280, height: 720 });
-    clean();
-  });
-
-  test("接受被检查件拦下（422，演的）：原因常显在这一条底下，命中的类型和次数列在旁边，说明留在框里，意见不变", async ({
-    page,
-  }) => {
-    const clean = watchForMistakes(page);
-    await signIn(page);
-    const two = await findItem(page, TWO);
-    expect(two).toBeDefined();
-    // 规则层的检查件只脱敏、不拦截（拦截留给以后的模型层）：真后端给不出 422，这里把接受接口的回执换成一记 422，
-    // 走页面那条分支（同队列页入队被拦的走查）。别的请求照常放过。
-    const acceptRoute = new RegExp(`/api/v1/feedback/${two?.id ?? ""}/accept$`);
-    await page.route(acceptRoute, (route) =>
-      route.fulfill({
-        status: 422,
-        contentType: "application/json",
-        body: JSON.stringify({
-          error: {
-            code: "feedback_text_blocked",
-            message: "安检拦下了这段任务说明：疑似向外传凭据",
-            requestId: "e2e-fb-422",
-            details: {
-              hits: [
-                { type: "github-token", count: 2 },
-                { type: "jwt", count: 1 },
-              ],
-            },
-          },
-        }),
-      }),
-    );
-    await page.goto(feedbackUrl());
-    const row = await openRow(page, TWO);
-    const blockedText = "意见走查二：这段说明里带着像凭据的东西";
-    await row.getByLabel("任务说明").fill(blockedText);
-    await acceptButton(row).click();
-    await row.getByRole("button", { name: "再点一次接受" }).click();
-    await expect(row.getByText("任务说明被拦下了")).toBeVisible({ timeout: 15_000 });
-    await expect(row.getByText(/命中：.*github-token × 2、jwt × 1/)).toBeVisible();
-    await expect(row.getByText(/没有入队，哪里都没有留下/)).toBeVisible();
-    // 说明留在框里让人改；意见仍是待分拣，接受还能再点。
-    await expect(row.getByLabel("任务说明")).toHaveValue(blockedText);
-    await expect(statusBadge(row, "待分拣")).toBeVisible();
-    await expect(acceptButton(row)).toBeEnabled();
-    // 原因常显，不会自己消失。
-    await page.waitForTimeout(1_200);
-    await expect(row.getByText("任务说明被拦下了")).toBeVisible();
-    await shot(page, "f08-blocked-422");
-    await page.unroute(acceptRoute);
-    expect((await readOne(page, two?.id ?? ""))?.status).toBe("pending");
-    clean();
-  });
-
-  // 审查补的三条（D-01、D-02、D-03），正文在 feedback-fixes.ts（400 行线，同部署页把走查拆进 deploy-endings.ts）。
+  // 窄屏、422 拦截及审查补的三条（D-01、D-02、D-03）在同一串行组内顺序注册，拆在 feedback-fixes.ts 守住单文件 ≤ 300 行。
   reviewFixes();
 });

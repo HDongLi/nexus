@@ -4,10 +4,11 @@
  */
 
 export const LOGIN_PATH = "/login";
+export const BRIDGE_LOGIN_PATH = "/bridge/login";
 export const HOME_PATH = "/";
 
-/** 不要登录就能看的页面。新增公开页在这里登记。 */
-const PUBLIC_PATHS: readonly string[] = [LOGIN_PATH];
+/** 不要登录就能看的页面。新增公开页在这里登记（2026-12-10 T-0118：登记跨面单点换票落地页 /bridge/login）。 */
+const PUBLIC_PATHS: readonly string[] = [LOGIN_PATH, BRIDGE_LOGIN_PATH];
 
 /** 比较路径之前先归一：解码、去掉末尾的斜杠、不分大小写（路由本身也不分）。 */
 function normalize(pathname: string): string {

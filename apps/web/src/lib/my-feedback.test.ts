@@ -147,6 +147,9 @@ describe("时间线作者显示", () => {
     expect(publicPostAuthor(post({ kind: "notice", createdById: null }), AUTHOR, people)).toBe(
       "平台",
     );
+    expect(publicPostAuthor(post({ kind: "answer", createdById: null }), AUTHOR, people)).toBe(
+      "研发工作台",
+    );
     expect(publicPostAuthor(post({ kind: "user", createdById: AUTHOR }), AUTHOR, people)).toBe(
       "我",
     );

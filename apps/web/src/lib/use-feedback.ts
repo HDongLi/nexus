@@ -1,7 +1,8 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import { api, callApi, type Outcome } from "./api.ts";
-import { explainFailure, type Explanation, type InspectionHit } from "./failure.ts";
+import { explainBridgeFailure } from "./face-bridge.ts";
+import type { Explanation, InspectionHit } from "./failure.ts";
 import {
   acceptBody,
   armedKey,
@@ -68,7 +69,7 @@ export interface ItemNote {
 /** 一处取数的失败给人看的样子；取到了、或还没取回 null。 */
 function failureOf<T>(outcome: Outcome<T> | undefined): Explanation | null {
   return outcome !== undefined && !outcome.ok
-    ? explainFailure(outcome.failure, outcome.details)
+    ? explainBridgeFailure(outcome.failure, outcome.details)
     : null;
 }
 
@@ -188,7 +189,7 @@ export function useFeedbackPage() {
       }
       setFailures((current) => ({
         ...current,
-        [id]: explainFailure(failed.failure, failed.details),
+        [id]: explainBridgeFailure(failed.failure, failed.details),
       }));
       if (failed.failure.code === "feedback_text_blocked")
         setBlockedHits((current) => ({ ...current, [id]: failed.details.hits ?? [] }));
@@ -205,10 +206,7 @@ export function useFeedbackPage() {
       const path = { feedbackId: item.id };
       setPending({ id: item.id, action });
       forget(item.id);
-      // 只收这个动作自己那一句后果（复核 R-01，2026-12-04）：两颗确认钮的第二下只把自己复原、不调 onReset，
-      // 所以接受、驳回发出去时替它收自己那句——任务当场收场、意见仍是待分拣的那一种（规格 FB-25）另两条路都不触发，
-      // 全靠这一句。追问、备注没有自己的那一句，什么都不收：从前对任何动作都收，点了接受的第一下再记一条备注，
-      // 接受那颗还在确认态、它那句却没了。别颗的那句跟着别颗的钮走，不在这里动。
+      // 只收这个动作自己那一句后果（复核 R-01，2026-12-04）：两颗确认钮各收自己那句，追问与备注不触碰别颗确认钮的后果句。
       onReset(item.id, action);
       /** 请求落定：收掉在途；成功给回数据，失败落到行下、给回 null。 */
       const settled = <T>(result: Outcome<T>): T | null => {

@@ -9,6 +9,7 @@ import {
 } from "@nexus/ui-kit";
 import { Link } from "@tanstack/react-router";
 import { ChevronDown, ChevronUp } from "lucide-react";
+import { formatFeedbackSourceLabel } from "../../lib/face-bridge.ts";
 import type { Explanation, InspectionHit } from "../../lib/failure.ts";
 import {
   TYPE_LABELS,
@@ -78,6 +79,10 @@ export function FeedbackRow({
   const project = projectNameOf(item.projectId, projects);
   const gone = projectGone(item, projects);
   const who = accountName(item.createdById, accounts);
+  const sourceNode =
+    item.sourceNode !== undefined && item.sourceNode !== null && item.sourceNode !== ""
+      ? item.sourceNode
+      : null;
   const moment = (
     <time dateTime={item.createdAt} title={item.createdAt} className="font-mono tabular-nums">
       {formatLocalTime(item.createdAt)}
@@ -98,6 +103,11 @@ export function FeedbackRow({
           title={item.text}
           subtitle={
             <>
+              {sourceNode !== null ? (
+                <span className="mr-1.5 inline-flex align-middle">
+                  <StatusBadge tone="neutral">{formatFeedbackSourceLabel(sourceNode)}</StatusBadge>
+                </span>
+              ) : null}
               {who} · {project} · {TYPE_LABELS[item.type]} · 赞 {String(item.likeCount)}
               {/* 窄屏时右侧的时间（ItemMeta 在窄屏藏起来）单独占一行：排在副标题末尾会被省略号吃掉，看不见
                   （2026-12-03 审查 D-04，截图 f07）。块级的一行落在截断的那一行下面，两行都看得见。 */}
@@ -114,6 +124,14 @@ export function FeedbackRow({
       </button>
       {expanded ? (
         <div className="space-y-3 px-3 pb-3 pt-1">
+          {sourceNode !== null ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusBadge tone="neutral">{formatFeedbackSourceLabel(sourceNode)}</StatusBadge>
+              <span className="text-ui text-ink-2">
+                跨面上报意见，公开答复与完结状态将自动回写源生产节点。
+              </span>
+            </div>
+          ) : null}
           <p className="whitespace-pre-wrap break-words text-foreground">{item.text}</p>
           {item.status === "queued" ? (
             <div className="space-y-1">

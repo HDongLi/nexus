@@ -10,6 +10,7 @@ import {
 } from "@nexus/ui-kit";
 import { X } from "lucide-react";
 import { useMemo, useState } from "react";
+import { formatSyncedSourceLabel, type BridgeSyncedUser } from "../../lib/face-bridge.ts";
 import type { Explanation } from "../../lib/failure.ts";
 import { accountTitle, findPerson, shortId, type Person } from "../../lib/people.ts";
 import { filterPeopleByQuery, sameIdSet, toggleIdSelection } from "../../lib/project-acl.ts";
@@ -18,6 +19,7 @@ import { DisabledBadge } from "../groups/pick-row.tsx";
 
 export interface ProjectCollaboratorsSectionProps {
   people: readonly Person[] | undefined;
+  syncedByUserId?: ReadonlyMap<string, BridgeSyncedUser> | undefined;
   serverAdminIds: readonly string[];
   serverEditorIds: readonly string[];
   draftEditorIds: readonly string[];
@@ -35,6 +37,7 @@ export interface ProjectCollaboratorsSectionProps {
  */
 export function ProjectCollaboratorsSection({
   people,
+  syncedByUserId,
   serverAdminIds,
   serverEditorIds,
   draftEditorIds,
@@ -154,6 +157,7 @@ export function ProjectCollaboratorsSection({
             ))}
             {candidatePeople.map((person) => {
               const selected = draftEditorSet.has(person.id);
+              const synced = syncedByUserId?.get(person.id);
               return (
                 <li
                   key={person.id}
@@ -168,6 +172,11 @@ export function ProjectCollaboratorsSection({
                       <span className="inline-flex flex-wrap items-center gap-1.5">
                         <span>{accountTitle(person)}</span>
                         {selected ? <StatusBadge tone="ok">协作者</StatusBadge> : null}
+                        {synced !== undefined ? (
+                          <StatusBadge tone="neutral">
+                            {formatSyncedSourceLabel(synced.sourceNode)}
+                          </StatusBadge>
+                        ) : null}
                       </span>
                     }
                     subtitle={`@${person.username}`}

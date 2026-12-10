@@ -1,5 +1,6 @@
 import { Button, ItemList, Notice, Panel, SelectInput, StatusBadge } from "@nexus/ui-kit";
 import { Inbox } from "lucide-react";
+import { collectFeedbackSourceNodes } from "../../lib/face-bridge.ts";
 import {
   EMPTY_FILTER,
   FEEDBACK_STATUSES,
@@ -10,6 +11,7 @@ import {
   filterActive,
 } from "../../lib/feedback.ts";
 import { displayNameOf } from "../../lib/projects.ts";
+import { useBridgeStatus } from "../../lib/use-bridge-status.ts";
 import type { FeedbackPageModel } from "../../lib/use-feedback.ts";
 import { FeedbackRow } from "./feedback-row.tsx";
 
@@ -55,8 +57,14 @@ export function FeedbackCountsPanel({ model }: { model: FeedbackPageModel }) {
  */
 export function FeedbackPool({ model }: { model: FeedbackPageModel }) {
   const { filter } = model;
+  const bridge = useBridgeStatus();
   const items = model.list?.ok === true ? model.list.data.items : undefined;
   const projects = model.projects;
+  const sourceNodes = collectFeedbackSourceNodes(
+    bridge.status?.peerNodes,
+    items,
+    filter.sourceNode,
+  );
   // 选中的工程已经删了（清单里没有它）：下拉里留一个写着「已删除」的项，别让选择凭空变回「全部」。
   const selectedGone =
     filter.projectId !== "" &&
@@ -111,6 +119,23 @@ export function FeedbackPool({ model }: { model: FeedbackPageModel }) {
             {FEEDBACK_TYPES.map((type) => (
               <option key={type} value={type}>
                 {TYPE_LABELS[type]}
+              </option>
+            ))}
+          </SelectInput>
+        </div>
+        <div className="w-44">
+          <SelectInput
+            label="来源节点"
+            value={filter.sourceNode ?? ""}
+            onChange={(event) =>
+              model.setFilter((current) => ({ ...current, sourceNode: event.target.value }))
+            }
+          >
+            <option value="">全部</option>
+            <option value="local">本机</option>
+            {sourceNodes.map((node) => (
+              <option key={node} value={node}>
+                {node}
               </option>
             ))}
           </SelectInput>

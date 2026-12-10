@@ -6,6 +6,7 @@ import { firstFailure, type Explanation } from "../../lib/failure.ts";
 import { explainProjectAclFailure } from "../../lib/project-acl.ts";
 import { displayNameOf, type Project } from "../../lib/projects.ts";
 import { administeredProjectsKey } from "../../lib/use-administered-projects.ts";
+import { useBridgeSyncedUsers } from "../../lib/use-bridge-status.ts";
 import { useEndpoint } from "../../lib/use-endpoint.ts";
 import { ProjectAdminsSection } from "./project-admins-section.tsx";
 import { ProjectCollaboratorsSection } from "./project-collaborators-section.tsx";
@@ -31,6 +32,7 @@ export function ProjectTeamDrawer({
   const projectId = project.id;
 
   const peopleQuery = useEndpoint(["people"], () => api.GET("/api/v1/people"));
+  const syncedUsers = useBridgeSyncedUsers();
   const collabQuery = useEndpoint(["projects", "collaborators", projectId], () =>
     api.GET("/api/v1/projects/{projectId}/collaborators", { params: { path: { projectId } } }),
   );
@@ -152,6 +154,7 @@ export function ProjectTeamDrawer({
           <>
             <ProjectCollaboratorsSection
               people={people}
+              syncedByUserId={syncedUsers.syncedByUserId}
               serverAdminIds={serverAdminIds}
               serverEditorIds={serverEditorIds}
               draftEditorIds={draftEditorIds}
@@ -168,6 +171,7 @@ export function ProjectTeamDrawer({
 
             <ProjectAdminsSection
               people={people}
+              syncedByUserId={syncedUsers.syncedByUserId}
               serverAdminIds={serverAdminIds}
               draftAdminIds={draftAdminIds}
               isSystemAdmin={isSystemAdmin}

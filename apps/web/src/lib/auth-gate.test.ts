@@ -34,26 +34,45 @@ describe("safeRedirectTarget：登录后回到哪里", () => {
     },
   );
 
-  it.each([["/login"], ["/login?next=/"], ["/LOGIN"], ["/login/"], ["/log%69n"]])(
-    "指回登录页自己的，回到首页（否则来回跳）：%s",
-    (value) => {
-      expect(safeRedirectTarget(value)).toBe("/");
-    },
-  );
+  it.each([
+    ["/login"],
+    ["/login?next=/"],
+    ["/LOGIN"],
+    ["/login/"],
+    ["/log%69n"],
+    ["/bridge/login"],
+    ["/bridge/login#ticket=nx_sso_12345678901234567890"],
+    ["/BRIDGE/LOGIN/"],
+  ])("指回登录页或换票公开页自己的，回到首页（否则来回跳）：%s", (value) => {
+    expect(safeRedirectTarget(value)).toBe("/");
+  });
 
-  it("和登录页只差几个字的路径是正常页面", () => {
+  it("和公开页只差几个字的路径是正常页面", () => {
     expect(safeRedirectTarget("/login-help")).toBe("/login-help");
+    expect(safeRedirectTarget("/bridge/login-help")).toBe("/bridge/login-help");
   });
 });
 
 describe("isPublicPath", () => {
-  it.each([["/login"], ["/LOGIN"], ["/login/"], ["/log%69n"]])("%s 不要登录", (path) => {
+  it.each([
+    ["/login"],
+    ["/LOGIN"],
+    ["/login/"],
+    ["/log%69n"],
+    ["/bridge/login"],
+    ["/BRIDGE/LOGIN"],
+    ["/bridge/login/"],
+    ["/bridge/log%69n"],
+  ])("%s 不要登录", (path) => {
     expect(isPublicPath(path)).toBe(true);
   });
 
-  it.each([["/"], ["/login-help"], ["/system"]])("%s 要登录", (path) => {
-    expect(isPublicPath(path)).toBe(false);
-  });
+  it.each([["/"], ["/login-help"], ["/bridge"], ["/bridge/login-help"], ["/system"]])(
+    "%s 要登录",
+    (path) => {
+      expect(isPublicPath(path)).toBe(false);
+    },
+  );
 });
 
 describe("loginSearch", () => {
