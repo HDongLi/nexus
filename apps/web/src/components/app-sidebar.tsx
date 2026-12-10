@@ -34,6 +34,7 @@ import { FeedbackNavBadge } from "./feedback/nav-badge.tsx";
 import { ReceiptNavBadge } from "./receipts/nav-badge.tsx";
 import { useFaceMode } from "../lib/face-mode.ts";
 import { useCurrentUser } from "../lib/session.ts";
+import { useAdministeredProjects } from "../lib/use-administered-projects.ts";
 
 interface NavItem {
   to: string;
@@ -46,6 +47,8 @@ interface NavItem {
    * 非管理员直接输地址，页面给「需要管理员」的挡板卡（规格 G-42）。
    */
   adminOnly?: boolean;
+  /** 系统管理员与有管辖工程的工程管理员均可见（2026-12-10 T-0116：`/prod` 工程级生产治理）。 */
+  projectAdminAllowed?: boolean;
   /**
    * 项右侧的徽章（2026-12-03 T-0094，设计 11 裁决 1）：旧的顶栏在新壳里没有对应物，计数徽章跟着导航项走。
    * 只在这一项画得出来时才挂载——adminOnly 的项非管理员根本没有，徽章里的取数也就不会发。
@@ -71,8 +74,14 @@ const ALL_NAV_GROUPS: readonly NavGroup[] = [
       { to: "/apps", label: "应用大厅", icon: LayoutGrid, exact: true },
       // 用户侧意见页（2026-12-06，生产面退场 P2b / R191）：所有已登录用户可见，不设 adminOnly，也不挂后台轮询徽章。
       { to: "/my-feedback", label: "我的意见", icon: MessageSquarePlus, exact: true },
-      // 生产管理台（AP-12、AP-14，2026-12-07 W2-P2-FE）：仅管理员可见。
-      { to: "/prod", label: "生产管理台", icon: SlidersHorizontal, exact: true, adminOnly: true },
+      // 生产管理台（AP-12、AP-14，2026-12-07 W2-P2-FE；2026-12-10 T-0116）：系统管理员与工程管理员可见。
+      {
+        to: "/prod",
+        label: "生产管理台",
+        icon: SlidersHorizontal,
+        exact: true,
+        projectAdminAllowed: true,
+      },
       // 意见分拣（2026-12-03 T-0094，设计 11「页面」）：只有管理员看得到；项上带待分拣的计数徽章，60 秒一刷。
       {
         to: "/feedback",
@@ -129,7 +138,13 @@ const PROD_NAV_GROUPS: readonly NavGroup[] = [
   {
     label: "管理",
     items: [
-      { to: "/prod", label: "生产管理台", icon: SlidersHorizontal, exact: true, adminOnly: true },
+      {
+        to: "/prod",
+        label: "生产管理台",
+        icon: SlidersHorizontal,
+        exact: true,
+        projectAdminAllowed: true,
+      },
       {
         to: "/feedback",
         label: "意见",
@@ -175,8 +190,10 @@ export function AppSidebar({
   onNotice: (toast: Omit<ToastItem, "id">) => void;
 }) {
   const currentUser = useCurrentUser();
+  const administered = useAdministeredProjects();
   const faceMode = useFaceMode();
   const isAdmin = currentUser.data?.isAdmin ?? false;
+  const canSeeProd = isAdmin || (faceMode !== "dev" && administered.hasAnyAdministeredProject);
   const groups = faceMode === "prod" ? PROD_NAV_GROUPS : ALL_NAV_GROUPS;
   return (
     <>
@@ -187,7 +204,9 @@ export function AppSidebar({
       </SidebarBrand>
       <SidebarNav label="主导航">
         {groups.map((group) => {
-          const visible = group.items.filter((item) => !item.adminOnly || isAdmin);
+          const visible = group.items.filter((item) =>
+            item.projectAdminAllowed === true ? canSeeProd : !item.adminOnly || isAdmin,
+          );
           if (visible.length === 0) return null;
           return (
             <div key={group.label} className="space-y-0.5">

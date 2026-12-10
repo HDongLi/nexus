@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type {
   DevChannel,
   DevWorkbenchSearch,
@@ -6,7 +6,9 @@ import type {
 } from "../../lib/dev-workbench.ts";
 import { buildWorkstationCards } from "../../lib/dev-workstation.ts";
 import { isOpenTask } from "../../lib/queue.ts";
+import { useAdministeredProjects } from "../../lib/use-administered-projects.ts";
 import type { useDevWorkbench } from "../../lib/use-dev-workbench.ts";
+import { ProjectTeamDrawer } from "../projects/project-team-drawer.tsx";
 import { AskChannelPanel } from "./ask-channel-panel.tsx";
 import { BuildChannelBoard } from "./build-channel-board.tsx";
 import { FocusOpsPanel } from "./focus-ops-panel.tsx";
@@ -16,23 +18,34 @@ export interface DevFocusColumnProps {
   row: WorkbenchProjectRow;
   wb: ReturnType<typeof useDevWorkbench>;
   meId: string;
+  isSystemAdmin: boolean;
   channel: DevChannel;
   search: DevWorkbenchSearch;
   updateSearch: (next: DevWorkbenchSearch) => void;
   onSessionExpired: () => void;
 }
 
-/** `/dev` 聚焦工程主列（2026-12-10 T-0114 设计 1B §1）：通道头切换 + 双通道主区 + 运维回执折叠板。 */
+/** `/dev` 聚焦工程主列（2026-12-10 T-0114 设计 1B §1；T-0116 设计 2A §8.1.2）：通道头切换 + 协作与权限抽屉 + 双通道主区 + 运维回执折叠板。 */
 export function DevFocusColumn({
   row,
   wb,
   meId,
+  isSystemAdmin,
   channel,
   search,
   updateSearch,
   onSessionExpired,
 }: DevFocusColumnProps) {
   const projectId = row.project.id;
+  const administered = useAdministeredProjects();
+  const [teamOpen, setTeamOpen] = useState(false);
+
+  useEffect(() => {
+    setTeamOpen(false);
+  }, [projectId]);
+
+  const canManageTeam = isSystemAdmin || administered.isProjectAdminOf(projectId);
+  const isCollaboratorOnly = !canManageTeam && administered.loaded;
 
   const counts = useMemo(() => {
     const sessions = wb.sessions.data?.sessions ?? [];
@@ -69,6 +82,9 @@ export function DevFocusColumn({
         topicCount={counts.topics}
         workstationCount={counts.totalCards}
         blockedCount={counts.blockedCards}
+        canManageTeam={canManageTeam}
+        isCollaboratorOnly={isCollaboratorOnly}
+        onOpenTeam={() => setTeamOpen(true)}
       />
 
       {channel === "ask" ? (
@@ -135,6 +151,19 @@ export function DevFocusColumn({
         receiptsLoaded={receiptsLoaded}
         receiptFailure={receiptFailure}
       />
+
+      {teamOpen && canManageTeam ? (
+        <ProjectTeamDrawer
+          key={projectId}
+          project={row.project}
+          isSystemAdmin={isSystemAdmin}
+          onClose={() => setTeamOpen(false)}
+          onSessionExpired={() => {
+            setTeamOpen(false);
+            onSessionExpired();
+          }}
+        />
+      ) : null}
     </div>
   );
 }

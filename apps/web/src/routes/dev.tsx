@@ -169,6 +169,7 @@ function DevWorkbenchPage() {
                     row={selectedRow}
                     wb={wb}
                     meId={meId}
+                    isSystemAdmin={isAdmin}
                     channel={channel}
                     search={search}
                     updateSearch={updateSearch}

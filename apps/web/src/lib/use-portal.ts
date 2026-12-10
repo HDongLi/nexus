@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import { api, callApi, type Outcome } from "./api.ts";
 import type { Explanation } from "./failure.ts";
+import type { ProjectAccessUpdateResult } from "./project-acl.ts";
 import {
   explainPortalFailure,
   portalAppsKey,
@@ -180,6 +181,33 @@ export function useProdAdminApps() {
     [expire, queryClient],
   );
 
+  const syncProjectAccess = useCallback(
+    (projectId: string, updated: ProjectAccessUpdateResult): void => {
+      const groupCount = updated.groupIds.length;
+      const directUserCount = updated.userIds.length;
+      const patchRow = (item: ProdAdminApp): ProdAdminApp =>
+        item.projectId !== projectId
+          ? item
+          : {
+              ...item,
+              groupCount,
+              directUserCount,
+              zeroGroupWarning: item.deployed && groupCount === 0 && directUserCount === 0,
+            };
+
+      setRetainedApps((current) => current?.map(patchRow));
+      queryClient.setQueryData<Outcome<ProdAdminAppList>>([...prodAdminAppsKey], (old) =>
+        old === undefined || !old.ok
+          ? old
+          : { ok: true, data: { apps: old.data.apps.map(patchRow) } },
+      );
+      void queryClient.invalidateQueries({ queryKey: [...prodAdminAppsKey] });
+      void queryClient.invalidateQueries({ queryKey: [...portalAppsKey] });
+      void queryClient.invalidateQueries({ queryKey: ["projects", "access", projectId] });
+    },
+    [queryClient],
+  );
+
   const refetch = query.refetch;
   const refresh = useCallback((): void => {
     void refetch();
@@ -192,6 +220,7 @@ export function useProdAdminApps() {
     listFailure: failureOf(queryData),
     saveEntry,
     resetEntry,
+    syncProjectAccess,
     refresh,
   };
 }

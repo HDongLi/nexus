@@ -1,9 +1,12 @@
 import { Button, Dialog, Notice, TextInput, type DialogProps } from "@nexus/ui-kit";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState, type FormEvent } from "react";
 import { api, callApi } from "../../lib/api.ts";
 import { withoutErrorIfFilled, type FieldErrors } from "../../lib/field-errors.ts";
 import { explainFailure, type Explanation } from "../../lib/failure.ts";
 import type { Project } from "../../lib/projects.ts";
+import { useCurrentUser } from "../../lib/session.ts";
+import { recordAdministeredProjectCreated } from "../../lib/use-administered-projects.ts";
 import { useDelayedFlag } from "../../lib/use-delayed-flag.ts";
 
 type Field = "slug" | "displayName" | "avatar";
@@ -32,6 +35,8 @@ export function CreateProjectDialog({
   onSessionExpired,
   ...dialog
 }: CreateProjectDialogProps) {
+  const queryClient = useQueryClient();
+  const me = useCurrentUser();
   const [slug, setSlug] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [avatar, setAvatar] = useState("");
@@ -70,6 +75,7 @@ export function CreateProjectDialog({
     inFlight.current = false;
     setPending(false);
     if (result.ok) {
+      recordAdministeredProjectCreated(queryClient, me.data?.id, result.data.project.id);
       onCreated(result.data.project);
       return;
     }

@@ -16,6 +16,7 @@ import {
   GitCommitHorizontal,
   ListTodo,
   MessagesSquare,
+  Users,
 } from "lucide-react";
 import {
   projectHealthBadge,
@@ -34,6 +35,9 @@ export interface ProjectFocusHeaderProps {
   topicCount: number;
   workstationCount: number;
   blockedCount: number;
+  canManageTeam?: boolean;
+  isCollaboratorOnly?: boolean;
+  onOpenTeam?: () => void;
 }
 
 /**
@@ -49,6 +53,9 @@ export function ProjectFocusHeader({
   topicCount,
   workstationCount,
   blockedCount,
+  canManageTeam = false,
+  isCollaboratorOnly = false,
+  onOpenTeam,
 }: ProjectFocusHeaderProps) {
   const { project } = row;
   const health = projectHealthBadge(row);
@@ -65,6 +72,7 @@ export function ProjectFocusHeader({
                 {displayNameOf(project)}
               </h2>
               <StatusBadge tone={health.tone}>{health.label}</StatusBadge>
+              {isCollaboratorOnly ? <StatusBadge tone="neutral">协作者</StatusBadge> : null}
             </div>
             <div className="flex flex-wrap items-center gap-2 text-caption text-ink-3">
               <InlineCode>{project.slug}</InlineCode>
@@ -73,40 +81,48 @@ export function ProjectFocusHeader({
           </div>
         </div>
 
-        <nav aria-label="工程快捷入口" className="flex flex-wrap gap-1.5">
-          <Link
-            to="/projects/$projectId"
-            params={{ projectId: project.id }}
-            className={buttonClass({ variant: "ghost", size: "sm" })}
-          >
-            <FolderGit2 />
-            详情
-          </Link>
-          <Link
-            to="/projects/$projectId/docs"
-            params={{ projectId: project.id }}
-            className={buttonClass({ variant: "ghost", size: "sm" })}
-          >
-            <FolderOpen />
-            文档
-          </Link>
-          <Link
-            to="/projects/$projectId/data"
-            params={{ projectId: project.id }}
-            className={buttonClass({ variant: "ghost", size: "sm" })}
-          >
-            <Database />
-            数据
-          </Link>
-          <Link
-            to="/projects/$projectId/queue"
-            params={{ projectId: project.id }}
-            className={buttonClass({ variant: "ghost", size: "sm" })}
-          >
-            <ListTodo />
-            队列
-          </Link>
-        </nav>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {canManageTeam && onOpenTeam !== undefined ? (
+            <Button variant="secondary" size="sm" onClick={onOpenTeam}>
+              <Users />
+              协作与权限
+            </Button>
+          ) : null}
+          <nav aria-label="工程快捷入口" className="flex flex-wrap gap-1.5">
+            <Link
+              to="/projects/$projectId"
+              params={{ projectId: project.id }}
+              className={buttonClass({ variant: "ghost", size: "sm" })}
+            >
+              <FolderGit2 />
+              详情
+            </Link>
+            <Link
+              to="/projects/$projectId/docs"
+              params={{ projectId: project.id }}
+              className={buttonClass({ variant: "ghost", size: "sm" })}
+            >
+              <FolderOpen />
+              文档
+            </Link>
+            <Link
+              to="/projects/$projectId/data"
+              params={{ projectId: project.id }}
+              className={buttonClass({ variant: "ghost", size: "sm" })}
+            >
+              <Database />
+              数据
+            </Link>
+            <Link
+              to="/projects/$projectId/queue"
+              params={{ projectId: project.id }}
+              className={buttonClass({ variant: "ghost", size: "sm" })}
+            >
+              <ListTodo />
+              队列
+            </Link>
+          </nav>
+        </div>
       </div>
 
       {detail.failure !== null ? (

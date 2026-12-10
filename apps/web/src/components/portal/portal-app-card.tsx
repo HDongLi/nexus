@@ -1,16 +1,16 @@
 import { StatusBadge, buttonClass } from "@nexus/ui-kit";
 import { Link } from "@tanstack/react-router";
-import { ExternalLink, MessageSquarePlus } from "lucide-react";
+import { ExternalLink, MessageSquarePlus, SlidersHorizontal } from "lucide-react";
 import { portalDisplayName, portalHealthInfo, type PortalApp } from "../../lib/portal.ts";
 import { formatLocalTime } from "../../lib/time.ts";
 import { PortalIcon } from "./portal-icon.tsx";
 
 /**
- * 应用大厅单张应用卡片（AP-13；设计 P2「应用大厅页」，2026-12-07 W2-P2-FE）。
- * 展示图标/头像字、显示名（空则短名）、健康 StatusBadge、简介、运行版本与发布时间，
- * 提供「打开应用」（新标签安全打开，不丢当前大厅状态）与「提意见」（携带 projectId 联动 /my-feedback）。
+ * 应用大厅单张应用卡片（AP-13；2026-12-07 W2-P2-FE；2026-12-10 T-0116 设计 2A §8.1.3）。
+ * 展示图标/头像字、显示名（空则短名）、健康 StatusBadge、简介、运行版本与发布时间；
+ * 对系统管理员与本工程管理员额外提供「管理访问与入口」快捷深链直达 `/prod?project=<id>`。
  */
-export function PortalAppCard({ app }: { app: PortalApp }) {
+export function PortalAppCard({ app, canManage = false }: { app: PortalApp; canManage?: boolean }) {
   const title = portalDisplayName(app);
   const health = portalHealthInfo(app.health);
   const showSlug = app.displayName !== "" && app.displayName !== app.slug;
@@ -78,6 +78,16 @@ export function PortalAppCard({ app }: { app: PortalApp }) {
           <MessageSquarePlus />
           提意见
         </Link>
+        {canManage ? (
+          <Link
+            to="/prod"
+            search={{ project: app.projectId }}
+            className={buttonClass({ variant: "ghost", size: "sm" })}
+          >
+            <SlidersHorizontal />
+            管理访问与入口
+          </Link>
+        ) : null}
       </div>
     </li>
   );

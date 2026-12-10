@@ -3,6 +3,7 @@ import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { Eye, EyeOff, RefreshCw, SlidersHorizontal } from "lucide-react";
 import { PortalAppCard } from "../components/portal/portal-app-card.tsx";
 import { appsSearchFrom, isForbiddenSearch } from "../lib/portal.ts";
+import { useAdministeredProjects } from "../lib/use-administered-projects.ts";
 import { usePortalAppsPage } from "../lib/use-portal.ts";
 
 export const Route = createFileRoute("/apps")({
@@ -20,6 +21,8 @@ function AppsPortalPage() {
   const search = Route.useSearch();
   const navigate = useNavigate();
   const model = usePortalAppsPage();
+  const administered = useAdministeredProjects();
+  const canOpenProd = model.isAdmin || administered.hasAnyAdministeredProject;
   const showForbidden = isForbiddenSearch(search);
 
   const dismissForbidden = (): void => {
@@ -36,28 +39,28 @@ function AppsPortalPage() {
         actions={
           <>
             {model.isAdmin ? (
-              <>
-                <Button
-                  variant={model.asUserPreview ? "default" : "secondary"}
-                  size="sm"
-                  aria-pressed={model.asUserPreview}
-                  className="hidden sm:inline-flex"
-                  onClick={() => model.toggleAsUserPreview(!model.asUserPreview)}
-                >
-                  {model.asUserPreview ? <EyeOff /> : <Eye />}
-                  {previewButtonLabel}
-                </Button>
-                <Link
-                  to="/prod"
-                  className={buttonClass(
-                    { variant: "secondary", size: "sm" },
-                    "hidden sm:inline-flex",
-                  )}
-                >
-                  <SlidersHorizontal />
-                  生产管理台
-                </Link>
-              </>
+              <Button
+                variant={model.asUserPreview ? "default" : "secondary"}
+                size="sm"
+                aria-pressed={model.asUserPreview}
+                className="hidden sm:inline-flex"
+                onClick={() => model.toggleAsUserPreview(!model.asUserPreview)}
+              >
+                {model.asUserPreview ? <EyeOff /> : <Eye />}
+                {previewButtonLabel}
+              </Button>
+            ) : null}
+            {canOpenProd ? (
+              <Link
+                to="/prod"
+                className={buttonClass(
+                  { variant: "secondary", size: "sm" },
+                  "hidden sm:inline-flex",
+                )}
+              >
+                <SlidersHorizontal />
+                生产管理台
+              </Link>
             ) : null}
             <Button variant="ghost" size="icon-sm" aria-label="刷新" onClick={model.refresh}>
               <RefreshCw />
@@ -66,17 +69,19 @@ function AppsPortalPage() {
         }
       />
       <PageBody wide>
-        {model.isAdmin ? (
+        {canOpenProd ? (
           <div className="flex flex-wrap items-center gap-2 sm:hidden">
-            <Button
-              variant={model.asUserPreview ? "default" : "secondary"}
-              size="sm"
-              aria-pressed={model.asUserPreview}
-              onClick={() => model.toggleAsUserPreview(!model.asUserPreview)}
-            >
-              {model.asUserPreview ? <EyeOff /> : <Eye />}
-              {previewButtonLabel}
-            </Button>
+            {model.isAdmin ? (
+              <Button
+                variant={model.asUserPreview ? "default" : "secondary"}
+                size="sm"
+                aria-pressed={model.asUserPreview}
+                onClick={() => model.toggleAsUserPreview(!model.asUserPreview)}
+              >
+                {model.asUserPreview ? <EyeOff /> : <Eye />}
+                {previewButtonLabel}
+              </Button>
+            ) : null}
             <Link to="/prod" className={buttonClass({ variant: "secondary", size: "sm" })}>
               <SlidersHorizontal />
               生产管理台
@@ -129,11 +134,11 @@ function AppsPortalPage() {
             <div className="space-y-2 py-6 text-center">
               <p className="text-body font-medium text-foreground">还没有可用的应用</p>
               <p className="text-ui text-ink-2">
-                {model.isAdmin
-                  ? "工程完成部署并在生产管理台保持上架状态后会自动出现在这里，可前往生产管理台查看全部工程。"
-                  : "当前还没有已上线且对你开放的应用。如需使用，请联系管理员将你加入对应用户组。"}
+                {canOpenProd
+                  ? "工程完成部署并在生产管理台保持上架状态后会自动出现在这里，可前往生产管理台查看所辖工程。"
+                  : "当前还没有已上线且对你开放的应用。如需使用，请联系管理员将你加入对应访问名单。"}
               </p>
-              {model.isAdmin ? (
+              {canOpenProd ? (
                 <div className="pt-2">
                   <Link to="/prod" className={buttonClass({ variant: "secondary", size: "sm" })}>
                     前往生产管理台
@@ -150,7 +155,11 @@ function AppsPortalPage() {
             className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3"
           >
             {model.apps.map((app) => (
-              <PortalAppCard key={app.projectId} app={app} />
+              <PortalAppCard
+                key={app.projectId}
+                app={app}
+                canManage={model.isAdmin || administered.isProjectAdminOf(app.projectId)}
+              />
             ))}
           </ul>
         ) : null}
