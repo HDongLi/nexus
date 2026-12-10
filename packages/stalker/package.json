@@ -1,0 +1,21 @@
+{
+  "name": "@nexus/stalker",
+  "version": "0.0.0",
+  "private": true,
+  "description": "零业务依赖通用任务追溯协议与 8×8 守卫状态转移矩阵核（含吸收马尔可夫可预测性分析）",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "vitest": "5.1.1"
+  }
+}

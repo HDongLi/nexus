@@ -1,0 +1,24 @@
+{
+  "name": "@nexus/hall",
+  "version": "0.0.0",
+  "private": true,
+  "description": "名人堂（规划占位骨架）：提供只读状态占位接口，留待后续业务成熟后演进",
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@hono/zod-openapi": "^1.6.3",
+    "@nexus/http-kit": "workspace:*",
+    "hono": "^4.13.22",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "vitest": "5.1.1"
+  }
+}

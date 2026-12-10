@@ -1,0 +1,82 @@
+/**
+ * @nexus/stalker 唯一出口（2026-12-10 T-0119，设计 3A §1）。
+ * 零业务依赖通用任务追溯协议包：8×8 守卫转移矩阵、三维方向权限切片、6 键回执推导与吸收马尔可夫核。
+ */
+export {
+  STALKER_ABSORBING_STATES,
+  STALKER_ACTOR_DIRECTIONS,
+  STALKER_BALL_KINDS,
+  STALKER_DEFAULT_MAX_HOPS,
+  STALKER_DIRECTIONS,
+  STALKER_HARD_MAX_HOPS,
+  STALKER_INITIAL_STATES,
+  STALKER_MATRIX_STATES,
+  STALKER_MIN_MAX_HOPS,
+  STALKER_QUERY_STREAK_LIMIT,
+  STALKER_RESOLUTIONS,
+  STALKER_STATE_LABELS,
+  STALKER_STATUSES,
+  STALKER_TRANSIENT_STATES,
+  TERMINAL_BALL_HOLDER,
+  stalkerActorDirectionSchema,
+  stalkerBallHolderSchema,
+  stalkerBallKindSchema,
+  stalkerDirectionSchema,
+  stalkerMatrixStateSchema,
+  stalkerReceiptAskSchema,
+  stalkerReceiptEmitSchema,
+  stalkerReceiptPayloadSchema,
+  stalkerResolutionSchema,
+  stalkerStatusSchema,
+  type StalkerAbsorbingState,
+  type StalkerActorDirection,
+  type StalkerBallHolder,
+  type StalkerBallKind,
+  type StalkerDerivedView,
+  type StalkerDirection,
+  type StalkerGuardTuple,
+  type StalkerInitialState,
+  type StalkerMatrixState,
+  type StalkerReceiptPayload,
+  type StalkerRejectCode,
+  type StalkerReportOutcome,
+  type StalkerResolution,
+  type StalkerStatus,
+  type StalkerTransientState,
+} from "./types.ts";
+
+export {
+  STALKER_DIRECTION_SLICE,
+  STALKER_TRANSITION_MATRIX,
+  advanceStalker,
+  applyStalkerSteps,
+  computeExpectedNext,
+  deriveStalkerView,
+  expireStalker,
+  getStalkerStateIndex,
+  isHopGuardedTransition,
+  isMatrixTransitionAllowed,
+  type AdvanceStalkerFailure,
+  type AdvanceStalkerInput,
+  type AdvanceStalkerResult,
+  type AdvanceStalkerSuccess,
+} from "./matrix.ts";
+
+export {
+  deriveClosureSteps,
+  deriveStepsFromReceipt,
+  deriveStepsFromTelemetry,
+  type DeriveStepsFromReceiptParams,
+  type DeriveStepsFromTelemetryParams,
+  type StalkerReceiptLike,
+  type StalkerTelemetryKind,
+} from "./receipt.ts";
+
+export {
+  computeMarkovAbsorptionMetrics,
+  type MarkovAbsorptionMetrics,
+  type MarkovMetricsComputable,
+  type MarkovMetricsUncomputable,
+  type MarkovStateAbsorption,
+  type MarkovTransitionSample,
+} from "./markov.ts";
