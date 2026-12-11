@@ -13,6 +13,8 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import {
   Activity,
   ArrowUpRight,
+  BookOpen,
+  Cpu,
   Database,
   FolderGit2,
   Inbox,
@@ -22,6 +24,7 @@ import {
   MessageSquarePlus,
   MessagesSquare,
   Network,
+  Radar,
   Server,
   Settings,
   SlidersHorizontal,
@@ -33,8 +36,10 @@ import { type ComponentType } from "react";
 import { AccountMenu } from "./account-menu.tsx";
 import { AiGatewayNavBadge } from "./ai-gateway/nav-badge.tsx";
 import { BrandMark } from "./brand-mark.tsx";
+import { CyberneticsNavBadge } from "./cybernetics/nav-badge.tsx";
 import { FeedbackNavBadge } from "./feedback/nav-badge.tsx";
 import { ReceiptNavBadge } from "./receipts/nav-badge.tsx";
+import { StalkerNavBadge } from "./stalker/nav-badge.tsx";
 import { useFaceMode } from "../lib/face-mode.ts";
 import { useCurrentUser } from "../lib/session.ts";
 import { useAdministeredProjects } from "../lib/use-administered-projects.ts";
@@ -106,6 +111,15 @@ const ALL_NAV_GROUPS: readonly NavGroup[] = [
         adminOnly: true,
         badge: AiGatewayNavBadge,
       },
+      // 控制芯核（2026-12-11 T-0122，设计 3B §5.1）：系统管理员专用，右侧附待确认路由切换单计数徽章。
+      {
+        to: "/cybernetics",
+        label: "控制芯核",
+        icon: Cpu,
+        exact: false,
+        adminOnly: true,
+        badge: CyberneticsNavBadge,
+      },
     ],
   },
   {
@@ -113,6 +127,9 @@ const ALL_NAV_GROUPS: readonly NavGroup[] = [
     items: [
       // Phase 2A D1（DW-02，2026-12-07）：开发工作台聚合入口，非 prod 模式下所有已登录用户可见。
       { to: "/dev", label: "工作台", icon: LayoutDashboard, exact: true },
+      // Wave 3（2026-12-11 T-0122，设计 3B §5.1）：8×8 矩阵球权雷达与不可篡改案卷文献馆，仅在非 prod 面挂载。
+      { to: "/stalker", label: "待我接球", icon: Radar, exact: false, badge: StalkerNavBadge },
+      { to: "/literature", label: "文献馆", icon: BookOpen, exact: false },
       { to: "/projects", label: "工程", icon: FolderGit2, exact: false },
       // 第 4 片（2026-11-29）：会话总览与会话页挂在「开发」组下，详情页 /sessions/{projectId} 同亮。
       { to: "/sessions", label: "会话", icon: MessagesSquare, exact: false },

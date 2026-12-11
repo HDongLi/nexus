@@ -13,15 +13,18 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AccessTokensRouteImport } from './routes/access-tokens'
 import { Route as AiGatewayRouteImport } from './routes/ai-gateway'
 import { Route as AppsRouteImport } from './routes/apps'
+import { Route as CyberneticsRouteImport } from './routes/cybernetics'
 import { Route as DataMapRouteImport } from './routes/data-map'
 import { Route as DevRouteImport } from './routes/dev'
 import { Route as FeedbackRouteImport } from './routes/feedback'
+import { Route as LiteratureRouteImport } from './routes/literature'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as MyFeedbackRouteImport } from './routes/my-feedback'
 import { Route as PeopleRouteImport } from './routes/people'
 import { Route as ProdRouteImport } from './routes/prod'
 import { Route as ReceiptsRouteImport } from './routes/receipts'
 import { Route as SettingsRouteImport } from './routes/settings'
+import { Route as StalkerRouteImport } from './routes/stalker'
 import { Route as BridgeLoginRouteImport } from './routes/bridge.login'
 import { Route as GroupsIndexRouteImport } from './routes/groups/index'
 import { Route as GroupsGroupIdRouteImport } from './routes/groups/$groupId'
@@ -54,6 +57,11 @@ const AppsRoute = AppsRouteImport.update({
   path: '/apps',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CyberneticsRoute = CyberneticsRouteImport.update({
+  id: '/cybernetics',
+  path: '/cybernetics',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const DataMapRoute = DataMapRouteImport.update({
   id: '/data-map',
   path: '/data-map',
@@ -67,6 +75,11 @@ const DevRoute = DevRouteImport.update({
 const FeedbackRoute = FeedbackRouteImport.update({
   id: '/feedback',
   path: '/feedback',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LiteratureRoute = LiteratureRouteImport.update({
+  id: '/literature',
+  path: '/literature',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LoginRoute = LoginRouteImport.update({
@@ -97,6 +110,11 @@ const ReceiptsRoute = ReceiptsRouteImport.update({
 const SettingsRoute = SettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const StalkerRoute = StalkerRouteImport.update({
+  id: '/stalker',
+  path: '/stalker',
   getParentRoute: () => rootRouteImport,
 } as any)
 const BridgeLoginRoute = BridgeLoginRouteImport.update({
@@ -160,15 +178,18 @@ export interface FileRoutesByFullPath {
   '/access-tokens': typeof AccessTokensRoute
   '/ai-gateway': typeof AiGatewayRoute
   '/apps': typeof AppsRoute
+  '/cybernetics': typeof CyberneticsRoute
   '/data-map': typeof DataMapRoute
   '/dev': typeof DevRoute
   '/feedback': typeof FeedbackRoute
+  '/literature': typeof LiteratureRoute
   '/login': typeof LoginRoute
   '/my-feedback': typeof MyFeedbackRoute
   '/people': typeof PeopleRoute
   '/prod': typeof ProdRoute
   '/receipts': typeof ReceiptsRoute
   '/settings': typeof SettingsRoute
+  '/stalker': typeof StalkerRoute
   '/bridge/login': typeof BridgeLoginRoute
   '/groups/$groupId': typeof GroupsGroupIdRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
@@ -186,15 +207,18 @@ export interface FileRoutesByTo {
   '/access-tokens': typeof AccessTokensRoute
   '/ai-gateway': typeof AiGatewayRoute
   '/apps': typeof AppsRoute
+  '/cybernetics': typeof CyberneticsRoute
   '/data-map': typeof DataMapRoute
   '/dev': typeof DevRoute
   '/feedback': typeof FeedbackRoute
+  '/literature': typeof LiteratureRoute
   '/login': typeof LoginRoute
   '/my-feedback': typeof MyFeedbackRoute
   '/people': typeof PeopleRoute
   '/prod': typeof ProdRoute
   '/receipts': typeof ReceiptsRoute
   '/settings': typeof SettingsRoute
+  '/stalker': typeof StalkerRoute
   '/bridge/login': typeof BridgeLoginRoute
   '/groups/$groupId': typeof GroupsGroupIdRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
@@ -213,15 +237,18 @@ export interface FileRoutesById {
   '/access-tokens': typeof AccessTokensRoute
   '/ai-gateway': typeof AiGatewayRoute
   '/apps': typeof AppsRoute
+  '/cybernetics': typeof CyberneticsRoute
   '/data-map': typeof DataMapRoute
   '/dev': typeof DevRoute
   '/feedback': typeof FeedbackRoute
+  '/literature': typeof LiteratureRoute
   '/login': typeof LoginRoute
   '/my-feedback': typeof MyFeedbackRoute
   '/people': typeof PeopleRoute
   '/prod': typeof ProdRoute
   '/receipts': typeof ReceiptsRoute
   '/settings': typeof SettingsRoute
+  '/stalker': typeof StalkerRoute
   '/bridge/login': typeof BridgeLoginRoute
   '/groups/$groupId': typeof GroupsGroupIdRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
@@ -241,15 +268,18 @@ export interface FileRouteTypes {
     | '/access-tokens'
     | '/ai-gateway'
     | '/apps'
+    | '/cybernetics'
     | '/data-map'
     | '/dev'
     | '/feedback'
+    | '/literature'
     | '/login'
     | '/my-feedback'
     | '/people'
     | '/prod'
     | '/receipts'
     | '/settings'
+    | '/stalker'
     | '/bridge/login'
     | '/groups/$groupId'
     | '/projects/$projectId'
@@ -267,15 +297,18 @@ export interface FileRouteTypes {
     | '/access-tokens'
     | '/ai-gateway'
     | '/apps'
+    | '/cybernetics'
     | '/data-map'
     | '/dev'
     | '/feedback'
+    | '/literature'
     | '/login'
     | '/my-feedback'
     | '/people'
     | '/prod'
     | '/receipts'
     | '/settings'
+    | '/stalker'
     | '/bridge/login'
     | '/groups/$groupId'
     | '/projects/$projectId'
@@ -293,15 +326,18 @@ export interface FileRouteTypes {
     | '/access-tokens'
     | '/ai-gateway'
     | '/apps'
+    | '/cybernetics'
     | '/data-map'
     | '/dev'
     | '/feedback'
+    | '/literature'
     | '/login'
     | '/my-feedback'
     | '/people'
     | '/prod'
     | '/receipts'
     | '/settings'
+    | '/stalker'
     | '/bridge/login'
     | '/groups/$groupId'
     | '/projects/$projectId'
@@ -320,15 +356,18 @@ export interface RootRouteChildren {
   AccessTokensRoute: typeof AccessTokensRoute
   AiGatewayRoute: typeof AiGatewayRoute
   AppsRoute: typeof AppsRoute
+  CyberneticsRoute: typeof CyberneticsRoute
   DataMapRoute: typeof DataMapRoute
   DevRoute: typeof DevRoute
   FeedbackRoute: typeof FeedbackRoute
+  LiteratureRoute: typeof LiteratureRoute
   LoginRoute: typeof LoginRoute
   MyFeedbackRoute: typeof MyFeedbackRoute
   PeopleRoute: typeof PeopleRoute
   ProdRoute: typeof ProdRoute
   ReceiptsRoute: typeof ReceiptsRoute
   SettingsRoute: typeof SettingsRoute
+  StalkerRoute: typeof StalkerRoute
   BridgeLoginRoute: typeof BridgeLoginRoute
   GroupsGroupIdRoute: typeof GroupsGroupIdRoute
   ProjectsProjectIdRoute: typeof ProjectsProjectIdRoute
@@ -372,6 +411,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/cybernetics': {
+      id: '/cybernetics'
+      path: '/cybernetics'
+      fullPath: '/cybernetics'
+      preLoaderRoute: typeof CyberneticsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/data-map': {
       id: '/data-map'
       path: '/data-map'
@@ -391,6 +437,13 @@ declare module '@tanstack/react-router' {
       path: '/feedback'
       fullPath: '/feedback'
       preLoaderRoute: typeof FeedbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/literature': {
+      id: '/literature'
+      path: '/literature'
+      fullPath: '/literature'
+      preLoaderRoute: typeof LiteratureRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/login': {
@@ -433,6 +486,13 @@ declare module '@tanstack/react-router' {
       path: '/settings'
       fullPath: '/settings'
       preLoaderRoute: typeof SettingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/stalker': {
+      id: '/stalker'
+      path: '/stalker'
+      fullPath: '/stalker'
+      preLoaderRoute: typeof StalkerRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/bridge/login': {
@@ -520,15 +580,18 @@ const rootRouteChildren: RootRouteChildren = {
   AccessTokensRoute: AccessTokensRoute,
   AiGatewayRoute: AiGatewayRoute,
   AppsRoute: AppsRoute,
+  CyberneticsRoute: CyberneticsRoute,
   DataMapRoute: DataMapRoute,
   DevRoute: DevRoute,
   FeedbackRoute: FeedbackRoute,
+  LiteratureRoute: LiteratureRoute,
   LoginRoute: LoginRoute,
   MyFeedbackRoute: MyFeedbackRoute,
   PeopleRoute: PeopleRoute,
   ProdRoute: ProdRoute,
   ReceiptsRoute: ReceiptsRoute,
   SettingsRoute: SettingsRoute,
+  StalkerRoute: StalkerRoute,
   BridgeLoginRoute: BridgeLoginRoute,
   GroupsGroupIdRoute: GroupsGroupIdRoute,
   ProjectsProjectIdRoute: ProjectsProjectIdRoute,
