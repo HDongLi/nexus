@@ -1,0 +1,103 @@
+[
+  {
+    "id": "T-0123",
+    "title": "后端与契约：0035_portal_app_category 迁移、modules/portal 企业业务域分组契约与向后兼容幂等写入及契约生成（Wave 4-BE）",
+    "domain": "portal",
+    "depends_on": [],
+    "scope": [
+      "modules/portal/**",
+      "apps/api/drizzle/0035_portal_app_category.sql",
+      "apps/api/drizzle/meta/0035_snapshot.json",
+      "apps/api/drizzle/meta/_journal.json",
+      "apps/api/src/*portal*",
+      "packages/api-client/**",
+      "apps/web/src/lib/portal.ts",
+      "apps/web/src/lib/backup.test.ts"
+    ],
+    "acceptance": [
+      "顺延主干 0034 新增迁移 apps/api/drizzle/0035_portal_app_category.sql（idx: 35，tag: '0035_portal_app_category'）：为 portal_app_entries 表增加 category text NOT NULL DEFAULT ''，同步更新 _journal.json 与 0035_snapshot.json，modules/portal/schema.ts 与 repo.ts upsert 同步读写 category，通过 pnpm --filter @nexus/api migrate:check（36 条，空库可重放且幂等）",
+      "业务域分组清洗与校验纯规则（modules/portal/rules.ts）：LIMITS.categoryMax = 32；validateCategory 严格拒绝任何控制字符与行分隔符（/[\\p{Cc}\\u{2028}\\u{2029}]/u → 400 invalid_request，details.field = 'category'），执行 .trim() 去除首尾空白（纯空白串规整为 ''），并按 Unicode 码点数校验 0..32（含四字节表情/汉字均按码点计数，超 32 回 400 invalid_request）；sameEntryConfig 升级为精确比对全部 8 个字段，DEFAULT_ENTRY.category = ''",
+      "契约扩展与 100% 向后兼容写入语义（modules/portal/schemas.ts、routes.ts、read.ts、service.ts）：① AppEntryConfig 输出形状升为严格 8 键（新增必填 category: z.string()），PortalApp 输出形状升为严格 13 键（新增必填 category: z.string()）；② PUT /api/v1/portal/admin/apps/{projectId}（路径保持不变）请求体 upsertAppEntryInputSchema 为严格对象（原 7 键必填 + category?: string 可选，additionalProperties: false）；③ 当 PUT 请求省略 category 时，新建行取 ''、更新既有行保留 existing.category 不误擦除且重复发送严格幂等（零写库、零发事件）；显式传 category: '' 或空白串将分组清空为 ''；仅修改 category 或对仅自定义了 category 的行调 DELETE 均在同事务发出 5 键 portal.entry.updated 审计事件",
+      "运行 pnpm contracts 同步 packages/api-client/{openapi.json,src/schema.d.ts}，并在 apps/web/src/lib/portal.ts 与 apps/web/src/lib/backup.test.ts 的 AppEntryConfig 字面量补齐 category: '' 最小类型对齐以确保全仓 35 包 typecheck 通过；更新 modules/portal/module.md、新增 modules/portal/category.test.ts（保持单文件 ≤ 400 行、service.ts ≤ 300 行），同步扩充 apps/api/src/portal-contract.test.ts（核验输出 8/13 必填键与 PUT 请求体 7 必填 + 1 可选键且敏感字段黑名单零放宽）与 portal-{events,flow,guards}.integration.test.ts；pnpm verify、node tools/contracts.ts --check 与 node tools/gates/scope.ts --task T-0123 全绿"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/charter.md",
+      "docs/spec/apps-portal.md",
+      "docs/changes/2026-12-11-user-portal-reset/proposal.md",
+      "docs/changes/2026-12-11-user-portal-reset/design.md",
+      "modules/portal/module.md",
+      "modules/portal/routes.ts",
+      "modules/portal/schemas.ts",
+      "modules/portal/schema.ts",
+      "modules/portal/repo.ts",
+      "modules/portal/rules.ts",
+      "modules/portal/read.ts",
+      "modules/portal/service.ts",
+      "modules/portal/shared.ts",
+      "apps/api/drizzle/meta/_journal.json",
+      "apps/api/src/portal-contract.test.ts",
+      "apps/web/src/lib/portal.ts",
+      "apps/web/src/lib/backup.test.ts"
+    ]
+  },
+  {
+    "id": "T-0124",
+    "title": "前端与端到端：三态双视角侧栏（[应用门户 | 研发中枢]）、重置版 /apps 用户主界面（沉浸舞台 + 原位意见抽屉 + 待我回应条 + 业务域分组筛选搜索 + 新建我的工程）与 /prod 分组配置（Wave 4-FE）",
+    "domain": "web",
+    "depends_on": ["T-0123"],
+    "scope": [
+      "packages/ui-kit/src/dialog.tsx",
+      "packages/ui-kit/src/shell.tsx",
+      "packages/ui-kit/src/index.ts",
+      "apps/web/src/components/*sidebar*",
+      "apps/web/src/components/portal/**",
+      "apps/web/src/components/projects/create-project-dialog.tsx",
+      "apps/web/src/routes/apps.tsx",
+      "apps/web/src/routes/prod.tsx",
+      "apps/web/src/routes/dev.tsx",
+      "apps/web/src/routeTree.gen.ts",
+      "apps/web/src/lib/*portal*",
+      "apps/web/src/lib/nav-perspective*",
+      "apps/web/src/lib/*my-feedback*",
+      "apps/web/e2e/*portal*",
+      "apps/web/e2e/my-feedback.spec.ts",
+      "apps/web/e2e/two-tier-admin*.ts"
+    ],
+    "acceptance": [
+      "三态双视角侧栏导航（nav-perspective.ts、sidebar-nav-groups.ts、app-sidebar.tsx、packages/ui-kit/src/shell.tsx）：① faceMode === 'prod' 固定渲染 PORTAL_NAV_GROUPS（普通用户见应用大厅/我的意见及启用跨面桥时的前往研发工作台；工程管理员增见生产管理台；系统管理员在左侧栏直接铺开应用大厅/我的意见/生产管理台/意见/人员/用户组/数据地图/AI 网关/设置及跨面桥按钮，隐藏全部纯研发条目）；② faceMode === 'dev' 固定渲染独立 DEV_NAV_GROUPS（彻底移除 /apps、/my-feedback、/prod；保留「开发」组名且首项为「工作台」，后接「待我接球」「文献馆」「工程」「会话」「服务器」「回执」；系统管理员另见「平台」治理组含控制芯核/意见/人员/用户组/数据地图/AI 网关/设置/系统状态）；③ faceMode === 'all' 在品牌栏下、<nav aria-label='主导航'> 外上方提供分段切换器 [应用门户 | 研发中枢]（localStorage 键 nexus.nav.perspective 记忆 + 路由自动同步：访问 /apps、/my-feedback、/prod 自动切「应用门户」；访问 /、/dev、/stalker、/literature、/cybernetics、/projects*、/sessions*、/servers*、/receipts* 自动切「研发中枢」；访问 /feedback、/people、/groups、/data-map、/ai-gateway、/settings、/access-tokens 保持当前视角不跳变；主动点「应用门户」切视角并跳 /apps 清空 ?open，主动点「研发中枢」切视角并跳 /dev；按钮零阴影）；④ SidebarNav 补 min-h-0 flex-1 overflow-y-auto，确保 1280×720/800 与窄屏视口下 15 项菜单可滚动且绝不裁切 SidebarFooter",
+      "壳内全幅沉浸舞台（/apps?open=<projectId>，portal-stage-view.tsx）：点击卡片主区域或「打开应用」切换为 h-dvh overflow-hidden flex flex-col 零外边距全幅舞台（杜绝双滚动条）；顶部极简上下文工具条左侧含 <ShellNavToggle />（<768px 拉开侧栏）、← 返回大厅按钮、图标、中文显示名与健康圆点，右侧含「就地提意见」（原位滑出右侧抽屉并锁定当前应用，绝不卸载或刷新正在运行的 <iframe />）、管理员专属「入口设置」（直达 /prod?project=<id>）与「新标签打开」外链图标；下方全幅 <iframe src={app.entryUrl} title={title} className='min-h-0 w-full flex-1 border-0 bg-background' />；点击左侧栏「应用大厅」同样退出舞台回到网格；?open=<id> 不存在或无权访问时展示清晰页内回退卡与「返回应用大厅」按钮",
+      "待我回应提醒条与右侧原位意见互动抽屉（portal-feedback-strip.tsx、portal-feedback-drawer.tsx、portal-feedback-threads.tsx）：① 基于 GET /api/v1/feedback/mine，存在 status === 'questioned' 待回应意见（或 7 天内刚 status === 'done' 办结且未关闭摘要）时在大厅顶部展示轻量提醒条，点「立即回应」直接在右侧抽屉展开该条对话；② 抽屉基于 @nexus/ui-kit <Dialog>（原生 <dialog aria-modal='true'> 经 createPortal 挂至 document.body，Escape 关闭并归还焦点，<768px 全宽自适应，零原生弹窗），支持 [提新意见 | 我的意见] 切换、锁定或预选应用调 POST /api/v1/feedback、置顶展示 questioned 项并展开 PublicTimeline 公开时间线（零 internal 备注）、原位调 POST /api/v1/feedback/{feedbackId}/replies 回复追问重开回待分拣，底部保留「在独立页面查看全部 →」跳 /my-feedback（/my-feedback 独立路由保持 100% 兼容）",
+      "新建我的工程、业务域分组筛选搜索与去噪音紧凑卡片：① 大厅页头提供「新建我的工程」次按钮（对齐 C4 E1-4：all/dev 下弹 CreateProjectDialog 调 POST /api/v1/projects，建成同步预热 ['projects','list'] 缓存防 URL 覆写竞态、自动切入「研发中枢」并跳 /dev?project=<newProjectId>；纯 prod 下若 canJumpToDev 为真则调 POST /api/v1/bridge/sso-tickets 携带 nextPath:'/dev' 单点跳转，未配桥则隐藏按钮）；② /prod 入口编辑对话框增加「业务域分组」（提供「产品与研发」「销售与合同」「生产与质量」「财务与人力」「运营与通用」五大预设芯片与 <=32 字自定义输入），/apps 提供即时关键词搜索（匹配中文名/简介/分组名/短名）与分组筛选芯片（全部 + 当前已上架非空分组 + 同时存在未分组应用时的 其他/未分组）；③ /apps 应用卡片彻底移除英文 slug 副标题、runningVersion 与 deployedAt 时间戳等工程噪音，仅展示图标/头像字、中文名（空则回退 slug）、单/双行 text-ink-2 简介、健康状态及壳内打开/提意见/新标签打开/管理员入口设置快捷动作",
+      "严守 ADR-0004 与文件预算红线：仅用 packages/ui-kit/src/styles.css 具名类，零 dark:、零硬编码色值/字号/内联 style、按钮无阴影、430×932 窄屏零横向溢出；按 design.md 拆分存量 lib/portal.ts（拆出 lib/portal-entry-draft.ts）、app-sidebar.tsx 与 prod-entry-dialog.tsx，确保本卡全部新增与修改前端文件严格 ≤ 300 行；同步适配 portal.spec.ts、my-feedback.spec.ts、two-tier-admin.spec.ts 并新增 portal-reset.spec.ts，且既有 shell.spec.ts、prod-auth.spec.ts、cross-face-bridge.spec.ts、wave3-stalker-cybernetics.spec.ts、dev-workbench.spec.ts 零回归全绿；pnpm verify、pnpm --filter @nexus/web build、pnpm gate:l3 与 node tools/gates/scope.ts --task T-0124 全绿"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/charter.md",
+      "docs/adr/0004-视觉语言.md",
+      "docs/spec/apps-portal.md",
+      "docs/architecture/workspace.dsl",
+      "docs/changes/2026-12-11-user-portal-reset/proposal.md",
+      "docs/changes/2026-12-11-user-portal-reset/design.md",
+      "packages/ui-kit/src/styles.css",
+      "packages/ui-kit/src/shell.tsx",
+      "packages/ui-kit/src/dialog.tsx",
+      "apps/web/src/components/app-sidebar.tsx",
+      "apps/web/src/routes/index.tsx",
+      "apps/web/src/routes/apps.tsx",
+      "apps/web/src/routes/prod.tsx",
+      "apps/web/src/routes/dev.tsx",
+      "apps/web/src/routes/my-feedback.tsx",
+      "apps/web/src/lib/portal.ts",
+      "apps/web/src/lib/use-portal.ts",
+      "apps/web/src/lib/my-feedback.ts",
+      "apps/web/src/lib/use-my-feedback.ts",
+      "apps/web/src/lib/use-bridge-status.ts",
+      "apps/web/src/lib/use-dev-workbench.ts",
+      "apps/web/e2e/portal.spec.ts",
+      "apps/web/e2e/shell.spec.ts",
+      "apps/web/e2e/my-feedback.spec.ts",
+      "apps/web/e2e/two-tier-admin.spec.ts"
+    ]
+  }
+]
