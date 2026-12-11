@@ -5,14 +5,17 @@ import { batchDispatchContract } from "@nexus/batch-dispatch";
 import { dataMapContract } from "@nexus/data-map";
 import { drExtensionContract } from "@nexus/dr-extension";
 import { faceBridgeContract } from "@nexus/face-bridge";
+import { hallContract } from "@nexus/hall";
 import { identityContract, prodAuthCompatContract, prodAuthContract } from "@nexus/identity";
 import { inspectionContract } from "@nexus/inspection";
 import { feedbackContract } from "@nexus/feedback";
+import { literatureContract, literatureIngestContract } from "@nexus/literature";
 import { projectDocsContract } from "@nexus/project-docs";
 import { queueContract } from "@nexus/queue";
 import { projectsContract } from "@nexus/projects";
 import { serversContract } from "@nexus/servers";
 import { sessionsContract } from "@nexus/sessions";
+import { stalkerContract } from "@nexus/stalker-module";
 import { systemContract } from "@nexus/system";
 import { dataJobsCompatContract, dataJobsContract } from "@nexus/data-jobs";
 import { deployContract } from "@nexus/deploy";
@@ -46,6 +49,10 @@ export function contractSources(): ContractSource[] {
     aiGatewayRelayContract,
     feedbackContract,
     faceBridgeContract,
+    hallContract,
+    stalkerContract,
+    literatureContract,
+    literatureIngestContract,
     projectDocsContract,
     previewRelayContract,
     dataJobsContract,

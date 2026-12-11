@@ -82,4 +82,10 @@ export interface BootOptions {
   previewRelay?: ComposeInput["previewRelay"];
   /** 跨面协同桥运行时配置与测试可替换件（2026-12-10 T-0117）。 */
   faceBridge?: ComposeInput["faceBridge"];
+  /** 在途任务球权计分牌可替换件（2026-12-10 T-0120）。 */
+  stalker?: ComposeInput["stalker"];
+  /** 纯粹文献馆可替换件（2026-12-10 T-0120）。 */
+  literature?: ComposeInput["literature"];
+  /** 名人堂占位可替换件（2026-12-10 T-0120）。 */
+  hall?: ComposeInput["hall"];
 }

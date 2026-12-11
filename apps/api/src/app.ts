@@ -51,6 +51,8 @@ export interface AppDeps {
   appTasksSubmitGuard?: MiddlewareHandler<AppEnv> | undefined;
   /** 跨面协同桥机间 HMAC-SHA256 + 300s 窗口 + Nonce 防重放守卫（严格夹在 accessGuard 与 jsonBodyGuard 之间，2026-12-10 T-0117）。 */
   faceBridgeM2mGuard?: MiddlewareHandler<AppEnv> | undefined;
+  /** R223 外部机器事件入库 nx_lit_ Bearer 令牌与 256KiB 限体守卫（严格夹在 accessGuard 与 jsonBodyGuard 之间，2026-12-10 T-0120）。 */
+  literatureIngestGuard?: MiddlewareHandler<AppEnv> | undefined;
 }
 
 /** 探活这类高频请求的日志降到 debug。 */
@@ -89,6 +91,8 @@ export function createApp(deps: AppDeps) {
     "/signin-oidc",
     `${API_PREFIX}/bridge/sso-tickets`,
     `${API_PREFIX}/bridge/sso-exchange`,
+    `${API_PREFIX}/literature/ingest`,
+    "/api/event",
   ]) {
     api.use(path, noStore);
   }
@@ -109,6 +113,7 @@ export function createApp(deps: AppDeps) {
     "/api/datajobs/*",
     "/api/auth/check",
     "/signin-oidc",
+    "/api/event",
   ];
   for (const path of guardedPaths) {
     api.use(path, origin);
@@ -127,6 +132,11 @@ export function createApp(deps: AppDeps) {
   }
   if (deps.faceBridgeM2mGuard !== undefined) {
     api.use(`${API_PREFIX}/bridge/m2m/*`, deps.faceBridgeM2mGuard);
+  }
+  if (deps.literatureIngestGuard !== undefined) {
+    for (const path of [`${API_PREFIX}/literature/ingest`, "/api/event"]) {
+      api.use(path, deps.literatureIngestGuard);
+    }
   }
   for (const path of guardedPaths) {
     api.use(path, jsonGuard);

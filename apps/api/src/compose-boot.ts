@@ -7,6 +7,7 @@ import type { EventLog } from "@nexus/event-log";
 import type { FeedbackModule } from "@nexus/feedback";
 import type { IdentityModule } from "@nexus/identity";
 import type { InspectionModule } from "@nexus/inspection";
+import type { LiteratureModule } from "@nexus/literature";
 import type { PreviewRelayModule } from "@nexus/preview-relay";
 import type { ProjectDocsModule } from "@nexus/project-docs";
 import { createGitRunner, type ProjectsModule } from "@nexus/projects";
@@ -18,6 +19,7 @@ import {
   type ServersModule,
 } from "@nexus/servers";
 import type { SessionsModule } from "@nexus/sessions";
+import type { StalkerModule } from "@nexus/stalker-module";
 import { createRealTimers } from "@nexus/timers";
 import { resolveBackupExecutor, wireBackup } from "./backup-module.ts";
 import type { ComposeInput } from "./compose-types.ts";
@@ -36,6 +38,8 @@ export interface CoreDevBootModules {
   sessions: SessionsModule;
   queue: QueueModule;
   feedback: FeedbackModule;
+  stalker: StalkerModule;
+  literature: LiteratureModule;
 }
 
 export async function bootCoreDevModules(mods: CoreDevBootModules): Promise<void> {
@@ -46,6 +50,8 @@ export async function bootCoreDevModules(mods: CoreDevBootModules): Promise<void
   mods.sessions.service.startAttachmentCleanupTimer();
   await mods.queue.service.reconcileAtBoot();
   await mods.feedback.service.reconcileAtBoot();
+  await mods.stalker.service.start();
+  await mods.literature.service.start();
   mods.queue.service.wake();
 }
 

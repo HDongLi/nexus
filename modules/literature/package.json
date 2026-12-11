@@ -1,0 +1,29 @@
+{
+  "name": "@nexus/literature",
+  "version": "0.0.0",
+  "private": true,
+  "description": "纯粹文献馆：不可篡改历史档案馆、R223 256 位 Bearer 外部事件入库、四层因果溯源与人工现实反馈打标",
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@hono/zod-openapi": "^1.6.3",
+    "@nexus/contracts": "workspace:*",
+    "@nexus/db": "workspace:*",
+    "@nexus/event-log": "workspace:*",
+    "@nexus/http-kit": "workspace:*",
+    "@nexus/timers": "workspace:*",
+    "drizzle-orm": "^0.45.4",
+    "hono": "^4.13.22",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "vitest": "5.1.1"
+  }
+}

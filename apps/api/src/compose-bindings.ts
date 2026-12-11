@@ -8,8 +8,10 @@ import { deployContract, type DeployModule } from "@nexus/deploy";
 import { drExtensionContract, type DrExtensionModule } from "@nexus/dr-extension";
 import { faceBridgeContract, type FaceBridgeModule } from "@nexus/face-bridge";
 import { feedbackContract, type FeedbackModule } from "@nexus/feedback";
+import { hallContract, type HallModule } from "@nexus/hall";
 import { identityContract, type FaceMode, type IdentityModule } from "@nexus/identity";
 import { inspectionContract, type InspectionModule } from "@nexus/inspection";
+import { literatureContract, type LiteratureModule } from "@nexus/literature";
 import { portalContract, type PortalModule } from "@nexus/portal";
 import { previewRelayContract, type PreviewRelayModule } from "@nexus/preview-relay";
 import { projectDocsContract, type ProjectDocsModule } from "@nexus/project-docs";
@@ -17,6 +19,7 @@ import { projectsContract, type ProjectsModule } from "@nexus/projects";
 import { queueContract, type QueueModule } from "@nexus/queue";
 import { serversContract, type ServersModule } from "@nexus/servers";
 import { sessionsContract, type SessionsModule } from "@nexus/sessions";
+import { stalkerContract, type StalkerModule } from "@nexus/stalker-module";
 import { systemContract, type SystemModule } from "@nexus/system";
 import type { Logger } from "pino";
 import { createApp } from "./app.ts";
@@ -79,6 +82,9 @@ export interface MountAppModules {
   aiGateway: AiGatewayModule;
   feedback: FeedbackModule;
   faceBridge: FaceBridgeModule;
+  stalker: StalkerModule;
+  literature: LiteratureModule;
+  hall: HallModule;
   projectDocs: ProjectDocsModule;
   previewRelay: PreviewRelayModule;
   dataJobs: DataJobsModule;
@@ -148,6 +154,7 @@ export function mountComposedApp(
       { name: dataMapContract.name, bindings: mods.dataMap.bindings },
       { name: portalContract.name, bindings: portalBindings },
       { name: aiGatewayContract.name, bindings: mods.aiGateway.bindings },
+      { name: hallContract.name, bindings: mods.hall.bindings },
       ...(isProdFace
         ? []
         : [
@@ -158,6 +165,8 @@ export function mountComposedApp(
             { name: serversContract.name, bindings: mods.servers.bindings },
             { name: deployContract.name, bindings: mods.deploy.bindings },
             { name: inspectionContract.name, bindings: mods.inspection.bindings },
+            { name: stalkerContract.name, bindings: mods.stalker.bindings },
+            { name: literatureContract.name, bindings: mods.literature.bindings },
             { name: projectDocsContract.name, bindings: mods.projectDocs.bindings },
             { name: previewRelayContract.name, bindings: mods.previewRelay.bindings },
           ]),
@@ -166,7 +175,12 @@ export function mountComposedApp(
     publicOrigin: options.publicOrigin,
     aiGatewayRelayGuard: mods.aiGateway.relayGuard,
     faceBridgeM2mGuard: mods.faceBridge.m2mGuard,
-    ...(isProdFace ? {} : { appTasksSubmitGuard: mods.appTasks.submitGuard }),
+    ...(isProdFace
+      ? {}
+      : {
+          appTasksSubmitGuard: mods.appTasks.submitGuard,
+          literatureIngestGuard: mods.literature.ingestGuard,
+        }),
     // prod 模式不挂载 /git/* 与 /preview/*（PA-24、PR-18）；其余模式挂载。
     ...(isProdFace
       ? {}

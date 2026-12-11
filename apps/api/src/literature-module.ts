@@ -1,0 +1,68 @@
+import type { Db } from "@nexus/db";
+import type { EventLog } from "@nexus/event-log";
+import type { InspectionModule } from "@nexus/inspection";
+import {
+  createLiteratureModule,
+  type LiteratureInspection,
+  type LiteratureModule,
+  type LiteratureRepo,
+  type LiteratureTokensRepo,
+  type LiteratureTuning,
+} from "@nexus/literature";
+import type { ProjectsModule } from "@nexus/projects";
+import type { Timers } from "@nexus/timers";
+import type { Logger } from "pino";
+
+/**
+ * 纯粹文献馆组合根无环接线（2026-12-10 T-0120，设计 3A §4.1）：
+ * 仅注入 db、eventLog、inspection.inspect（9 类凭据检查件）与工程只读可见性/短名反查闭包。
+ */
+
+export interface LiteratureOptions {
+  repo?: LiteratureRepo | undefined;
+  tokensRepo?: LiteratureTokensRepo | undefined;
+  inspect?: LiteratureInspection | undefined;
+  timers?: Timers | undefined;
+  tuning?: Partial<LiteratureTuning> | undefined;
+}
+
+export function wireLiterature(
+  input: {
+    db: Db;
+    log: Logger;
+    now?: (() => Date) | undefined;
+    literature?: LiteratureOptions | undefined;
+    fallbackInspect?: LiteratureInspection | undefined;
+  },
+  parts: {
+    projects: ProjectsModule;
+    inspection: InspectionModule;
+    eventLog: Pick<EventLog, "emit" | "listAfter" | "subscribe" | "notify">;
+  },
+): LiteratureModule {
+  const clock = input.now === undefined ? {} : { now: input.now };
+  const options = input.literature;
+  return createLiteratureModule({
+    db: input.db,
+    eventLog: parts.eventLog,
+    inspect: options?.inspect ?? input.fallbackInspect ?? parts.inspection.inspect,
+    canEditProject: (caller, projectId) => parts.projects.service.canEdit(caller, projectId),
+    listEditableProjectIds: async (caller) => {
+      const editable = await parts.projects.service.listEditable(caller);
+      return editable.map((p) => p.id);
+    },
+    isProjectAdmin: (projectId, userId) => parts.projects.service.isProjectAdmin(projectId, userId),
+    projectExists: (projectId) =>
+      parts.projects.service.slugOf(projectId).then((slug) => slug !== undefined),
+    resolveProjectIdBySlug: async (slug) => {
+      const found = await parts.projects.service.bySlug(slug);
+      return found?.id;
+    },
+    ...(options?.repo === undefined ? {} : { repo: options.repo }),
+    ...(options?.tokensRepo === undefined ? {} : { tokensRepo: options.tokensRepo }),
+    ...(options?.timers === undefined ? {} : { timers: options.timers }),
+    ...(options?.tuning === undefined ? {} : { tuning: options.tuning }),
+    log: input.log,
+    ...clock,
+  });
+}

@@ -2748,6 +2748,334 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/hall/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查询名人堂模块占位状态
+         * @description 返回名人堂规划占位状态（all / dev / prod 部署面均只读可查，无数据库写副作用）。
+         */
+        get: operations["getHallStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stalker/my-ball": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查询待我接球与违约吹哨任务列表
+         * @description 按系统管理员、工程管理员/协作者与意见提交人身份过滤当前球权归属或超期违约的在途追溯项及徽标计数。
+         */
+        get: operations["listMyBallStalkerItems"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stalker/overdue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查询超期违约悬空榜
+         * @description 列出当前处于 expired 违约态且尚未封存的在途任务，按违约时间升序排列并严格按两级管理员可见范围过滤。
+         */
+        get: operations["listOverdueStalkerItems"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stalker/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查询吸收马尔可夫实证可预测性指标
+         * @description 在调用方可见范围内聚合 8×8 状态转移频次，求解基本矩阵 N=(I-Q)^(-1)、各在途态期望剩余步数与办结/违约吸收概率。
+         */
+        get: operations["getStalkerMarkovMetrics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stalker/steps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 受控登记任务追溯矩阵步进
+         * @description 显式扩展步进入口：经 @nexus/stalker 8×8 矩阵、方向切片与数值守卫校验推进状态；违反矩阵或守卫回 409 并携带 expectedNext。
+         */
+        post: operations["recordStalkerStep"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stalker/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查询工程在途与近期任务追溯列表
+         * @description 按可见工程、状态与在途筛选查询追溯项列表；指定无编辑权限的工程回 404。
+         */
+        get: operations["listStalkerItems"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stalker/items/{itemId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查询单条任务追溯详情与矩阵步进轨迹
+         * @description 返回单条追溯项的五元组状态及按因果顺序排列的完整步进链；不存在或无可见权回 404。
+         */
+        get: operations["getStalkerItem"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/literature/cases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 多维检索文献案卷清单
+         * @description 按关键词、工程、来源、严重度、现实反馈标签与时间范围检索不可篡改文献案卷；严格按系统管理员与工程可编辑范围过滤。
+         */
+        get: operations["listLiteratureCases"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/literature/cases/{caseId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查询单宗文献案卷详情与不可篡改时间线
+         * @description 返回案卷摘要、按因果顺序排列的全部时间线条目及人工现实反馈打标历史；无可见权回 404。
+         */
+        get: operations["getLiteratureCase"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/literature/cases/{caseId}/why": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查询文献案卷四层（L1..L4）因果溯源视图
+         * @description 将案卷内条目按 L1 触发信号、L2 规则与熔断判定、L3 球权与人工决策、L4 执行回执与核销四层组织返回。
+         */
+        get: operations["getLiteratureCaseWhy"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/literature/cases/{caseId}/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 对文献案卷标注人工现实反馈（有效处置 / 误报噪音）
+         * @description 系统管理员或本工程管理员对案卷标注 valid 或 false_positive 并追加审计留痕（普通协作者回 403；本期仅留痕与筛选，不自动停用规则）。
+         */
+        put: operations["tagLiteratureCaseFeedback"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/literature/tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查询外部事件源 Bearer 令牌清单
+         * @description 列出已签发的 nx_lit_ 事件源令牌元数据（可选按 source 过滤），绝不返回明文或散列。
+         */
+        get: operations["listLiteratureTokens"];
+        put?: never;
+        /**
+         * 按事件源签发 nx_lit_ 256 位随机 Bearer 令牌
+         * @description 为受控外部事件源签发 256 位随机熵 nx_lit_ Bearer 令牌，库内仅存 SHA-256 散列；完整明文 secret 仅本次 201 返回一次。
+         */
+        post: operations["createLiteratureToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/literature/tokens/{tokenId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * 吊销外部事件源令牌
+         * @description 删除令牌记录并令其立即失效；已归档入库的历史文献案卷与条目永久保留不受影响。
+         */
+        delete: operations["revokeLiteratureToken"];
+        options?: never;
+        head?: never;
+        /**
+         * 修改外部事件源令牌名称、缺省工程或两级限频
+         * @description 局部更新令牌名称、缺省归属工程、每分钟限频或当日入库上限（事件源标识不可变）。
+         */
+        patch: operations["updateLiteratureToken"];
+        trace?: never;
+    };
+    "/api/v1/literature/tokens/{tokenId}/rotate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 轮换外部事件源令牌密文
+         * @description 生成新 nx_lit_ 密文并立即使旧密文失效；令牌编号、事件源、限频配置与当前窗口计数保持连续，新明文仅本次 200 返回一次。
+         */
+        post: operations["rotateLiteratureToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/literature/ingest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 外部机器事件标准入库入口（R223）
+         * @description 持 Authorization: Bearer nx_lit_... 256 位随机令牌归档外部探测或遥测事件；自动限体、限频、9 类凭据脱敏并按 (source, externalId) 幂等去重。
+         */
+        post: operations["ingestLiteratureEvent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/event": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 外部机器事件兼容入库入口（R223）
+         * @description 供监控桥（tools/kuma-bridge.ts）与外部探针兼容调用的 R223 事件入库入口，与 POST /api/v1/literature/ingest 共用同一套 nx_lit_ Bearer 守卫与脱敏幂等流水线。
+         */
+        post: operations["ingestExternalEventCompat"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectId}/docs/entries": {
         parameters: {
             query?: never;
@@ -24173,6 +24501,2885 @@ export interface operations {
             };
             /** @description 请求体超过上限 */
             413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
+    getHallStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 名人堂占位状态 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        status: "placeholder";
+                        /** @enum {boolean} */
+                        enabled: false;
+                        summary: string;
+                    };
+                };
+            };
+            /** @description 没有登录，或登录已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listMyBallStalkerItems: {
+        parameters: {
+            query?: {
+                projectId?: string;
+                includeExpired?: boolean | ("true" | "false");
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 待我接球列表与统计计数 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            correlationKey: string;
+                            /** Format: uuid */
+                            parentItemId: string | null;
+                            sourceKind: string;
+                            title: string;
+                            /** Format: uuid */
+                            projectId: string | null;
+                            /** Format: uuid */
+                            feedbackItemId: string | null;
+                            /** Format: uuid */
+                            taskId: string | null;
+                            /** Format: uuid */
+                            sandboxId: string | null;
+                            /** Format: uuid */
+                            sessionId: string | null;
+                            /** Format: uuid */
+                            submitterId: string | null;
+                            hostNode: string | null;
+                            /** @enum {string} */
+                            matrixState: "opinion" | "query" | "request" | "directive" | "pledge" | "report" | "declare" | "expired";
+                            /** @enum {string} */
+                            status: "open" | "working" | "blocked" | "completed" | "rejected" | "expired";
+                            /** @enum {string|null} */
+                            resolution: "completed" | "rejected" | null;
+                            /** @enum {string} */
+                            ballKind: "system_admin" | "project_admin" | "project_queue" | "sandbox_session" | "submitter" | "none";
+                            ballTargetId: string | null;
+                            ballLabel: string;
+                            ballWith: {
+                                /** @enum {string} */
+                                kind: "system_admin" | "project_admin" | "project_queue" | "sandbox_session" | "submitter" | "none";
+                                targetId: string | null;
+                                label: string;
+                            };
+                            expectedNext: ("opinion" | "query" | "request" | "directive" | "pledge" | "report" | "declare" | "expired")[];
+                            queryStreak: number;
+                            hopCount: number;
+                            maxHops: number;
+                            /** Format: date-time */
+                            deadlineAt: string | null;
+                            /** Format: date-time */
+                            breachedAt: string | null;
+                            isTerminal: boolean;
+                            /** Format: date-time */
+                            createdAt: string;
+                            /** Format: date-time */
+                            updatedAt: string;
+                        }[];
+                        counts: {
+                            myBall: number;
+                            overdue: number;
+                        };
+                    };
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有登录，或登录已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 找不到 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listOverdueStalkerItems: {
+        parameters: {
+            query?: {
+                projectId?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 超期违约任务列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            correlationKey: string;
+                            /** Format: uuid */
+                            parentItemId: string | null;
+                            sourceKind: string;
+                            title: string;
+                            /** Format: uuid */
+                            projectId: string | null;
+                            /** Format: uuid */
+                            feedbackItemId: string | null;
+                            /** Format: uuid */
+                            taskId: string | null;
+                            /** Format: uuid */
+                            sandboxId: string | null;
+                            /** Format: uuid */
+                            sessionId: string | null;
+                            /** Format: uuid */
+                            submitterId: string | null;
+                            hostNode: string | null;
+                            /** @enum {string} */
+                            matrixState: "opinion" | "query" | "request" | "directive" | "pledge" | "report" | "declare" | "expired";
+                            /** @enum {string} */
+                            status: "open" | "working" | "blocked" | "completed" | "rejected" | "expired";
+                            /** @enum {string|null} */
+                            resolution: "completed" | "rejected" | null;
+                            /** @enum {string} */
+                            ballKind: "system_admin" | "project_admin" | "project_queue" | "sandbox_session" | "submitter" | "none";
+                            ballTargetId: string | null;
+                            ballLabel: string;
+                            ballWith: {
+                                /** @enum {string} */
+                                kind: "system_admin" | "project_admin" | "project_queue" | "sandbox_session" | "submitter" | "none";
+                                targetId: string | null;
+                                label: string;
+                            };
+                            expectedNext: ("opinion" | "query" | "request" | "directive" | "pledge" | "report" | "declare" | "expired")[];
+                            queryStreak: number;
+                            hopCount: number;
+                            maxHops: number;
+                            /** Format: date-time */
+                            deadlineAt: string | null;
+                            /** Format: date-time */
+                            breachedAt: string | null;
+                            isTerminal: boolean;
+                            /** Format: date-time */
+                            createdAt: string;
+                            /** Format: date-time */
+                            updatedAt: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有登录，或登录已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 找不到 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
+    getStalkerMarkovMetrics: {
+        parameters: {
+            query?: {
+                projectId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 吸收马尔可夫统计与预测指标 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        metrics: {
+                            computable: boolean;
+                            /** @enum {string|null} */
+                            reason: "empty_samples" | "singular_matrix" | null;
+                            sampleSize: number;
+                            fundamentalMatrix: number[][] | null;
+                            expectedStepsByState: {
+                                opinion: number;
+                                query: number;
+                                request: number;
+                                directive: number;
+                                pledge: number;
+                                report: number;
+                            } | null;
+                            absorptionByState: {
+                                opinion: {
+                                    declareProbability: number;
+                                    expiredProbability: number;
+                                    observedSamples: number;
+                                };
+                                query: {
+                                    declareProbability: number;
+                                    expiredProbability: number;
+                                    observedSamples: number;
+                                };
+                                request: {
+                                    declareProbability: number;
+                                    expiredProbability: number;
+                                    observedSamples: number;
+                                };
+                                directive: {
+                                    declareProbability: number;
+                                    expiredProbability: number;
+                                    observedSamples: number;
+                                };
+                                pledge: {
+                                    declareProbability: number;
+                                    expiredProbability: number;
+                                    observedSamples: number;
+                                };
+                                report: {
+                                    declareProbability: number;
+                                    expiredProbability: number;
+                                    observedSamples: number;
+                                };
+                            } | null;
+                            transitionCounts8x8: number[][];
+                        };
+                    };
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有登录，或登录已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 找不到 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
+    recordStalkerStep: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    correlationKey: string;
+                    title?: string;
+                    /** Format: uuid */
+                    projectId?: string | null;
+                    /** @enum {string} */
+                    toState: "opinion" | "query" | "request" | "directive" | "pledge" | "report" | "declare" | "expired";
+                    /** @enum {string} */
+                    direction: "up" | "peer" | "down";
+                    summary: string;
+                    ballWith?: {
+                        /** @enum {string} */
+                        kind: "system_admin" | "project_admin" | "project_queue" | "sandbox_session" | "submitter" | "none";
+                        targetId: string | null;
+                        label: string;
+                    };
+                    /** Format: date-time */
+                    deadlineAt?: string | null;
+                    /** @enum {string} */
+                    resolution?: "completed" | "rejected";
+                    idempotencyKey: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 幂等键命中，返回既有状态 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        item: {
+                            /** Format: uuid */
+                            id: string;
+                            correlationKey: string;
+                            /** Format: uuid */
+                            parentItemId: string | null;
+                            sourceKind: string;
+                            title: string;
+                            /** Format: uuid */
+                            projectId: string | null;
+                            /** Format: uuid */
+                            feedbackItemId: string | null;
+                            /** Format: uuid */
+                            taskId: string | null;
+                            /** Format: uuid */
+                            sandboxId: string | null;
+                            /** Format: uuid */
+                            sessionId: string | null;
+                            /** Format: uuid */
+                            submitterId: string | null;
+                            hostNode: string | null;
+                            /** @enum {string} */
+                            matrixState: "opinion" | "query" | "request" | "directive" | "pledge" | "report" | "declare" | "expired";
+                            /** @enum {string} */
+                            status: "open" | "working" | "blocked" | "completed" | "rejected" | "expired";
+                            /** @enum {string|null} */
+                            resolution: "completed" | "rejected" | null;
+                            /** @enum {string} */
+                            ballKind: "system_admin" | "project_admin" | "project_queue" | "sandbox_session" | "submitter" | "none";
+                            ballTargetId: string | null;
+                            ballLabel: string;
+                            ballWith: {
+                                /** @enum {string} */
+                                kind: "system_admin" | "project_admin" | "project_queue" | "sandbox_session" | "submitter" | "none";
+                                targetId: string | null;
+                                label: string;
+                            };
+                            expectedNext: ("opinion" | "query" | "request" | "directive" | "pledge" | "report" | "declare" | "expired")[];
+                            queryStreak: number;
+                            hopCount: number;
+                            maxHops: number;
+                            /** Format: date-time */
+                            deadlineAt: string | null;
+                            /** Format: date-time */
+                            breachedAt: string | null;
+                            isTerminal: boolean;
+                            /** Format: date-time */
+                            createdAt: string;
+                            /** Format: date-time */
+                            updatedAt: string;
+                        };
+                        deduplicated: boolean;
+                    };
+                };
+            };
+            /** @description 步进已记录 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        item: {
+                            /** Format: uuid */
+                            id: string;
+                            correlationKey: string;
+                            /** Format: uuid */
+                            parentItemId: string | null;
+                            sourceKind: string;
+                            title: string;
+                            /** Format: uuid */
+                            projectId: string | null;
+                            /** Format: uuid */
+                            feedbackItemId: string | null;
+                            /** Format: uuid */
+                            taskId: string | null;
+                            /** Format: uuid */
+                            sandboxId: string | null;
+                            /** Format: uuid */
+                            sessionId: string | null;
+                            /** Format: uuid */
+                            submitterId: string | null;
+                            hostNode: string | null;
+                            /** @enum {string} */
+                            matrixState: "opinion" | "query" | "request" | "directive" | "pledge" | "report" | "declare" | "expired";
+                            /** @enum {string} */
+                            status: "open" | "working" | "blocked" | "completed" | "rejected" | "expired";
+                            /** @enum {string|null} */
+                            resolution: "completed" | "rejected" | null;
+                            /** @enum {string} */
+                            ballKind: "system_admin" | "project_admin" | "project_queue" | "sandbox_session" | "submitter" | "none";
+                            ballTargetId: string | null;
+                            ballLabel: string;
+                            ballWith: {
+                                /** @enum {string} */
+                                kind: "system_admin" | "project_admin" | "project_queue" | "sandbox_session" | "submitter" | "none";
+                                targetId: string | null;
+                                label: string;
+                            };
+                            expectedNext: ("opinion" | "query" | "request" | "directive" | "pledge" | "report" | "declare" | "expired")[];
+                            queryStreak: number;
+                            hopCount: number;
+                            maxHops: number;
+                            /** Format: date-time */
+                            deadlineAt: string | null;
+                            /** Format: date-time */
+                            breachedAt: string | null;
+                            isTerminal: boolean;
+                            /** Format: date-time */
+                            createdAt: string;
+                            /** Format: date-time */
+                            updatedAt: string;
+                        };
+                        deduplicated: boolean;
+                    };
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有登录，或登录已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 找不到 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 和现有状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listStalkerItems: {
+        parameters: {
+            query?: {
+                projectId?: string;
+                status?: "open" | "working" | "blocked" | "completed" | "rejected" | "expired";
+                activeOnly?: boolean | ("true" | "false");
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 任务追溯项列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            correlationKey: string;
+                            /** Format: uuid */
+                            parentItemId: string | null;
+                            sourceKind: string;
+                            title: string;
+                            /** Format: uuid */
+                            projectId: string | null;
+                            /** Format: uuid */
+                            feedbackItemId: string | null;
+                            /** Format: uuid */
+                            taskId: string | null;
+                            /** Format: uuid */
+                            sandboxId: string | null;
+                            /** Format: uuid */
+                            sessionId: string | null;
+                            /** Format: uuid */
+                            submitterId: string | null;
+                            hostNode: string | null;
+                            /** @enum {string} */
+                            matrixState: "opinion" | "query" | "request" | "directive" | "pledge" | "report" | "declare" | "expired";
+                            /** @enum {string} */
+                            status: "open" | "working" | "blocked" | "completed" | "rejected" | "expired";
+                            /** @enum {string|null} */
+                            resolution: "completed" | "rejected" | null;
+                            /** @enum {string} */
+                            ballKind: "system_admin" | "project_admin" | "project_queue" | "sandbox_session" | "submitter" | "none";
+                            ballTargetId: string | null;
+                            ballLabel: string;
+                            ballWith: {
+                                /** @enum {string} */
+                                kind: "system_admin" | "project_admin" | "project_queue" | "sandbox_session" | "submitter" | "none";
+                                targetId: string | null;
+                                label: string;
+                            };
+                            expectedNext: ("opinion" | "query" | "request" | "directive" | "pledge" | "report" | "declare" | "expired")[];
+                            queryStreak: number;
+                            hopCount: number;
+                            maxHops: number;
+                            /** Format: date-time */
+                            deadlineAt: string | null;
+                            /** Format: date-time */
+                            breachedAt: string | null;
+                            isTerminal: boolean;
+                            /** Format: date-time */
+                            createdAt: string;
+                            /** Format: date-time */
+                            updatedAt: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有登录，或登录已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 找不到 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
+    getStalkerItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 追溯项详情与步进历史 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        item: {
+                            /** Format: uuid */
+                            id: string;
+                            correlationKey: string;
+                            /** Format: uuid */
+                            parentItemId: string | null;
+                            sourceKind: string;
+                            title: string;
+                            /** Format: uuid */
+                            projectId: string | null;
+                            /** Format: uuid */
+                            feedbackItemId: string | null;
+                            /** Format: uuid */
+                            taskId: string | null;
+                            /** Format: uuid */
+                            sandboxId: string | null;
+                            /** Format: uuid */
+                            sessionId: string | null;
+                            /** Format: uuid */
+                            submitterId: string | null;
+                            hostNode: string | null;
+                            /** @enum {string} */
+                            matrixState: "opinion" | "query" | "request" | "directive" | "pledge" | "report" | "declare" | "expired";
+                            /** @enum {string} */
+                            status: "open" | "working" | "blocked" | "completed" | "rejected" | "expired";
+                            /** @enum {string|null} */
+                            resolution: "completed" | "rejected" | null;
+                            /** @enum {string} */
+                            ballKind: "system_admin" | "project_admin" | "project_queue" | "sandbox_session" | "submitter" | "none";
+                            ballTargetId: string | null;
+                            ballLabel: string;
+                            ballWith: {
+                                /** @enum {string} */
+                                kind: "system_admin" | "project_admin" | "project_queue" | "sandbox_session" | "submitter" | "none";
+                                targetId: string | null;
+                                label: string;
+                            };
+                            expectedNext: ("opinion" | "query" | "request" | "directive" | "pledge" | "report" | "declare" | "expired")[];
+                            queryStreak: number;
+                            hopCount: number;
+                            maxHops: number;
+                            /** Format: date-time */
+                            deadlineAt: string | null;
+                            /** Format: date-time */
+                            breachedAt: string | null;
+                            isTerminal: boolean;
+                            /** Format: date-time */
+                            createdAt: string;
+                            /** Format: date-time */
+                            updatedAt: string;
+                        };
+                        steps: {
+                            id: number;
+                            /** Format: uuid */
+                            itemId: string;
+                            /** Format: uuid */
+                            projectId: string | null;
+                            eventId: number | null;
+                            /** @enum {string|null} */
+                            fromState: "opinion" | "query" | "request" | "directive" | "pledge" | "report" | "declare" | "expired" | null;
+                            /** @enum {string} */
+                            toState: "opinion" | "query" | "request" | "directive" | "pledge" | "report" | "declare" | "expired";
+                            /** @enum {string} */
+                            direction: "up" | "peer" | "down" | "clock";
+                            /** @enum {string|null} */
+                            fromStatus: "open" | "working" | "blocked" | "completed" | "rejected" | "expired" | null;
+                            /** @enum {string} */
+                            toStatus: "open" | "working" | "blocked" | "completed" | "rejected" | "expired";
+                            /** @enum {string} */
+                            ballKind: "system_admin" | "project_admin" | "project_queue" | "sandbox_session" | "submitter" | "none";
+                            ballLabel: string;
+                            queryStreak: number;
+                            hopCount: number;
+                            summary: string;
+                            /** Format: uuid */
+                            actorId: string | null;
+                            /** Format: date-time */
+                            occurredAt: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有登录，或登录已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 找不到 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listLiteratureCases: {
+        parameters: {
+            query?: {
+                q?: string;
+                projectId?: string;
+                source?: string;
+                severity?: "info" | "warn" | "critical";
+                feedbackVerdict?: "untagged" | "valid" | "false_positive";
+                from?: string;
+                to?: string;
+                before?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 文献案卷分页列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        cases: {
+                            /** Format: uuid */
+                            id: string;
+                            caseKey: string;
+                            title: string;
+                            /** Format: uuid */
+                            projectId: string | null;
+                            hostNode: string | null;
+                            primarySource: string;
+                            latestKind: string;
+                            /** @enum {string} */
+                            severity: "info" | "warn" | "critical";
+                            entryCount: number;
+                            /** Format: uuid */
+                            feedbackItemId: string | null;
+                            /** Format: uuid */
+                            taskId: string | null;
+                            /** Format: uuid */
+                            sandboxId: string | null;
+                            /** Format: uuid */
+                            sessionId: string | null;
+                            /** Format: uuid */
+                            approvalId: string | null;
+                            traceId: string | null;
+                            /** @enum {string|null} */
+                            feedbackVerdict: "valid" | "false_positive" | null;
+                            feedbackNote: string | null;
+                            /** Format: uuid */
+                            feedbackById: string | null;
+                            /** Format: date-time */
+                            feedbackAt: string | null;
+                            /** Format: date-time */
+                            openedAt: string;
+                            /** Format: date-time */
+                            lastActivityAt: string;
+                        }[];
+                        hasMore: boolean;
+                    };
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有登录，或登录已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 找不到 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
+    getLiteratureCase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                caseId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 文献案卷详情与时间线 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        case: {
+                            /** Format: uuid */
+                            id: string;
+                            caseKey: string;
+                            title: string;
+                            /** Format: uuid */
+                            projectId: string | null;
+                            hostNode: string | null;
+                            primarySource: string;
+                            latestKind: string;
+                            /** @enum {string} */
+                            severity: "info" | "warn" | "critical";
+                            entryCount: number;
+                            /** Format: uuid */
+                            feedbackItemId: string | null;
+                            /** Format: uuid */
+                            taskId: string | null;
+                            /** Format: uuid */
+                            sandboxId: string | null;
+                            /** Format: uuid */
+                            sessionId: string | null;
+                            /** Format: uuid */
+                            approvalId: string | null;
+                            traceId: string | null;
+                            /** @enum {string|null} */
+                            feedbackVerdict: "valid" | "false_positive" | null;
+                            feedbackNote: string | null;
+                            /** Format: uuid */
+                            feedbackById: string | null;
+                            /** Format: date-time */
+                            feedbackAt: string | null;
+                            /** Format: date-time */
+                            openedAt: string;
+                            /** Format: date-time */
+                            lastActivityAt: string;
+                        };
+                        entries: {
+                            id: number;
+                            /** Format: uuid */
+                            caseId: string;
+                            eventId: number | null;
+                            source: string;
+                            externalId: string | null;
+                            eventType: string;
+                            /** @enum {string} */
+                            causalLayer: "L1_signal" | "L2_judgment" | "L3_decision" | "L4_outcome";
+                            /** @enum {string} */
+                            severity: "info" | "warn" | "critical";
+                            /** Format: uuid */
+                            projectId: string | null;
+                            hostNode: string | null;
+                            /** Format: uuid */
+                            actorId: string | null;
+                            traceId: string | null;
+                            title: string;
+                            summary: string;
+                            attributes: {
+                                [key: string]: unknown;
+                            };
+                            redacted: boolean;
+                            /** Format: date-time */
+                            occurredAt: string;
+                        }[];
+                        feedbacks: {
+                            id: number;
+                            /** Format: uuid */
+                            caseId: string;
+                            /** @enum {string} */
+                            verdict: "valid" | "false_positive";
+                            note: string;
+                            /** Format: uuid */
+                            actorId: string;
+                            /** Format: date-time */
+                            createdAt: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有登录，或登录已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 找不到 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
+    getLiteratureCaseWhy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                caseId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 四层因果溯源证据链 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        caseId: string;
+                        caseKey: string;
+                        title: string;
+                        /** Format: uuid */
+                        projectId: string | null;
+                        hostNode: string | null;
+                        /** @enum {string} */
+                        severity: "info" | "warn" | "critical";
+                        /** @enum {string|null} */
+                        feedbackVerdict: "valid" | "false_positive" | null;
+                        feedbackNote: string | null;
+                        layers: {
+                            signal: {
+                                id: number;
+                                /** Format: uuid */
+                                caseId: string;
+                                eventId: number | null;
+                                source: string;
+                                externalId: string | null;
+                                eventType: string;
+                                /** @enum {string} */
+                                causalLayer: "L1_signal" | "L2_judgment" | "L3_decision" | "L4_outcome";
+                                /** @enum {string} */
+                                severity: "info" | "warn" | "critical";
+                                /** Format: uuid */
+                                projectId: string | null;
+                                hostNode: string | null;
+                                /** Format: uuid */
+                                actorId: string | null;
+                                traceId: string | null;
+                                title: string;
+                                summary: string;
+                                attributes: {
+                                    [key: string]: unknown;
+                                };
+                                redacted: boolean;
+                                /** Format: date-time */
+                                occurredAt: string;
+                            }[];
+                            judgment: {
+                                id: number;
+                                /** Format: uuid */
+                                caseId: string;
+                                eventId: number | null;
+                                source: string;
+                                externalId: string | null;
+                                eventType: string;
+                                /** @enum {string} */
+                                causalLayer: "L1_signal" | "L2_judgment" | "L3_decision" | "L4_outcome";
+                                /** @enum {string} */
+                                severity: "info" | "warn" | "critical";
+                                /** Format: uuid */
+                                projectId: string | null;
+                                hostNode: string | null;
+                                /** Format: uuid */
+                                actorId: string | null;
+                                traceId: string | null;
+                                title: string;
+                                summary: string;
+                                attributes: {
+                                    [key: string]: unknown;
+                                };
+                                redacted: boolean;
+                                /** Format: date-time */
+                                occurredAt: string;
+                            }[];
+                            decision: {
+                                id: number;
+                                /** Format: uuid */
+                                caseId: string;
+                                eventId: number | null;
+                                source: string;
+                                externalId: string | null;
+                                eventType: string;
+                                /** @enum {string} */
+                                causalLayer: "L1_signal" | "L2_judgment" | "L3_decision" | "L4_outcome";
+                                /** @enum {string} */
+                                severity: "info" | "warn" | "critical";
+                                /** Format: uuid */
+                                projectId: string | null;
+                                hostNode: string | null;
+                                /** Format: uuid */
+                                actorId: string | null;
+                                traceId: string | null;
+                                title: string;
+                                summary: string;
+                                attributes: {
+                                    [key: string]: unknown;
+                                };
+                                redacted: boolean;
+                                /** Format: date-time */
+                                occurredAt: string;
+                            }[];
+                            outcome: {
+                                id: number;
+                                /** Format: uuid */
+                                caseId: string;
+                                eventId: number | null;
+                                source: string;
+                                externalId: string | null;
+                                eventType: string;
+                                /** @enum {string} */
+                                causalLayer: "L1_signal" | "L2_judgment" | "L3_decision" | "L4_outcome";
+                                /** @enum {string} */
+                                severity: "info" | "warn" | "critical";
+                                /** Format: uuid */
+                                projectId: string | null;
+                                hostNode: string | null;
+                                /** Format: uuid */
+                                actorId: string | null;
+                                traceId: string | null;
+                                title: string;
+                                summary: string;
+                                attributes: {
+                                    [key: string]: unknown;
+                                };
+                                redacted: boolean;
+                                /** Format: date-time */
+                                occurredAt: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有登录，或登录已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 找不到 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
+    tagLiteratureCaseFeedback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                caseId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    verdict: "valid" | "false_positive";
+                    note?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 已更新案卷反馈标签 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        case: {
+                            /** Format: uuid */
+                            id: string;
+                            caseKey: string;
+                            title: string;
+                            /** Format: uuid */
+                            projectId: string | null;
+                            hostNode: string | null;
+                            primarySource: string;
+                            latestKind: string;
+                            /** @enum {string} */
+                            severity: "info" | "warn" | "critical";
+                            entryCount: number;
+                            /** Format: uuid */
+                            feedbackItemId: string | null;
+                            /** Format: uuid */
+                            taskId: string | null;
+                            /** Format: uuid */
+                            sandboxId: string | null;
+                            /** Format: uuid */
+                            sessionId: string | null;
+                            /** Format: uuid */
+                            approvalId: string | null;
+                            traceId: string | null;
+                            /** @enum {string|null} */
+                            feedbackVerdict: "valid" | "false_positive" | null;
+                            feedbackNote: string | null;
+                            /** Format: uuid */
+                            feedbackById: string | null;
+                            /** Format: date-time */
+                            feedbackAt: string | null;
+                            /** Format: date-time */
+                            openedAt: string;
+                            /** Format: date-time */
+                            lastActivityAt: string;
+                        };
+                        feedback: {
+                            id: number;
+                            /** Format: uuid */
+                            caseId: string;
+                            /** @enum {string} */
+                            verdict: "valid" | "false_positive";
+                            note: string;
+                            /** Format: uuid */
+                            actorId: string;
+                            /** Format: date-time */
+                            createdAt: string;
+                        };
+                    };
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有登录，或登录已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 找不到 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 失败 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listLiteratureTokens: {
+        parameters: {
+            query?: {
+                source?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 事件源令牌清单 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        tokens: {
+                            /** Format: uuid */
+                            id: string;
+                            source: string;
+                            name: string;
+                            /** Format: uuid */
+                            defaultProjectId: string | null;
+                            tokenPrefix: string;
+                            rateLimitPerMinute: number | null;
+                            dailyLimit: number | null;
+                            usedToday: number;
+                            /** Format: date-time */
+                            lastUsedAt: string | null;
+                            /** Format: uuid */
+                            createdById: string | null;
+                            /** Format: date-time */
+                            createdAt: string;
+                            /** Format: date-time */
+                            updatedAt: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有登录，或登录已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
+    createLiteratureToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    source: string;
+                    name: string;
+                    /** Format: uuid */
+                    defaultProjectId?: string | null;
+                    rateLimitPerMinute?: number | null;
+                    dailyLimit?: number | null;
+                };
+            };
+        };
+        responses: {
+            /** @description 已签发事件源令牌与一次性明文 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        token: {
+                            /** Format: uuid */
+                            id: string;
+                            source: string;
+                            name: string;
+                            /** Format: uuid */
+                            defaultProjectId: string | null;
+                            tokenPrefix: string;
+                            rateLimitPerMinute: number | null;
+                            dailyLimit: number | null;
+                            usedToday: number;
+                            /** Format: date-time */
+                            lastUsedAt: string | null;
+                            /** Format: uuid */
+                            createdById: string | null;
+                            /** Format: date-time */
+                            createdAt: string;
+                            /** Format: date-time */
+                            updatedAt: string;
+                        };
+                        secret: string;
+                    };
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有登录，或登录已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 找不到 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 和现有状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
+    revokeLiteratureToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tokenId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已吊销 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        ok: true;
+                    };
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有登录，或登录已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 找不到 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
+    updateLiteratureToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tokenId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name?: string;
+                    /** Format: uuid */
+                    defaultProjectId?: string | null;
+                    rateLimitPerMinute?: number | null;
+                    dailyLimit?: number | null;
+                };
+            };
+        };
+        responses: {
+            /** @description 更新后的令牌元数据 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        token: {
+                            /** Format: uuid */
+                            id: string;
+                            source: string;
+                            name: string;
+                            /** Format: uuid */
+                            defaultProjectId: string | null;
+                            tokenPrefix: string;
+                            rateLimitPerMinute: number | null;
+                            dailyLimit: number | null;
+                            usedToday: number;
+                            /** Format: date-time */
+                            lastUsedAt: string | null;
+                            /** Format: uuid */
+                            createdById: string | null;
+                            /** Format: date-time */
+                            createdAt: string;
+                            /** Format: date-time */
+                            updatedAt: string;
+                        };
+                    };
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有登录，或登录已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 找不到 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 和现有状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
+    rotateLiteratureToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tokenId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 轮换后的令牌与一次性新明文 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        token: {
+                            /** Format: uuid */
+                            id: string;
+                            source: string;
+                            name: string;
+                            /** Format: uuid */
+                            defaultProjectId: string | null;
+                            tokenPrefix: string;
+                            rateLimitPerMinute: number | null;
+                            dailyLimit: number | null;
+                            usedToday: number;
+                            /** Format: date-time */
+                            lastUsedAt: string | null;
+                            /** Format: uuid */
+                            createdById: string | null;
+                            /** Format: date-time */
+                            createdAt: string;
+                            /** Format: date-time */
+                            updatedAt: string;
+                        };
+                        secret: string;
+                    };
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有登录，或登录已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 找不到 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
+    ingestLiteratureEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    source?: string;
+                    externalId: string;
+                    kind: string;
+                    /** @enum {string} */
+                    severity?: "info" | "warn" | "critical";
+                    correlationKey?: string;
+                    /** Format: uuid */
+                    projectId?: string;
+                    projectSlug?: string;
+                    hostNode?: string;
+                    traceId?: string;
+                    title: string;
+                    summary?: string;
+                    /** Format: date-time */
+                    occurredAt?: string;
+                    attributes?: {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description (source, externalId) 幂等命中，返回既有记录 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        entryId: number;
+                        /** Format: uuid */
+                        caseId: string;
+                        caseKey: string;
+                        deduplicated: boolean;
+                        redacted: boolean;
+                    };
+                };
+            };
+            /** @description 外部事件已归卷入库 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        entryId: number;
+                        /** Format: uuid */
+                        caseId: string;
+                        caseKey: string;
+                        deduplicated: boolean;
+                        redacted: boolean;
+                    };
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有登录，或登录已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 请求体超过上限 */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 失败 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 试得太频繁，过一会儿再来 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
+    ingestExternalEventCompat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    source?: string;
+                    externalId: string;
+                    kind: string;
+                    /** @enum {string} */
+                    severity?: "info" | "warn" | "critical";
+                    correlationKey?: string;
+                    /** Format: uuid */
+                    projectId?: string;
+                    projectSlug?: string;
+                    hostNode?: string;
+                    traceId?: string;
+                    title: string;
+                    summary?: string;
+                    /** Format: date-time */
+                    occurredAt?: string;
+                    attributes?: {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description (source, externalId) 幂等命中，返回既有记录 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        entryId: number;
+                        /** Format: uuid */
+                        caseId: string;
+                        caseKey: string;
+                        deduplicated: boolean;
+                        redacted: boolean;
+                    };
+                };
+            };
+            /** @description 外部事件已归卷入库 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        entryId: number;
+                        /** Format: uuid */
+                        caseId: string;
+                        caseKey: string;
+                        deduplicated: boolean;
+                        redacted: boolean;
+                    };
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有登录，或登录已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 请求体超过上限 */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 失败 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 试得太频繁，过一会儿再来 */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -232,6 +232,13 @@
       "when": 1796923079124,
       "tag": "0032_cross_face_bridge",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1796948002451,
+      "tag": "0033_stalker_and_literature",
+      "breakpoints": true
     }
   ]
 }

@@ -9,6 +9,7 @@ import type { Db } from "@nexus/db";
 import type { EventLog } from "@nexus/event-log";
 import type { FaceBridgeModule } from "@nexus/face-bridge";
 import type { FeedbackModule } from "@nexus/feedback";
+import type { HallModule } from "@nexus/hall";
 import type {
   FaceMode,
   IdentityModule,
@@ -16,6 +17,7 @@ import type {
   OidcHttpClient,
   OidcRuntimeConfig,
 } from "@nexus/identity";
+import type { LiteratureModule } from "@nexus/literature";
 import type {
   EraseRepository,
   GitLimits,
@@ -30,6 +32,7 @@ import type {
 import type { QueueModule } from "@nexus/queue";
 import type { InspectionModule } from "@nexus/inspection";
 import type { OpenhandsRuntimeConfig, SessionsModule } from "@nexus/sessions";
+import type { StalkerModule } from "@nexus/stalker-module";
 import type { ServersModule } from "@nexus/servers";
 import type { SystemModule } from "@nexus/system";
 import type { DataMapModule } from "@nexus/data-map";
@@ -57,9 +60,12 @@ import type { ProjectDocsOptions as ProjectDocsWiringOptions } from "./project-d
 import type { DataJobsOptions as DataJobsWiringOptions } from "./data-jobs-module.ts";
 import type { SessionsOptions as SessionsWiringOptions } from "./sessions-module.ts";
 import type { GitOptions } from "./git-module.ts";
+import type { HallOptions as HallWiringOptions } from "./hall-module.ts";
 import type { InspectionOptions as InspectionWiringOptions } from "./inspection-module.ts";
+import type { LiteratureOptions as LiteratureWiringOptions } from "./literature-module.ts";
 import type { QueueOptions } from "./queue-module.ts";
 import type { ServersOptions } from "./servers-module.ts";
+import type { StalkerOptions as StalkerWiringOptions } from "./stalker-module.ts";
 
 /** 工程模块的可替换件。不给就是真的；集成测试换进来（规格 P-10、P-20、P-22、P-43、G-31）。 */
 export interface ProjectsOptions {
@@ -114,6 +120,12 @@ export type BatchDispatchOptions = BatchDispatchWiringOptions;
 export type PreviewRelayOptions = PreviewRelayWiringOptions;
 /** 跨面协同桥运行时配置与测试可替换件（2026-12-10 T-0117）：形状和接线都在 face-bridge-module.ts。 */
 export type FaceBridgeOptions = FaceBridgeWiringOptions;
+/** 在途任务球权计分牌可替换件（2026-12-10 T-0120）：形状和接线都在 stalker-module.ts。 */
+export type StalkerOptions = StalkerWiringOptions;
+/** 纯粹文献馆可替换件（2026-12-10 T-0120）：形状和接线都在 literature-module.ts。 */
+export type LiteratureOptions = LiteratureWiringOptions;
+/** 名人堂占位模块可替换件（2026-12-10 T-0120）：形状和接线都在 hall-module.ts。 */
+export type HallOptions = HallWiringOptions;
 
 export interface ComposeInput {
   db: Db;
@@ -215,6 +227,12 @@ export interface ComposeInput {
   previewRelay?: PreviewRelayOptions;
   /** 跨面协同桥运行时配置与测试可替换件（2026-12-10 T-0117）。不给为 disabled。 */
   faceBridge?: FaceBridgeOptions | undefined;
+  /** 在途任务球权计分牌可替换件（2026-12-10 T-0120）。 */
+  stalker?: StalkerOptions | undefined;
+  /** 纯粹文献馆可替换件（2026-12-10 T-0120）。 */
+  literature?: LiteratureOptions | undefined;
+  /** 名人堂占位模块可替换件（2026-12-10 T-0120）。 */
+  hall?: HallOptions | undefined;
 }
 
 export interface Composed {
@@ -233,6 +251,9 @@ export interface Composed {
   aiGateway: AiGatewayModule;
   feedback: FeedbackModule;
   faceBridge: FaceBridgeModule;
+  stalker: StalkerModule;
+  literature: LiteratureModule;
+  hall: HallModule;
   projectDocs: ProjectDocsModule;
   previewRelay: PreviewRelayModule;
   dataJobs: DataJobsModule;

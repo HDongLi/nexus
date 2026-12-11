@@ -38,8 +38,11 @@ import { wireProjectDocs } from "./project-docs-module.ts";
 import { wireDataJobs } from "./data-jobs-module.ts";
 import { wireSessions } from "./sessions-module.ts";
 import { gitDeps } from "./git-module.ts";
+import { wireHall } from "./hall-module.ts";
 import { clientIp } from "./http/client-ip.ts";
 import { wireInspection } from "./inspection-module.ts";
+import { wireLiterature } from "./literature-module.ts";
+import { wireStalker } from "./stalker-module.ts";
 import type { Composed, ComposeInput } from "./compose-types.ts";
 
 // 可替换件、入参、产出三样 2026-12-03（T-0091 并入主干时）挪去 compose-types.ts：工程文档模块接进来之后这个文件过了 400 行（铁律 8）。
@@ -56,7 +59,9 @@ export type {
   DeployOptions,
   DrExtensionOptions,
   FaceBridgeOptions,
+  HallOptions,
   InspectionOptions,
+  LiteratureOptions,
   PortalOptions,
   PreviewRelayOptions,
   ProjectDocsOptions,
@@ -64,6 +69,7 @@ export type {
   QueueOptions,
   ServersOptions,
   SessionsOptions,
+  StalkerOptions,
 } from "./compose-types.ts";
 
 /**
@@ -239,9 +245,25 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
   faceBridgeRef = faceBridge;
   await faceBridge.service.start();
 
+  const stalker = wireStalker(
+    { db: input.db, log: input.log, ...clock, stalker: input.stalker },
+    { projects, eventLog },
+  );
+  const literature = wireLiterature(
+    {
+      db: input.db,
+      log: input.log,
+      ...clock,
+      literature: input.literature,
+      fallbackInspect: input.sessions?.inspect,
+    },
+    { projects, inspection, eventLog },
+  );
+  const hall = wireHall(input.hall);
+
   // 开发面后台对账与常驻循环只在非 prod 模式下启动（规格 PA-24、设计 P1；抽入 compose-boot.ts 守 400 行红线）。
   if (!isProdFace) {
-    await bootCoreDevModules({ inspection, sessions, queue, feedback });
+    await bootCoreDevModules({ inspection, sessions, queue, feedback, stalker, literature });
   }
 
   // AI 网关模块（设计 P5，2026-12-06）：属于生产面模块，零依赖其他业务模块；
@@ -314,6 +336,9 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
     aiGateway,
     feedback,
     faceBridge,
+    stalker,
+    literature,
+    hall,
     projectDocs,
     previewRelay,
     dataJobs: jobs,
