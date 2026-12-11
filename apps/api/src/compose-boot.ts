@@ -1,4 +1,5 @@
 import type { BackupModule } from "@nexus/backup";
+import type { CyberneticsModule } from "@nexus/cybernetics";
 import type { DataJobsModule } from "@nexus/data-jobs";
 import type { DataMapModule } from "@nexus/data-map";
 import type { DeployModule } from "@nexus/deploy";
@@ -40,6 +41,7 @@ export interface CoreDevBootModules {
   feedback: FeedbackModule;
   stalker: StalkerModule;
   literature: LiteratureModule;
+  cybernetics: CyberneticsModule;
 }
 
 export async function bootCoreDevModules(mods: CoreDevBootModules): Promise<void> {
@@ -52,6 +54,7 @@ export async function bootCoreDevModules(mods: CoreDevBootModules): Promise<void
   await mods.feedback.service.reconcileAtBoot();
   await mods.stalker.service.start();
   await mods.literature.service.start();
+  await mods.cybernetics.service.start();
   mods.queue.service.wake();
 }
 

@@ -2,6 +2,7 @@ import { aiGatewayContract, type AiGatewayModule } from "@nexus/ai-gateway";
 import { appTasksContract, type AppTasksModule } from "@nexus/app-tasks";
 import { backupContract, type BackupModule } from "@nexus/backup";
 import { batchDispatchContract, type BatchDispatchModule } from "@nexus/batch-dispatch";
+import { cyberneticsContract, type CyberneticsModule } from "@nexus/cybernetics";
 import { dataJobsContract, type DataJobsModule } from "@nexus/data-jobs";
 import { dataMapContract, type DataMapModule } from "@nexus/data-map";
 import { deployContract, type DeployModule } from "@nexus/deploy";
@@ -53,19 +54,22 @@ const DEV_EXCLUDED_PORTAL_OPS = new Set([
   "resetPortalAppEntry",
 ]);
 
-/** 跨面协同桥按部署面挂载的操作集（2026-12-10 T-0117 设计 2B §5.1）。 */
+/** 跨面协同桥按部署面挂载的操作集（2026-12-10 T-0117 / T-0121 设计 2B §5.1 & 设计 3B §4.3）。 */
 const PROD_BRIDGE_OPS = new Set([
   "getBridgeStatus",
   "createBridgeSsoTicket",
   "writebackBridgeFeedbackM2m",
+  "applyBridgeAiGatewayRouteM2m",
 ]);
 const DEV_BRIDGE_OPS = new Set([
   "getBridgeStatus",
   "exchangeBridgeSsoTicket",
   "listBridgeSyncedUsers",
+  "listBridgeAiGatewayNodes",
   "syncBridgeRosterM2m",
   "issueBridgeTicketM2m",
   "forwardBridgeFeedbackM2m",
+  "syncBridgeAiGatewayTelemetryM2m",
 ]);
 
 export interface MountAppModules {
@@ -84,6 +88,7 @@ export interface MountAppModules {
   faceBridge: FaceBridgeModule;
   stalker: StalkerModule;
   literature: LiteratureModule;
+  cybernetics: CyberneticsModule;
   hall: HallModule;
   projectDocs: ProjectDocsModule;
   previewRelay: PreviewRelayModule;
@@ -167,6 +172,7 @@ export function mountComposedApp(
             { name: inspectionContract.name, bindings: mods.inspection.bindings },
             { name: stalkerContract.name, bindings: mods.stalker.bindings },
             { name: literatureContract.name, bindings: mods.literature.bindings },
+            { name: cyberneticsContract.name, bindings: mods.cybernetics.bindings },
             { name: projectDocsContract.name, bindings: mods.projectDocs.bindings },
             { name: previewRelayContract.name, bindings: mods.previewRelay.bindings },
           ]),

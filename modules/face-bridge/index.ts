@@ -3,12 +3,15 @@ import type { Context, MiddlewareHandler } from "hono";
 import { faceBridgeErrorCodes } from "./codes.ts";
 import { createFaceBridgeM2mGuard } from "./guard.ts";
 import {
+  applyBridgeAiGatewayRouteM2mRoute,
   createBridgeSsoTicketRoute,
   exchangeBridgeSsoTicketRoute,
   forwardBridgeFeedbackM2mRoute,
   getBridgeStatusRoute,
   issueBridgeTicketM2mRoute,
+  listBridgeAiGatewayNodesRoute,
   listBridgeSyncedUsersRoute,
+  syncBridgeAiGatewayTelemetryM2mRoute,
   syncBridgeRosterM2mRoute,
   writebackBridgeFeedbackM2mRoute,
 } from "./routes.ts";
@@ -181,12 +184,74 @@ export function createFaceBridgeModule(deps: FaceBridgeDeps): FaceBridgeModule {
       }
       return c.json({ updated: result.updated }, 200);
     }),
+
+    bind(listBridgeAiGatewayNodesRoute, async (c) =>
+      c.json({ nodes: await service.listAiGatewayNodes() }, 200),
+    ),
+
+    bind(syncBridgeAiGatewayTelemetryM2mRoute, async (c) => {
+      const result = await service.syncAiGatewayTelemetryM2m({
+        headerNodeId: requirePeerNode(c),
+        body: c.req.valid("json"),
+        traceId: traceId(c),
+      });
+      if (result.kind === "node_mismatch") {
+        return fail(
+          c,
+          403,
+          faceBridgeErrorCodes.nodeMismatch,
+          "网关遥测载荷中的 sourceNode 与签名请求节点不一致",
+        );
+      }
+      return c.json({ synced: true as const }, 200);
+    }),
+
+    bind(applyBridgeAiGatewayRouteM2mRoute, async (c) => {
+      const result = await service.applyAiGatewayRouteM2m({
+        headerNodeId: requirePeerNode(c),
+        body: c.req.valid("json"),
+        traceId: traceId(c),
+      });
+      if (result.kind === "node_mismatch") {
+        return fail(
+          c,
+          403,
+          faceBridgeErrorCodes.nodeMismatch,
+          "仅允许研发中枢签名下发模型路由表变更",
+        );
+      }
+      if (result.kind === "not_configured") {
+        return fail(c, 422, faceBridgeErrorCodes.notConfigured, "当前节点未接入 AI 网关实例");
+      }
+      if (result.kind === "invalid") {
+        return fail(c, result.status, result.code, result.message);
+      }
+      return c.json({ applied: true as const, nodeId: result.nodeId, route: result.route }, 200);
+    }),
   ];
 
   return { bindings, m2mGuard, service };
 }
 
 export { faceBridgeContract } from "./routes.ts";
+export {
+  BRIDGE_GATEWAY_HEALTH_CHANGED,
+  BRIDGE_GATEWAY_SYNCED,
+  toBridgeRouteParams,
+  toNativeRouteParams,
+} from "./gateway-sync.ts";
+export type { ApplyAiGatewayRouteM2mResult, DispatchAiGatewayRouteResult } from "./gateway-sync.ts";
+export { createFaceBridgeGatewayRepo } from "./repo-gateway.ts";
+export type { FaceBridgeGatewayRepo } from "./repo-gateway.ts";
+export type {
+  ApplyBridgeAiGatewayRouteM2mInput,
+  BridgeGatewayNodeSnapshotView,
+  BridgeGatewayOverallHealth,
+  BridgeGatewayProviderItem,
+  BridgeGatewayRouteItem,
+  BridgeGatewayRouteParams,
+  SyncBridgeAiGatewayTelemetryM2mInput,
+} from "./routes-gateway.ts";
 export { faceBridgeErrorCodes } from "./codes.ts";
 export type { FaceBridgeErrorCode } from "./codes.ts";
 export {
@@ -208,8 +273,15 @@ export {
 } from "./outbox.ts";
 export { createFaceBridgeRepo } from "./repo.ts";
 export type { EnqueueOutboxInput, FaceBridgeRepo } from "./repo.ts";
-export { faceBridgeNonces, faceBridgeOutbox, faceBridgeTickets } from "./schema.ts";
+export {
+  faceBridgeGatewaySnapshots,
+  faceBridgeNonces,
+  faceBridgeOutbox,
+  faceBridgeTickets,
+} from "./schema.ts";
 export type {
+  GatewaySnapshotRow,
+  NewGatewaySnapshotRow,
   NewNonceRow,
   NewOutboxRow,
   NewTicketRow,
@@ -239,6 +311,7 @@ export { createFaceBridgeService } from "./service.ts";
 export type { FaceBridgeService } from "./service.ts";
 export { DEFAULT_FACE_BRIDGE_TUNING } from "./shared.ts";
 export type {
+  FaceBridgeAiGatewayPort,
   FaceBridgeDeps,
   FaceBridgeDevConfig,
   FaceBridgeDisabledConfig,
@@ -249,6 +322,9 @@ export type {
   FaceBridgeProdConfig,
   FaceBridgeRuntimeConfig,
   FaceBridgeTuning,
+  LocalGatewayProviderSummary,
+  LocalGatewayRouteNativeParams,
+  LocalGatewayRouteSummary,
 } from "./shared.ts";
 export { SSO_TICKET_PREFIX, generateRawSsoTicket } from "./sso.ts";
 export {

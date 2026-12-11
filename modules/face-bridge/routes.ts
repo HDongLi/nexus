@@ -1,5 +1,10 @@
 import { API_PREFIX, errors, json, route } from "@nexus/http-kit";
 import {
+  applyBridgeAiGatewayRouteM2mRoute,
+  listBridgeAiGatewayNodesRoute,
+  syncBridgeAiGatewayTelemetryM2mRoute,
+} from "./routes-gateway.ts";
+import {
   bridgeStatusResponseSchema,
   createBridgeSsoTicketRequestSchema,
   createBridgeSsoTicketResponseSchema,
@@ -181,6 +186,12 @@ export const writebackBridgeFeedbackM2mRoute = route("public", {
   },
 });
 
+export {
+  applyBridgeAiGatewayRouteM2mRoute,
+  listBridgeAiGatewayNodesRoute,
+  syncBridgeAiGatewayTelemetryM2mRoute,
+} from "./routes-gateway.ts";
+
 export const faceBridgeContract = {
   name: "face-bridge",
   routes: [
@@ -188,9 +199,12 @@ export const faceBridgeContract = {
     createBridgeSsoTicketRoute,
     exchangeBridgeSsoTicketRoute,
     listBridgeSyncedUsersRoute,
+    listBridgeAiGatewayNodesRoute,
     syncBridgeRosterM2mRoute,
     issueBridgeTicketM2mRoute,
     forwardBridgeFeedbackM2mRoute,
     writebackBridgeFeedbackM2mRoute,
+    syncBridgeAiGatewayTelemetryM2mRoute,
+    applyBridgeAiGatewayRouteM2mRoute,
   ],
 } as const;

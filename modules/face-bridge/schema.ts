@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   bigserial,
+  boolean,
   check,
   index,
   integer,
@@ -43,7 +44,7 @@ export const faceBridgeOutbox = pgTable(
   (table) => [
     check(
       "face_bridge_outbox_kind_check",
-      sql`${table.kind} in ('roster_sync', 'feedback_submit', 'feedback_reply', 'feedback_update')`,
+      sql`${table.kind} in ('roster_sync', 'feedback_submit', 'feedback_reply', 'feedback_update', 'ai_gateway_telemetry')`,
     ),
     check(
       "face_bridge_outbox_status_check",
@@ -89,9 +90,30 @@ export const faceBridgeNonces = pgTable(
   ],
 );
 
+export const faceBridgeGatewaySnapshots = pgTable("face_bridge_gateway_snapshots", {
+  nodeId: text("node_id").primaryKey().notNull(),
+  overallHealth: text("overall_health").notNull(),
+  okProviders: integer("ok_providers").notNull().default(0),
+  totalProviders: integer("total_providers").notNull().default(0),
+  defaultCapability: text("default_capability").notNull().default("text"),
+  strictModels: boolean("strict_models").notNull().default(false),
+  providers: jsonb("providers")
+    .$type<unknown[]>()
+    .notNull()
+    .default(sql`'[]'::jsonb`),
+  routes: jsonb("routes")
+    .$type<unknown[]>()
+    .notNull()
+    .default(sql`'[]'::jsonb`),
+  observedAt: timestamp("observed_at", { withTimezone: true }).notNull(),
+  syncedAt: timestamp("synced_at", { withTimezone: true }).notNull(),
+});
+
 export type OutboxRow = typeof faceBridgeOutbox.$inferSelect;
 export type NewOutboxRow = typeof faceBridgeOutbox.$inferInsert;
 export type TicketRow = typeof faceBridgeTickets.$inferSelect;
 export type NewTicketRow = typeof faceBridgeTickets.$inferInsert;
 export type NonceRow = typeof faceBridgeNonces.$inferSelect;
 export type NewNonceRow = typeof faceBridgeNonces.$inferInsert;
+export type GatewaySnapshotRow = typeof faceBridgeGatewaySnapshots.$inferSelect;
+export type NewGatewaySnapshotRow = typeof faceBridgeGatewaySnapshots.$inferInsert;

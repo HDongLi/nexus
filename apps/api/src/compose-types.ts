@@ -5,6 +5,7 @@ import type { AiGatewayLimits, AiGatewayModule } from "@nexus/ai-gateway";
 import type { AppTasksModule } from "@nexus/app-tasks";
 import type { BackupModule } from "@nexus/backup";
 import type { BatchDispatchModule } from "@nexus/batch-dispatch";
+import type { CyberneticsModule } from "@nexus/cybernetics";
 import type { Db } from "@nexus/db";
 import type { EventLog } from "@nexus/event-log";
 import type { FaceBridgeModule } from "@nexus/face-bridge";
@@ -48,6 +49,7 @@ import type { AppTasksOptions as AppTasksWiringOptions } from "./app-tasks-modul
 import type { createApp } from "./app.ts";
 import type { BackupOptions as BackupWiringOptions } from "./backup-module.ts";
 import type { BatchDispatchOptions as BatchDispatchWiringOptions } from "./batch-dispatch-module.ts";
+import type { CyberneticsOptions as CyberneticsWiringOptions } from "./cybernetics-module.ts";
 import type { DrExtensionRuntimeConfig } from "./config-dr-extension.ts";
 import type { DataMapOptions as DataMapWiringOptions } from "./data-map-module.ts";
 import type { DeployOptions as DeployWiringOptions } from "./deploy-module.ts";
@@ -124,6 +126,8 @@ export type FaceBridgeOptions = FaceBridgeWiringOptions;
 export type StalkerOptions = StalkerWiringOptions;
 /** 纯粹文献馆可替换件（2026-12-10 T-0120）：形状和接线都在 literature-module.ts。 */
 export type LiteratureOptions = LiteratureWiringOptions;
+/** 去官僚化控制芯核可替换件（2026-12-10 T-0121）：形状和接线都在 cybernetics-module.ts。 */
+export type CyberneticsOptions = CyberneticsWiringOptions;
 /** 名人堂占位模块可替换件（2026-12-10 T-0120）：形状和接线都在 hall-module.ts。 */
 export type HallOptions = HallWiringOptions;
 
@@ -231,6 +235,8 @@ export interface ComposeInput {
   stalker?: StalkerOptions | undefined;
   /** 纯粹文献馆可替换件（2026-12-10 T-0120）。 */
   literature?: LiteratureOptions | undefined;
+  /** 去官僚化控制芯核可替换件（2026-12-10 T-0121）。 */
+  cybernetics?: CyberneticsOptions | undefined;
   /** 名人堂占位模块可替换件（2026-12-10 T-0120）。 */
   hall?: HallOptions | undefined;
 }
@@ -253,6 +259,7 @@ export interface Composed {
   faceBridge: FaceBridgeModule;
   stalker: StalkerModule;
   literature: LiteratureModule;
+  cybernetics: CyberneticsModule;
   hall: HallModule;
   projectDocs: ProjectDocsModule;
   previewRelay: PreviewRelayModule;

@@ -56,6 +56,7 @@ export async function mountWave3Face(
         ? {}
         : { tuning: { maxBodyBytes: options.maxBodyBytes } }),
     },
+    cybernetics: { timers },
     now: clk.now,
     faceMode,
   });
@@ -88,6 +89,13 @@ export async function withThreeWave3Faces(
 }
 
 export async function clearWave3Tables(database: DatabaseHandle): Promise<void> {
+  await database.db.execute(sql`delete from cybernetics_evaluations`);
+  await database.db.execute(sql`delete from cybernetics_approvals`);
+  await database.db.execute(sql`delete from cybernetics_cooldowns`);
+  await database.db.execute(sql`delete from cybernetics_cursors`);
+  await database.db.execute(sql`delete from cybernetics_rule_versions`);
+  await database.db.execute(sql`delete from cybernetics_rules`);
+  await database.db.execute(sql`delete from face_bridge_gateway_snapshots`);
   await database.db.execute(sql`delete from stalker_steps`);
   await database.db.execute(sql`delete from stalker_items`);
   await database.db.execute(sql`delete from stalker_cursors`);

@@ -1,7 +1,19 @@
 import type { CurrentUser } from "@nexus/contracts";
 import { createRealTimers } from "@nexus/timers";
+import { createFaceBridgeFeedbackBridge, type ForwardFeedbackM2mResult } from "./feedback-sync.ts";
+import {
+  createFaceBridgeGatewayBridge,
+  type ApplyAiGatewayRouteM2mResult,
+  type DispatchAiGatewayRouteResult,
+} from "./gateway-sync.ts";
 import { createFaceBridgeOutboxRunner } from "./outbox.ts";
 import { createFaceBridgeRepo } from "./repo.ts";
+import { createFaceBridgeGatewayRepo } from "./repo-gateway.ts";
+import type {
+  ApplyBridgeAiGatewayRouteM2mInput,
+  BridgeGatewayNodeSnapshotView,
+  SyncBridgeAiGatewayTelemetryM2mInput,
+} from "./routes-gateway.ts";
 import type {
   BridgeStatusView,
   ForwardBridgeFeedbackM2mInput,
@@ -27,11 +39,9 @@ import {
 } from "./sso.ts";
 import { directBridgeTransport } from "./transport.ts";
 
-/** 跨面协同桥服务门面（2026-12-10 T-0117，设计 2B §4..§5；严守 service.ts ≤ 300 行红线）。 */
+/** 跨面协同桥服务门面（2026-12-10 T-0117 / T-0121，设计 2B §4..§5 & 设计 3B §4.3；严守 service.ts ≤ 300 行红线）。 */
 
-export type ForwardFeedbackM2mResult =
-  | { kind: "ok"; devFeedbackId: string; deduplicated: boolean }
-  | { kind: "not_found" };
+export type { ForwardFeedbackM2mResult };
 
 export interface FaceBridgeService {
   readonly tuning: FaceBridgeTuning;
@@ -95,6 +105,22 @@ export interface FaceBridgeService {
     at: string;
   }): Promise<void>;
   enqueueFeedbackWriteback(devFeedbackId: string): Promise<void>;
+  enqueueAiGatewayTelemetry(): Promise<void>;
+  syncAiGatewayTelemetryM2m(input: {
+    headerNodeId: string;
+    body: SyncBridgeAiGatewayTelemetryM2mInput;
+    traceId?: string | undefined;
+  }): Promise<{ kind: "ok"; synced: true } | { kind: "node_mismatch" }>;
+  applyAiGatewayRouteM2m(input: {
+    headerNodeId: string;
+    body: ApplyBridgeAiGatewayRouteM2mInput;
+    traceId?: string | undefined;
+  }): Promise<ApplyAiGatewayRouteM2mResult>;
+  listAiGatewayNodes(): Promise<BridgeGatewayNodeSnapshotView[]>;
+  dispatchAiGatewayRoute(
+    targetNode: string,
+    input: ApplyBridgeAiGatewayRouteM2mInput,
+  ): Promise<DispatchAiGatewayRouteResult>;
   flushOutbox(): Promise<void>;
   start(): Promise<void>;
   shutdown(): Promise<void>;
@@ -104,6 +130,7 @@ const silentLog: FaceBridgeLog = { warn: () => undefined, error: () => undefined
 
 export function createFaceBridgeService(deps: FaceBridgeDeps): FaceBridgeService {
   const repo = deps.repo ?? createFaceBridgeRepo();
+  const gatewayRepo = deps.gatewayRepo ?? createFaceBridgeGatewayRepo();
   const transport = deps.transport ?? directBridgeTransport;
   const timers = deps.timers ?? createRealTimers();
   const now = deps.now ?? ((): Date => new Date());
@@ -125,6 +152,22 @@ export function createFaceBridgeService(deps: FaceBridgeDeps): FaceBridgeService
     log,
     tuning,
     eventLog: deps.eventLog,
+  });
+
+  const feedbackSync = createFaceBridgeFeedbackBridge(deps, outbox);
+  const gatewaySync = createFaceBridgeGatewayBridge({
+    db: deps.db,
+    config: deps.config,
+    peersMap,
+    gatewayRepo,
+    outbox,
+    transport,
+    aiGateway: deps.aiGateway,
+    includeLocalGateway: deps.includeLocalGateway,
+    eventLog: deps.eventLog,
+    now,
+    log,
+    tuning,
   });
 
   const enqueueRosterBatch: FaceBridgeService["enqueueRosterBatch"] = async (items) => {
@@ -190,88 +233,33 @@ export function createFaceBridgeService(deps: FaceBridgeDeps): FaceBridgeService
         },
         input,
       ),
-    async forwardFeedbackM2m({ headerNodeId, body, traceId }) {
-      const author = await deps.identity.resolveFeedbackAuthor({
-        sourceNode: headerNodeId,
-        username: body.authorUsername,
-        displayName: body.authorDisplayName,
-      });
-      if (body.kind === "feedback_submit") {
-        const resolvedDevProjectId =
-          body.projectSlug !== ""
-            ? await deps.resolveDevProjectIdBySlug(body.projectSlug)
-            : undefined;
-        const outcome = await deps.feedback.ingestForwardedSubmit({
-          sourceNode: headerNodeId,
-          remoteFeedbackId: body.remoteFeedbackId,
-          remoteProjectId: body.remoteProjectId,
-          resolvedDevProjectId,
-          projectSlug: body.projectSlug,
-          authorUserId: author.userId,
-          type: body.type,
-          text: body.text,
-          createdAt: body.createdAt,
-          traceId,
-        });
-        return { kind: "ok", ...outcome };
-      }
-      return deps.feedback.ingestForwardedReply({
-        sourceNode: headerNodeId,
-        remoteFeedbackId: body.remoteFeedbackId,
-        remotePostId: body.remotePostId,
-        authorUserId: author.userId,
-        text: body.text,
-        at: body.at,
-        traceId,
-      });
-    },
-    async writebackFeedbackM2m({ headerNodeId, body }) {
-      if (headerNodeId !== "dev") return { kind: "node_mismatch" };
-      return { kind: "ok", ...(await deps.feedback.applyWritebackOnProd(body)) };
-    },
+    forwardFeedbackM2m: (input) => feedbackSync.forwardFeedbackM2m(input),
+    writebackFeedbackM2m: (input) => feedbackSync.writebackFeedbackM2m(input),
     enqueueRosterBatch,
-    async enqueueFeedbackSubmit(input) {
-      if (deps.config.mode !== "prod") return;
-      await outbox.enqueue({
-        targetNode: "dev",
-        kind: "feedback_submit",
-        dedupeKey: `feedback_submit:${input.remoteFeedbackId}`,
-        payload: { ...input },
-      });
+    enqueueFeedbackSubmit: (input) => feedbackSync.enqueueFeedbackSubmit(input),
+    enqueueFeedbackReply: (input) => feedbackSync.enqueueFeedbackReply(input),
+    enqueueFeedbackWriteback: (devFeedbackId) =>
+      feedbackSync.enqueueFeedbackWriteback(devFeedbackId),
+    enqueueAiGatewayTelemetry: () => gatewaySync.enqueueAiGatewayTelemetry(),
+    syncAiGatewayTelemetryM2m: (input) => gatewaySync.syncAiGatewayTelemetryM2m(input),
+    applyAiGatewayRouteM2m: (input) => gatewaySync.applyAiGatewayRouteM2m(input),
+    listAiGatewayNodes: () => gatewaySync.listAiGatewayNodes(),
+    dispatchAiGatewayRoute: (targetNode, input) =>
+      gatewaySync.dispatchAiGatewayRoute(targetNode, input),
+    async flushOutbox() {
+      await gatewaySync.catchUpProdEvents();
+      await outbox.flush();
     },
-    async enqueueFeedbackReply(input) {
-      if (deps.config.mode !== "prod") return;
-      await outbox.enqueue({
-        targetNode: "dev",
-        kind: "feedback_reply",
-        dedupeKey: `feedback_reply:${input.remotePostId}`,
-        payload: { ...input },
-      });
-    },
-    async enqueueFeedbackWriteback(devFeedbackId) {
-      if (deps.config.mode !== "dev") return;
-      const snapshot = await deps.feedback.readPublicWritebackSnapshot(devFeedbackId);
-      if (snapshot === undefined) return;
-      await outbox.enqueue({
-        targetNode: snapshot.targetNode,
-        kind: "feedback_update",
-        dedupeKey: `feedback_update:${devFeedbackId}`,
-        payload: {
-          remoteFeedbackId: snapshot.remoteFeedbackId,
-          status: snapshot.status,
-          mergeCommit: snapshot.mergeCommit,
-          updatedAt: snapshot.updatedAt,
-          posts: snapshot.posts,
-        },
-      });
-    },
-    flushOutbox: () => outbox.flush(),
     async start() {
       if (deps.config.mode === "prod") {
         await enqueueRosterBatch(await deps.identity.listLocalRoster());
+        await gatewaySync.startProdWatcher();
       }
       outbox.start();
     },
-    shutdown: () => outbox.shutdown(),
+    async shutdown() {
+      await gatewaySync.stopProdWatcher();
+      await outbox.shutdown();
+    },
   };
 }

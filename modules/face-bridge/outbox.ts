@@ -70,6 +70,12 @@ function endpointAndBodyOf(
       body: { kind, ...single.payload },
     };
   }
+  if (kind === "ai_gateway_telemetry") {
+    return {
+      endpointPath: "/api/v1/bridge/m2m/ai-gateway-telemetry",
+      body: single.payload,
+    };
+  }
   return {
     endpointPath: "/api/v1/bridge/m2m/feedback-updates",
     body: single.payload,

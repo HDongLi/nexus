@@ -107,7 +107,9 @@ export type BridgeM2mEndpointPath =
   | "/api/v1/bridge/m2m/roster"
   | "/api/v1/bridge/m2m/tickets"
   | "/api/v1/bridge/m2m/feedback"
-  | "/api/v1/bridge/m2m/feedback-updates";
+  | "/api/v1/bridge/m2m/feedback-updates"
+  | "/api/v1/bridge/m2m/ai-gateway-telemetry"
+  | "/api/v1/bridge/m2m/ai-gateway-routes";
 
 export interface BridgeOutboundRequest {
   baseUrl: string;

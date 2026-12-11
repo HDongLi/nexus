@@ -1,6 +1,8 @@
 import { eventName, moduleName } from "@nexus/contracts";
 import { describe, expect, it } from "vitest";
 import {
+  BRIDGE_GATEWAY_HEALTH_CHANGED,
+  BRIDGE_GATEWAY_SYNCED,
   BRIDGE_HEADERS,
   OUTBOX_FAILED_EVENT,
   SSO_TICKET_PREFIX,
@@ -11,6 +13,8 @@ import {
   sanitizeBridgeNextPath,
   sha256Hex,
   signBridgeRequest,
+  toBridgeRouteParams,
+  toNativeRouteParams,
   validateBridgePeerUrl,
   verifyBridgeBodySignature,
 } from "./index.ts";
@@ -167,6 +171,16 @@ describe("防 SSRF URL 白名单与防开放重定向校验", () => {
 
     expect(moduleName.safeParse("face-bridge").success).toBe(true);
     expect(eventName.safeParse(OUTBOX_FAILED_EVENT).success).toBe(true);
-    expect(faceBridgeContract.routes).toHaveLength(8);
+    expect(eventName.safeParse(BRIDGE_GATEWAY_HEALTH_CHANGED).success).toBe(true);
+    expect(eventName.safeParse(BRIDGE_GATEWAY_SYNCED).success).toBe(true);
+    expect(faceBridgeContract.routes).toHaveLength(11);
+
+    const bridgeParams = toBridgeRouteParams({ temperature: 0.3, top_p: 0.9, max_tokens: 4096 });
+    expect(bridgeParams).toEqual({ temperature: 0.3, topP: 0.9, maxOutput: 4096 });
+    expect(toNativeRouteParams(bridgeParams)).toEqual({
+      temperature: 0.3,
+      top_p: 0.9,
+      max_tokens: 4096,
+    });
   });
 });

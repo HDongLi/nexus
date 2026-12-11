@@ -50,7 +50,8 @@ export async function shutdownApp(
   await composed.servers?.service.shutdown();
   await composed.queue?.service.shutdown();
   await composed.sessions?.service.shutdown();
-  // 在途任务球权计分牌与文献馆排在队列和会话收完之后、关库之前关停（2026-12-10 T-0120）：解除 EventLog 订阅、清轮询与死线定时器、等在途批次落定。
+  // 控制芯核、在途任务球权计分牌与文献馆排在队列和会话收完之后、关库之前关停（2026-12-10 T-0120 / T-0121）：解除 EventLog 订阅、清轮询与死线定时器、等在途批次落定。
+  await composed.cybernetics?.service.shutdown();
   await composed.stalker?.service.shutdown();
   await composed.literature?.service.shutdown();
   await database.close();

@@ -241,6 +241,9 @@ describe("两级管理员球权流转、8×8 矩阵守卫过闸、死线吹哨�
         },
         occurredAt: nowIso,
       });
+      await stalker.service.syncNow();
+      await mounted.composed.cybernetics.service.syncNow();
+      await stalker.service.syncNow();
       const stepToPledge = await call(app, "/api/v1/stalker/steps", {
         method: "POST",
         cookie: aliceCookie,
@@ -293,12 +296,13 @@ describe("两级管理员球权流转、8×8 矩阵守卫过闸、死线吹哨�
         },
         occurredAt: nowIso,
       });
+      await stalker.service.syncNow();
       const kumaClosed = await call(app, `/api/v1/stalker/items/${kumaItemId}`, {
         cookie: aliceCookie,
       });
       expect(
         (kumaClosed.body as { steps: Array<{ toState: string }> }).steps.map((s) => s.toState),
-      ).toEqual(["opinion", "pledge", "report", "declare"]);
+      ).toEqual(["opinion", "directive", "pledge", "report", "declare"]);
 
       // 4. 死线吹哨 + 普通 editor 403 + 救援后 breachedAt 永久锁死 + 吸收马尔可夫指标
       const shortCreated = await call(app, "/api/v1/stalker/steps", {

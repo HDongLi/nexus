@@ -5,6 +5,8 @@ import type { AppEnv } from "@nexus/http-kit";
 import type { Timers } from "@nexus/timers";
 import type { Context } from "hono";
 import type { FaceBridgeRepo } from "./repo.ts";
+import type { FaceBridgeGatewayRepo } from "./repo-gateway.ts";
+import type { BridgeGatewayOverallHealth } from "./routes-gateway.ts";
 import type {
   BridgeFeedbackType,
   BridgeFeedbackStatus,
@@ -144,6 +146,52 @@ export interface FaceBridgeFeedbackPort {
   }): Promise<{ updated: boolean }>;
 }
 
+export interface LocalGatewayRouteNativeParams {
+  temperature?: number | undefined;
+  top_p?: number | undefined;
+  max_tokens?: number | undefined;
+}
+
+export interface LocalGatewayProviderSummary {
+  id: string;
+  slug: string;
+  name: string;
+  models: readonly string[];
+}
+
+export interface LocalGatewayRouteSummary {
+  capability: string;
+  model: string;
+  providerId: string | null;
+  params: LocalGatewayRouteNativeParams;
+  note: string;
+  updatedAt: string;
+}
+
+export interface FaceBridgeAiGatewayPort {
+  readSnapshot(): Promise<{
+    overallHealth: BridgeGatewayOverallHealth;
+    okProviders: number;
+    totalProviders: number;
+    defaultCapability: string;
+    strictModels: boolean;
+    providers: readonly LocalGatewayProviderSummary[];
+    routes: readonly LocalGatewayRouteSummary[];
+  }>;
+  upsertRoute(input: {
+    actorId: string;
+    capability: string;
+    providerId: string | null;
+    model: string;
+    params?: LocalGatewayRouteNativeParams | undefined;
+    note: string;
+    traceId?: string | undefined;
+  }): Promise<
+    | { kind: "ok"; route: LocalGatewayRouteSummary }
+    | { kind: "invalid"; status: 400 | 404 | 422; code: string; message: string }
+  >;
+}
+
 export interface FaceBridgeTuning {
   maxBodyBytes: number;
   maxActiveTickets: number;
@@ -165,11 +213,16 @@ export interface FaceBridgeDeps {
   config: FaceBridgeRuntimeConfig;
   identity: FaceBridgeIdentityPort;
   feedback: FaceBridgeFeedbackPort;
+  aiGateway?: FaceBridgeAiGatewayPort | undefined;
+  includeLocalGateway?: boolean | undefined;
   resolveDevProjectIdBySlug: (slug: string) => Promise<string | undefined>;
   setSessionCookie: (c: Context<AppEnv>, token: string) => void;
   clientIp: (c: Context<AppEnv>) => string;
-  eventLog?: Pick<EventLog, "emit"> | undefined;
+  eventLog?:
+    | (Pick<EventLog, "emit"> & Partial<Pick<EventLog, "listAfter" | "subscribe" | "notify">>)
+    | undefined;
   repo?: FaceBridgeRepo | undefined;
+  gatewayRepo?: FaceBridgeGatewayRepo | undefined;
   transport?: BridgeTransport | undefined;
   timers?: Timers | undefined;
   now?: (() => Date) | undefined;

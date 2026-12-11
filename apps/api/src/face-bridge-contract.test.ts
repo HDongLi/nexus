@@ -12,8 +12,8 @@ import { API_INFO, contractSources } from "./contract-sources.ts";
 import { buildOpenApiDocument } from "./contract.ts";
 
 /**
- * 跨面协同桥契约测试（2026-12-10 T-0117，设计 2B §5.1、§5.2）：
- * 只读生成的 OpenAPI 3.1 文档，核验 8 条 /api/v1/bridge/* 路由、单一 cookieSession 契约锁与零敏感凭据字段名。
+ * 跨面协同桥契约测试（2026-12-10 T-0117 & T-0121，设计 2B §5.1、§5.2 & 设计 3B §4.3）：
+ * 只读生成的 OpenAPI 3.1 文档，核验 11 条 /api/v1/bridge/* 路由、单一 cookieSession 契约锁与零敏感凭据字段名。
  */
 
 const doc = buildOpenApiDocument(contractSources(), API_INFO);
@@ -31,25 +31,37 @@ const USER_OPS: Array<[string, string, string]> = [
   ["/api/v1/bridge/synced-users", "get", "listBridgeSyncedUsers"],
 ];
 
+const ADMIN_OPS: Array<[string, string, string]> = [
+  ["/api/v1/bridge/ai-gateway-nodes", "get", "listBridgeAiGatewayNodes"],
+];
+
 const PUBLIC_OPS: Array<[string, string, string]> = [
   ["/api/v1/bridge/sso-exchange", "post", "exchangeBridgeSsoTicket"],
   ["/api/v1/bridge/m2m/roster", "post", "syncBridgeRosterM2m"],
   ["/api/v1/bridge/m2m/tickets", "post", "issueBridgeTicketM2m"],
   ["/api/v1/bridge/m2m/feedback", "post", "forwardBridgeFeedbackM2m"],
   ["/api/v1/bridge/m2m/feedback-updates", "post", "writebackBridgeFeedbackM2m"],
+  ["/api/v1/bridge/m2m/ai-gateway-telemetry", "post", "syncBridgeAiGatewayTelemetryM2m"],
+  ["/api/v1/bridge/m2m/ai-gateway-routes", "post", "applyBridgeAiGatewayRouteM2m"],
 ];
 
-describe("跨面协同桥 8 条路由、访问级别与顶层安全方案锁（设计 2B §5.1）", () => {
-  it("/api/v1/bridge 下恰好 8 条操作；3 条 user 带 cookieSession，5 条 public 零附加 securitySchemes", () => {
+describe("跨面协同桥 11 条路由、访问级别与顶层安全方案锁（设计 2B §5.1 & 设计 3B §4.3）", () => {
+  it("/api/v1/bridge 下恰好 11 条操作；3 条 user 与 1 条 admin 带 cookieSession，7 条 public 零附加 securitySchemes", () => {
     const methods = Object.entries(paths)
       .filter(([path]) => path === "/api/v1/bridge" || path.startsWith("/api/v1/bridge/"))
       .flatMap(([, item]) => Object.keys(item as Record<string, unknown>));
-    expect(methods).toHaveLength(8);
+    expect(methods).toHaveLength(11);
 
     for (const [path, method, operationId] of USER_OPS) {
       const o = op(path, method);
       expect(o.operationId).toBe(operationId);
       expect(o["x-auth"], operationId).toBe("user");
+      expect(o.security, operationId).toEqual([{ cookieSession: [] }]);
+    }
+    for (const [path, method, operationId] of ADMIN_OPS) {
+      const o = op(path, method);
+      expect(o.operationId).toBe(operationId);
+      expect(o["x-auth"], operationId).toBe("admin");
       expect(o.security, operationId).toEqual([{ cookieSession: [] }]);
     }
     for (const [path, method, operationId] of PUBLIC_OPS) {
@@ -66,7 +78,7 @@ describe("跨面协同桥 8 条路由、访问级别与顶层安全方案锁（�
     expect(schemes).toEqual(["cookieSession"]);
   });
 
-  it("各端点请求/响应 Schema 与状态码集合严格匹配设计 2B §5.1", () => {
+  it("各端点请求/响应 Schema 与状态码集合严格匹配设计 2B §5.1 与设计 3B §4.3", () => {
     const statusOp = op("/api/v1/bridge/status", "get");
     expect(keysOf(json(statusOp, "200"))).toEqual([
       "mode",
@@ -101,6 +113,24 @@ describe("跨面协同桥 8 条路由、访问级别与顶层安全方案锁（�
     const syncedUserItem = field(json(syncedUsers, "200"), "users").items as Schema;
     expect(keysOf(syncedUserItem)).toEqual(["sourceNode", "syncedAt", "userId", "username"]);
     expect(Object.keys(syncedUsers.responses).sort()).toEqual(["200", "401", "500"]);
+
+    const gwNodes = op("/api/v1/bridge/ai-gateway-nodes", "get");
+    const gwNodeItem = field(json(gwNodes, "200"), "nodes").items as Schema;
+    expect(keysOf(gwNodeItem)).toEqual([
+      "defaultCapability",
+      "nodeId",
+      "observedAt",
+      "okProviders",
+      "overallHealth",
+      "providers",
+      "routes",
+      "strictModels",
+      "syncedAt",
+      "totalProviders",
+    ]);
+    const gwRouteItem = field(gwNodeItem, "routes").items as Schema;
+    expect(keysOf(field(gwRouteItem, "params"))).toEqual(["maxOutput", "temperature", "topP"]);
+    expect(Object.keys(gwNodes.responses).sort()).toEqual(["200", "401", "403", "500"]);
 
     const rosterM2m = op("/api/v1/bridge/m2m/roster", "post");
     const rosterItem = field(body(rosterM2m), "users").items as Schema;
@@ -163,11 +193,61 @@ describe("跨面协同桥 8 条路由、访问级别与顶层安全方案锁（�
       "413",
       "500",
     ]);
+
+    const telemetryM2m = op("/api/v1/bridge/m2m/ai-gateway-telemetry", "post");
+    expect(keysOf(body(telemetryM2m))).toEqual([
+      "defaultCapability",
+      "observedAt",
+      "okProviders",
+      "overallHealth",
+      "providers",
+      "routes",
+      "sourceNode",
+      "strictModels",
+      "totalProviders",
+    ]);
+    expect(keysOf(json(telemetryM2m, "200"))).toEqual(["synced"]);
+    expect(Object.keys(telemetryM2m.responses).sort()).toEqual([
+      "200",
+      "400",
+      "401",
+      "403",
+      "413",
+      "500",
+    ]);
+
+    const applyRouteM2m = op("/api/v1/bridge/m2m/ai-gateway-routes", "post");
+    expect(keysOf(body(applyRouteM2m))).toEqual([
+      "actorId",
+      "approvalId",
+      "capability",
+      "model",
+      "note",
+      "params",
+      "providerId",
+      "providerSlug",
+    ]);
+    expect(keysOf(field(body(applyRouteM2m), "params"))).toEqual([
+      "maxOutput",
+      "temperature",
+      "topP",
+    ]);
+    expect(keysOf(json(applyRouteM2m, "200"))).toEqual(["applied", "nodeId", "route"]);
+    expect(Object.keys(applyRouteM2m.responses).sort()).toEqual([
+      "200",
+      "400",
+      "401",
+      "403",
+      "404",
+      "413",
+      "422",
+      "500",
+    ]);
   });
 
-  it("全部 8 条跨面桥接口零口令/盐/散列/密钥/令牌敏感字段名", () => {
+  it("全部 11 条跨面桥接口零口令/盐/散列/密钥/令牌敏感字段名", () => {
     const forbidden = /password|salt|hash|secret|token|key|verifier|pwv/i;
-    for (const [path, method, operationId] of [...USER_OPS, ...PUBLIC_OPS]) {
+    for (const [path, method, operationId] of [...USER_OPS, ...ADMIN_OPS, ...PUBLIC_OPS]) {
       for (const name of namesOf(op(path, method))) {
         expect(name, `${operationId} 字段 ${name} 命中敏感词`).not.toMatch(forbidden);
       }

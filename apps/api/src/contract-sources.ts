@@ -2,6 +2,7 @@ import { aiGatewayContract, aiGatewayRelayContract } from "@nexus/ai-gateway";
 import { appTasksContract, appTasksSubmitContract } from "@nexus/app-tasks";
 import { backupContract } from "@nexus/backup";
 import { batchDispatchContract } from "@nexus/batch-dispatch";
+import { cyberneticsContract } from "@nexus/cybernetics";
 import { dataMapContract } from "@nexus/data-map";
 import { drExtensionContract } from "@nexus/dr-extension";
 import { faceBridgeContract } from "@nexus/face-bridge";
@@ -53,6 +54,7 @@ export function contractSources(): ContractSource[] {
     stalkerContract,
     literatureContract,
     literatureIngestContract,
+    cyberneticsContract,
     projectDocsContract,
     previewRelayContract,
     dataJobsContract,

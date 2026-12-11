@@ -1,8 +1,11 @@
+import { AiGatewayError, type AiGatewayModule } from "@nexus/ai-gateway";
 import {
   createFaceBridgeModule,
   type BridgeTransport,
+  type FaceBridgeAiGatewayPort,
   type FaceBridgeDevConfig,
   type FaceBridgeDisabledConfig,
+  type FaceBridgeGatewayRepo,
   type FaceBridgeModule,
   type FaceBridgeProdConfig,
   type FaceBridgeRepo,
@@ -10,7 +13,7 @@ import {
   type FaceBridgeTuning,
 } from "@nexus/face-bridge";
 import { createFeedbackBridgePort, type FeedbackDeps } from "@nexus/feedback";
-import { createIdentityBridgePort, type IdentityModule } from "@nexus/identity";
+import { createIdentityBridgePort, type FaceMode, type IdentityModule } from "@nexus/identity";
 import type { Db } from "@nexus/db";
 import type { EventLog } from "@nexus/event-log";
 import type { ProjectsModule } from "@nexus/projects";
@@ -26,6 +29,7 @@ import { clientIp } from "./http/client-ip.ts";
 
 export interface FaceBridgeTestOverrides {
   repo?: FaceBridgeRepo | undefined;
+  gatewayRepo?: FaceBridgeGatewayRepo | undefined;
   transport?: BridgeTransport | undefined;
   timers?: Timers | undefined;
   tuning?: Partial<FaceBridgeTuning> | undefined;
@@ -68,17 +72,84 @@ export function normalizeFaceBridgeRuntimeConfig(
   };
 }
 
+export function buildFaceBridgeAiGatewayPort(aiGateway: AiGatewayModule): FaceBridgeAiGatewayPort {
+  return {
+    async readSnapshot() {
+      const [health, routesOut, providers] = await Promise.all([
+        Promise.resolve(aiGateway.service.health()),
+        aiGateway.service.listRoutes(),
+        aiGateway.service.listProviders(),
+      ]);
+      return {
+        overallHealth: health.overall,
+        okProviders: health.okProviders,
+        totalProviders: health.totalProviders,
+        defaultCapability: routesOut.defaultCapability,
+        strictModels: routesOut.strictModels,
+        providers: providers.map((p) => ({
+          id: p.id,
+          slug: p.slug,
+          name: p.name,
+          models: p.models,
+        })),
+        routes: routesOut.routes.map((r) => ({
+          capability: r.capability,
+          model: r.model,
+          providerId: r.providerId,
+          params: r.params,
+          note: r.note,
+          updatedAt: r.updatedAt,
+        })),
+      };
+    },
+    async upsertRoute(req) {
+      try {
+        const saved = await aiGateway.service.upsertRoute(
+          req.actorId,
+          req.capability,
+          {
+            model: req.model,
+            providerId: req.providerId,
+            ...(req.params === undefined ? {} : { params: req.params }),
+            note: req.note,
+          },
+          req.traceId,
+        );
+        return {
+          kind: "ok",
+          route: {
+            capability: saved.capability,
+            model: saved.model,
+            providerId: saved.providerId,
+            params: saved.params,
+            note: saved.note,
+            updatedAt: saved.updatedAt,
+          },
+        };
+      } catch (err: unknown) {
+        if (err instanceof AiGatewayError) {
+          const status = err.status === 400 || err.status === 404 ? err.status : 422;
+          return { kind: "invalid", status, code: err.code, message: err.message };
+        }
+        throw err;
+      }
+    },
+  };
+}
+
 export function wireFaceBridge(
   input: {
     db: Db;
     log: Logger;
     now?: (() => Date) | undefined;
+    faceMode?: FaceMode | undefined;
     faceBridge?: FaceBridgeOptions | undefined;
   },
   parts: {
     identity: IdentityModule;
     projects: ProjectsModule;
-    eventLog: Pick<EventLog, "emit">;
+    aiGateway: AiGatewayModule;
+    eventLog: Pick<EventLog, "emit" | "listAfter" | "subscribe" | "notify">;
   },
 ): FaceBridgeModule {
   const config = normalizeFaceBridgeRuntimeConfig(input.faceBridge);
@@ -99,6 +170,8 @@ export function wireFaceBridge(
     config,
     identity: identityPort,
     feedback: feedbackPort,
+    aiGateway: buildFaceBridgeAiGatewayPort(parts.aiGateway),
+    includeLocalGateway: (input.faceMode ?? "all") === "all",
     resolveDevProjectIdBySlug: async (slug) => {
       const found = await parts.projects.service.bySlug(slug);
       return found?.id;
@@ -107,6 +180,7 @@ export function wireFaceBridge(
     clientIp,
     eventLog: parts.eventLog,
     repo: input.faceBridge?.repo,
+    gatewayRepo: input.faceBridge?.gatewayRepo,
     transport: input.faceBridge?.transport,
     timers: input.faceBridge?.timers,
     tuning: input.faceBridge?.tuning,

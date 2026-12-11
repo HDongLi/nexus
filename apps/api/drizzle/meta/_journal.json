@@ -239,6 +239,13 @@
       "when": 1796948002451,
       "tag": "0033_stalker_and_literature",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796952008582,
+      "tag": "0034_cybernetics_and_gateway_bridge",
+      "breakpoints": true
     }
   ]
 }

@@ -40,6 +40,7 @@ import { wireSessions } from "./sessions-module.ts";
 import { gitDeps } from "./git-module.ts";
 import { wireHall } from "./hall-module.ts";
 import { clientIp } from "./http/client-ip.ts";
+import { wireCybernetics } from "./cybernetics-module.ts";
 import { wireInspection } from "./inspection-module.ts";
 import { wireLiterature } from "./literature-module.ts";
 import { wireStalker } from "./stalker-module.ts";
@@ -54,6 +55,7 @@ export type {
   BatchDispatchOptions,
   Composed,
   ComposeInput,
+  CyberneticsOptions,
   DataJobsOptions,
   DataMapOptions,
   DeployOptions,
@@ -241,7 +243,24 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
   const appTasks = wireAppTasks(input, devQueueParts);
   const batchDispatch = wireBatchDispatch(input, devQueueParts);
 
-  const faceBridge = wireFaceBridge(input, { identity, projects, eventLog });
+  // AI 网关模块（设计 P5，2026-12-06）：属于生产面模块，零依赖其他业务模块；
+  // 在 all 与 prod 模式均启动，排在 faceBridge 与 cybernetics 之前，供跨面遥测快照与路由下发直接接入（2026-12-10 T-0121）。
+  const aiGateway = wireAiGateway(
+    {
+      db: input.db,
+      log: input.log,
+      ...clock,
+      limits: input.aiGatewayLimits,
+      aiGateway: input.aiGateway,
+    },
+    { eventLog },
+  );
+  await aiGateway.service.start();
+
+  const faceBridge = wireFaceBridge(
+    { ...input, faceMode },
+    { identity, projects, aiGateway, eventLog },
+  );
   faceBridgeRef = faceBridge;
   await faceBridge.service.start();
 
@@ -259,26 +278,30 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
     },
     { projects, inspection, eventLog },
   );
-  const hall = wireHall(input.hall);
-
-  // 开发面后台对账与常驻循环只在非 prod 模式下启动（规格 PA-24、设计 P1；抽入 compose-boot.ts 守 400 行红线）。
-  if (!isProdFace) {
-    await bootCoreDevModules({ inspection, sessions, queue, feedback, stalker, literature });
-  }
-
-  // AI 网关模块（设计 P5，2026-12-06）：属于生产面模块，零依赖其他业务模块；
-  // 在 all 与 prod 模式均启动：补配置单行、装快照、非阻塞唤醒首轮巡检、预约留存清扫。
-  const aiGateway = wireAiGateway(
+  const cybernetics = wireCybernetics(
     {
       db: input.db,
       log: input.log,
       ...clock,
-      limits: input.aiGatewayLimits,
-      aiGateway: input.aiGateway,
+      cybernetics: input.cybernetics,
+      fallbackInspect: input.sessions?.inspect,
     },
-    { eventLog },
+    { projects, queue, faceBridge, aiGateway, inspection, eventLog },
   );
-  await aiGateway.service.start();
+  const hall = wireHall(input.hall);
+
+  // 开发面后台对账与常驻循环只在非 prod 模式下启动（规格 PA-24、设计 P1；抽入 compose-boot.ts 守 400 行红线）。
+  if (!isProdFace) {
+    await bootCoreDevModules({
+      inspection,
+      sessions,
+      queue,
+      feedback,
+      stalker,
+      literature,
+      cybernetics,
+    });
+  }
 
   // 服务器、发布、备份、异地容灾扩展与数据地图的接线和启动在 compose-boot.ts（2026-12-07 随设计 D2 拆出，守住 compose.ts ≤ 400 行）。
   const {
@@ -338,6 +361,7 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
     faceBridge,
     stalker,
     literature,
+    cybernetics,
     hall,
     projectDocs,
     previewRelay,
