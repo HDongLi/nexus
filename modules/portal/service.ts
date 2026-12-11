@@ -6,7 +6,7 @@ import {
   sameEntryConfig,
   validateEntryConfig,
 } from "./rules.ts";
-import type { AppEntryConfig, PortalApp } from "./schemas.ts";
+import type { AppEntryConfig, PortalApp, UpsertAppEntryInput } from "./schemas.ts";
 import {
   DEFAULT_ENTRY,
   isForeignKeyViolation,
@@ -29,11 +29,11 @@ export interface PortalService {
   listUserApps(caller: Caller): Promise<PortalApp[]>;
   /** 生产管理台读面：系统管理员全量、工程管理员所辖子集、无管辖工程普通用户回 forbidden（AP-09、2026-12-10 T-0115）。 */
   listAdminApps(caller: Caller): Promise<ListAdminAppsResult>;
-  /** 配置或更新工程入口元数据：校验规则、冲突防撞、同事务发事件、原值重发幂等（AP-02、AP-06、AP-07、AP-10）。 */
+  /** 配置或更新工程入口元数据：校验规则、冲突防撞、省略 category 保值、同事务发事件、原值重发幂等（AP-02、AP-06、AP-07、AP-10；2026-12-11 T-0123）。 */
   upsertEntry(
     caller: Caller,
     projectId: string,
-    input: AppEntryConfig,
+    input: UpsertAppEntryInput,
     traceId?: string | undefined,
   ): Promise<UpsertEntryResult>;
   /** 恢复默认入口配置：删自定义行并同事务发 reset=true 事件；原本默认不写库不发事件（AP-10）。 */
@@ -58,7 +58,7 @@ async function upsertEntry(
   ctx: PortalContext,
   caller: Caller,
   projectId: string,
-  input: AppEntryConfig,
+  input: UpsertAppEntryInput,
   traceId: string | undefined,
 ): Promise<UpsertEntryResult> {
   const { deps } = ctx;
@@ -68,6 +68,7 @@ async function upsertEntry(
 
   const validated = validateEntryConfig(input);
   if (!validated.ok) return validated;
+  const normalizedCategory = input.category === undefined ? undefined : input.category.trim();
 
   const slug = await deps.projects.slugOf(projectId);
   if (slug === undefined) return { kind: "not_found" };
@@ -88,8 +89,20 @@ async function upsertEntry(
   try {
     return await deps.db.transaction(async (tx): Promise<UpsertEntryResult> => {
       const existing = await deps.repo.findByProjectId(tx, projectId);
-      if (sameEntryConfig(toAppEntryConfig(existing), input)) {
-        return { kind: "ok", entry: input, resolvedEntryUrl };
+      const current = toAppEntryConfig(existing);
+      // 2026-12-11 T-0123：PUT 省略 category 时新建默认空串、更新既有行保留 existing.category 不误擦除。
+      const nextEntry: AppEntryConfig = {
+        entryMode: input.entryMode,
+        subpath: input.subpath,
+        externalUrl: input.externalUrl,
+        icon: input.icon,
+        description: input.description,
+        category: normalizedCategory ?? current.category,
+        published: input.published,
+        sortOrder: input.sortOrder,
+      };
+      if (sameEntryConfig(current, nextEntry)) {
+        return { kind: "ok", entry: nextEntry, resolvedEntryUrl };
       }
 
       if (effectiveSubpath !== null) {
@@ -107,14 +120,15 @@ async function upsertEntry(
       const at = ctx.now();
       await deps.repo.upsert(tx, {
         projectId,
-        entryMode: input.entryMode,
-        subpath: input.subpath,
+        entryMode: nextEntry.entryMode,
+        subpath: nextEntry.subpath,
         effectiveSubpath,
-        externalUrl: input.externalUrl,
-        icon: input.icon,
-        description: input.description,
-        published: input.published,
-        sortOrder: input.sortOrder,
+        externalUrl: nextEntry.externalUrl,
+        icon: nextEntry.icon,
+        description: nextEntry.description,
+        category: nextEntry.category,
+        published: nextEntry.published,
+        sortOrder: nextEntry.sortOrder,
         updatedById: caller.id,
         createdAt: existing?.createdAt ?? at,
         updatedAt: at,
@@ -126,13 +140,13 @@ async function upsertEntry(
         {
           projectId,
           actorId: caller.id,
-          entryMode: input.entryMode,
-          published: input.published,
+          entryMode: nextEntry.entryMode,
+          published: nextEntry.published,
           reset: false,
         },
         traceId,
       );
-      return { kind: "ok", entry: input, resolvedEntryUrl };
+      return { kind: "ok", entry: nextEntry, resolvedEntryUrl };
     });
   } catch (err) {
     if (isUniqueViolation(err)) return { kind: "subpath_taken" };

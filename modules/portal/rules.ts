@@ -9,6 +9,7 @@ export const LIMITS = {
   externalUrlMax: 512,
   iconMax: 32,
   descriptionMax: 200,
+  categoryMax: 32,
   sortOrderMin: -10_000,
   sortOrderMax: 10_000,
 } as const;
@@ -76,6 +77,7 @@ export interface EntryConfigLike {
   externalUrl: string;
   icon: string;
   description: string;
+  category: string;
   published: boolean;
   sortOrder: number;
 }
@@ -83,6 +85,28 @@ export interface EntryConfigLike {
 /** 一段文本的 Unicode 码点数（一个四字节字符算一个，AP-02）。 */
 export function codepoints(text: string): number {
   return [...text].length;
+}
+
+export type CategoryValidation = { ok: true; value: string } | { ok: false; message: string };
+
+const CATEGORY_FORBIDDEN_CHARS = /[\p{Cc}\u{2028}\u{2029}]/u;
+
+/**
+ * 校验并规整企业业务域分组（规格 AP-02；2026-12-11 T-0123）：
+ * 先拒绝任何控制字符与行/段分隔符，再剥离首尾空白（纯空白串规整为空串），最后按 Unicode 码点数校验 0..32。
+ */
+export function validateCategory(raw: string): CategoryValidation {
+  if (CATEGORY_FORBIDDEN_CHARS.test(raw)) {
+    return { ok: false, message: "业务域分组不能包含控制字符或换行" };
+  }
+  const value = raw.trim();
+  if (codepoints(value) > LIMITS.categoryMax) {
+    return {
+      ok: false,
+      message: `业务域分组最多 ${String(LIMITS.categoryMax)} 个码点`,
+    };
+  }
+  return { ok: true, value };
 }
 
 export function isAllowedIcon(icon: string): boolean {
@@ -187,8 +211,21 @@ export type EntryValidation =
   | { ok: false; kind: "subpath_reserved"; segment: string }
   | { ok: false; kind: "insecure_entry_url" };
 
-/** 写入口前的完整规则校验（AP-02、AP-06、AP-07）。 */
-export function validateEntryConfig(input: EntryConfigLike): EntryValidation {
+/** 写入口前的完整规则校验（AP-02、AP-06、AP-07；2026-12-11 T-0123 支持可选 category）。 */
+export function validateEntryConfig(
+  input: Omit<EntryConfigLike, "category"> & { category?: string | undefined },
+): EntryValidation {
+  if (input.category !== undefined) {
+    const category = validateCategory(input.category);
+    if (!category.ok) {
+      return {
+        ok: false,
+        kind: "invalid",
+        field: "category",
+        message: category.message,
+      };
+    }
+  }
   if (codepoints(input.description) > LIMITS.descriptionMax) {
     return {
       ok: false,
@@ -263,7 +300,7 @@ export function resolveEntryUrl(
   return `/${effectiveSubpathOf(slug, config.subpath)}/`;
 }
 
-/** 比较两份入口配置七个字段是否完全一致（AP-10：原值重发不写库不发事件）。 */
+/** 比较两份入口配置八个字段是否完全一致（AP-10；2026-12-11 T-0123 含规整后的 category：原值重发不写库不发事件）。 */
 export function sameEntryConfig(left: EntryConfigLike, right: EntryConfigLike): boolean {
   return (
     left.entryMode === right.entryMode &&
@@ -271,6 +308,7 @@ export function sameEntryConfig(left: EntryConfigLike, right: EntryConfigLike): 
     left.externalUrl === right.externalUrl &&
     left.icon === right.icon &&
     left.description === right.description &&
+    left.category === right.category &&
     left.published === right.published &&
     left.sortOrder === right.sortOrder
   );

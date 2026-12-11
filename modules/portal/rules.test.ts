@@ -183,11 +183,12 @@ describe("入口配置整体验证与默认推导（AP-02、AP-05、AP-08）", (
     ).toBe("/demo/");
   });
 
-  it("sameEntryConfig 精确比对七个字段", () => {
+  it("sameEntryConfig 精确比对八个字段（含 category）", () => {
     expect(sameEntryConfig(entry(), entry())).toBe(true);
     expect(sameEntryConfig(entry(), entry({ published: false }))).toBe(false);
     expect(sameEntryConfig(entry(), entry({ sortOrder: 1 }))).toBe(false);
     expect(sameEntryConfig(entry(), entry({ description: "说明" }))).toBe(false);
+    expect(sameEntryConfig(entry(), entry({ category: "销售与合同" }))).toBe(false);
   });
 });
 

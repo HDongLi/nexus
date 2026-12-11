@@ -108,6 +108,7 @@ describe("默认入口推导、用户大厅过滤与停用绑定联动（AP-05�
     expect(aliceApps[0]).toMatchObject({
       projectId: p1.projectId,
       slug: p1.slug,
+      category: "",
       entryMode: "subpath",
       entryUrl: `/${p1.slug}/`,
       health: "healthy",
@@ -122,12 +123,17 @@ describe("默认入口推导、用户大厅过滤与停用绑定联动（AP-05�
     expect(chiefApps.map((a) => a.projectId).sort()).toEqual([p1.projectId, p2.projectId].sort());
     expect(chiefApps.every((a) => a.role === "admin")).toBe(true);
 
-    // 调整 sortOrder：p2(-10) 排在 p1(5) 前
+    // 调整 sortOrder 与业务域分组（含首尾空白自动剥离）：p2(-10) 排在 p1(5) 前，读面透出规整后的 category
     expect(
       (
         await stage.chief.request(PORTAL.adminApp(p2.projectId), {
           method: "PUT",
-          body: validEntry({ sortOrder: -10, icon: "sparkles", description: "置顶应用" }),
+          body: validEntry({
+            sortOrder: -10,
+            icon: "sparkles",
+            description: "置顶应用",
+            category: "  产品与研发  ",
+          }),
         })
       ).status,
     ).toBe(200);
@@ -142,7 +148,13 @@ describe("默认入口推导、用户大厅过滤与停用绑定联动（AP-05�
     const ordered = appsOf(await stage.chief.request(PORTAL.apps)).filter((app) =>
       [p1.projectId, p2.projectId].includes(app.projectId),
     );
-    expect(ordered.map((a) => a.projectId)).toEqual([p2.projectId, p1.projectId]);
+    expect(ordered.map((a) => [a.projectId, a.category])).toEqual([
+      [p2.projectId, "产品与研发"],
+      [p1.projectId, ""],
+    ]);
+    const adminCheck = adminAppsOf(await stage.chief.request(PORTAL.adminApps));
+    expect(adminCheck.find((a) => a.projectId === p2.projectId)?.entry.category).toBe("产品与研发");
+    expect(adminCheck.find((a) => a.projectId === p1.projectId)?.entry.category).toBe("");
 
     // 停用 p1 绑定后 p1 从大厅消失；恢复后重新出现（AP-08）
     expect((await stage.chief.disable(p1.bindingId)).status).toBe(200);

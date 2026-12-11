@@ -14,19 +14,36 @@ const commitOrEmpty = z.union([z.literal(""), z.string().regex(/^[0-9a-f]{40}$/)
 
 export const entryModeSchema = z.enum(["subpath", "external"]);
 
-/** AppEntryConfig 恰好七个键（AP-01、AP-02）。 */
+/** AppEntryConfig 输出形状恰好八个键（AP-01、AP-02；2026-12-11 T-0123 新增必填 category）。 */
 export const appEntryConfigSchema = z.strictObject({
   entryMode: entryModeSchema,
   subpath: z.string().max(LIMITS.subpathMax),
   externalUrl: z.string().max(LIMITS.externalUrlMax),
   icon: z.string().max(LIMITS.iconMax),
   description: z.string().max(LIMITS.descriptionMax),
+  category: z.string(),
   published: z.boolean(),
   sortOrder: z.number().int().min(LIMITS.sortOrderMin).max(LIMITS.sortOrderMax),
 });
 export type AppEntryConfig = z.output<typeof appEntryConfigSchema>;
 
-/** PortalApp 恰好十二个键（规格「形状定义」）。 */
+/**
+ * PUT /api/v1/portal/admin/apps/{projectId} 请求体形状（2026-12-11 T-0123）：
+ * 原七键必填 + category 可选（Zod 层放宽至 128 UTF-16 单元以容纳 trim 前空白与四字节字符，精确 32 码点与控制字符由 validateCategory 守门）。
+ */
+export const upsertAppEntryInputSchema = z.strictObject({
+  entryMode: entryModeSchema,
+  subpath: z.string().max(LIMITS.subpathMax),
+  externalUrl: z.string().max(LIMITS.externalUrlMax),
+  icon: z.string().max(LIMITS.iconMax),
+  description: z.string().max(LIMITS.descriptionMax),
+  category: z.string().max(128).optional(),
+  published: z.boolean(),
+  sortOrder: z.number().int().min(LIMITS.sortOrderMin).max(LIMITS.sortOrderMax),
+});
+export type UpsertAppEntryInput = z.output<typeof upsertAppEntryInputSchema>;
+
+/** PortalApp 恰好十三个键（规格「形状定义」；2026-12-11 T-0123 新增必填 category）。 */
 export const portalAppSchema = z.strictObject({
   projectId: uuid,
   slug: z.string(),
@@ -34,6 +51,7 @@ export const portalAppSchema = z.strictObject({
   avatar: z.string(),
   icon: z.string(),
   description: z.string(),
+  category: z.string(),
   entryUrl: z.string(),
   entryMode: entryModeSchema,
   health: healthSchema,

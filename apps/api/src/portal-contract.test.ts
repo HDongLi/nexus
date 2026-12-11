@@ -56,6 +56,7 @@ const APP_ENTRY_KEYS = [
   "externalUrl",
   "icon",
   "description",
+  "category",
   "published",
   "sortOrder",
 ];
@@ -66,6 +67,7 @@ const PORTAL_APP_KEYS = [
   "avatar",
   "icon",
   "description",
+  "category",
   "entryUrl",
   "entryMode",
   "health",
@@ -195,8 +197,18 @@ describe("严格 Schema 形状（规格「形状定义」）", () => {
     strict(authority, AUTHORITY_KEYS, "AuthoritySnapshot");
     expect(field(adminApp, "authority").type).toContain("null");
 
+    // 2026-12-11 T-0123（设计 §2.3）：PUT 请求体为严格对象，原 7 键必填 + category 可选（向后兼容存量 7 键调用方）。
     const putBody = op(ADMIN_APP, "put").requestBody?.content["application/json"]?.schema ?? {};
-    strict(putBody, APP_ENTRY_KEYS, "PUT AppEntryConfig body");
+    expect(keysOf(putBody), "PUT UpsertAppEntryInput").toEqual([...APP_ENTRY_KEYS].sort());
+    expect(requiredOf(putBody).sort(), "PUT UpsertAppEntryInput 的 required").toEqual(
+      APP_ENTRY_KEYS.filter((key) => key !== "category").sort(),
+    );
+    expect(putBody.additionalProperties, "PUT UpsertAppEntryInput 的 additionalProperties").toBe(
+      false,
+    );
+    expect(field(putBody, "category")).toMatchObject({ type: "string", maxLength: 128 });
+    expect(field(adminEntry, "category")).toMatchObject({ type: "string" });
+    expect(field(portalApp, "category")).toMatchObject({ type: "string" });
 
     const putOk = json(op(ADMIN_APP, "put"), "200");
     strict(putOk, ["entry", "resolvedEntryUrl"], "upsertPortalAppEntry 200");

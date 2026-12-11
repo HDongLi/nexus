@@ -60,6 +60,7 @@ export function createPortalRepo(): PortalRepo {
             externalUrl: row.externalUrl,
             icon: row.icon,
             description: row.description,
+            category: row.category,
             published: row.published,
             sortOrder: row.sortOrder,
             updatedById: row.updatedById,

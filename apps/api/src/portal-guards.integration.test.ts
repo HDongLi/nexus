@@ -207,12 +207,30 @@ describe("严格入参校验（AP-02）与业务拒绝（AP-06、AP-07）", () =
         PORTAL.adminApp(projectId),
         validEntry({ entryMode: "external", externalUrl: "https://user:pass@app.example.com/" }),
       ],
+      ["category 非字符串", PORTAL.adminApp(projectId), validEntry({ category: 123 })],
     ];
 
     for (const [label, path, body] of invalidCases) {
       const reply = await stage.chief.request(path, { method: "PUT", body });
       expect(reply.status, label).toBe(400);
       expect(reply.error?.code, label).toBe("invalid_request");
+    }
+
+    // 2026-12-11 T-0123：category 控制字符、行分隔符与超 32 码点均回 400 invalid_request 且 details.field = "category"
+    for (const [label, badCategory] of [
+      ["category 含换行", "产品\n研发"],
+      ["category 首尾含制表符", "\t产品与研发"],
+      ["category 含 NUL", "产品\u0000研发"],
+      ["category 含行分隔符", "产品\u2028研发"],
+      ["category 超过 32 码点（四字节表情）", "🧭".repeat(33)],
+    ] as const) {
+      const reply = await stage.chief.request(PORTAL.adminApp(projectId), {
+        method: "PUT",
+        body: validEntry({ category: badCategory }),
+      });
+      expect(reply.status, label).toBe(400);
+      expect(reply.error?.code, label).toBe("invalid_request");
+      expect(reply.error?.details, label).toEqual({ field: "category" });
     }
 
     const badDelete = await stage.chief.request(PORTAL.adminApp("not-a-uuid"), {
@@ -234,12 +252,13 @@ describe("严格入参校验（AP-02）与业务拒绝（AP-06、AP-07）", () =
     expect(await portalRowCount(database.db)).toBe(rowsBefore);
     expect(await portalEventCount(database.db)).toBe(eventsBefore);
 
-    // 200 个四字节表情码点应放行
+    // 200 个四字节表情码点简介与 trim 后恰好 32 码点的分组应放行
     const emojiOk = await stage.chief.request(PORTAL.adminApp(projectId), {
       method: "PUT",
-      body: validEntry({ description: "😀".repeat(200) }),
+      body: validEntry({ description: "😀".repeat(200), category: `  ${"🧭".repeat(32)}  ` }),
     });
     expect(emojiOk.status).toBe(200);
+    expect((emojiOk.body as { entry: { category: string } }).entry.category).toBe("🧭".repeat(32));
   });
 
   it("保留前缀回 400 portal_subpath_reserved；公网明文 http 与非法协议回 400 portal_insecure_entry_url；子路径冲突回 409 portal_subpath_taken", async () => {

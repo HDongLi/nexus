@@ -103,7 +103,7 @@ describe("审计事件、原值幂等、删工程级联与事务回滚（AP-10�
     });
     expect(updated.status).toBe(200);
     expect(updated.body).toEqual({
-      entry: custom,
+      entry: { ...custom, category: "" },
       resolvedEntryUrl: `/custom/${slug}/`,
     });
 
@@ -181,6 +181,91 @@ describe("审计事件、原值幂等、删工程级联与事务回滚（AP-10�
     });
     expect(delProj.status).toBe(200);
     expect(await entryRowCount(database.db, projectId)).toBe(0);
+  });
+
+  it("业务域分组向后兼容与审计（2026-12-11 T-0123）：省略 category 保留既有分组且幂等，空白清空与仅分组行 DELETE 重置均发 5 键事件", async () => {
+    const slug = fresh("cat-audit");
+    const projectId = await stage.chief.newProject(slug);
+
+    // 1. 仅配置带首尾空白的 category → 剥离空白落库并发 5 键 reset=false 事件
+    const setCat = await stage.chief.request(adminApp(projectId), {
+      method: "PUT",
+      body: validEntry({ category: "  销售与合同  " }),
+      requestId: "req-cat-set",
+    });
+    expect(setCat.status).toBe(200);
+    expect(setCat.body).toEqual({
+      entry: { ...validEntry(), category: "销售与合同" },
+      resolvedEntryUrl: `/${slug}/`,
+    });
+    expect(await portalEvents(database.db, projectId)).toHaveLength(1);
+
+    // 2. 存量 7 键调用方（省略 category）重发相同其余 7 键 → 保留分组且零新事件
+    const omitIdem = await stage.chief.request(adminApp(projectId), {
+      method: "PUT",
+      body: validEntry(),
+      requestId: "req-cat-omit-idem",
+    });
+    expect(omitIdem.status).toBe(200);
+    expect((omitIdem.body as { entry: { category: string } }).entry.category).toBe("销售与合同");
+    expect(await portalEvents(database.db, projectId)).toHaveLength(1);
+
+    // 3. 存量 7 键调用方（省略 category）修改 sortOrder → 更新 sortOrder 但保留既有 category 不误擦除
+    const omitUpdate = await stage.chief.request(adminApp(projectId), {
+      method: "PUT",
+      body: validEntry({ sortOrder: 4 }),
+      requestId: "req-cat-omit-upd",
+    });
+    expect(omitUpdate.status).toBe(200);
+    expect(omitUpdate.body).toEqual({
+      entry: { ...validEntry({ sortOrder: 4 }), category: "销售与合同" },
+      resolvedEntryUrl: `/${slug}/`,
+    });
+    expect(await portalEvents(database.db, projectId)).toHaveLength(2);
+
+    // 4. 显式传空白串清空分组并将 sortOrder 归零 → category 更新为 "" 并发事件
+    const clearCat = await stage.chief.request(adminApp(projectId), {
+      method: "PUT",
+      body: validEntry({ category: "   ", sortOrder: 0 }),
+      requestId: "req-cat-clear",
+    });
+    expect(clearCat.status).toBe(200);
+    expect((clearCat.body as { entry: { category: string } }).entry.category).toBe("");
+    expect(await portalEvents(database.db, projectId)).toHaveLength(3);
+
+    // 5. 仅自定义了 category 的行调 DELETE 重置 → 删行并发 5 键 reset=true 审计事件
+    expect(
+      (
+        await stage.chief.request(adminApp(projectId), {
+          method: "PUT",
+          body: validEntry({ category: "财务与人力" }),
+          requestId: "req-cat-only",
+        })
+      ).status,
+    ).toBe(200);
+    expect(await portalEvents(database.db, projectId)).toHaveLength(4);
+
+    const delOnlyCat = await stage.chief.request(adminApp(projectId), {
+      method: "DELETE",
+      requestId: "req-cat-del",
+    });
+    expect(delOnlyCat.status).toBe(200);
+    expect(await entryRowCount(database.db, projectId)).toBe(0);
+    const allEvents = await portalEvents(database.db, projectId);
+    expect(allEvents).toHaveLength(5);
+    expect(allEvents[4]).toEqual({
+      type: PORTAL_ENTRY_UPDATED,
+      source: "portal",
+      subject: projectId,
+      trace_id: "req-cat-del",
+      payload: {
+        projectId,
+        actorId: stage.chief.id,
+        entryMode: "subpath",
+        published: true,
+        reset: true,
+      },
+    });
   });
 
   it("写库后抛错时同一事务内的表写入与事件一起回滚", async () => {

@@ -19,13 +19,14 @@ export type Caller = Pick<CurrentUser, "id" | "isAdmin"> & { groupIds: string[] 
 /** 门户聚合只需要工程记录里的这四个公开展示字段。 */
 export type PortalProject = Pick<ProjectRecord, "id" | "slug" | "displayName" | "avatar">;
 
-/** 尚未自定义入口的工程默认配置（规格 AP-05）。 */
+/** 尚未自定义入口的工程默认配置（规格 AP-05；2026-12-11 T-0123 含默认空分组）。 */
 export const DEFAULT_ENTRY: Readonly<AppEntryConfig> = {
   entryMode: "subpath",
   subpath: "",
   externalUrl: "",
   icon: "",
   description: "",
+  category: "",
   published: true,
   sortOrder: 0,
 };
@@ -38,6 +39,7 @@ export function toAppEntryConfig(row: PortalEntryRow | undefined): AppEntryConfi
     externalUrl: row.externalUrl,
     icon: row.icon,
     description: row.description,
+    category: row.category,
     published: row.published,
     sortOrder: row.sortOrder,
   };

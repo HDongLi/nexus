@@ -1,10 +1,10 @@
 import { API_PREFIX, errors, json, route } from "@nexus/http-kit";
 import {
-  appEntryConfigSchema,
   portalAppsResponseSchema,
   prodAdminAppsResponseSchema,
   projectIdParamSchema,
   resetEntryResponseSchema,
+  upsertAppEntryInputSchema,
   upsertEntryResponseSchema,
 } from "./schemas.ts";
 
@@ -54,11 +54,14 @@ export const upsertPortalAppEntryRoute = route("user", {
   operationId: "upsertPortalAppEntry",
   summary: "配置工程应用入口元数据",
   description:
-    "仅系统管理员或本工程管理员可创建或更新指定工程的门户展示与访问入口配置。校验子路径保留前缀与冲突（409）、外部链接禁公网明文 http（400）与允许图标白名单；原值重发不写库不发事件。",
+    "仅系统管理员或本工程管理员可创建或更新指定工程的门户展示与访问入口配置（含可选业务域分组 category，省略时新建默认空串、更新保留既有分组）。校验子路径保留前缀与冲突（409）、外部链接禁公网明文 http（400）、业务域分组与允许图标白名单；原值重发不写库不发事件。",
   tags: ["portal"],
   request: {
     params: projectIdParamSchema,
-    body: { required: true, content: { "application/json": { schema: appEntryConfigSchema } } },
+    body: {
+      required: true,
+      content: { "application/json": { schema: upsertAppEntryInputSchema } },
+    },
   },
   responses: {
     200: json(upsertEntryResponseSchema, "生效后的入口配置与解析地址"),
@@ -72,7 +75,7 @@ export const resetPortalAppEntryRoute = route("user", {
   operationId: "resetPortalAppEntry",
   summary: "恢复工程默认应用入口配置",
   description:
-    "仅系统管理员或本工程管理员可删除工程自定义入口行，恢复为默认子路径 /<slug>/ 与上架状态。幂等：原本为默认时不写库、不发事件。",
+    "仅系统管理员或本工程管理员可删除工程自定义入口行，恢复为默认子路径 /<slug>/、空业务域分组与上架状态。幂等：原本为默认时不写库、不发事件。",
   tags: ["portal"],
   request: {
     params: projectIdParamSchema,

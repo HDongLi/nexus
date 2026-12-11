@@ -126,10 +126,12 @@ export {
   isReservedSubpath,
   resolveEntryUrl,
   sameEntryConfig,
+  validateCategory,
   validateEntryConfig,
   validateExternalUrl,
   validateSubpath,
   zeroGroupWarningOf,
+  type CategoryValidation,
   type EntryConfigLike,
   type EntryMode,
   type EntryValidation,
@@ -146,11 +148,13 @@ export {
   prodAdminAppsResponseSchema,
   projectIdParamSchema,
   resetEntryResponseSchema,
+  upsertAppEntryInputSchema,
   upsertEntryResponseSchema,
   type AppEntryConfig,
   type AuthoritySnapshot,
   type PortalApp,
   type ProdAdminApp,
+  type UpsertAppEntryInput,
 } from "./schemas.ts";
 export { portalAppEntries, type NewPortalEntry, type PortalEntryRow } from "./schema.ts";
 export { createPortalRepo, type PortalRepo } from "./repo.ts";

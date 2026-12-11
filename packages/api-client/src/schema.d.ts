@@ -1926,13 +1926,13 @@ export interface paths {
         get?: never;
         /**
          * 配置工程应用入口元数据
-         * @description 仅系统管理员或本工程管理员可创建或更新指定工程的门户展示与访问入口配置。校验子路径保留前缀与冲突（409）、外部链接禁公网明文 http（400）与允许图标白名单；原值重发不写库不发事件。
+         * @description 仅系统管理员或本工程管理员可创建或更新指定工程的门户展示与访问入口配置（含可选业务域分组 category，省略时新建默认空串、更新保留既有分组）。校验子路径保留前缀与冲突（409）、外部链接禁公网明文 http（400）、业务域分组与允许图标白名单；原值重发不写库不发事件。
          */
         put: operations["upsertPortalAppEntry"];
         post?: never;
         /**
          * 恢复工程默认应用入口配置
-         * @description 仅系统管理员或本工程管理员可删除工程自定义入口行，恢复为默认子路径 /<slug>/ 与上架状态。幂等：原本为默认时不写库、不发事件。
+         * @description 仅系统管理员或本工程管理员可删除工程自定义入口行，恢复为默认子路径 /<slug>/、空业务域分组与上架状态。幂等：原本为默认时不写库、不发事件。
          */
         delete: operations["resetPortalAppEntry"];
         options?: never;
@@ -18257,6 +18257,7 @@ export interface operations {
                             avatar: string;
                             icon: string;
                             description: string;
+                            category: string;
                             entryUrl: string;
                             /** @enum {string} */
                             entryMode: "subpath" | "external";
@@ -18342,6 +18343,7 @@ export interface operations {
                                 externalUrl: string;
                                 icon: string;
                                 description: string;
+                                category: string;
                                 published: boolean;
                                 sortOrder: number;
                             };
@@ -18435,6 +18437,7 @@ export interface operations {
                     externalUrl: string;
                     icon: string;
                     description: string;
+                    category?: string;
                     published: boolean;
                     sortOrder: number;
                 };
@@ -18455,6 +18458,7 @@ export interface operations {
                             externalUrl: string;
                             icon: string;
                             description: string;
+                            category: string;
                             published: boolean;
                             sortOrder: number;
                         };

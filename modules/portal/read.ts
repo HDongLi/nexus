@@ -73,6 +73,7 @@ export async function listUserApps(ctx: PortalContext, caller: Caller): Promise<
         avatar: project.avatar,
         icon: entry.icon,
         description: entry.description,
+        category: entry.category,
         entryUrl,
         entryMode,
         health: binding.health,

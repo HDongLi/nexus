@@ -43,12 +43,14 @@ export const PORTAL_LIMITS = {
   sortOrderMax: 10_000,
 } as const;
 
+// 2026-12-11 T-0123：契约 AppEntryConfig 扩展为 8 键后的最小类型对齐；完整分组表单在 T-0124 落地。
 export const DEFAULT_ENTRY_CONFIG: AppEntryConfig = {
   entryMode: "subpath",
   subpath: "",
   externalUrl: "",
   icon: "",
   description: "",
+  category: "",
   published: true,
   sortOrder: 0,
 };
@@ -226,6 +228,7 @@ export function isDefaultEntry(entry: AppEntryConfig): boolean {
     entry.externalUrl === DEFAULT_ENTRY_CONFIG.externalUrl &&
     entry.icon === DEFAULT_ENTRY_CONFIG.icon &&
     entry.description === DEFAULT_ENTRY_CONFIG.description &&
+    entry.category === DEFAULT_ENTRY_CONFIG.category &&
     entry.published === DEFAULT_ENTRY_CONFIG.published &&
     entry.sortOrder === DEFAULT_ENTRY_CONFIG.sortOrder
   );
@@ -340,6 +343,7 @@ export function parseEntryDraft(draft: EntryDraft): ParseDraftResult {
       externalUrl,
       icon: draft.icon,
       description: draft.description,
+      category: "",
       published: draft.published,
       sortOrder,
     },

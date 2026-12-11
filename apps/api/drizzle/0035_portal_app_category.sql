@@ -1,0 +1,1 @@
+ALTER TABLE "portal_app_entries" ADD COLUMN "category" text DEFAULT '' NOT NULL;

@@ -31,6 +31,8 @@ export const portalAppEntries = pgTable(
     externalUrl: text("external_url").notNull().default(""),
     icon: text("icon").notNull().default(""),
     description: text("description").notNull().default(""),
+    // 2026-12-11 T-0123（迁移 0035）：企业业务域分组，空串表示未分组。
+    category: text("category").notNull().default(""),
     published: boolean("published").notNull().default(true),
     sortOrder: integer("sort_order").notNull().default(0),
     /** 不建外键：改过入口的管理员账号删除不受阻。 */

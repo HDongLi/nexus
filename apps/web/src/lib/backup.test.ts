@@ -167,6 +167,7 @@ describe("名称索引与解析（覆盖多服务器落点、本机快照与已�
           externalUrl: "",
           icon: "",
           description: "",
+          category: "",
           published: true,
           sortOrder: 0,
         },
