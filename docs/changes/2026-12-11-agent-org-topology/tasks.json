@@ -1,0 +1,98 @@
+[
+  {
+    "id": "T-0129",
+    "title": "后端与契约：0038_agent_org_topology 迁移、modules/agent-topology 零常驻进程声明式组织拓扑（DAG 防环 + 规约向下继承 + 8×8 言行矩阵与 hop≤3 受控派单）及契约生成（Wave 5C-BE）",
+    "domain": "agent-topology",
+    "depends_on": [],
+    "scope": [
+      "modules/agent-topology/**",
+      "apps/api/drizzle/0038_agent_org_topology.sql",
+      "apps/api/drizzle/meta/0038_snapshot.json",
+      "apps/api/drizzle/meta/_journal.json",
+      "apps/api/package.json",
+      "apps/api/src/*agent-topology*",
+      "apps/api/src/compose.ts",
+      "apps/api/src/compose-types.ts",
+      "apps/api/src/compose-bindings.ts",
+      "apps/api/src/contract-sources.ts",
+      "packages/api-client/**"
+    ],
+    "acceptance": [
+      "新增预分配迁移 apps/api/drizzle/0038_agent_org_topology.sql（idx: 38，tag: '0038_agent_org_topology'，同步更新 _journal.json 与 0038_snapshot.json）：创建 agent_topology_nodes（主键 id 约束 LIKE 'func:%'，functional_role 限 'executive'|'domain_lead'|'triage'|'security_reviewer'|'ops_inspector'，含 lower(name) 唯一索引、domain_category、charter_prompt、inherited_skills jsonb、可选 host_project_id、enabled 与 sort_order）与 agent_topology_edges（主键 uuid，from_node_id <> to_node_id 自环禁令，edge_kind 限 'supervises'|'collaborates'，(from_node_id, to_node_id, edge_kind) 唯一索引）两张自有表；严禁对 projects(id) 建跨模块阻塞删除外键，通过 pnpm --filter @nexus/api migrate:check 空库重放与幂等校验",
+      "新建独立正交模块 modules/agent-topology（包名 @nexus/agent-topology，0 常驻守护进程、0 后台轮询定时器、零直查其他模块表）：① 平台在册工程通过注入端口实时自动物化为确定性叶子节点 project:<projectId>（自动聚合工程名称、portal 业务域 category、在途队列计数 openQueueCount，以及按 design.md §2.1 确定性谓词统计的 activeStalkerCount=!isTerminal、overdueCount=!isTerminal&&status==='expired'、pendingBallCount=!isTerminal&&status!=='expired'&&ballKind∈{'project_admin','system_admin','submitter'}，新建或删除工程实时生效且针对 project:* 调节点写接口回 400 topology_project_node_immutable）；② 系统管理员编排职能节点 func:<uuid>（新建/更新/删除同事务发 agent-topology.node.* 事件，charterPrompt 过 inspection 凭据安检，凭据阻断回 422 topology_text_blocked，删除节点同事务级联清理关联边）；③ 新增拓扑边在 LOCK TABLE \"agent_topology_edges\" IN EXCLUSIVE MODE 排他事务内执行零 I/O 纯函数 validateTopologyEdgeAddition——强制工程节点不可作 supervises 起点（400 topology_project_cannot_supervise）、collaborates 至少一端为职能节点（400）、重边与纵横关系正交互斥（409）、supervises 有向子图零环路（409 topology_cycle_detected，携带 details.cyclePath）以及最大节点层级深度 level <= 4（等价纵向管辖边跳数 <= 3 === STALKER_DEFAULT_MAX_HOPS，超深回 409 topology_max_depth_exceeded）",
+      "自顶向下有效规约继承与受控言行派单编译：① 提供 GET /api/v1/agent-topology/projects/{projectId}/lineage 与 GET /api/v1/agent-topology/nodes/{nodeId}/lineage（路由级 user + 用例层两级管理员门禁：系统管理员可读全局，工程管理员可读所辖工程血缘，有编辑权但非工程管理员回 403，无关工程回 404 防存在性泄露），仅穿透 enabled === true 的上级 supervises 祖先链按四重稳定拓扑序自顶向下合并 effectiveSkills 与 compiledCharter 并附横向 peerCollaborators；② 提供 POST /api/v1/agent-topology/dispatch（admin 级）：强制校验两端节点启用、hop <= 3 硬熔断（hop > 3 回 409 topology_hop_limit_exceeded）、存在直接拓扑边并推导 down/up/peer 方向（无边回 409 topology_edge_required），经 @nexus/stalker applyStalkerSteps 校验 8×8 矩阵与三维方向切片（如沿 supervises 向下派发 directive、沿 collaborates 横向发起 query/opinion 放行；沿 collaborates 下达 directive 或派发 declare/expired 回 409 topology_speech_act_not_allowed），解析执行落点 targetProjectId（职能节点未绑 hostProjectId 回 422 topology_target_missing_host_project），自动合并目标节点有效继承规约后在事务外调 queue.enqueueInternal(source='agent-topology')，成功入队后发射携带同一 taskId 与 caseKey:'task:<taskId>' 的 agent-topology.task.dispatched 并调 eventLog.notify()，零改动自动汇入 Stalker 球权雷达与 Literature 同一因果案卷（L4_outcome 层）",
+      "组合根无环挂载与契约测试：新建 apps/api/src/agent-topology-module.ts（守住 compose.ts <= 400 行、service.ts <= 300 行、全部单文件 <= 400 行），仅在 all 与 dev 面挂载 9 条 /api/v1/agent-topology* 路由，纯 prod 面全部回 404；运行 pnpm contracts 更新 packages/api-client/{openapi.json,src/schema.d.ts}（保持全文档唯一 cookieSession 安全方案）；配齐 modules/agent-topology/{module.md,agent-topology.test.ts}、apps/api/src/agent-topology-contract.test.ts（L1）与 apps/api/src/agent-topology-flow.integration.test.ts（L2，实证 prod 404、成环/超深 409、两级管理员血缘隔离、言行越权与 hop=4 409、派单自动入 Stalker 与 Literature 同卷、删除工程零阻塞）；pnpm verify、node tools/contracts.ts --check 与 node tools/gates/scope.ts --task T-0129 全绿"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/charter.md",
+      "docs/architecture/workspace.dsl",
+      "docs/changes/2026-12-11-agent-org-topology/proposal.md",
+      "docs/changes/2026-12-11-agent-org-topology/design.md",
+      "packages/stalker/src/index.ts",
+      "packages/stalker/src/types.ts",
+      "packages/stalker/src/matrix.ts",
+      "modules/stalker/index.ts",
+      "modules/stalker/service.ts",
+      "modules/stalker/projector-queue.ts",
+      "modules/literature/correlator.ts",
+      "modules/cybernetics/dispatcher.ts",
+      "modules/projects/index.ts",
+      "modules/projects/service.ts",
+      "modules/portal/index.ts",
+      "modules/portal/service.ts",
+      "modules/queue/index.ts",
+      "modules/queue/service.ts",
+      "apps/api/drizzle/meta/_journal.json",
+      "apps/api/src/compose.ts",
+      "apps/api/src/compose-types.ts",
+      "apps/api/src/compose-bindings.ts",
+      "apps/api/src/contract-sources.ts",
+      "apps/api/src/batch-dispatch-module.ts",
+      "apps/api/src/portal-module.ts"
+    ]
+  },
+  {
+    "id": "T-0130",
+    "title": "前端与端到端：/agent-topology 分层泳道式组织拓扑编排画布（纯语义令牌 SVG 连线 + 430×932 紧凑层级树）、右侧四页签编排抽屉与工程管理员只读血缘视图（Wave 5C-FE）",
+    "domain": "web",
+    "depends_on": ["T-0129"],
+    "scope": [
+      "apps/web/src/components/*sidebar*",
+      "apps/web/src/components/agent-topology/**",
+      "apps/web/src/routes/agent-topology.tsx",
+      "apps/web/src/routeTree.gen.ts",
+      "apps/web/src/lib/nav-perspective*",
+      "apps/web/src/lib/*agent-topology*",
+      "apps/web/e2e/agent-topology.spec.ts"
+    ],
+    "acceptance": [
+      "侧栏挂载、双视角同步与三角色零越权隔离：① 在研发中枢（DEV_NAV_GROUPS）的「平台」组新增「组织拓扑」（/agent-topology，复用 T-0124 既有 projectAdminAllowed: true 并在 app-sidebar.tsx 将 projectAdminAllowed 过滤条件泛化为 isAdmin || administered.hasAnyAdministeredProject，不挂轮询角标，系统管理员与拥有所辖工程的工程管理员可见，无管辖工程普通用户隐藏；PORTAL_NAV_GROUPS 不挂载），并在 nav-perspective 中登记 /agent-topology 为研发专属路由；② faceMode === 'prod' 时于 beforeLoad 立即重定向至 /apps 且首行 return null，发出 0 条拓扑请求；③ 无管辖工程普通用户直访 /agent-topology 渲染 <AdminRequired title='组织拓扑' /> 且发出 0 条拓扑 API 请求；④ 非系统管理员的工程管理员访问 /agent-topology（支持 ?project=<projectId>）进入只读组织规约血缘视图（仅调 GET /api/v1/agent-topology/projects/{projectId}/lineage 展示自顶向下祖先链、effectiveSkills、compiledCharter 与横向协同节点，发出 0 条 admin 级请求、零 403）",
+      "宽屏三层泳道式组织结构图与纯语义类名 SVG 连线（>= 768px）：① 顶部汇总启用职能节点数、工程叶子数、管辖/协同边计数、当前层级深度 L<max>/4 与「0 常驻守护进程」状态说明；② 纵向三层泳道依次排布「顶层 · 全局总控与跨工程横向职能（executive / triage / security_reviewer / ops_inspector）」→「中层 · 业务域主管（domain_lead）」→「底层 · 按业务域自动分组的在册工程叶子节点（叠加实时在途队列 / 待接球 / 超期违约状态徽标，全零显示静默待命）」；③ 叠加 ResizeObserver 驱动的纯 SVG 贝塞尔连线层（supervises 实线、collaborates 虚线 strokeDasharray='4 4'，100% 使用 packages/ui-kit/src/styles.css 具名语义类与 stroke='currentColor'，严禁任何硬编码 #hex/rgb/px 或内联 style），同时在节点卡附无障碍语义关系计数摘要",
+      "右侧属性与编排抽屉（基于 @nexus/ui-kit <Dialog>，Escape 关闭归还焦点，零浏览器原生弹窗）：提供「节点属性」「拓扑连线」「继承规约链」「受控派单演练」四页签——支持新建/编辑/两步确认 ConfirmButton 删除跨工程职能节点（含五类角色、五大企业业务域快捷芯片、宪章摘要、技能标签、可选宿主工程与启停开关）；支持增删 supervises 与 collaborates 连线，并在选择候选端点时经客户端纯函数 previewEdgeGuard 即时检测有向环路、超 4 层上限、工程叶子作管辖源或纵横冲突，原位常显 <Notice tone='warn'> 环路路径提示并禁用提交；支持查看任意节点的自顶向下继承规约链；支持发起受控派单演练（按边方向联动合法言行步与 hop <= 3 校验），派发成功后展示 taskId/caseKey 回执及直达 /stalker 与 /literature 的深链",
+      "窄屏紧凑树、ADR-0004 视觉红线与端到端测试：< 768px（430×932）下自动切换为垂直缩进紧凑层级树视图（role='tree'），scrollWidth <= innerWidth 零横向溢出；严格遵守 ADR-0004（零 dark:、零硬编码色值/字号/内联 style、按钮无阴影、完整句子仅用 text-foreground / text-ink-2、时间经 formatLocalTime 格式化、全部接口错误经 failureOf 行内常显）；全部新增与修改前端文件严格 <= 300 行；配齐前端纯函数单测 apps/web/src/lib/agent-topology.test.ts 与 Playwright 端到端测试 apps/web/e2e/agent-topology.spec.ts（覆盖 prod 重定向零泄漏、三角色权限隔离、新建总控/业务域主管/安全审查职能节点与管辖/协同连线、即时防环提示与后端 409 防环、工程血缘规约继承、受控派单落入 Stalker 与 Literature、430×932 窄屏紧凑树零横向溢出）；pnpm verify、pnpm --filter @nexus/web build、pnpm gate:l3 与 node tools/gates/scope.ts --task T-0130 全绿"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/charter.md",
+      "docs/adr/0004-视觉语言.md",
+      "docs/architecture/workspace.dsl",
+      "docs/changes/2026-12-11-user-portal-reset/design.md",
+      "docs/changes/2026-12-11-agent-org-topology/proposal.md",
+      "docs/changes/2026-12-11-agent-org-topology/design.md",
+      "packages/ui-kit/src/styles.css",
+      "packages/ui-kit/src/dialog.tsx",
+      "packages/ui-kit/src/shell.tsx",
+      "packages/ui-kit/src/confirm-button.tsx",
+      "apps/web/src/components/app-sidebar.tsx",
+      "apps/web/src/routes/cybernetics.tsx",
+      "apps/web/src/routes/stalker.tsx",
+      "apps/web/src/components/stalker/stalker-steps-drawer.tsx",
+      "apps/web/src/lib/use-administered-projects.ts",
+      "apps/web/src/lib/face-mode.ts",
+      "apps/web/src/lib/failure.ts",
+      "apps/web/src/lib/time.ts",
+      "apps/web/e2e/wave3-stalker-cybernetics.spec.ts"
+    ]
+  }
+]
