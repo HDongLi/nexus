@@ -1,0 +1,99 @@
+[
+  {
+    "id": "T-0127",
+    "title": "后端与契约：0037_skill_mcp_gateway 迁移、独立模块 modules/mcp-gateway（两级能力目录 + AES-256-GCM 代持密钥 + SSRF 防护 + BYOA nxgw_ 令牌与双向安检 JSON-RPC 反向代理网关）、OpenHands 会话能力挂载与真上游集成测试（Wave 5B-BE）",
+    "domain": "mcp-gateway",
+    "depends_on": [],
+    "scope": [
+      "modules/mcp-gateway/**",
+      "modules/sessions/**",
+      "apps/api/**",
+      "packages/api-client/**"
+    ],
+    "acceptance": [
+      "数据库迁移与模块边界：新增迁移 apps/api/drizzle/0037_skill_mcp_gateway.sql（idx: 37，tag: '0037_skill_mcp_gateway'，0037_snapshot.json，顺延 Wave 5A 0036 合入后通过 pnpm --filter @nexus/api migrate:check 空库重放与幂等校验），建立 mcp_gateway_global_skills、mcp_gateway_global_servers、mcp_gateway_project_skills、mcp_gateway_project_servers（含数据库级 CHECK (transport = 'http') 硬禁工程级 stdio）、mcp_gateway_skill_bindings、mcp_gateway_server_bindings、mcp_gateway_tokens 七张私有表（project_id 统一 ON DELETE CASCADE 不阻塞删工程）；新建独立模块 modules/mcp-gateway（包名 @nexus/mcp-gateway，仓储文件名严格遵守 repo|repo-[a-z0-9]+ 正则：repo.ts、repo-catalog.ts、repo-projects.ts、repo-tokens.ts），严守 apps → modules → packages 单向依赖，仅在 all 与 dev 面挂载，纯 prod 面（NEXUS_FACE_MODE=prod）整组不挂载回 404",
+      "两级确定性能力目录、代持密钥零明文回传、SSRF 防护与 OpenHands 挂载：① 系统管理员维护全局 Skill 模板与全局可信 MCP（支持远端 http + 服务端 AES-256-GCM 加密存储认证头密钥，以及仅限本机 OpenHands 注入的受控 stdio 声明）；任何查询与写响应永远只回 hasSecret: boolean 与脱敏掩码 secretMask，绝不回传明文密钥或密文；② 系统管理员与本工程管理员可维护工程专属自定义 Skill（经 inspection 九类凭据同步扫描，含硬编码私钥/令牌一律回 422 mcp_gateway_skill_credential_blocked 拒绝入库）、工程专属远端 http MCP（严禁 stdio 回 400；远端 URL 经注册期静态校验与出站连接期 DNS lookup 双阶段 SSRF 防护：永久阻断 169.254.169.254 及 ::ffff:169.254.169.254 等云元数据段与 3xx 重定向，生产默认阻断回环与私网段，测试环境支持 allowLoopback 显式开关接入本机真上游）及勾选启停全局可信 Skill/MCP（不可见工程回 404，可见但非两级管理员回 403 mcp_gateway_forbidden）；③ 导出 resolveEffectiveCapabilities(projectId)（同 slug 工程专属覆盖全局模板，slug 禁含双下划线 '__'），并在组合根向 modules/sessions 注入可选窄端口 resolveProjectCapabilities（两模块零互相 import），在 openhands-bridge.ts 的首次创建（POST /api/conversations）与唤醒续接（POST /api/conversations/{id}/resume，同步补传此前缺失的 mcp_config 字段）两条路径中自动并入生效工程 skills 与 mcp_config",
+      "BYOA 工程作用域网关令牌与统一 MCP JSON-RPC 2.0 安全反向代理：系统管理员或本工程管理员经 POST /api/v1/mcp-gateway/projects/{projectId}/tokens 签发 nxgw_ + 256 位随机熵令牌（完整明文仅 201 返回一次，库内仅存 SHA-256 散列、tokenPrefix、expiresAt、rateLimitPerMinute 与 lastUsedAt，支持立即吊销）；POST /api/v1/mcp-gateway/rpc（public 声明，响应码声明 200, 202, 400, 401, 403, 413, 429, 500 + app.ts 夹在 accessGuard 与 jsonBodyGuard 之间的 mcpGatewayRpcGuard：恒时核验 Bearer nxgw_，无效/吊销/过期零读体回 401，X-Nexus-Project-Id 跨工程不匹配零读体回 403，256KiB 无损限体回 413，FOR UPDATE 分钟限频回 429，保持 OpenAPI 顶层唯一 cookieSession）；支持 initialize、notifications/*（当 req.id === undefined 时严格按 JSON-RPC 2.0 与 MCP Streamable HTTP 规范返回 202 Accepted 空响应体，严禁回 id: null 的 result 包）、ping、prompts/list & prompts/get（暴露本工程生效 Skills）、tools/list（聚合本工程生效远端 http MCP 工具并加 <serverSlug>__<toolName> 命名空间，过滤全局 stdio）、tools/call（免环境代理直连代填上游认证头，15s 超时与 1MiB 响应上限；入参命中九类敏感凭据在打上游前直接阻断，上游返回命中模拟私钥/令牌自动经 inspection 脱敏为 [REDACTED:<type>] 或按 blocked 阻断；向 EventLog 发射 mcp-gateway.token.issued / revoked 与 mcp-gateway.rpc.called 自动归入文献馆审计链）",
+      "契约生成与真上游闭环测试：运行 pnpm contracts 同步 packages/api-client/{openapi.json,src/schema.d.ts}；新增单元测试 modules/mcp-gateway/{rules,ssrf,crypto-tokens}.test.ts、契约测试 apps/api/src/mcp-gateway-contract.test.ts（核验 19 条路由访问级别、/rpc 200+202 响应声明、唯一 cookieSession 与 18 个非签发响应零 secret/secretValue/secretCipher/tokenHash 字段），以及在本地拉起真实轻量 HTTP MCP 上游测试服务的集成测试 apps/api/src/mcp-gateway-{rpc,acl}.integration.test.ts（完整跑通 nxgw_ 令牌 initialize (200) -> 无 id notifications/initialized (断言 202 空体握手通过) -> prompts/list -> prompts/get -> tools/list -> tools/call、验证服务端代填上游密钥且零泄露、入参凭据阻断与返回模拟私钥被 inspection 脱敏/拦截、EventLog 与文献馆审计留痕、吊销回 401、跨工程越权回 403/404、prod 面回 404 及 OpenHands 首次创建与 /resume 唤醒两条路径的能力注入）；严守单文件 ≤ 400 行、service.ts ≤ 300 行（并守护 compose.ts ≤ 390 行）；pnpm verify、node tools/contracts.ts --check 与 node tools/gates/scope.ts --task T-0127 全绿"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/charter.md",
+      "docs/architecture/workspace.dsl",
+      "docs/changes/2026-12-11-skill-mcp-gateway/proposal.md",
+      "docs/changes/2026-12-11-skill-mcp-gateway/design.md",
+      "modules/sessions/assistant-schemas.ts",
+      "modules/sessions/assistant-rules.ts",
+      "modules/sessions/adapter.ts",
+      "modules/sessions/adapter-openhands.ts",
+      "modules/sessions/openhands-bridge.ts",
+      "modules/sessions/openhands-skills.ts",
+      "modules/sessions/launch.ts",
+      "modules/sessions/shared.ts",
+      "modules/sessions/inspection.ts",
+      "modules/inspection/index.ts",
+      "modules/inspection/service.ts",
+      "modules/inspection/rules.ts",
+      "modules/projects/index.ts",
+      "modules/projects/routes.ts",
+      "modules/projects/service.ts",
+      "modules/app-tasks/index.ts",
+      "modules/app-tasks/routes.ts",
+      "modules/app-tasks/schemas.ts",
+      "modules/app-tasks/service.ts",
+      "modules/app-tasks/tokens.ts",
+      "modules/ai-gateway/outbound.ts",
+      "modules/literature/correlator.ts",
+      "apps/api/drizzle/meta/_journal.json",
+      "apps/api/src/app.ts",
+      "apps/api/src/compose.ts",
+      "apps/api/src/compose-bindings.ts",
+      "apps/api/src/compose-boot.ts",
+      "apps/api/src/compose-types.ts",
+      "apps/api/src/contract-sources.ts",
+      "apps/api/src/sessions-module.ts",
+      "apps/api/src/app-tasks-contract.test.ts"
+    ]
+  },
+  {
+    "id": "T-0128",
+    "title": "前端与端到端：/mcp-gateway 两级能力与外部 AI 安全接入网关管理台（工程 Skill/MCP 装配 + nxgw_ 令牌签发 + 标准 mcpServers JSON 一键复制 + 全局可信目录）及 Playwright E2E（Wave 5B-FE）",
+    "domain": "web",
+    "depends_on": ["T-0127"],
+    "scope": [
+      "apps/web/src/components/*sidebar*",
+      "apps/web/src/components/mcp-gateway/**",
+      "apps/web/src/routes/mcp-gateway.tsx",
+      "apps/web/src/routeTree.gen.ts",
+      "apps/web/src/lib/nav-perspective*",
+      "apps/web/src/lib/*mcp-gateway*",
+      "apps/web/playwright.config.ts",
+      "apps/web/e2e/*mcp-gateway*"
+    ],
+    "acceptance": [
+      "侧栏入口与部署面/角色隔离：在 DEV_NAV_GROUPS ->「开发」组挂载「能力网关」（{ to: '/mcp-gateway', label: '能力网关', icon: Blocks, exact: false, projectAdminAllowed: true }，保持「开发」组首项仍为「工作台 /dev」），在 app-sidebar.tsx 将 projectAdminAllowed 过滤条件泛化为跨视角通用的 isAdmin || administered.hasAnyAdministeredProject（与 T-0124 及并行任务统一同一字段零冲突），并在 nav-perspective.ts 登记为研发专属路由前缀；faceMode === 'prod' 时侧栏隐藏且直访 /mcp-gateway 在 beforeLoad 立即重定向至 /apps（0 条网关 API 请求）；无管辖工程普通用户直访展示新建工程引导卡且发出 0 条 403 请求",
+      "两级工程能力装配与系统管理员全局可信目录：①「工程能力与外部接入」页签支持按所辖工程切换（支持 ?project=<id> 深链），通过 Switch 勾选启停平台全局可信 Skill 与 MCP 并展示最终生效能力预览（标识全局可信 vs 工程专属覆盖）；支持新建/编辑/删除工程专属 SKILL.md（命中 422 凭据安检时行内 Notice 常显命中类型并保留草稿）与工程专属远端 HTTP MCP（固定 HTTP 传输、零 stdio 选项，展示 hasSecret 与 secretMask 脱敏掩码，支持留空保密或显式清密，SSRF 400 行内常显）；② 系统管理员额外可见「全局可信目录」页签（[工程能力与外部接入 | 全局可信目录] 无阴影分段切换），管理全平台可信 Skill 模板与全局 http/受控 stdio MCP 服务（非系统管理员隐藏该页签且零越权请求）",
+      "外部自带 AI（BYOA）网关令牌与标准 mcpServers JSON 一键复制：支持设置令牌名称、每分钟限频与到期预设（30 天 / 90 天 / 7 天 / 永不过期）签发 nxgw_ 令牌；签发成功即时展示一次性明文揭示卡与自动预填本次 nxgw_ 明文的标准 mcpServers JSON 接入配置片段（含 CopyButton 一键复制，关闭后仍保留占位模板供随时复制）；已签发令牌列表以 formatLocalTime 展示创建/到期/最近调用时间，并采用两步确认 ConfirmButton 吊销（零浏览器原生弹窗）",
+      "严守 ADR-0004、文件行数红线与端到端实证：100% 使用 packages/ui-kit/src/styles.css 具名语义类，完整句子仅用 text-foreground / text-ink-2，零 dark:、零硬编码色值/px/内联 style、按钮零阴影，430×932 窄屏零横向溢出；全部新增与修改前端文件严格 ≤ 300 行；新增纯函数单测 apps/web/src/lib/mcp-gateway.test.ts，在 playwright.config.ts 为端到端 API 注入 NEXUS_MCP_GATEWAY_ALLOW_LOOPBACK='1' 并新增 apps/web/e2e/mcp-gateway.spec.ts（覆盖 prod 面隔离、系统管理员全局目录、工程管理员装配与 422/SSRF 行内拦截、签发令牌复制 mcpServers JSON 连本地真 HTTP MCP 上游完成 RPC 调用与私钥脱敏、吊销后 401 及 430×932 窄屏断言）；pnpm verify、pnpm --filter @nexus/web build、pnpm gate:l3 与 node tools/gates/scope.ts --task T-0128 全绿"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/charter.md",
+      "docs/adr/0004-视觉语言.md",
+      "docs/architecture/workspace.dsl",
+      "docs/changes/2026-12-11-user-portal-reset/design.md",
+      "docs/changes/2026-12-11-skill-mcp-gateway/proposal.md",
+      "docs/changes/2026-12-11-skill-mcp-gateway/design.md",
+      "packages/ui-kit/src/styles.css",
+      "packages/ui-kit/src/index.ts",
+      "apps/web/src/components/app-sidebar.tsx",
+      "apps/web/src/lib/face-mode.ts",
+      "apps/web/src/lib/session.ts",
+      "apps/web/src/lib/time.ts",
+      "apps/web/src/lib/use-administered-projects.ts",
+      "apps/web/playwright.config.ts",
+      "apps/web/e2e/wave3-stalker-cybernetics.spec.ts",
+      "apps/web/e2e/dev-workbench.spec.ts"
+    ]
+  }
+]
