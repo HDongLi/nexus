@@ -1,0 +1,98 @@
+[
+  {
+    "id": "T-0125",
+    "title": "后端与契约：0036_literature_case_taxonomy 迁移、OCEL 2.0 多锚点对象、企业五大业务域与五大变更意图题材自动分类/人工校准及分面聚合契约（Wave 5A-BE）",
+    "domain": "literature",
+    "depends_on": [],
+    "scope": [
+      "modules/literature/**",
+      "apps/api/drizzle/0036_literature_case_taxonomy.sql",
+      "apps/api/drizzle/meta/0036_snapshot.json",
+      "apps/api/drizzle/meta/_journal.json",
+      "apps/api/src/*literature*",
+      "apps/api/src/testing/wave3-stage.ts",
+      "packages/api-client/**"
+    ],
+    "acceptance": [
+      "顺延主干 0035 新增迁移 apps/api/drizzle/0036_literature_case_taxonomy.sql（idx: 36，tag: '0036_literature_case_taxonomy'）：① 为 literature_cases 增加 business_domain text NOT NULL DEFAULT ''（CHECK char_length <= 32）、intent_genre text NOT NULL DEFAULT 'evolution'（CHECK in ('creation','evolution','remediation','incident','governance')）、taxonomy_overridden boolean NOT NULL DEFAULT false 及 (business_domain, last_activity_at desc)、(intent_genre, last_activity_at desc) 索引；② 新建 literature_case_objects 表（case_id、object_type、object_id、label、created_at，复合主键 (case_id, object_type, object_id)，object_type CHECK in ('project','host','release','feedback','sandbox','ai_route','external')，case_id 外键 ON DELETE CASCADE，附 (object_type, object_id) 索引）；同步更新 _journal.json、0036_snapshot.json、modules/literature/schema.ts 与 apps/api/src/testing/wave3-stage.ts 清表顺序，通过 pnpm --filter @nexus/api migrate:check（37 条，空库可重放且幂等）",
+      "外层业务职能域与 OCEL 2.0 多锚点对象（modules/literature/taxonomy.ts、repo-taxonomy.ts、ingest.ts、consumer.ts、correlator.ts、apps/api/src/literature-module.ts）：① validateBusinessDomain 与门户 category 同构（拒绝 /[\\p{Cc}\\u{2028}\\u{2029}]/u 控制字符与行分隔符、.trim() 剥离首尾空白、Unicode 码点 0..32），对齐五大企业价值链预设（产品与研发/销售与合同/生产与质量/财务与人力/运营与通用）；② 组合根 literature-module.ts 经 @nexus/portal createPortalRepo 注入只读 resolveProjectBusinessDomain，且 ingest.ts 与 consumer.ts 严格在 db.transaction 外部先行解析工程门户 category（防单连接 PGlite 死锁、严守铁律 7），支持 R223 attributes.businessDomain 显式传入、门户业务域继承与来源确定性默认映射；③ ingestLiteratureEventRequest 扩展可选 objects?: [...]（递归过 9 类凭据安检脱敏或 422 literature_text_blocked 拦截），并与 EventLog 消费器共用确定性提取器自动挂接 project/host/release/feedback/sandbox/ai_route/external 多锚点对象，按 (case_id, object_type, object_id) 幂等写入并自动补全空 label",
+      "中层五大变更意图题材单调升格与两级管理员校准闭环（modules/literature/taxonomy.ts、taxonomy-admin.ts、repo.ts、events.ts）：① 纯函数 classifyCaseIntentGenre 及 upsertCaseOnEntry 原子 SQL 按偏序秩 incident(5) > governance(4) > remediation(3) > evolution(2) > creation(1) > 载体跟随(0) 在 taxonomy_overridden === false 时确定性自动演进（如常规演进途中发生 deploy.release.failed 或 kuma.service.down 自动升格为 incident；feedback 开卷的 remediation 不因后续沙盒改码降级为 evolution）；② 新增 PATCH /api/v1/literature/cases/{caseId}/taxonomy（路由级 user + 用例层系统管理员或本工程管理员门禁：不可见回 404，普通协作者回 403 literature_forbidden，非法业务域回 400 invalid_request，高危凭据回 422 literature_text_blocked），支持校准 businessDomain 与/或 intentGenre、置 taxonomy_overridden = true 永久防自动覆盖（已锁定且原值重发幂等零写零事件），并在同一事务发射 9 键 literature.case.taxonomy-updated 审计事件后调 eventLog.notify()",
+      "内层多维分面检索、实时计数契约与质量闸（modules/literature/schemas-taxonomy.ts、schemas.ts、routes.ts、service.ts、index.ts）：① LiteratureCaseSummary（升为严格 25 键）与 /why 响应（升为严格 13 键）直接内嵌 businessDomain、intentGenre、taxonomyOverridden 与批量查询拼装的 objects（零 N+1 查询）；② GET /api/v1/literature/cases 新增可选过滤 businessDomain（含 '__unclassified__' 筛未归域）、intentGenre、objectType、objectId，且关键词 q 同步匹配业务域与锚点对象标识/标签；③ 新增 GET /api/v1/literature/facets（user 级，按调用者可见工程范围过滤，返回 totalCases、固定五大预设排前的 byBusinessDomain、5 键 byIntentGenre、3 键 byVerdict 与 COUNT(DISTINCT case_id) 的 7 键 byObjectType，静态路径排在 /cases/{caseId} 之前，纯 prod 面全部 13 条路由回 404）；④ 运行 pnpm contracts 同步 packages/api-client/**，更新 modules/literature/module.md，新增 modules/literature/taxonomy.test.ts、扩充 apps/api/src/literature-contract.test.ts（13 条路由 + cookieSession 唯一锁 + 零 secret/tokenHash 泄漏）与 literature-archive.integration.test.ts，并新增 apps/api/src/literature-taxonomy.integration.test.ts；严守单文件 ≤ 400 行、service.ts ≤ 300 行，零触碰 compose.ts、modules/portal/** 与 apps/web/**；pnpm verify、node tools/contracts.ts --check 与 node tools/gates/scope.ts --task T-0125 全绿"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/charter.md",
+      "docs/adr/0006-模块之间的三种关系.md",
+      "docs/adr/0008-事件日志游标与唤醒.md",
+      "docs/research/2026-12-11-speech-act-case-literature-survey.md",
+      "docs/changes/2026-12-11-user-portal-reset/design.md",
+      "docs/changes/2026-12-11-literature-three-tier-taxonomy/proposal.md",
+      "docs/changes/2026-12-11-literature-three-tier-taxonomy/design.md",
+      "modules/portal/rules.ts",
+      "modules/portal/index.ts",
+      "modules/literature/module.md",
+      "modules/literature/schema.ts",
+      "modules/literature/schemas.ts",
+      "modules/literature/routes.ts",
+      "modules/literature/routes-ingest.ts",
+      "modules/literature/repo.ts",
+      "modules/literature/correlator.ts",
+      "modules/literature/consumer.ts",
+      "modules/literature/ingest.ts",
+      "modules/literature/why.ts",
+      "modules/literature/events.ts",
+      "modules/literature/shared.ts",
+      "modules/literature/service.ts",
+      "modules/literature/index.ts",
+      "apps/api/drizzle/meta/_journal.json",
+      "apps/api/src/literature-module.ts",
+      "apps/api/src/literature-contract.test.ts",
+      "apps/api/src/literature-archive.integration.test.ts",
+      "apps/api/src/testing/wave3-stage.ts"
+    ]
+  },
+  {
+    "id": "T-0126",
+    "title": "前端与端到端：/literature 三层分面档案柜（企业五大业务职能域 × 五大变更意图题材 × OCEL 多锚点标签 × 8×8 言行步与马尔可夫预测 × 原位分类校准）（Wave 5A-FE）",
+    "domain": "web",
+    "depends_on": ["T-0125"],
+    "scope": [
+      "apps/web/src/routes/literature.tsx",
+      "apps/web/src/components/literature/**",
+      "apps/web/src/lib/*literature*",
+      "apps/web/e2e/*literature*"
+    ],
+    "acceptance": [
+      "双层分面导航与多维过滤（literature-taxonomy.ts、literature.ts、use-literature.ts、taxonomy-facets-bar.tsx、case-filter-bar.tsx）：① 全部接口路径与类型 100% 从 @nexus/api-client 派生（零手写接口类型）；② 顶部第一层按「企业业务职能域」提供分面芯片导航（全部业务域 + 产品与研发/销售与合同/生产与质量/财务与人力/运营与通用五大价值链预设 + 动态自定义业务域 + 未归域，均附 GET /api/v1/literature/facets 实时计数）；③ 第二层按「五大变更意图题材」提供分面筛选（全部题材 + 创设/演进/纠偏/应急/治理，附实时计数）与活跃 OCEL 对象锚点过滤胶囊（支持一键清除）；④ CaseFilterBar 100% 原名保留既有 5 个表单控件标签（关键词/工程/信号来源/严重度/现实反馈标签）并新增第 6 项「锚点对象类型」下拉筛选",
+      "OCEL 2.0 多锚点对象标签与内层 8×8 言行步/吸收马尔可夫联动（case-object-chips.tsx、case-stalker-trace-card.tsx、case-timeline-list.tsx、case-detail-panel.tsx、routes/literature.tsx）：① 案卷列表卡片展示业务职能域徽标、变更意图题材徽标与紧凑 OCEL 多锚点对象标签；详情面板展示完整可点击 OCEL 对象芯片（工程/主机/发布单/意见单/沙盒/AI 路由/外部标识），点击任一芯片立即按 objectType + objectId 反查跨案卷关联记录；② 详情面板内新增「言行步轨迹与马尔可夫预测」摘要卡，从案卷 entries 提取 stalker.item.stepped / stalker.item.overdue 还原有序 8×8 言行步轨迹链（含方向切片与 k/h 守卫计数），并按 ADR-0006 决定 6 组合 GET /api/v1/stalker/metrics 展示当前态吸收马尔可夫 N=(I-Q)^(-1) 期望剩余步数与按期办结率（已封存显示剩余 0.0 步，冷启动优雅回退样本积累提示）",
+      "两级管理员原位分类校准闭环（case-taxonomy-calibrator.tsx）：对系统管理员或当前案卷所属工程的工程管理员展示「案卷分类校准」原位折叠面板（普通工程协作者隐藏写控件），支持一键点选五大企业业务域预设或输入 <= 32 码点自定义业务域（实时行内校验禁控制字符与字数上限）、切换五大变更意图题材并调用 PATCH /api/v1/literature/cases/{caseId}/taxonomy 保存；校准后徽标即时翻为「人工已校准」、同步刷新分面计数与 L3 审计时间线，错误统一经 explainWave3Failure 行内常显提示（带 requestId，零浏览器原生弹窗）",
+      "严守 ADR-0004、文件拆分行数红线与端到端零回归：① 100% 使用 packages/ui-kit/src/styles.css 具名语义类，StatusBadge 仅用四色调，零 dark:、零硬编码色值/px/内联 style、零按钮阴影、时间统一经 formatLocalTime 格式化、430×932 窄屏零横向溢出；② 按 design.md §5.2 将存量 275 行 case-detail-panel.tsx 拆瘦，确保本卡全部新增与修改的前端文件严格 ≤ 300 行，且零触碰 app-sidebar.tsx；③ 新增纯逻辑单测 apps/web/src/lib/literature-taxonomy.test.ts 与端到端套件 apps/web/e2e/literature-taxonomy.spec.ts（完整覆盖门户业务域继承、R223 外部合同多锚点入库与点击反查、题材自动升格、8×8 轨迹与马尔可夫期望步数、两级管理员原位校准锁死防覆盖及 430×932 窄屏断言），且既有 wave3-stalker-cybernetics.spec.ts 零修改回归全绿；pnpm verify、pnpm --filter @nexus/web build、pnpm gate:l3 与 node tools/gates/scope.ts --task T-0126 全绿"
+    ],
+    "context": [
+      "AGENTS.md",
+      "docs/charter.md",
+      "docs/adr/0004-视觉语言.md",
+      "docs/adr/0006-模块之间的三种关系.md",
+      "docs/research/2026-12-11-speech-act-case-literature-survey.md",
+      "docs/changes/2026-12-11-literature-three-tier-taxonomy/proposal.md",
+      "docs/changes/2026-12-11-literature-three-tier-taxonomy/design.md",
+      "packages/ui-kit/src/styles.css",
+      "packages/stalker/src/types.ts",
+      "packages/stalker/src/markov.ts",
+      "apps/web/src/routes/literature.tsx",
+      "apps/web/src/components/literature/case-detail-panel.tsx",
+      "apps/web/src/components/literature/case-filter-bar.tsx",
+      "apps/web/src/components/literature/case-why-panel.tsx",
+      "apps/web/src/components/literature/tokens-drawer.tsx",
+      "apps/web/src/lib/literature.ts",
+      "apps/web/src/lib/literature-tokens.ts",
+      "apps/web/src/lib/use-literature.ts",
+      "apps/web/src/lib/stalker.ts",
+      "apps/web/src/lib/wave3-failure.ts",
+      "apps/web/src/lib/wave3.test.ts",
+      "apps/web/e2e/wave3-stalker-cybernetics.spec.ts",
+      "apps/web/e2e/wave3-steps.ts",
+      "apps/web/e2e/wave3-kit.ts"
+    ]
+  }
+]
