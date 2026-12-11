@@ -260,7 +260,12 @@ describe("OpenHands 常驻适配器场景 ①–④（设计 1A §6.3）", () =>
       expect(JSON.stringify(tr1.body)).not.toContain(dataDir);
 
       await stopSession(h, p, sessionId);
-      expect(await exists(workspaceDir)).toBe(false);
+      // 2026-12-11 消除高负载竞态：stopSession 见凭据归零即返回，后台 finalize 异步 rm(workspaceDir) 在慢 CI runner 上可能尚未走完，须轮询等待目录清理落定。
+      await until(
+        database.db,
+        "停止后临时工作目录异步清理落定",
+        async () => !(await exists(workspaceDir)),
+      );
 
       await call(stage.app, SESSIONS.messages(p.projectId, sessionId), {
         method: "POST",

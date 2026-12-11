@@ -240,7 +240,10 @@ describe("逐工程可见性隔离、独立入队、缺省 low 与共享 traceId
       });
     }
 
-    const traceEvs = await eventsByTrace("trace-tri-1");
+    // 2026-12-11 兼容下游因果追溯观察者：T-0120 接入 stalker 异步游标消费者后会继承同一 traceId 追加 stalker.* 步进事件，此处限定断言 queue.* 与 batch-dispatch.* 上游业务事件序列。
+    const traceEvs = (await eventsByTrace("trace-tri-1")).filter(
+      (e) => e.type.startsWith("queue.") || e.type.startsWith("batch-dispatch."),
+    );
     expect(traceEvs.map((e) => e.type)).toEqual([
       "queue.task.enqueued",
       "queue.task.enqueued",
@@ -328,7 +331,10 @@ describe("按工程独立的幂等判重键（BD-09）", () => {
     expect(secondBody.results[2]?.outcome).toBe("created");
     expect(await taskCount(database.db)).toBe(3);
 
-    const trace2 = await eventsByTrace("trace-dedupe-2");
+    // 2026-12-11 同上：限定 queue.* 与 batch-dispatch.* 上游事件，消除慢机器上 stalker.* 异步追加的竞态。
+    const trace2 = (await eventsByTrace("trace-dedupe-2")).filter(
+      (e) => e.type.startsWith("queue.") || e.type.startsWith("batch-dispatch."),
+    );
     expect(trace2.map((e) => e.type)).toEqual([
       "queue.task.enqueued",
       "batch-dispatch.batch.submitted",
