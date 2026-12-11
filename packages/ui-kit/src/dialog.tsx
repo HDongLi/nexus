@@ -93,6 +93,7 @@ export function Dialog({
       ref={dialogRef}
       // 自己不进 Tab 的顺序：焦点只在里面的控件之间转，不落在对话框这一层上。
       tabIndex={-1}
+      aria-modal="true"
       aria-labelledby={titleId}
       aria-describedby={description !== undefined ? descriptionId : undefined}
       onCancel={(event) => {

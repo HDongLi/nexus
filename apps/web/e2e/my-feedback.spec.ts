@@ -65,7 +65,12 @@ test.describe("用户侧意见页（/my-feedback）", () => {
       expect(createdProj.status()).toBe(201);
       const projectId = ((await createdProj.json()) as { project: { id: string } }).project.id;
 
-      // 1. 普通用户侧栏看得到「我的意见」，看不到管理员专用的「意见」（/^意见/）。
+      // 1. all 模式下登录后先切侧栏「应用门户」落 /apps，普通用户看得到「我的意见」，看不到管理员专用的「意见」（/^意见/）。
+      await userPage
+        .getByRole("group", { name: "导航视角" })
+        .getByRole("button", { name: "应用门户", exact: true })
+        .click();
+      await expect(userPage).toHaveURL(/\/apps$/, { timeout: 15_000 });
       const myNav = userPage
         .getByRole("navigation", { name: "主导航" })
         .getByRole("link", { name: "我的意见", exact: true });

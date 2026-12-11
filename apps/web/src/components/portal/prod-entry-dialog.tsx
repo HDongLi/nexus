@@ -12,26 +12,28 @@ import {
 import { useId, useState, type FormEvent } from "react";
 import type { Explanation } from "../../lib/failure.ts";
 import {
+  draftFromEntry,
+  parseEntryDraft,
+  previewEntryUrl,
+  type EntryDraft,
+  type EntryFieldErrors,
+} from "../../lib/portal-entry-draft.ts";
+import {
   PORTAL_ICON_OPTIONS,
   PORTAL_LIMITS,
   codepointLength,
-  draftFromEntry,
-  parseEntryDraft,
   portalDisplayName,
-  previewEntryUrl,
   type AppEntryConfig,
-  type EntryDraft,
-  type EntryFieldErrors,
   type EntryMode,
   type ProdAdminApp,
 } from "../../lib/portal.ts";
 import type { PortalMutationResult } from "../../lib/use-portal.ts";
 import { PortalIcon } from "./portal-icon.tsx";
+import { ProdCategoryField } from "./prod-category-field.tsx";
 
 /**
- * 工程应用入口元数据编辑对话框（AP-14；设计 P2「生产管理台页」，2026-12-07 W2-P2-FE）。
- * 覆盖 AppEntryConfig 全部七个字段（entryMode、subpath/externalUrl、icon、description、published、sortOrder）；
- * 失败原因以表单内 Notice 常显，恢复默认采用 ConfirmButton 两步确认（零原生 confirm）。
+ * 工程应用入口元数据编辑对话框（AP-14；2026-12-11 T-0124 扩展业务域分组 category）。
+ * 覆盖 AppEntryConfig 全部八个字段；恢复默认采用 ConfirmButton 两步确认（零原生 confirm）。
  */
 export function ProdEntryDialog({
   app,
@@ -110,7 +112,7 @@ export function ProdEntryDialog({
             variant="ghost"
             size="sm"
             confirmLabel="确认恢复默认"
-            confirmTitle="将清除自定义子路径、外部链接、简介与图标，恢复默认子路径与上架状态"
+            confirmTitle="将清除自定义子路径、外部链接、业务域分组、简介与图标，恢复默认子路径与上架状态"
             disabled={busy}
             onConfirm={() => void handleReset()}
           >
@@ -217,6 +219,16 @@ export function ProdEntryDialog({
             />
           </div>
         </div>
+
+        <ProdCategoryField
+          value={draft.category}
+          disabled={busy}
+          error={fieldErrors.category}
+          onChange={(category) => {
+            setDraft((current) => ({ ...current, category }));
+            clearFieldError("category");
+          }}
+        />
 
         <TextArea
           label="应用简介"

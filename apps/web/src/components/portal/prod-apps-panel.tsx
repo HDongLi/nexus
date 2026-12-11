@@ -45,6 +45,9 @@ function ProdAdminAppRow({
               <StatusBadge tone={app.entry.published ? "ok" : "neutral"}>
                 {app.entry.published ? "已上架" : "未上架"}
               </StatusBadge>
+              {app.entry.category !== "" ? (
+                <StatusBadge tone="neutral">{app.entry.category}</StatusBadge>
+              ) : null}
             </div>
 
             {app.entry.description !== "" ? (

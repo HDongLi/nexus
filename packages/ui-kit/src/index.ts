@@ -22,6 +22,7 @@ export {
   AppShell,
   PageBody,
   PageHeader,
+  ShellNavToggle,
   SidebarBrand,
   SidebarFooter,
   SidebarItem,

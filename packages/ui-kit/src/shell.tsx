@@ -114,7 +114,10 @@ export function SidebarNav({
   children: ReactNode;
 }) {
   return (
-    <nav aria-label={label} className={cn("space-y-0.5 px-2", className)}>
+    <nav
+      aria-label={label}
+      className={cn("min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2", className)}
+    >
       {children}
     </nav>
   );
@@ -179,7 +182,7 @@ export function SidebarItem({
 export function SidebarFooter({ children, className, ...rest }: HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={cn("mt-auto flex items-center border-t border-border p-2", className)}
+      className={cn("mt-auto flex shrink-0 items-center border-t border-border p-2", className)}
       {...rest}
     >
       {children}
@@ -202,6 +205,29 @@ function useTakeFocusBack(open: boolean, target: RefObject<HTMLButtonElement | n
   }, [open, target]);
 }
 
+/** 窄于 768 像素时展开/收起左侧导航抽屉并回收焦点的开关按钮（供 PageHeader 与沉浸舞台顶栏共用，2026-12-11 T-0124）。 */
+export function ShellNavToggle({ className }: { className?: string }) {
+  const shell = useContext(ShellContext);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  useTakeFocusBack(shell?.navOpen ?? false, toggleRef);
+  if (!shell) return null;
+  return (
+    <button
+      ref={toggleRef}
+      type="button"
+      aria-label={shell.navOpen ? "收起导航" : "展开导航"}
+      aria-expanded={shell.navOpen}
+      onClick={shell.toggleNav}
+      className={cn(
+        "flex size-8 shrink-0 items-center justify-center rounded-control text-ink-2 outline-none transition-colors hover:bg-fill hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 md:hidden [&_svg]:size-5",
+        className,
+      )}
+    >
+      {shell.navOpen ? <X /> : <PanelLeft />}
+    </button>
+  );
+}
+
 /**
  * 页头：吸顶的一行，左边标题，右边动作。标题用 16 号半粗，和面板标题拉开一档就够，
  * 不做很大的页面大标题：这里是需要每天用的工具，不是宣传页。
@@ -216,24 +242,10 @@ export function PageHeader({
   description?: ReactNode;
   actions?: ReactNode;
 }) {
-  const shell = useContext(ShellContext);
-  const toggleRef = useRef<HTMLButtonElement>(null);
-  useTakeFocusBack(shell?.navOpen ?? false, toggleRef);
   return (
     <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-border bg-background/90 px-5 backdrop-blur md:px-8">
       <div className="flex min-w-0 items-center gap-2">
-        {shell ? (
-          <button
-            ref={toggleRef}
-            type="button"
-            aria-label={shell.navOpen ? "收起导航" : "展开导航"}
-            aria-expanded={shell.navOpen}
-            onClick={shell.toggleNav}
-            className="flex size-8 shrink-0 items-center justify-center rounded-control text-ink-2 outline-none transition-colors hover:bg-fill hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 md:hidden [&_svg]:size-5"
-          >
-            {shell.navOpen ? <X /> : <PanelLeft />}
-          </button>
-        ) : null}
+        <ShellNavToggle />
         <h1 className="truncate text-body font-semibold">{title}</h1>
         {/* 说明是一句要读的话，用二级墨（三级墨的对比度不够写句子）。只在宽屏显示：窄屏时它会把标题挤没。 */}
         {description !== undefined ? (

@@ -1,13 +1,29 @@
 import { Button, Dialog, Notice, TextInput, type DialogProps } from "@nexus/ui-kit";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useRef, useState, type FormEvent } from "react";
-import { api, callApi } from "../../lib/api.ts";
+import { api, callApi, type Outcome } from "../../lib/api.ts";
+import { bindingsKey } from "../../lib/deploy.ts";
 import { withoutErrorIfFilled, type FieldErrors } from "../../lib/field-errors.ts";
 import { explainFailure, type Explanation } from "../../lib/failure.ts";
-import type { Project } from "../../lib/projects.ts";
+import type { Project, ProjectList } from "../../lib/projects.ts";
 import { useCurrentUser } from "../../lib/session.ts";
 import { recordAdministeredProjectCreated } from "../../lib/use-administered-projects.ts";
 import { useDelayedFlag } from "../../lib/use-delayed-flag.ts";
+
+/**
+ * 同步预热 `["projects", "list"]` 缓存（2026-12-11 T-0124 设计 §1.5、§4.4）：
+ * 当从 `/apps` 新建工程并立即导航至 `/dev?project=<newId>` 时，防止 `/dev` 在重取返回前因旧列表未含新工程而覆写 URL。
+ */
+export function primeCreatedProjectInCache(queryClient: QueryClient, project: Project): void {
+  queryClient.setQueryData<Outcome<ProjectList>>(["projects", "list"], (old) => {
+    if (old === undefined || !old.ok) return { ok: true, data: { projects: [project] } };
+    const rest = old.data.projects.filter((item) => item.id !== project.id);
+    return { ok: true, data: { projects: [project, ...rest] } };
+  });
+  for (const queryKey of [["sessions", "overview"], bindingsKey, ["data-map"]] as const) {
+    void queryClient.invalidateQueries({ queryKey });
+  }
+}
 
 type Field = "slug" | "displayName" | "avatar";
 
@@ -76,6 +92,7 @@ export function CreateProjectDialog({
     setPending(false);
     if (result.ok) {
       recordAdministeredProjectCreated(queryClient, me.data?.id, result.data.project.id);
+      primeCreatedProjectInCache(queryClient, result.data.project);
       onCreated(result.data.project);
       return;
     }

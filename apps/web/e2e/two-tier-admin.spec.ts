@@ -98,7 +98,7 @@ test.describe("两级管理员与双面工程赋权（E1-S2 / E1-S3 / E1-S4）",
       ).toBeVisible();
       await expect(
         mainNav(alicePage).getByRole("link", { name: "生产管理台", exact: true }),
-      ).toBeVisible();
+      ).toHaveCount(0);
 
       const listedByAlice = await alicePage.request.get("/api/v1/projects");
       const alphaId =
@@ -169,6 +169,15 @@ test.describe("两级管理员与双面工程赋权（E1-S2 / E1-S3 / E1-S4）",
       await expect(davePage.getByText("还没有可用的应用")).toBeVisible({ timeout: 15_000 });
       expect((await davePage.request.get(`/api/auth/check?app=${alphaSlug}`)).status()).toBe(403);
 
+      await alicePage
+        .getByRole("group", { name: "导航视角" })
+        .getByRole("button", { name: "应用门户", exact: true })
+        .click();
+      await expect(alicePage).toHaveURL(/\/apps$/, { timeout: 15_000 });
+      await expect(
+        mainNav(alicePage).getByRole("link", { name: "生产管理台", exact: true }),
+      ).toBeVisible();
+
       const aliceProdReqs = recordRequests(alicePage);
       await mainNav(alicePage).getByRole("link", { name: "生产管理台", exact: true }).click();
       const alphaProdRow = prodRowOf(alicePage, alphaTitle);
@@ -237,7 +246,7 @@ test.describe("两级管理员与双面工程赋权（E1-S2 / E1-S3 / E1-S4）",
       await expect(alphaProdRow).toContainText("已授权 1 个用户组 · 1 名直接用户");
 
       await alicePage.goto("/apps");
-      await appCardOf(alicePage, alphaTitle).getByRole("link", { name: "管理访问与入口" }).click();
+      await appCardOf(alicePage, alphaTitle).getByRole("link", { name: "入口设置" }).click();
       await expect(alicePage).toHaveURL(new RegExp(`/prod\\?project=${alphaId}$`), {
         timeout: 15_000,
       });
@@ -250,7 +259,7 @@ test.describe("两级管理员与双面工程赋权（E1-S2 / E1-S3 / E1-S4）",
         timeout: 15_000,
       });
       await expect(
-        appCardOf(davePage, alphaTitle).getByRole("link", { name: "管理访问与入口" }),
+        appCardOf(davePage, alphaTitle).getByRole("link", { name: "入口设置" }),
       ).toHaveCount(0);
       const daveAuth = await davePage.request.get(`/api/auth/check?app=${alphaSlug}`);
       expect(daveAuth.status()).toBe(200);

@@ -3,8 +3,8 @@ import { useCallback, useEffect, useState } from "react";
 import { api, callApi, type Outcome } from "./api.ts";
 import type { Explanation } from "./failure.ts";
 import type { ProjectAccessUpdateResult } from "./project-acl.ts";
+import { explainPortalFailure } from "./portal-entry-draft.ts";
 import {
-  explainPortalFailure,
   portalAppsKey,
   prodAdminAppsKey,
   readAsUserPreview,

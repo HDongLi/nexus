@@ -1,21 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { parseFaceMode } from "./face-mode.ts";
 import {
-  DEFAULT_ENTRY_CONFIG,
+  PORTAL_CATEGORY_PRESETS,
   PORTAL_HEALTH_BADGE,
   PORTAL_ICON_OPTIONS,
-  asUserPreviewCookieString,
   appsSearchFrom,
-  draftFromEntry,
-  explainPortalFailure,
+  asUserPreviewCookieString,
+  collectPortalCategoryTabs,
+  filterPortalApps,
   isAsUserPreviewCookie,
-  isDefaultEntry,
   isForbiddenSearch,
   myFeedbackSearchFrom,
-  parseEntryDraft,
   portalAvatarLetter,
   portalDisplayName,
-  previewEntryUrl,
+  portalHealthDotClass,
 } from "./portal.ts";
 
 describe("部署面模式解析（AP-12）", () => {
@@ -47,11 +45,17 @@ describe("管理员普通用户视角预览 cookie（AP-13 / PA-08）", () => {
 });
 
 describe("路由 search 解析（AP-13 / R191）", () => {
-  it("应用大厅 forbidden=1 参数解析", () => {
+  it("应用大厅 forbidden=1 与 open=<projectId> 参数解析", () => {
     expect(isForbiddenSearch(appsSearchFrom({ forbidden: "1" }))).toBe(true);
     expect(isForbiddenSearch(appsSearchFrom({ forbidden: 1 }))).toBe(true);
     expect(isForbiddenSearch(appsSearchFrom({ forbidden: "0" }))).toBe(false);
     expect(isForbiddenSearch(appsSearchFrom({}))).toBe(false);
+    expect(appsSearchFrom({ open: "  proj-123  " })).toEqual({ open: "proj-123" });
+    expect(appsSearchFrom({ open: "   " })).toEqual({});
+    expect(appsSearchFrom({ forbidden: "1", open: "proj-123" })).toEqual({
+      forbidden: "1",
+      open: "proj-123",
+    });
   });
 
   it("我的意见页可选 projectId 预选参数解析", () => {
@@ -74,135 +78,85 @@ describe("展示名、头像字与健康徽标（AP-13）", () => {
     expect(portalAvatarLetter({ avatar: "", displayName: "", slug: "tickets" })).toBe("t");
   });
 
-  it("健康七态映射到 StatusBadge 色调与中文文案", () => {
+  it("健康七态映射到 StatusBadge 色调与圆点语义类", () => {
     expect(PORTAL_HEALTH_BADGE.healthy).toMatchObject({ tone: "ok", label: "正常" });
     expect(PORTAL_HEALTH_BADGE.unhealthy).toMatchObject({ tone: "fail", label: "异常" });
-    expect(PORTAL_HEALTH_BADGE.stopped).toMatchObject({ tone: "fail", label: "异常" });
-    expect(PORTAL_HEALTH_BADGE.unreachable).toMatchObject({ tone: "fail", label: "异常" });
-    expect(PORTAL_HEALTH_BADGE.unknown).toMatchObject({ tone: "neutral", label: "未知" });
+    expect(portalHealthDotClass("healthy")).toBe("bg-success");
+    expect(portalHealthDotClass("unhealthy")).toBe("bg-destructive");
+    expect(portalHealthDotClass("stopped")).toBe("bg-destructive");
+    expect(portalHealthDotClass("unreachable")).toBe("bg-destructive");
+    expect(portalHealthDotClass("unknown")).toBe("bg-ink-4");
     expect(PORTAL_ICON_OPTIONS).toHaveLength(18);
+    expect(PORTAL_CATEGORY_PRESETS).toHaveLength(5);
   });
 });
 
-describe("入口编辑草稿校验与预览（AP-02、AP-06、AP-07）", () => {
-  it("默认草稿通过校验并回落 /<slug>/ 预览", () => {
-    const draft = draftFromEntry(DEFAULT_ENTRY_CONFIG);
-    expect(isDefaultEntry(DEFAULT_ENTRY_CONFIG)).toBe(true);
-    expect(previewEntryUrl("Demo-App", draft)).toBe("/demo-app/");
-    expect(parseEntryDraft(draft)).toEqual({ ok: true, value: DEFAULT_ENTRY_CONFIG });
+describe("企业业务域分组芯片与即时关键词搜索（2026-12-11 T-0124 设计 §4.5）", () => {
+  const sampleApps = [
+    {
+      displayName: "合同台账",
+      slug: "crm-contracts",
+      description: "客户订单与回款跟踪",
+      category: "销售与合同",
+    },
+    {
+      displayName: "需求看板",
+      slug: "prd-board",
+      description: "迭代排期管理",
+      category: "产品与研发",
+    },
+    {
+      displayName: "法务印章",
+      slug: "legal-seal",
+      description: "用印审批流",
+      category: "法务合规",
+    },
+    {
+      displayName: "公告栏",
+      slug: "notice-wall",
+      description: "内部通知发布",
+      category: "",
+    },
+  ];
+
+  it("collectPortalCategoryTabs 按五大预设价值链序 + 自定义字典序排列，混合未分组时追加 其他/未分组", () => {
+    const tabs = collectPortalCategoryTabs(sampleApps);
+    expect(tabs.map((t) => `${t.label}:${String(t.count)}`)).toEqual([
+      "全部:4",
+      "产品与研发:1",
+      "销售与合同:1",
+      "法务合规:1",
+      "其他/未分组:1",
+    ]);
+
+    const onlyUncategorized = collectPortalCategoryTabs([{ category: "" }, { category: "" }]);
+    expect(onlyUncategorized.map((t) => t.label)).toEqual(["全部"]);
+
+    const allCategorized = collectPortalCategoryTabs([
+      { category: "财务与人力" },
+      { category: "产品与研发" },
+    ]);
+    expect(allCategorized.map((t) => t.label)).toEqual(["全部", "产品与研发", "财务与人力"]);
   });
 
-  it("子路径模式拦截非法字符与保留前缀，切换模式自动清空另一侧字段", () => {
-    const base = draftFromEntry(DEFAULT_ENTRY_CONFIG);
-    const reserved = parseEntryDraft({ ...base, subpath: "api/demo" });
-    expect(reserved.ok).toBe(false);
-    if (!reserved.ok) expect(reserved.errors.subpath).toContain("保留前缀");
-
-    const invalid = parseEntryDraft({ ...base, subpath: "/leading-slash" });
-    expect(invalid.ok).toBe(false);
-    if (!invalid.ok) expect(invalid.errors.subpath).toBeDefined();
-
-    const clean = parseEntryDraft({
-      ...base,
-      subpath: "team/crm",
-      externalUrl: "https://ignored.example.com/",
-    });
-    expect(clean).toEqual({
-      ok: true,
-      value: { ...DEFAULT_ENTRY_CONFIG, subpath: "team/crm", externalUrl: "" },
-    });
-  });
-
-  it("外部链接模式放行 https 与本地/内网 http，拦截公网明文 http 与脚本协议", () => {
-    const base = { ...draftFromEntry(DEFAULT_ENTRY_CONFIG), entryMode: "external" as const };
-    for (const okUrl of [
-      "https://app.example.com/",
-      "http://localhost:3000/app",
-      "http://127.0.0.1:8080/",
-      "http://portal.internal/dash",
-      "http://printer.local/",
-    ]) {
-      const parsed = parseEntryDraft({ ...base, externalUrl: okUrl });
-      expect(parsed.ok, okUrl).toBe(true);
-    }
-
-    for (const badUrl of [
-      "",
-      "http://app.example.com/",
-      "javascript:alert(1)",
-      "https://user:pass@app.example.com/",
-    ]) {
-      const parsed = parseEntryDraft({ ...base, externalUrl: badUrl });
-      expect(parsed.ok, badUrl).toBe(false);
-      if (!parsed.ok) expect(parsed.errors.externalUrl).toBeDefined();
-    }
-  });
-
-  it("校验简介码点上限与排序权重整数区间", () => {
-    const base = draftFromEntry(DEFAULT_ENTRY_CONFIG);
-    const tooLong = parseEntryDraft({ ...base, description: "字".repeat(201) });
-    expect(tooLong.ok).toBe(false);
-    if (!tooLong.ok) expect(tooLong.errors.description).toBeDefined();
-
-    const exact = parseEntryDraft({ ...base, description: "🛰".repeat(200) });
-    expect(exact.ok).toBe(true);
-
-    for (const badOrder of ["", "1.5", "10001", "-10001", "abc"]) {
-      const res = parseEntryDraft({ ...base, sortOrderText: badOrder });
-      expect(res.ok, badOrder).toBe(false);
-      if (!res.ok) expect(res.errors.sortOrder).toBeDefined();
-    }
-  });
-});
-
-describe("Portal 专属错误翻译", () => {
-  it("将三个门户错误码翻译成中文人话，其余回退平台统一翻译并保留 500 requestId", () => {
+  it("filterPortalApps 同时支持分组芯片与中文名/简介/分组/短名不区分大小写搜索", () => {
+    expect(filterPortalApps(sampleApps, "", { kind: "all" })).toHaveLength(4);
     expect(
-      explainPortalFailure({
-        status: 409,
-        code: "portal_subpath_taken",
-        message: "taken",
-        requestId: "r-1",
-      }),
-    ).toEqual({
-      title: "子路径已被占用",
-      detail: expect.stringContaining("冲突"),
-    });
-
-    expect(
-      explainPortalFailure({
-        status: 400,
-        code: "portal_subpath_reserved",
-        message: "reserved",
-        requestId: "r-2",
-      }),
-    ).toEqual({
-      title: "子路径命中保留前缀",
-      detail: expect.stringContaining("保留前缀"),
-    });
-
-    expect(
-      explainPortalFailure({
-        status: 400,
-        code: "portal_insecure_entry_url",
-        message: "insecure",
-        requestId: "r-3",
-      }),
-    ).toEqual({
-      title: "外部链接不安全",
-      detail: expect.stringContaining("https://"),
-    });
-
-    expect(
-      explainPortalFailure({
-        status: 500,
-        code: "internal_error",
-        message: "boom",
-        requestId: "req-portal-500",
-      }),
-    ).toMatchObject({
-      title: "服务器出了问题",
-      requestId: "req-portal-500",
-    });
+      filterPortalApps(sampleApps, "", { kind: "category", category: "销售与合同" }).map(
+        (a) => a.slug,
+      ),
+    ).toEqual(["crm-contracts"]);
+    expect(filterPortalApps(sampleApps, "", { kind: "uncategorized" }).map((a) => a.slug)).toEqual([
+      "notice-wall",
+    ]);
+    expect(filterPortalApps(sampleApps, "CRM", { kind: "all" }).map((a) => a.slug)).toEqual([
+      "crm-contracts",
+    ]);
+    expect(filterPortalApps(sampleApps, "用印", { kind: "all" }).map((a) => a.slug)).toEqual([
+      "legal-seal",
+    ]);
+    expect(filterPortalApps(sampleApps, "法务", { kind: "all" }).map((a) => a.slug)).toEqual([
+      "legal-seal",
+    ]);
   });
 });
