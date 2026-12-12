@@ -44,7 +44,12 @@ export function createReaperController(runtime: SupervisorRuntime): ReaperContro
     });
     if (!claimed) return;
 
-    await drainHandleResources(expected, deps.tuning.stopGraceMs);
+    await drainHandleResources(
+      expected,
+      deps.tuning.stopGraceMs,
+      undefined,
+      runtime.isShuttingDown() ? undefined : deps.portPool,
+    );
 
     await projectLocks.run(projectId, async () => {
       try {

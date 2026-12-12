@@ -16,6 +16,11 @@ export interface PortPool {
   isInRange(port: number): boolean;
   /** 当前内存预留数（排障与测试断言用）。 */
   reservedCount(): number;
+  /**
+   * 停机交还端口前确认本机 127.0.0.1:<port> 已可重新绑定（2026-12-12 Linux CI #131 实弹加固）：
+   * 在端口仍由旧句柄独占预留期间消除子进程退出与内核释口微竞态，使 stop 回 200 后紧接的 start 立即可用。
+   */
+  waitUntilBindable?(port: number, timeoutMs?: number): Promise<boolean>;
 }
 
 export interface PortPoolOptions {
@@ -76,6 +81,19 @@ export function createPortPool(options: PortPoolOptions): PortPool {
     },
     reservedCount() {
       return reserved.size;
+    },
+    async waitUntilBindable(port, timeoutMs = 1_500) {
+      const deadline = Date.now() + Math.max(0, timeoutMs);
+      for (;;) {
+        const free = await probe(port).catch(() => false);
+        if (free) return true;
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) return false;
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, Math.min(15, remaining));
+          timer.unref();
+        });
+      }
     },
   };
 }

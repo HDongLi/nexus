@@ -116,6 +116,11 @@ export function attachHandlePipeline(
             return;
           }
           await handle.pipelineDone.catch(() => undefined);
+          // 2026-12-12 Linux CI #131：主进程自行退出时连带排空同进程组残余子孙并确认端口释放，再入锁出册。
+          await proc.stop(200, 500).catch(() => undefined);
+          if (!runtime.isShuttingDown()) {
+            await deps.portPool.waitUntilBindable?.(handle.port, 500);
+          }
           await projectLocks.run(req.projectId, async () => {
             if (
               runtime.isShuttingDown() ||

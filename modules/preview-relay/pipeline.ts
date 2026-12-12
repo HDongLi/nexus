@@ -188,7 +188,12 @@ export async function runStartupPipeline(
     const exit = await buildProc.exited;
     clearTimeout(timer);
     signal.removeEventListener("abort", onAbortBuild);
-    await buildProc.flushLog();
+    // 2026-12-12 Linux CI #131：dash 外层先退时须收齐构建进程组全部子孙，再清临时目录与卸句柄。
+    if (signal.aborted || timedOut || exit.error !== undefined || exit.code !== 0) {
+      await buildProc.stop(deps.tuning.stopGraceMs).catch(() => undefined);
+    } else {
+      await buildProc.flushLog();
+    }
     input.onProcess(undefined);
 
     if (signal.aborted) {
@@ -271,6 +276,7 @@ export async function runStartupPipeline(
   }
   if (!healthy) {
     await proc.stop(deps.tuning.stopGraceMs);
+    await deps.portPool.waitUntilBindable?.(port, 1_000);
     await cleanupRunDir();
     const reason =
       exitedEarly !== undefined

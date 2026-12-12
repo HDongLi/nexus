@@ -221,10 +221,13 @@ describe("单飞互斥、并发上限与小端口池复用（PR-08、PR-09）", 
       });
       try {
         const u = await signIn(db.db, app.app, "portuser");
+        // 2026-12-12 Linux CI #131 回归：以 `cd . &&` 复刻 Ubuntu dash 非 exec fork + 慢退关停（100ms），
+        // 验证 running 实占监听端口时连环 stop(200) -> 零延时 start 必回 202，绝不因外层 sh 早退误判 503。
+        const forkedSlowStopCmd = `cd . && ${fakeStartCmd("--term-delay-ms=100")}`;
         const ids = await Promise.all(
           ["pp-1", "pp-2", "pp-3"].map(async (slug) => {
             const id = createdId(await createProject(app.app, u.cookie, { slug }));
-            await pushPreviewDecl(projectRepoPath(projectsRoot, id), { start: fakeStartCmd() });
+            await pushPreviewDecl(projectRepoPath(projectsRoot, id), { start: forkedSlowStopCmd });
             return id;
           }),
         );
@@ -272,6 +275,37 @@ describe("单飞互斥、并发上限与小端口池复用（PR-08、PR-09）", 
             })
           ).status,
         ).toBe(202);
+
+        // 等 2 个在跑实例真正绑定完 [29210, 29211] 监听端口后，连环 3 轮零间隔 stop -> start 交接验证。
+        let activePair: [string, string] = [ids[1]!, ids[2]!];
+        let standby = ids[0]!;
+        for (let round = 0; round < 3; round += 1) {
+          await pollUntil(`第 ${String(round + 1)} 轮双槽实例均进入 running`, async () => {
+            const [a, b] = await Promise.all([
+              call(app.app, `/api/v1/projects/${activePair[0]}/preview`, { cookie: u.cookie }),
+              call(app.app, `/api/v1/projects/${activePair[1]}/preview`, { cookie: u.cookie }),
+            ]);
+            return (
+              (a.body as { preview: PreviewInstanceView }).preview.status === "running" &&
+              (b.body as { preview: PreviewInstanceView }).preview.status === "running"
+            );
+          });
+          const victim = activePair[0];
+          const survivor = activePair[1];
+          const stopped = await call(app.app, `/api/v1/projects/${victim}/preview/stop`, {
+            method: "POST",
+            cookie: u.cookie,
+          });
+          expect(stopped.status).toBe(200);
+          const nextStarted = await call(app.app, `/api/v1/projects/${standby}/preview/start`, {
+            method: "POST",
+            cookie: u.cookie,
+            body: {},
+          });
+          expect(nextStarted.status).toBe(202);
+          activePair = [survivor, standby];
+          standby = victim;
+        }
       } finally {
         await app.previewRelay.service.shutdown();
         await db.close();

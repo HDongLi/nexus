@@ -3,6 +3,7 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { PreviewDeclaration } from "./declaration.ts";
 import { INSTANCE_STOPPED, type ActiveStopReason } from "./events.ts";
+import type { PortPool } from "./ports.ts";
 import type { PreviewInstanceRecord } from "./repo.ts";
 import type { PreviewPhase, PreviewTargetKind } from "./schemas.ts";
 import type {
@@ -141,27 +142,39 @@ export function countActiveHandles(handles: ReadonlyMap<string, InstanceHandle>)
   return count;
 }
 
-/** 在工程锁外排空句柄关联的全部子进程（含上一代承接进程）与后台管线。 */
+/**
+ * 在工程锁外排空句柄关联的全部子进程组（含上一代承接进程）与后台管线；
+ * 若传入 portPool 且曾拉起子进程，在交还槽位前确认回环端口已可重新绑定（2026-12-12 Linux CI #131 实弹加固）。
+ */
 export async function drainHandleResources(
   handle: InstanceHandle,
   graceMs: number,
   forceKillWaitMs?: number,
+  portPool?: PortPool,
 ): Promise<void> {
+  let hadProcess = handle.priorHandle !== undefined || handle.process !== undefined;
   closeAllWs(handle);
   if (handle.priorHandle !== undefined) {
     await drainHandleResources(handle.priorHandle, graceMs, forceKillWaitMs);
     await handle.priorHandle.done;
   }
   if (handle.process !== undefined) {
+    hadProcess = true;
     await handle.process.stop(graceMs, forceKillWaitMs).catch(() => undefined);
   }
   handle.abortController.abort();
   if (handle.process !== undefined) {
+    hadProcess = true;
     await handle.process.stop(graceMs, forceKillWaitMs).catch(() => undefined);
   }
   await handle.pipelineDone.catch(() => undefined);
   if (handle.process !== undefined) {
+    hadProcess = true;
     await handle.process.stop(graceMs, forceKillWaitMs).catch(() => undefined);
+  }
+  if (hadProcess && portPool?.waitUntilBindable !== undefined) {
+    const portWaitMs = Math.min(1_500, Math.max(300, graceMs));
+    await portPool.waitUntilBindable(handle.port, portWaitMs);
   }
 }
 
@@ -239,7 +252,12 @@ export async function stopProjectInstance(
   if (step1.step === "in_flight") return { kind: "in_flight" };
   if (step1.step === "done") return { kind: "stopped", row: step1.row };
 
-  await drainHandleResources(step1.handle, deps.tuning.stopGraceMs);
+  await drainHandleResources(
+    step1.handle,
+    deps.tuning.stopGraceMs,
+    undefined,
+    runtime.isShuttingDown() ? undefined : deps.portPool,
+  );
 
   const finalRow = await projectLocks.run(projectId, async () => {
     try {

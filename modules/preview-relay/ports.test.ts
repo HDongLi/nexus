@@ -44,4 +44,25 @@ describe("回环端口池分配器（PR-09）", () => {
     expect(new Set(got).size).toBe(2);
     expect(pool.reservedCount()).toBe(2);
   });
+
+  it("waitUntilBindable 在端口短暂收尾占用后轮询至可绑定才返回 true，超限返回 false（2026-12-12）", async () => {
+    let attempts = 0;
+    const releasingPool = createPortPool({
+      portMin: 19610,
+      portMax: 19610,
+      probe: async () => {
+        attempts += 1;
+        return attempts >= 3;
+      },
+    });
+    expect(await releasingPool.waitUntilBindable?.(19610, 500)).toBe(true);
+    expect(attempts).toBe(3);
+
+    const stuckPool = createPortPool({
+      portMin: 19611,
+      portMax: 19611,
+      probe: async () => false,
+    });
+    expect(await stuckPool.waitUntilBindable?.(19611, 45)).toBe(false);
+  });
 });

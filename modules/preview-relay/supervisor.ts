@@ -194,7 +194,12 @@ export function createPreviewSupervisor(ctx: PreviewRelayContext): PreviewSuperv
         existingHandle.abortController.abort();
         priorHandle = existingHandle;
         priorDrain = (async () => {
-          await drainHandleResources(existingHandle, deps.tuning.stopGraceMs);
+          await drainHandleResources(
+            existingHandle,
+            deps.tuning.stopGraceMs,
+            undefined,
+            deps.portPool,
+          );
           existingHandle.resolveDone();
         })();
 
