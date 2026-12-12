@@ -19,6 +19,7 @@ import type {
   OidcRuntimeConfig,
 } from "@nexus/identity";
 import type { LiteratureModule } from "@nexus/literature";
+import type { McpGatewayModule } from "@nexus/mcp-gateway";
 import type {
   EraseRepository,
   GitLimits,
@@ -65,6 +66,8 @@ import type { GitOptions } from "./git-module.ts";
 import type { HallOptions as HallWiringOptions } from "./hall-module.ts";
 import type { InspectionOptions as InspectionWiringOptions } from "./inspection-module.ts";
 import type { LiteratureOptions as LiteratureWiringOptions } from "./literature-module.ts";
+import type { McpGatewayRuntimeConfig } from "./config-mcp-gateway.ts";
+import type { McpGatewayOptions as McpGatewayWiringOptions } from "./mcp-gateway-module.ts";
 import type { QueueOptions } from "./queue-module.ts";
 import type { ServersOptions } from "./servers-module.ts";
 import type { StalkerOptions as StalkerWiringOptions } from "./stalker-module.ts";
@@ -130,6 +133,8 @@ export type LiteratureOptions = LiteratureWiringOptions;
 export type CyberneticsOptions = CyberneticsWiringOptions;
 /** 名人堂占位模块可替换件（2026-12-10 T-0120）：形状和接线都在 hall-module.ts。 */
 export type HallOptions = HallWiringOptions;
+/** 统一 Skill & MCP 反向代理安全网关可替换件（2026-12-11 T-0127）：形状和接线都在 mcp-gateway-module.ts。 */
+export type McpGatewayOptions = McpGatewayWiringOptions;
 
 export interface ComposeInput {
   db: Db;
@@ -239,6 +244,10 @@ export interface ComposeInput {
   cybernetics?: CyberneticsOptions | undefined;
   /** 名人堂占位模块可替换件（2026-12-10 T-0120）。 */
   hall?: HallOptions | undefined;
+  /** 统一 Skill & MCP 反向代理安全网关环境变量配置（2026-12-11 T-0127）。 */
+  mcpGatewayConfig?: McpGatewayRuntimeConfig | undefined;
+  /** 统一 Skill & MCP 反向代理安全网关可替换件（2026-12-11 T-0127）。 */
+  mcpGateway?: McpGatewayOptions | undefined;
 }
 
 export interface Composed {
@@ -259,6 +268,7 @@ export interface Composed {
   faceBridge: FaceBridgeModule;
   stalker: StalkerModule;
   literature: LiteratureModule;
+  mcpGateway: McpGatewayModule;
   cybernetics: CyberneticsModule;
   hall: HallModule;
   projectDocs: ProjectDocsModule;

@@ -101,10 +101,41 @@ export interface OpenhandsRuntimeConfig {
   readonly healthTimeoutMs?: number | undefined;
 }
 
-/** 常驻服务型适配器（OpenHands）直连本机回环的入参（2026-12-10 T-0113 设计 1A §2.1）。 */
+/** 常驻 OpenHands 会话注入的声明式技能条目（本地工作目录或统一网关解析，绝不含宿主机绝对路径 A-06）。 */
+export interface DiscoveredSkill {
+  readonly name: string;
+  readonly source: "agents_md" | "skill_md";
+  readonly path: string;
+  readonly content: string;
+}
+
+/** 常驻 OpenHands 会话注入的 MCP 服务配置（内存已解析环境变量或解密认证头）。 */
+export type ResolvedMcpEntry =
+  | {
+      readonly name: string;
+      readonly transport: "stdio";
+      readonly command: string;
+      readonly args: readonly string[];
+      readonly env: Readonly<Record<string, string>>;
+    }
+  | {
+      readonly name: string;
+      readonly transport: "http" | "sse";
+      readonly url: string;
+      readonly headers: Readonly<Record<string, string>>;
+    };
+
+/** 组合根注入的工程生效 Skills 与受控 MCP 解析结果（2026-12-11 T-0127 设计 §1.5，两模块零互相 import）。 */
+export interface OpenhandsProjectCapabilities {
+  readonly skills: readonly DiscoveredSkill[];
+  readonly mcpServers: readonly ResolvedMcpEntry[];
+}
+
+/** 常驻服务型适配器（OpenHands）直连本机回环的入参（2026-12-10 T-0113 设计 1A §2.1；2026-12-11 T-0127 扩工程网关能力窄端口）。 */
 export interface AdapterConnectInput {
   readonly assistant: AdapterAssistant;
   readonly kind: AdapterKind;
+  readonly projectId?: string | undefined;
   readonly contextId: string | undefined;
   readonly resume: string | undefined;
   readonly cwd: string | undefined;
@@ -114,6 +145,9 @@ export interface AdapterConnectInput {
     readonly apiBase: string;
   };
   readonly openhands: OpenhandsRuntimeConfig | undefined;
+  readonly resolveProjectCapabilities?:
+    | ((projectId: string) => Promise<OpenhandsProjectCapabilities>)
+    | undefined;
   readonly platformEnv?: NodeJS.ProcessEnv | undefined;
   readonly warn?: ((info: Record<string, unknown>, message: string) => void) | undefined;
 }

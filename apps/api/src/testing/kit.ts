@@ -122,6 +122,10 @@ export async function boot(options: BootOptions): Promise<TestApp> {
     ...(options.stalker === undefined ? {} : { stalker: options.stalker }),
     ...(options.literature === undefined ? {} : { literature: options.literature }),
     ...(options.hall === undefined ? {} : { hall: options.hall }),
+    ...(options.mcpGatewayConfig === undefined
+      ? {}
+      : { mcpGatewayConfig: options.mcpGatewayConfig }),
+    ...(options.mcpGateway === undefined ? {} : { mcpGateway: options.mcpGateway }),
   });
   return { ...composed, clock: time, log: memory };
 }

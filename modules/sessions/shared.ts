@@ -5,9 +5,14 @@ import type { GitRunner } from "@nexus/projects";
 import type { Timers } from "@nexus/timers";
 import type { ZodType } from "zod";
 import { join } from "node:path";
-import type { LaunchedProcess, OpenhandsRuntimeConfig, PlatformCommand } from "./adapter.ts";
+import type {
+  LaunchedProcess,
+  OpenhandsProjectCapabilities,
+  OpenhandsRuntimeConfig,
+  PlatformCommand,
+} from "./adapter.ts";
 
-export type { LaunchedProcess, OpenhandsRuntimeConfig };
+export type { LaunchedProcess, OpenhandsProjectCapabilities, OpenhandsRuntimeConfig };
 import type { Inspection } from "./inspection.ts";
 import { payloadSchemas } from "./events.ts";
 import type { MessageInspected } from "./notify.ts";
@@ -210,6 +215,10 @@ export interface SessionsDeps {
   dataDir: string;
   /** 常驻 OpenHands Agent Server 运行时注入（2026-12-10 T-0113 设计 1A §1.1）。 */
   openhands?: OpenhandsRuntimeConfig | undefined;
+  /** 统一网关工程能力解析窄端口（2026-12-11 T-0127 设计 §1.5，组合根注入，两模块互不 import）。 */
+  resolveProjectCapabilities?:
+    | ((projectId: string) => Promise<OpenhandsProjectCapabilities>)
+    | undefined;
   /** git 执行器，带超时（规格 A-56 的同一条规矩，执行器复用工程模块出口）。 */
   git: GitRunner;
   /** 看不看得见一个工程（A-05、G-32）。工程模块的 service.canSee 接进来；测试换桩。 */

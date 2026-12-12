@@ -1,5 +1,6 @@
 import type { Db } from "@nexus/db";
 import type { EventLog } from "@nexus/event-log";
+import type { McpGatewayModule } from "@nexus/mcp-gateway";
 import { projectRepoPath, type GitRunner, type ProjectsModule } from "@nexus/projects";
 import {
   createArchiveExtractor,
@@ -48,6 +49,8 @@ export interface SessionsOptions {
   onMessageInspected?: SessionsDeps["onMessageInspected"];
   /** 常驻 OpenHands 服务运行时配置（2026-12-10 T-0113 §1.1）。 */
   openhands?: OpenhandsRuntimeConfig | undefined;
+  /** 统一网关工程能力解析窄端口覆盖桩（2026-12-11 T-0127 §1.5）。 */
+  resolveProjectCapabilities?: SessionsDeps["resolveProjectCapabilities"];
 }
 
 export interface SessionsWiringInput {
@@ -93,10 +96,16 @@ export function wireSessions(
       inspect: Inspection;
       onMessageInspected: NonNullable<SessionsDeps["onMessageInspected"]>;
     };
+    mcpGateway?: Pick<McpGatewayModule, "service"> | undefined;
   },
 ): SessionsModule {
   const clock = input.now === undefined ? {} : { now: input.now };
   const options = input.sessions;
+  const resolveCaps =
+    options?.resolveProjectCapabilities ??
+    (parts.mcpGateway === undefined
+      ? undefined
+      : (projectId: string) => parts.mcpGateway!.service.resolveOpenhandsCapabilities(projectId));
   return createSessionsModule({
     db: input.db,
     eventLog: parts.eventLog,
@@ -115,6 +124,7 @@ export function wireSessions(
     ...((options?.openhands ?? input.openhands) === undefined
       ? {}
       : { openhands: options?.openhands ?? input.openhands }),
+    ...(resolveCaps === undefined ? {} : { resolveProjectCapabilities: resolveCaps }),
     ...(options?.repo === undefined ? {} : { repo: options.repo }),
     ...(options?.timers === undefined ? {} : { timers: options.timers }),
     ...(options?.probeTimeoutMs === undefined ? {} : { probeTimeoutMs: options.probeTimeoutMs }),

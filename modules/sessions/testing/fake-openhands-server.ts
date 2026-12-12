@@ -163,6 +163,7 @@ export async function startFakeOpenhandsServer(
             const wsObj = (parsed.workspace ?? {}) as Record<string, unknown>;
             if (typeof wsObj.working_dir === "string") conv.workingDir = wsObj.working_dir;
             if (Array.isArray(parsed.skills)) conv.skills = parsed.skills;
+            if (Array.isArray(parsed.mcp_config)) conv.mcpConfig = parsed.mcp_config;
             if (typeof parsed.session_env === "object" && parsed.session_env !== null) {
               conv.sessionEnv = parsed.session_env as Record<string, string>;
             }

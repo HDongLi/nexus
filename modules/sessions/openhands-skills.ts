@@ -1,6 +1,11 @@
 import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { isAbsolute, join, relative } from "node:path";
-import type { AdapterKind } from "./adapter.ts";
+import type {
+  AdapterKind,
+  DiscoveredSkill,
+  OpenhandsProjectCapabilities,
+  ResolvedMcpEntry,
+} from "./adapter.ts";
 import {
   ASSISTANT_SKILLS_MAX,
   TASK_NAME_PATTERN,
@@ -8,38 +13,17 @@ import {
 } from "./assistant-rules.ts";
 
 /**
- * 仓库技能自动识别与 MCP 内存解析（2026-12-10 T-0113 设计 1A §5.2）：
+ * 仓库技能自动识别与 MCP 内存解析（2026-12-10 T-0113 设计 1A §5.2；2026-12-11 T-0127 扩统一能力网关合并）：
  * 1. 异步扫描工作目录根 AGENTS.md（≤ 128 KiB）与 .agents/skills/<skillName>/SKILL.md（≤ 64 KiB，至多 32 项）；
  * 2. 所有读取必先经 realpath 校验目标真实路径严格位于工作目录根内，阻断符号链接越界读取宿主机文件；
  * 3. 严禁扫描或自动加载工程仓库内的 .mcp.json 或任何可执行钩子——MCP 唯一合法来源是系统管理员写入
- *    assistants.mcp_servers 的受控条目，敏感令牌仅在此处按名从宿主机环境读入内存。
+ *    assistants.mcp_servers 的受控条目与平台统一网关解析的工程生效条目。
  */
+
+export type { DiscoveredSkill, OpenhandsProjectCapabilities, ResolvedMcpEntry };
 
 export const AGENTS_MD_MAX_BYTES = 128 * 1024;
 export const SKILL_MD_MAX_BYTES = 64 * 1024;
-
-export interface DiscoveredSkill {
-  readonly name: string;
-  readonly source: "agents_md" | "skill_md";
-  /** 工作目录内的相对路径，绝不含宿主机绝对路径（A-06）。 */
-  readonly path: string;
-  readonly content: string;
-}
-
-export type ResolvedMcpEntry =
-  | {
-      readonly name: string;
-      readonly transport: "stdio";
-      readonly command: string;
-      readonly args: readonly string[];
-      readonly env: Readonly<Record<string, string>>;
-    }
-  | {
-      readonly name: string;
-      readonly transport: "http" | "sse";
-      readonly url: string;
-      readonly headers: Readonly<Record<string, string>>;
-    };
 
 export interface ResolvedLlmConfig {
   readonly model?: string | undefined;
@@ -208,6 +192,40 @@ export function resolveOpenhandsMcpConfig(input: {
         headers,
       });
     }
+  }
+  return out;
+}
+
+/** 合并工作目录本地技能与统一网关工程生效技能：同名（大小写不敏感）工作区本地条目优先（2026-12-11 T-0127 设计 §1.5）。 */
+export function mergeOpenhandsSkills(
+  workspaceSkills: readonly DiscoveredSkill[],
+  gatewaySkills: readonly DiscoveredSkill[],
+): DiscoveredSkill[] {
+  if (gatewaySkills.length === 0) return [...workspaceSkills];
+  const seen = new Set(workspaceSkills.map((item) => item.name.toLowerCase()));
+  const out = [...workspaceSkills];
+  for (const item of gatewaySkills) {
+    const key = item.name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
+  }
+  return out;
+}
+
+/** 合并助手显式静态 MCP 与统一网关工程生效 MCP：同名（大小写不敏感）助手显式条目优先（2026-12-11 T-0127 设计 §1.5）。 */
+export function mergeOpenhandsMcpConfig(
+  assistantMcp: readonly ResolvedMcpEntry[],
+  gatewayMcp: readonly ResolvedMcpEntry[],
+): ResolvedMcpEntry[] {
+  if (gatewayMcp.length === 0) return [...assistantMcp];
+  const seen = new Set(assistantMcp.map((item) => item.name.toLowerCase()));
+  const out = [...assistantMcp];
+  for (const item of gatewayMcp) {
+    const key = item.name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
   }
   return out;
 }

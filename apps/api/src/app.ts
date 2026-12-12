@@ -53,6 +53,8 @@ export interface AppDeps {
   faceBridgeM2mGuard?: MiddlewareHandler<AppEnv> | undefined;
   /** R223 外部机器事件入库 nx_lit_ Bearer 令牌与 256KiB 限体守卫（严格夹在 accessGuard 与 jsonBodyGuard 之间，2026-12-10 T-0120）。 */
   literatureIngestGuard?: MiddlewareHandler<AppEnv> | undefined;
+  /** 统一 MCP JSON-RPC 2.0 反向代理 nxgw_ Bearer 令牌、跨工程头与 256KiB 限体守卫（严格夹在 accessGuard 与 jsonBodyGuard 之间，2026-12-11 T-0127）。 */
+  mcpGatewayRpcGuard?: MiddlewareHandler<AppEnv> | undefined;
 }
 
 /** 探活这类高频请求的日志降到 debug。 */
@@ -92,6 +94,7 @@ export function createApp(deps: AppDeps) {
     `${API_PREFIX}/bridge/sso-tickets`,
     `${API_PREFIX}/bridge/sso-exchange`,
     `${API_PREFIX}/literature/ingest`,
+    `${API_PREFIX}/mcp-gateway/rpc`,
     "/api/event",
   ]) {
     api.use(path, noStore);
@@ -137,6 +140,9 @@ export function createApp(deps: AppDeps) {
     for (const path of [`${API_PREFIX}/literature/ingest`, "/api/event"]) {
       api.use(path, deps.literatureIngestGuard);
     }
+  }
+  if (deps.mcpGatewayRpcGuard !== undefined) {
+    api.use(`${API_PREFIX}/mcp-gateway/rpc`, deps.mcpGatewayRpcGuard);
   }
   for (const path of guardedPaths) {
     api.use(path, jsonGuard);

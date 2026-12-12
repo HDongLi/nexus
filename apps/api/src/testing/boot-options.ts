@@ -88,4 +88,8 @@ export interface BootOptions {
   literature?: ComposeInput["literature"];
   /** 名人堂占位可替换件（2026-12-10 T-0120）。 */
   hall?: ComposeInput["hall"];
+  /** 统一 Skill & MCP 反向代理安全网关环境变量配置（2026-12-11 T-0127）。 */
+  mcpGatewayConfig?: ComposeInput["mcpGatewayConfig"];
+  /** 统一 Skill & MCP 反向代理安全网关可替换件（2026-12-11 T-0127）。 */
+  mcpGateway?: ComposeInput["mcpGateway"];
 }

@@ -11,6 +11,7 @@ import {
   backupTuningOf,
   gitLimitsOf,
   loadConfig,
+  mcpGatewayConfigOf,
   openhandsConfigOf,
   previewRelayTuningOf,
 } from "./config.ts";
@@ -116,6 +117,7 @@ async function main(): Promise<void> {
     oidcProviderName: config.OIDC_PROVIDER_NAME,
     ...(config.oidc === undefined ? {} : { oidc: config.oidc }),
     faceBridge: config.faceBridge,
+    mcpGatewayConfig: mcpGatewayConfigOf(config),
   });
   const { server, port } = await listenWithFallback(
     composed.app,

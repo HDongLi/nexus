@@ -11,6 +11,7 @@ import { identityContract, prodAuthCompatContract, prodAuthContract } from "@nex
 import { inspectionContract } from "@nexus/inspection";
 import { feedbackContract } from "@nexus/feedback";
 import { literatureContract, literatureIngestContract } from "@nexus/literature";
+import { mcpGatewayContract, mcpGatewayRpcContract } from "@nexus/mcp-gateway";
 import { projectDocsContract } from "@nexus/project-docs";
 import { queueContract } from "@nexus/queue";
 import { projectsContract } from "@nexus/projects";
@@ -54,6 +55,8 @@ export function contractSources(): ContractSource[] {
     stalkerContract,
     literatureContract,
     literatureIngestContract,
+    mcpGatewayContract,
+    mcpGatewayRpcContract,
     cyberneticsContract,
     projectDocsContract,
     previewRelayContract,

@@ -196,6 +196,7 @@ export function createAgentLauncher(parts: LauncherParts): {
         proc = adapter.connect({
           assistant: adapterAssistant,
           kind,
+          projectId: session.projectId,
           contextId: session.contextId,
           resume: resumeId,
           cwd: targetCwd,
@@ -205,6 +206,9 @@ export function createAgentLauncher(parts: LauncherParts): {
             apiBase: deps.apiBase ?? "",
           },
           openhands: deps.openhands,
+          ...(deps.resolveProjectCapabilities === undefined
+            ? {}
+            : { resolveProjectCapabilities: deps.resolveProjectCapabilities }),
           warn: (infoOfEnv, message) =>
             deps.log.warn({ sessionId: session.id, ...infoOfEnv }, message),
         });

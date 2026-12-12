@@ -260,6 +260,13 @@
       "when": 1796994798112,
       "tag": "0036_literature_case_taxonomy",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1796995579497,
+      "tag": "0037_skill_mcp_gateway",
+      "breakpoints": true
     }
   ]
 }

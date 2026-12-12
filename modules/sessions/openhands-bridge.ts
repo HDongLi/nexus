@@ -7,8 +7,11 @@ import { PassThrough } from "node:stream";
 import type { AdapterConnectInput } from "./adapter.ts";
 import {
   discoverWorkspaceSkills,
+  mergeOpenhandsMcpConfig,
+  mergeOpenhandsSkills,
   resolveOpenhandsLlmConfig,
   resolveOpenhandsMcpConfig,
+  type OpenhandsProjectCapabilities,
 } from "./openhands-skills.ts";
 import {
   checkOpenhandsHealth,
@@ -152,10 +155,35 @@ export function connectOpenhandsBridge(
         NEXUS_SESSION_ID: input.sessionEnv.sessionId,
         NEXUS_SESSION_CREDENTIAL: input.sessionEnv.credential,
       };
-      const skills =
+      const emptyCaps: OpenhandsProjectCapabilities = { skills: [], mcpServers: [] };
+      const [workspaceSkills, gatewayCaps] =
+        input.kind === "probe"
+          ? [[], emptyCaps]
+          : await Promise.all([
+              discoverWorkspaceSkills(workingDir, input.assistant.skills),
+              input.projectId !== undefined && input.resolveProjectCapabilities !== undefined
+                ? input.resolveProjectCapabilities(input.projectId).catch((err: unknown) => {
+                    input.warn?.(
+                      { err, projectId: input.projectId },
+                      "解析工程网关能力失败，退回本地能力",
+                    );
+                    return emptyCaps;
+                  })
+                : Promise.resolve(emptyCaps),
+            ]);
+      const skills = mergeOpenhandsSkills(workspaceSkills, gatewayCaps.skills);
+      const mcpConfig =
         input.kind === "probe"
           ? []
-          : await discoverWorkspaceSkills(workingDir, input.assistant.skills);
+          : mergeOpenhandsMcpConfig(
+              resolveOpenhandsMcpConfig({
+                mcpServers: input.assistant.mcpServers,
+                kind: input.kind,
+                platformEnv: input.platformEnv,
+                warn: input.warn,
+              }),
+              gatewayCaps.mcpServers,
+            );
       if (input.resume !== undefined) {
         let res = await loopbackHttpRequest({
           target,
@@ -164,6 +192,7 @@ export function connectOpenhandsBridge(
           body: {
             workspace: { workspace_type: "local", working_dir: workingDir },
             skills,
+            mcp_config: mcpConfig,
             session_env: sessionEnv,
           },
           apiKey,
@@ -207,12 +236,7 @@ export function connectOpenhandsBridge(
               warn: input.warn,
             }),
             skills,
-            mcp_config: resolveOpenhandsMcpConfig({
-              mcpServers: input.assistant.mcpServers,
-              kind: input.kind,
-              platformEnv: input.platformEnv,
-              warn: input.warn,
-            }),
+            mcp_config: mcpConfig,
             agent: {
               tools_mode: toolsMode,
               ...(input.systemPromptAppend === ""

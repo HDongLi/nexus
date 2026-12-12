@@ -38,6 +38,7 @@
     "@nexus/identity": "workspace:*",
     "@nexus/inspection": "workspace:*",
     "@nexus/literature": "workspace:*",
+    "@nexus/mcp-gateway": "workspace:*",
     "@nexus/portal": "workspace:*",
     "@nexus/preview-relay": "workspace:*",
     "@nexus/project-docs": "workspace:*",

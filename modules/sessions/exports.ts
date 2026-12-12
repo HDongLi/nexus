@@ -115,6 +115,7 @@ export type {
   ExitReason,
   LaunchCause,
   LaunchedProcess,
+  OpenhandsProjectCapabilities,
   OpenhandsRuntimeConfig,
   ProcessLauncher,
   SessionsDeps,

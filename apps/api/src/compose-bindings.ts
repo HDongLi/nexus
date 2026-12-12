@@ -13,6 +13,7 @@ import { hallContract, type HallModule } from "@nexus/hall";
 import { identityContract, type FaceMode, type IdentityModule } from "@nexus/identity";
 import { inspectionContract, type InspectionModule } from "@nexus/inspection";
 import { literatureContract, type LiteratureModule } from "@nexus/literature";
+import { mcpGatewayContract, type McpGatewayModule } from "@nexus/mcp-gateway";
 import { portalContract, type PortalModule } from "@nexus/portal";
 import { previewRelayContract, type PreviewRelayModule } from "@nexus/preview-relay";
 import { projectDocsContract, type ProjectDocsModule } from "@nexus/project-docs";
@@ -88,6 +89,7 @@ export interface MountAppModules {
   faceBridge: FaceBridgeModule;
   stalker: StalkerModule;
   literature: LiteratureModule;
+  mcpGateway: McpGatewayModule;
   cybernetics: CyberneticsModule;
   hall: HallModule;
   projectDocs: ProjectDocsModule;
@@ -172,6 +174,7 @@ export function mountComposedApp(
             { name: inspectionContract.name, bindings: mods.inspection.bindings },
             { name: stalkerContract.name, bindings: mods.stalker.bindings },
             { name: literatureContract.name, bindings: mods.literature.bindings },
+            { name: mcpGatewayContract.name, bindings: mods.mcpGateway.bindings },
             { name: cyberneticsContract.name, bindings: mods.cybernetics.bindings },
             { name: projectDocsContract.name, bindings: mods.projectDocs.bindings },
             { name: previewRelayContract.name, bindings: mods.previewRelay.bindings },
@@ -186,6 +189,7 @@ export function mountComposedApp(
       : {
           appTasksSubmitGuard: mods.appTasks.submitGuard,
           literatureIngestGuard: mods.literature.ingestGuard,
+          mcpGatewayRpcGuard: mods.mcpGateway.rpcGuard,
         }),
     // prod 模式不挂载 /git/* 与 /preview/*（PA-24、PR-18）；其余模式挂载。
     ...(isProdFace

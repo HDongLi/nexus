@@ -6,6 +6,7 @@ import { aiGatewayEnvFields } from "./config-ai-gateway.ts";
 import { backupEnvFields, defaultBackupRoot } from "./config-backup.ts";
 import { drExtensionEnvFields, resolveDrExtensionConfig } from "./config-dr-extension.ts";
 import { faceBridgeEnvFields, resolveFaceBridgeConfig } from "./config-face-bridge.ts";
+import { mcpGatewayEnvFields } from "./config-mcp-gateway.ts";
 import { buildOidcConfig, oidcEnvFields } from "./config-oidc.ts";
 import { openhandsEnvFields, parseOpenhandsServerUrl } from "./config-openhands.ts";
 import {
@@ -16,6 +17,7 @@ import {
 
 export { aiGatewayLimitsOf } from "./config-ai-gateway.ts";
 export { backupTuningOf, defaultBackupRoot } from "./config-backup.ts";
+export { mcpGatewayConfigOf } from "./config-mcp-gateway.ts";
 export { parseOidcUrl } from "./config-oidc.ts";
 export { openhandsConfigOf, parseOpenhandsServerUrl } from "./config-openhands.ts";
 export { defaultPreviewRoot, previewRelayTuningOf } from "./config-preview-relay.ts";
@@ -121,6 +123,7 @@ const schema = z.object({
   ...previewRelayEnvFields,
   ...openhandsEnvFields,
   ...faceBridgeEnvFields,
+  ...mcpGatewayEnvFields,
 });
 
 /** 工程仓库根目录的缺省值：数据目录下的 projects（规格 P-23）。 */

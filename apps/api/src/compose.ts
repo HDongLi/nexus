@@ -43,6 +43,7 @@ import { clientIp } from "./http/client-ip.ts";
 import { wireCybernetics } from "./cybernetics-module.ts";
 import { wireInspection } from "./inspection-module.ts";
 import { wireLiterature } from "./literature-module.ts";
+import { wireMcpGateway } from "./mcp-gateway-module.ts";
 import { wireStalker } from "./stalker-module.ts";
 import type { Composed, ComposeInput } from "./compose-types.ts";
 
@@ -64,6 +65,7 @@ export type {
   HallOptions,
   InspectionOptions,
   LiteratureOptions,
+  McpGatewayOptions,
   PortalOptions,
   PreviewRelayOptions,
   ProjectDocsOptions,
@@ -176,6 +178,8 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
     },
   );
 
+  const mcpGateway = wireMcpGateway(input, { projects, inspection, eventLog });
+
   // 会话模块的接线在 sessions-module.ts（2026-12-02 T-0067 搬出：这个文件超了 400 行）。
   // 合入成功那一刻的回调接到发布模块（设计 06b「自动发布」的快路）：两个模块互不 import，接线只在这里——
   // 发布模块在下面才建，所以是一个稍后才装好的闭包（同上面删除前那三句里对 deploy 的接法）。
@@ -204,6 +208,7 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
         inspect: inspection.inspect,
         onMessageInspected: (message) => inspection.service.review(message),
       },
+      mcpGateway,
     },
   );
 
@@ -361,6 +366,7 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
     faceBridge,
     stalker,
     literature,
+    mcpGateway,
     cybernetics,
     hall,
     projectDocs,
