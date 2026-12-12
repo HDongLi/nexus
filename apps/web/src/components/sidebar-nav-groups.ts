@@ -35,7 +35,7 @@ export interface NavItem {
   exact: boolean;
   /** 仅系统管理员可见；非管理员不挂载该项及其右侧轮询徽章，确保零越权请求。 */
   adminOnly?: boolean;
-  /** 系统管理员与有管辖工程的工程管理员均可见（跨视角通用：`/prod` 与 `/mcp-gateway`）。 */
+  /** 系统管理员与有管辖工程的工程管理员均可见（跨视角通用：`/prod`、`/mcp-gateway`、`/agent-topology`）。 */
   projectAdminAllowed?: boolean;
   /** 项右侧的计数/健康徽章，仅在该项通过权限过滤实际渲染时挂载。 */
   badge?: ComponentType;
@@ -123,6 +123,13 @@ export const DEV_NAV_GROUPS: readonly NavGroup[] = [
   {
     label: "平台",
     items: [
+      {
+        to: "/agent-topology",
+        label: "组织拓扑",
+        icon: Network,
+        exact: false,
+        projectAdminAllowed: true,
+      },
       {
         to: "/cybernetics",
         label: "控制芯核",

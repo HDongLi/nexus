@@ -28,6 +28,7 @@ describe("三态双视角侧栏纯规则（AP-12 / 设计 §3.2）", () => {
       "/stalker",
       "/literature",
       "/cybernetics",
+      "/agent-topology",
       "/projects",
       "/projects/11111111-1111-4111-8111-111111111111",
       "/sessions",

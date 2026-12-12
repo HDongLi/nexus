@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AccessTokensRouteImport } from './routes/access-tokens'
+import { Route as AgentTopologyRouteImport } from './routes/agent-topology'
 import { Route as AiGatewayRouteImport } from './routes/ai-gateway'
 import { Route as AppsRouteImport } from './routes/apps'
 import { Route as CyberneticsRouteImport } from './routes/cybernetics'
@@ -46,6 +47,11 @@ const IndexRoute = IndexRouteImport.update({
 const AccessTokensRoute = AccessTokensRouteImport.update({
   id: '/access-tokens',
   path: '/access-tokens',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AgentTopologyRoute = AgentTopologyRouteImport.update({
+  id: '/agent-topology',
+  path: '/agent-topology',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AiGatewayRoute = AiGatewayRouteImport.update({
@@ -182,6 +188,7 @@ const ProjectsProjectIdQueueRoute = ProjectsProjectIdQueueRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/access-tokens': typeof AccessTokensRoute
+  '/agent-topology': typeof AgentTopologyRoute
   '/ai-gateway': typeof AiGatewayRoute
   '/apps': typeof AppsRoute
   '/cybernetics': typeof CyberneticsRoute
@@ -212,6 +219,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/access-tokens': typeof AccessTokensRoute
+  '/agent-topology': typeof AgentTopologyRoute
   '/ai-gateway': typeof AiGatewayRoute
   '/apps': typeof AppsRoute
   '/cybernetics': typeof CyberneticsRoute
@@ -243,6 +251,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/access-tokens': typeof AccessTokensRoute
+  '/agent-topology': typeof AgentTopologyRoute
   '/ai-gateway': typeof AiGatewayRoute
   '/apps': typeof AppsRoute
   '/cybernetics': typeof CyberneticsRoute
@@ -275,6 +284,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/access-tokens'
+    | '/agent-topology'
     | '/ai-gateway'
     | '/apps'
     | '/cybernetics'
@@ -305,6 +315,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/access-tokens'
+    | '/agent-topology'
     | '/ai-gateway'
     | '/apps'
     | '/cybernetics'
@@ -335,6 +346,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/access-tokens'
+    | '/agent-topology'
     | '/ai-gateway'
     | '/apps'
     | '/cybernetics'
@@ -366,6 +378,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AccessTokensRoute: typeof AccessTokensRoute
+  AgentTopologyRoute: typeof AgentTopologyRoute
   AiGatewayRoute: typeof AiGatewayRoute
   AppsRoute: typeof AppsRoute
   CyberneticsRoute: typeof CyberneticsRoute
@@ -408,6 +421,13 @@ declare module '@tanstack/react-router' {
       path: '/access-tokens'
       fullPath: '/access-tokens'
       preLoaderRoute: typeof AccessTokensRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/agent-topology': {
+      id: '/agent-topology'
+      path: '/agent-topology'
+      fullPath: '/agent-topology'
+      preLoaderRoute: typeof AgentTopologyRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/ai-gateway': {
@@ -598,6 +618,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AccessTokensRoute: AccessTokensRoute,
+  AgentTopologyRoute: AgentTopologyRoute,
   AiGatewayRoute: AiGatewayRoute,
   AppsRoute: AppsRoute,
   CyberneticsRoute: CyberneticsRoute,

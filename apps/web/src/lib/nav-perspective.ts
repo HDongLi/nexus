@@ -18,6 +18,7 @@ const DEV_ROUTE_PREFIXES: readonly string[] = [
   "/stalker",
   "/literature",
   "/cybernetics",
+  "/agent-topology",
   "/projects",
   "/sessions",
   "/mcp-gateway",
