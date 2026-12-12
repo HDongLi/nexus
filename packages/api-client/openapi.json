@@ -57873,6 +57873,342 @@
         ]
       }
     },
+    "/api/v1/literature/facets": {
+      "get": {
+        "operationId": "getLiteratureFacets",
+        "summary": "查询文献案卷多维分面实时聚合计数",
+        "description": "按调用者可见工程范围实时统计总案卷数、企业五大业务职能域（固定价值链预设排前）、五大变更意图题材、现实反馈标签与 OCEL 七类锚点对象的去重案卷数。",
+        "tags": [
+          "literature"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false,
+            "name": "projectId",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "文献案卷三层分类与多锚点分面计数",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "totalCases": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "byBusinessDomain": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "businessDomain": {
+                            "type": "string"
+                          },
+                          "count": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        },
+                        "required": [
+                          "businessDomain",
+                          "count"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "byIntentGenre": {
+                      "type": "object",
+                      "properties": {
+                        "creation": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "evolution": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "remediation": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "incident": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "governance": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "creation",
+                        "evolution",
+                        "remediation",
+                        "incident",
+                        "governance"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "byVerdict": {
+                      "type": "object",
+                      "properties": {
+                        "untagged": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "valid": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "false_positive": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "untagged",
+                        "valid",
+                        "false_positive"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "byObjectType": {
+                      "type": "object",
+                      "properties": {
+                        "project": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "host": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "release": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "feedback": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "sandbox": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "ai_route": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "external": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "project",
+                        "host",
+                        "release",
+                        "feedback",
+                        "sandbox",
+                        "ai_route",
+                        "external"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "totalCases",
+                    "byBusinessDomain",
+                    "byIntentGenre",
+                    "byVerdict",
+                    "byObjectType"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "details": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "没有登录，或登录已过期",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "details": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "找不到",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "details": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "服务器内部错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "details": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "x-auth": "user",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ]
+      }
+    },
     "/api/v1/literature/cases": {
       "get": {
         "operationId": "listLiteratureCases",
@@ -57934,6 +58270,56 @@
             },
             "required": false,
             "name": "feedbackVerdict",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "required": false,
+            "name": "businessDomain",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "creation",
+                "evolution",
+                "remediation",
+                "incident",
+                "governance"
+              ]
+            },
+            "required": false,
+            "name": "intentGenre",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "project",
+                "host",
+                "release",
+                "feedback",
+                "sandbox",
+                "ai_route",
+                "external"
+              ]
+            },
+            "required": false,
+            "name": "objectType",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 160
+            },
+            "required": false,
+            "name": "objectId",
             "in": "query"
           },
           {
@@ -58069,6 +58455,59 @@
                               "null"
                             ]
                           },
+                          "businessDomain": {
+                            "type": "string"
+                          },
+                          "intentGenre": {
+                            "type": "string",
+                            "enum": [
+                              "creation",
+                              "evolution",
+                              "remediation",
+                              "incident",
+                              "governance"
+                            ]
+                          },
+                          "taxonomyOverridden": {
+                            "type": "boolean"
+                          },
+                          "objects": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "objectType": {
+                                  "type": "string",
+                                  "enum": [
+                                    "project",
+                                    "host",
+                                    "release",
+                                    "feedback",
+                                    "sandbox",
+                                    "ai_route",
+                                    "external"
+                                  ]
+                                },
+                                "objectId": {
+                                  "type": "string"
+                                },
+                                "label": {
+                                  "type": "string"
+                                },
+                                "createdAt": {
+                                  "type": "string",
+                                  "format": "date-time"
+                                }
+                              },
+                              "required": [
+                                "objectType",
+                                "objectId",
+                                "label",
+                                "createdAt"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
                           "feedbackVerdict": {
                             "type": [
                               "string",
@@ -58125,6 +58564,10 @@
                           "sessionId",
                           "approvalId",
                           "traceId",
+                          "businessDomain",
+                          "intentGenre",
+                          "taxonomyOverridden",
+                          "objects",
                           "feedbackVerdict",
                           "feedbackNote",
                           "feedbackById",
@@ -58433,6 +58876,59 @@
                             "null"
                           ]
                         },
+                        "businessDomain": {
+                          "type": "string"
+                        },
+                        "intentGenre": {
+                          "type": "string",
+                          "enum": [
+                            "creation",
+                            "evolution",
+                            "remediation",
+                            "incident",
+                            "governance"
+                          ]
+                        },
+                        "taxonomyOverridden": {
+                          "type": "boolean"
+                        },
+                        "objects": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "objectType": {
+                                "type": "string",
+                                "enum": [
+                                  "project",
+                                  "host",
+                                  "release",
+                                  "feedback",
+                                  "sandbox",
+                                  "ai_route",
+                                  "external"
+                                ]
+                              },
+                              "objectId": {
+                                "type": "string"
+                              },
+                              "label": {
+                                "type": "string"
+                              },
+                              "createdAt": {
+                                "type": "string",
+                                "format": "date-time"
+                              }
+                            },
+                            "required": [
+                              "objectType",
+                              "objectId",
+                              "label",
+                              "createdAt"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
                         "feedbackVerdict": {
                           "type": [
                             "string",
@@ -58489,6 +58985,10 @@
                         "sessionId",
                         "approvalId",
                         "traceId",
+                        "businessDomain",
+                        "intentGenre",
+                        "taxonomyOverridden",
+                        "objects",
                         "feedbackVerdict",
                         "feedbackNote",
                         "feedbackById",
@@ -58897,6 +59397,59 @@
                         "warn",
                         "critical"
                       ]
+                    },
+                    "businessDomain": {
+                      "type": "string"
+                    },
+                    "intentGenre": {
+                      "type": "string",
+                      "enum": [
+                        "creation",
+                        "evolution",
+                        "remediation",
+                        "incident",
+                        "governance"
+                      ]
+                    },
+                    "taxonomyOverridden": {
+                      "type": "boolean"
+                    },
+                    "objects": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "objectType": {
+                            "type": "string",
+                            "enum": [
+                              "project",
+                              "host",
+                              "release",
+                              "feedback",
+                              "sandbox",
+                              "ai_route",
+                              "external"
+                            ]
+                          },
+                          "objectId": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        },
+                        "required": [
+                          "objectType",
+                          "objectId",
+                          "label",
+                          "createdAt"
+                        ],
+                        "additionalProperties": false
+                      }
                     },
                     "feedbackVerdict": {
                       "type": [
@@ -59395,6 +59948,10 @@
                     "projectId",
                     "hostNode",
                     "severity",
+                    "businessDomain",
+                    "intentGenre",
+                    "taxonomyOverridden",
+                    "objects",
                     "feedbackVerdict",
                     "feedbackNote",
                     "layers"
@@ -59716,6 +60273,59 @@
                             "null"
                           ]
                         },
+                        "businessDomain": {
+                          "type": "string"
+                        },
+                        "intentGenre": {
+                          "type": "string",
+                          "enum": [
+                            "creation",
+                            "evolution",
+                            "remediation",
+                            "incident",
+                            "governance"
+                          ]
+                        },
+                        "taxonomyOverridden": {
+                          "type": "boolean"
+                        },
+                        "objects": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "objectType": {
+                                "type": "string",
+                                "enum": [
+                                  "project",
+                                  "host",
+                                  "release",
+                                  "feedback",
+                                  "sandbox",
+                                  "ai_route",
+                                  "external"
+                                ]
+                              },
+                              "objectId": {
+                                "type": "string"
+                              },
+                              "label": {
+                                "type": "string"
+                              },
+                              "createdAt": {
+                                "type": "string",
+                                "format": "date-time"
+                              }
+                            },
+                            "required": [
+                              "objectType",
+                              "objectId",
+                              "label",
+                              "createdAt"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
                         "feedbackVerdict": {
                           "type": [
                             "string",
@@ -59772,6 +60382,10 @@
                         "sessionId",
                         "approvalId",
                         "traceId",
+                        "businessDomain",
+                        "intentGenre",
+                        "taxonomyOverridden",
+                        "objects",
                         "feedbackVerdict",
                         "feedbackNote",
                         "feedbackById",
@@ -59825,6 +60439,531 @@
                   "required": [
                     "case",
                     "feedback"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "details": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "没有登录，或登录已过期",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "details": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "没有权限",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "details": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "找不到",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "details": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "details": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "服务器内部错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "details": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "x-auth": "user",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ]
+      }
+    },
+    "/api/v1/literature/cases/{caseId}/taxonomy": {
+      "patch": {
+        "operationId": "updateLiteratureCaseTaxonomy",
+        "summary": "校准文献案卷业务职能域与变更意图题材",
+        "description": "系统管理员或本工程管理员原位校准案卷业务职能域与/或变更意图题材，原子置 taxonomy_overridden=true 永久防止自动覆盖并追加 L3 审计事件（不可见回 404，普通协作者回 403）。",
+        "tags": [
+          "literature"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "caseId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "businessDomain": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "intentGenre": {
+                    "type": "string",
+                    "enum": [
+                      "creation",
+                      "evolution",
+                      "remediation",
+                      "incident",
+                      "governance"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "已校准并锁定案卷三层分类",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "case": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "caseKey": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "projectId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "hostNode": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "primarySource": {
+                          "type": "string"
+                        },
+                        "latestKind": {
+                          "type": "string"
+                        },
+                        "severity": {
+                          "type": "string",
+                          "enum": [
+                            "info",
+                            "warn",
+                            "critical"
+                          ]
+                        },
+                        "entryCount": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "feedbackItemId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "taskId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "sandboxId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "sessionId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "approvalId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "traceId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "businessDomain": {
+                          "type": "string"
+                        },
+                        "intentGenre": {
+                          "type": "string",
+                          "enum": [
+                            "creation",
+                            "evolution",
+                            "remediation",
+                            "incident",
+                            "governance"
+                          ]
+                        },
+                        "taxonomyOverridden": {
+                          "type": "boolean"
+                        },
+                        "objects": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "objectType": {
+                                "type": "string",
+                                "enum": [
+                                  "project",
+                                  "host",
+                                  "release",
+                                  "feedback",
+                                  "sandbox",
+                                  "ai_route",
+                                  "external"
+                                ]
+                              },
+                              "objectId": {
+                                "type": "string"
+                              },
+                              "label": {
+                                "type": "string"
+                              },
+                              "createdAt": {
+                                "type": "string",
+                                "format": "date-time"
+                              }
+                            },
+                            "required": [
+                              "objectType",
+                              "objectId",
+                              "label",
+                              "createdAt"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "feedbackVerdict": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "enum": [
+                            "valid",
+                            "false_positive",
+                            null
+                          ]
+                        },
+                        "feedbackNote": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "feedbackById": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "feedbackAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
+                        },
+                        "openedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "lastActivityAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "caseKey",
+                        "title",
+                        "projectId",
+                        "hostNode",
+                        "primarySource",
+                        "latestKind",
+                        "severity",
+                        "entryCount",
+                        "feedbackItemId",
+                        "taskId",
+                        "sandboxId",
+                        "sessionId",
+                        "approvalId",
+                        "traceId",
+                        "businessDomain",
+                        "intentGenre",
+                        "taxonomyOverridden",
+                        "objects",
+                        "feedbackVerdict",
+                        "feedbackNote",
+                        "feedbackById",
+                        "feedbackAt",
+                        "openedAt",
+                        "lastActivityAt"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "case"
                   ],
                   "additionalProperties": false
                 }
@@ -61850,6 +62989,40 @@
                   "attributes": {
                     "type": "object",
                     "additionalProperties": {}
+                  },
+                  "objects": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "objectType": {
+                          "type": "string",
+                          "enum": [
+                            "project",
+                            "host",
+                            "release",
+                            "feedback",
+                            "sandbox",
+                            "ai_route",
+                            "external"
+                          ]
+                        },
+                        "objectId": {
+                          "type": "string",
+                          "maxLength": 160
+                        },
+                        "label": {
+                          "type": "string",
+                          "maxLength": 200
+                        }
+                      },
+                      "required": [
+                        "objectType",
+                        "objectId"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "maxItems": 32
                   }
                 },
                 "required": [
@@ -62298,6 +63471,40 @@
                   "attributes": {
                     "type": "object",
                     "additionalProperties": {}
+                  },
+                  "objects": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "objectType": {
+                          "type": "string",
+                          "enum": [
+                            "project",
+                            "host",
+                            "release",
+                            "feedback",
+                            "sandbox",
+                            "ai_route",
+                            "external"
+                          ]
+                        },
+                        "objectId": {
+                          "type": "string",
+                          "maxLength": 160
+                        },
+                        "label": {
+                          "type": "string",
+                          "maxLength": 200
+                        }
+                      },
+                      "required": [
+                        "objectType",
+                        "objectId"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "maxItems": 32
                   }
                 },
                 "required": [

@@ -1,6 +1,8 @@
 import type { TimerHandle } from "@nexus/timers";
 import { archiveEventInTx } from "./correlator.ts";
+import { TELEMETRY_INGESTED } from "./events.ts";
 import { LITERATURE_CONSUMER_NAME, type LiteratureContext } from "./shared.ts";
+import { resolveEventProjectId } from "./taxonomy.ts";
 
 /**
  * 文献馆 EventLog 升序游标单飞消费者（2026-12-10 T-0120，ADR 0008、设计 3A §4.2）：
@@ -35,8 +37,15 @@ export function createLiteratureConsumer(ctx: LiteratureContext): LiteratureCons
 
         for (const event of batch) {
           if (stopping) return;
+          // 2026-12-11 T-0125：严格在 db.transaction 外部只读解析门户业务域，防单连接 PGlite 死锁与跨模块事务
+          const preProjectId =
+            event.type === TELEMETRY_INGESTED ? null : resolveEventProjectId(event);
+          const inheritedProjectDomain =
+            preProjectId !== null
+              ? await ctx.deps.resolveProjectBusinessDomain(preProjectId)
+              : undefined;
           await db.transaction(async (tx) => {
-            await archiveEventInTx(ctx, tx, event);
+            await archiveEventInTx(ctx, tx, event, inheritedProjectDomain);
             await repo.upsertCursor(tx, LITERATURE_CONSUMER_NAME, event.id, ctx.now());
           });
         }

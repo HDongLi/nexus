@@ -6,6 +6,11 @@ import {
   type IngestOutcome,
 } from "./ingest.ts";
 import type { LiteratureProjectScope } from "./repo.ts";
+import type {
+  GetLiteratureFacetsQuery,
+  LiteratureFacetsView,
+  UpdateLiteratureCaseTaxonomyInput,
+} from "./schemas-taxonomy.ts";
 import {
   toLiteratureCaseFeedbackView,
   toLiteratureCaseSummary,
@@ -28,6 +33,7 @@ import {
   type LiteratureDeps,
   type LiteratureTuning,
 } from "./shared.ts";
+import { calibrateCaseTaxonomy, getCaseFacets } from "./taxonomy-admin.ts";
 import {
   authenticateLiteratureBearerToken,
   createLiteratureToken,
@@ -39,7 +45,7 @@ import {
 import { buildCaseWhyView, isCaseVisibleToCaller, tagCaseFeedback } from "./why.ts";
 
 /**
- * 纯粹文献馆服务门面（2026-12-10 T-0120，铁律 8：service.ts <= 300 行）。
+ * 纯粹文献馆服务门面（2026-12-10 T-0120，2026-12-11 T-0125 扩展分面与分类校准，铁律 8：service.ts <= 300 行）。
  * 严守纯粹历史档案馆与因果检索库定位：零规则引擎、零 AI 调用、零向外部派单副作用。
  */
 
@@ -53,6 +59,10 @@ export interface LiteratureService {
     input: IngestLiteratureEventInput,
     traceId: string | undefined,
   ): Promise<IngestOutcome>;
+  getFacets(
+    caller: LiteratureCaller,
+    query: GetLiteratureFacetsQuery,
+  ): Promise<LiteratureFacetsView>;
   listCases(
     caller: LiteratureCaller,
     query: ListLiteratureCasesQuery,
@@ -75,6 +85,12 @@ export interface LiteratureService {
     input: TagLiteratureCaseFeedbackInput,
     traceId: string | undefined,
   ): Promise<{ case: LiteratureCaseSummary; feedback: LiteratureCaseFeedbackView } | undefined>;
+  updateTaxonomy(
+    caller: LiteratureCaller,
+    caseId: string,
+    input: UpdateLiteratureCaseTaxonomyInput,
+    traceId: string | undefined,
+  ): Promise<{ case: LiteratureCaseSummary }>;
   listTokens(source?: string): Promise<LiteratureTokenView[]>;
   createToken(
     actorId: string,
@@ -125,6 +141,12 @@ export function createLiteratureService(input: LiteratureDeps): LiteratureServic
 
     ingest: (auth, body, traceId) => ingestExternalEvent(ctx, auth, body, traceId),
 
+    async getFacets(caller, query) {
+      await consumer.catchUp();
+      const scope = await resolveScope(caller, query.projectId);
+      return getCaseFacets(ctx, scope, query.projectId);
+    },
+
     async listCases(caller, query) {
       await consumer.catchUp();
       const scope = await resolveScope(caller, query.projectId);
@@ -135,13 +157,23 @@ export function createLiteratureService(input: LiteratureDeps): LiteratureServic
         source: query.source,
         severity: query.severity,
         feedbackVerdict: query.feedbackVerdict,
+        businessDomain: query.businessDomain,
+        intentGenre: query.intentGenre,
+        objectType: query.objectType,
+        objectId: query.objectId,
         ...(query.from === undefined ? {} : { from: new Date(query.from) }),
         ...(query.to === undefined ? {} : { to: new Date(query.to) }),
         ...(query.before === undefined ? {} : { before: new Date(query.before) }),
         limit: query.limit ?? 50,
       });
+      const objectsByCase = await deps.taxonomyRepo.listObjectsForCases(
+        deps.db,
+        result.cases.map((c) => c.id),
+      );
       return {
-        cases: result.cases.map(toLiteratureCaseSummary),
+        cases: result.cases.map((row) =>
+          toLiteratureCaseSummary(row, objectsByCase.get(row.id) ?? []),
+        ),
         hasMore: result.hasMore,
       };
     },
@@ -151,12 +183,13 @@ export function createLiteratureService(input: LiteratureDeps): LiteratureServic
       const caseRow = await deps.repo.findCaseById(deps.db, caseId);
       if (caseRow === undefined) return undefined;
       if (!(await isCaseVisibleToCaller(ctx, caller, caseRow))) return undefined;
-      const [entries, feedbacks] = await Promise.all([
+      const [entries, feedbacks, objectsByCase] = await Promise.all([
         deps.repo.listEntriesForCase(deps.db, caseRow.id),
         deps.repo.listFeedbacksForCase(deps.db, caseRow.id),
+        deps.taxonomyRepo.listObjectsForCases(deps.db, [caseRow.id]),
       ]);
       return {
-        case: toLiteratureCaseSummary(caseRow),
+        case: toLiteratureCaseSummary(caseRow, objectsByCase.get(caseRow.id) ?? []),
         entries: entries.map(toLiteratureEntryView),
         feedbacks: feedbacks.map(toLiteratureCaseFeedbackView),
       };
@@ -167,13 +200,21 @@ export function createLiteratureService(input: LiteratureDeps): LiteratureServic
       const caseRow = await deps.repo.findCaseById(deps.db, caseId);
       if (caseRow === undefined) return undefined;
       if (!(await isCaseVisibleToCaller(ctx, caller, caseRow))) return undefined;
-      const entries = await deps.repo.listEntriesForCase(deps.db, caseRow.id);
-      return buildCaseWhyView(caseRow, entries);
+      const [entries, objectsByCase] = await Promise.all([
+        deps.repo.listEntriesForCase(deps.db, caseRow.id),
+        deps.taxonomyRepo.listObjectsForCases(deps.db, [caseRow.id]),
+      ]);
+      return buildCaseWhyView(caseRow, entries, objectsByCase.get(caseRow.id) ?? []);
     },
 
     async tagFeedback(caller, caseId, body, traceId) {
       await consumer.catchUp();
       return tagCaseFeedback(ctx, caller, caseId, body, traceId);
+    },
+
+    async updateTaxonomy(caller, caseId, body, traceId) {
+      await consumer.catchUp();
+      return calibrateCaseTaxonomy(ctx, caller, caseId, body, traceId);
     },
 
     listTokens: (source) => listLiteratureTokens(ctx, source),

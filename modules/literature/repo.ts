@@ -1,5 +1,13 @@
 import type { Executor, Tx } from "@nexus/db";
-import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, sql, type SQL } from "drizzle-orm";
+import {
+  buildSearchCasesConditions,
+  escapeLike,
+  intentGenreRankExpr,
+  severityRankExpr,
+  type LiteratureProjectScope,
+  type SearchLiteratureCasesFilter,
+} from "./repo-taxonomy.ts";
 import {
   literatureCaseFeedbacks,
   literatureCases,
@@ -11,16 +19,16 @@ import {
   type NewLiteratureCaseFeedbackRow,
   type NewLiteratureEntryRow,
 } from "./schema.ts";
-import type { FeedbackVerdict, FeedbackVerdictFilter, LiteratureSeverity } from "./schemas.ts";
+import type { FeedbackVerdict, LiteratureSeverity } from "./schemas.ts";
+import { INTENT_GENRE_PRIORITY_RANK, type IntentGenre } from "./taxonomy.ts";
+
+export type { LiteratureProjectScope, SearchLiteratureCasesFilter };
 
 /**
- * 纯粹文献馆案卷、不可篡改条目与人工现实反馈打标 SQL 仓储（2026-12-10 T-0120，铁律 4、设计 3A §4.2）。
+ * 纯粹文献馆案卷、不可篡改条目与人工现实反馈打标 SQL 仓储
+ * （2026-12-10 T-0120，2026-12-11 T-0125 编入三层分类单调升格与分面过滤）。
  * literature_entries 仅提供只追加 insertEntry 与只读查询，永不提供更新或删除接口。
  */
-
-export type LiteratureProjectScope =
-  | { kind: "all" }
-  | { kind: "projects"; projectIds: readonly string[] };
 
 export interface UpsertCaseForEntryInput {
   id: string;
@@ -31,6 +39,9 @@ export interface UpsertCaseForEntryInput {
   primarySource: string;
   latestKind: string;
   severity: LiteratureSeverity;
+  highConfidenceDomain?: string | undefined;
+  fallbackDomain?: string | undefined;
+  intentGenreCandidate?: IntentGenre | null | undefined;
   feedbackItemId?: string | null;
   taskId?: string | null;
   sandboxId?: string | null;
@@ -38,27 +49,6 @@ export interface UpsertCaseForEntryInput {
   approvalId?: string | null;
   traceId?: string | null;
   occurredAt: Date;
-}
-
-export interface SearchLiteratureCasesFilter {
-  scope: LiteratureProjectScope;
-  q?: string | undefined;
-  projectId?: string | undefined;
-  source?: string | undefined;
-  severity?: LiteratureSeverity | undefined;
-  feedbackVerdict?: FeedbackVerdictFilter | undefined;
-  from?: Date | undefined;
-  to?: Date | undefined;
-  before?: Date | undefined;
-  limit: number;
-}
-
-function escapeLike(raw: string): string {
-  return raw.replaceAll("\\", "\\\\").replaceAll("%", "\\%").replaceAll("_", "\\_");
-}
-
-function severityRankExpr(col: SQL | typeof literatureCases.severity) {
-  return sql`case ${col} when 'critical' then 2 when 'warn' then 1 else 0 end`;
 }
 
 export interface LiteratureRepo {
@@ -193,6 +183,14 @@ export function createLiteratureRepo(): LiteratureRepo {
 
     async upsertCaseOnEntry(tx, input) {
       const incomingRank = input.severity === "critical" ? 2 : input.severity === "warn" ? 1 : 0;
+      const highDomain = input.highConfidenceDomain ?? "";
+      const fallbackDomain = input.fallbackDomain ?? "";
+      const initialDomain = highDomain !== "" ? highDomain : fallbackDomain;
+      const genreCandidate = input.intentGenreCandidate ?? null;
+      const incomingGenreRank =
+        genreCandidate === null ? 0 : INTENT_GENRE_PRIORITY_RANK[genreCandidate];
+      const initialGenre: IntentGenre = genreCandidate ?? "evolution";
+
       const rows = await tx
         .insert(literatureCases)
         .values({
@@ -211,6 +209,9 @@ export function createLiteratureRepo(): LiteratureRepo {
           sessionId: input.sessionId ?? null,
           approvalId: input.approvalId ?? null,
           traceId: input.traceId ?? null,
+          businessDomain: initialDomain,
+          intentGenre: initialGenre,
+          taxonomyOverridden: false,
           openedAt: input.occurredAt,
           lastActivityAt: input.occurredAt,
         })
@@ -228,6 +229,12 @@ export function createLiteratureRepo(): LiteratureRepo {
             sessionId: sql`coalesce(${literatureCases.sessionId}, ${input.sessionId ?? null})`,
             approvalId: sql`coalesce(${literatureCases.approvalId}, ${input.approvalId ?? null})`,
             traceId: sql`coalesce(${literatureCases.traceId}, ${input.traceId ?? null})`,
+            businessDomain: sql`case when ${literatureCases.taxonomyOverridden} then ${literatureCases.businessDomain} when ${highDomain} <> '' then ${highDomain} when ${literatureCases.businessDomain} <> '' then ${literatureCases.businessDomain} else ${fallbackDomain} end`,
+            ...(genreCandidate === null
+              ? {}
+              : {
+                  intentGenre: sql`case when ${literatureCases.taxonomyOverridden} then ${literatureCases.intentGenre} when ${incomingGenreRank} > ${intentGenreRankExpr(literatureCases.intentGenre)} then ${genreCandidate} else ${literatureCases.intentGenre} end`,
+                }),
             lastActivityAt: sql`greatest(${literatureCases.lastActivityAt}, ${input.occurredAt})`,
           },
         })
@@ -304,61 +311,7 @@ export function createLiteratureRepo(): LiteratureRepo {
       if (filter.scope.kind === "projects" && filter.scope.projectIds.length === 0) {
         return { cases: [], hasMore: false };
       }
-      const conds: SQL[] = [];
-      if (filter.scope.kind === "projects") {
-        conds.push(inArray(literatureCases.projectId, [...filter.scope.projectIds]));
-      }
-      if (filter.projectId !== undefined) {
-        conds.push(eq(literatureCases.projectId, filter.projectId));
-      }
-      if (filter.severity !== undefined) {
-        conds.push(eq(literatureCases.severity, filter.severity));
-      }
-      if (filter.feedbackVerdict !== undefined) {
-        if (filter.feedbackVerdict === "untagged") {
-          conds.push(isNull(literatureCases.feedbackVerdict));
-        } else {
-          conds.push(eq(literatureCases.feedbackVerdict, filter.feedbackVerdict));
-        }
-      }
-      if (filter.source !== undefined) {
-        conds.push(
-          or(
-            eq(literatureCases.primarySource, filter.source),
-            sql`exists (select 1 from ${literatureEntries} e where e.case_id = ${literatureCases.id} and e.source = ${filter.source})`,
-          )!,
-        );
-      }
-      if (filter.from !== undefined) {
-        conds.push(gte(literatureCases.lastActivityAt, filter.from));
-      }
-      if (filter.to !== undefined) {
-        conds.push(lte(literatureCases.lastActivityAt, filter.to));
-      }
-      if (filter.before !== undefined) {
-        conds.push(lt(literatureCases.lastActivityAt, filter.before));
-      }
-      const trimmedQ = filter.q?.trim();
-      if (trimmedQ && trimmedQ.length > 0) {
-        const pat = `%${escapeLike(trimmedQ)}%`;
-        conds.push(
-          or(
-            sql`${literatureCases.title} ilike ${pat} escape '\\'`,
-            sql`${literatureCases.caseKey} ilike ${pat} escape '\\'`,
-            sql`coalesce(${literatureCases.hostNode}, '') ilike ${pat} escape '\\'`,
-            sql`exists (
-              select 1 from ${literatureEntries} e
-              where e.case_id = ${literatureCases.id}
-                and (
-                  e.title ilike ${pat} escape '\\'
-                  or e.summary ilike ${pat} escape '\\'
-                  or e.event_type ilike ${pat} escape '\\'
-                )
-            )`,
-          )!,
-        );
-      }
-
+      const conds = buildSearchCasesConditions(filter);
       const rows = await ex
         .select()
         .from(literatureCases)

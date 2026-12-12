@@ -19,19 +19,21 @@ import {
   createLiteratureTokenRoute,
   getLiteratureCaseRoute,
   getLiteratureCaseWhyRoute,
+  getLiteratureFacetsRoute,
   listLiteratureCasesRoute,
   listLiteratureTokensRoute,
   literatureContract,
   revokeLiteratureTokenRoute,
   rotateLiteratureTokenRoute,
   tagLiteratureCaseFeedbackRoute,
+  updateLiteratureCaseTaxonomyRoute,
   updateLiteratureTokenRoute,
 } from "./routes.ts";
 import { createLiteratureService, type LiteratureService } from "./service.ts";
 import type { LiteratureCaller, LiteratureDeps } from "./shared.ts";
 
 /**
- * 纯粹文献馆模块唯一出口（2026-12-10 T-0120，铁律 3、设计 3A §4）。
+ * 纯粹文献馆模块唯一出口（2026-12-10 T-0120，2026-12-11 T-0125 扩展三层分类与分面检索，铁律 3）。
  *
  * - ingestGuard 严格夹在 accessGuard 与 jsonBodyGuard 之间：
  *   覆盖 POST /api/v1/literature/ingest 与兼容路径 POST /api/event；
@@ -124,6 +126,11 @@ export function createLiteratureModule(input: LiteratureDeps): LiteratureModule 
   const bindings: readonly AnyRouteBinding[] = [
     bind(ingestLiteratureEventRoute, (c) => handleIngest(c as never)),
     bind(ingestExternalEventCompatRoute, (c) => handleIngest(c as never)),
+    bind(getLiteratureFacetsRoute, async (c) =>
+      guardError(c, async () =>
+        c.json(await service.getFacets(callerOf(c), c.req.valid("query")), 200),
+      ),
+    ),
     bind(listLiteratureCasesRoute, async (c) =>
       guardError(c, async () =>
         c.json(await service.listCases(callerOf(c), c.req.valid("query")), 200),
@@ -154,6 +161,19 @@ export function createLiteratureModule(input: LiteratureDeps): LiteratureModule 
         if (found === undefined) return fail(c, 404, "not_found", CASE_NOT_FOUND_MESSAGE);
         return c.json(found, 200);
       }),
+    ),
+    bind(updateLiteratureCaseTaxonomyRoute, async (c) =>
+      guardError(c, async () =>
+        c.json(
+          await service.updateTaxonomy(
+            callerOf(c),
+            c.req.valid("param").caseId,
+            c.req.valid("json"),
+            traceId(c),
+          ),
+          200,
+        ),
+      ),
     ),
     bind(listLiteratureTokensRoute, async (c) =>
       guardError(c, async () =>
@@ -203,30 +223,36 @@ export function createLiteratureModule(input: LiteratureDeps): LiteratureModule 
 
 export {
   LiteratureError,
+  getLiteratureFacetsRoute,
   ingestExternalEventCompatRoute,
   ingestLiteratureEventRoute,
   isUniqueViolation,
   literatureContract,
   literatureErrorCodes,
   literatureIngestContract,
+  updateLiteratureCaseTaxonomyRoute,
 };
 export { classifyCausalLayer, inferEventSeverity } from "./correlator.ts";
 export {
   CASE_TAGGED,
+  CASE_TAXONOMY_UPDATED,
   TELEMETRY_INGESTED,
   TOKEN_CREATED,
   TOKEN_REVOKED,
   TOKEN_ROTATED,
   TOKEN_UPDATED,
+  caseTaxonomyUpdatedPayload,
   literatureEventNames,
   payloadSchemas,
 } from "./events.ts";
 export type {
   CaseTaggedPayload,
+  CaseTaxonomyUpdatedPayload,
   LiteratureTokenChanges,
   TelemetryIngestedPayload,
 } from "./events.ts";
 export type { AuthenticatedLiteratureToken, IngestOutcome } from "./ingest.ts";
+export { createLiteratureTaxonomyRepo, type LiteratureTaxonomyRepo } from "./repo-taxonomy.ts";
 export { createLiteratureTokensRepo } from "./repo-tokens.ts";
 export type {
   LiteratureTokenPatch,
@@ -242,6 +268,7 @@ export type {
 } from "./repo.ts";
 export {
   literatureCaseFeedbacks,
+  literatureCaseObjects,
   literatureCases,
   literatureCursors,
   literatureEntries,
@@ -249,16 +276,41 @@ export {
 } from "./schema.ts";
 export type {
   LiteratureCaseFeedbackRow,
+  LiteratureCaseObjectRow,
   LiteratureCaseRow,
   LiteratureCursorRow,
   LiteratureEntryRow,
   LiteratureSourceTokenRow,
   NewLiteratureCaseFeedbackRow,
+  NewLiteratureCaseObjectRow,
   NewLiteratureCaseRow,
   NewLiteratureCursorRow,
   NewLiteratureEntryRow,
   NewLiteratureSourceTokenRow,
 } from "./schema.ts";
+export {
+  businessDomainFacetItemSchema,
+  caseObjectTypeSchema,
+  getLiteratureFacetsQuery,
+  getLiteratureFacetsResponse,
+  ingestCaseObjectSchema,
+  intentGenreFacetsSchema,
+  intentGenreSchema,
+  literatureCaseObjectViewSchema,
+  objectTypeFacetsSchema,
+  toLiteratureCaseObjectView,
+  updateLiteratureCaseTaxonomyRequest,
+  verdictFacetsSchema,
+  type BusinessDomainFacetItem,
+  type GetLiteratureFacetsQuery,
+  type IngestCaseObjectInput,
+  type IntentGenreFacets,
+  type LiteratureCaseObjectView,
+  type LiteratureFacetsView,
+  type ObjectTypeFacets,
+  type UpdateLiteratureCaseTaxonomyInput,
+  type VerdictFacets,
+} from "./schemas-taxonomy.ts";
 export {
   DAILY_LIMIT_MAX,
   DAILY_LIMIT_MIN,
@@ -277,6 +329,7 @@ export {
   toLiteratureCaseSummary,
   toLiteratureEntryView,
   toLiteratureTokenView,
+  updateLiteratureCaseTaxonomyResponse,
 } from "./schemas.ts";
 export type {
   CausalLayer,
@@ -293,6 +346,7 @@ export type {
   LiteratureSeverity,
   LiteratureTokenView,
   TagLiteratureCaseFeedbackInput,
+  UpdateLiteratureCaseTaxonomyResponse,
   UpdateLiteratureTokenPatch,
 } from "./schemas.ts";
 export { createLiteratureService } from "./service.ts";
@@ -311,6 +365,7 @@ export type {
   LiteratureLog,
   LiteratureTuning,
 } from "./shared.ts";
+export * from "./taxonomy.ts";
 export {
   LITERATURE_TOKEN_DISPLAY_PREFIX_LENGTH,
   LITERATURE_TOKEN_MAX_LENGTH,

@@ -8,6 +8,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -15,12 +16,13 @@ import {
 } from "drizzle-orm/pg-core";
 
 /**
- * 纯粹文献馆的五张持久化表（2026-12-10 T-0120，设计 3A §2）：
+ * 纯粹文献馆的六张持久化表（2026-12-10 T-0120，2026-12-11 T-0125 扩展三层分类与 OCEL 多锚点）：
  * 1. literature_cursors：EventLog 升序游标断点；
  * 2. literature_source_tokens：按源签发的 nx_lit_ 256 位随机 Bearer 令牌散列与两级限频窗口；
- * 3. literature_cases：确定性关联键聚合的文献案卷；
- * 4. literature_entries：只追加、不可篡改的四层因果时间线条目；
- * 5. literature_case_feedbacks：人工现实反馈（valid / false_positive）打标留痕。
+ * 3. literature_cases：确定性关联键聚合的文献案卷（含业务职能域、变更意图题材与校准锁）；
+ * 4. literature_case_objects：OCEL 2.0 七类多对多类型化锚点对象（ON DELETE CASCADE）；
+ * 5. literature_entries：只追加、不可篡改的四层因果时间线条目；
+ * 6. literature_case_feedbacks：人工现实反馈（valid / false_positive）打标留痕。
  *
  * 零内部文件依赖（守住架构闸 schema-depends-on-nothing-internal），零跨模块硬外键。
  */
@@ -86,6 +88,9 @@ export const literatureCases = pgTable(
     sessionId: uuid("session_id"),
     approvalId: uuid("approval_id"),
     traceId: text("trace_id"),
+    businessDomain: text("business_domain").notNull().default(""),
+    intentGenre: text("intent_genre").notNull().default("evolution"),
+    taxonomyOverridden: boolean("taxonomy_overridden").notNull().default(false),
     feedbackVerdict: text("feedback_verdict"),
     feedbackNote: text("feedback_note"),
     feedbackById: uuid("feedback_by_id"),
@@ -102,11 +107,24 @@ export const literatureCases = pgTable(
       "literature_cases_verdict_check",
       sql`${table.feedbackVerdict} is null or ${table.feedbackVerdict} in ('valid', 'false_positive')`,
     ),
+    check(
+      "literature_cases_business_domain_len_check",
+      sql`char_length(${table.businessDomain}) <= 32`,
+    ),
+    check(
+      "literature_cases_intent_genre_check",
+      sql`${table.intentGenre} in ('creation', 'evolution', 'remediation', 'incident', 'governance')`,
+    ),
     index("literature_cases_project_activity_idx").on(table.projectId, desc(table.lastActivityAt)),
     index("literature_cases_verdict_activity_idx").on(
       table.feedbackVerdict,
       desc(table.lastActivityAt),
     ),
+    index("literature_cases_domain_activity_idx").on(
+      table.businessDomain,
+      desc(table.lastActivityAt),
+    ),
+    index("literature_cases_genre_activity_idx").on(table.intentGenre, desc(table.lastActivityAt)),
     index("literature_cases_task_idx")
       .on(table.taskId)
       .where(sql`${table.taskId} is not null`),
@@ -119,6 +137,30 @@ export const literatureCases = pgTable(
     index("literature_cases_trace_idx")
       .on(table.traceId)
       .where(sql`${table.traceId} is not null`),
+  ],
+);
+
+export const literatureCaseObjects = pgTable(
+  "literature_case_objects",
+  {
+    caseId: uuid("case_id")
+      .notNull()
+      .references(() => literatureCases.id, { onDelete: "cascade" }),
+    objectType: text("object_type").notNull(),
+    objectId: text("object_id").notNull(),
+    label: text("label").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: "literature_case_objects_pk",
+      columns: [table.caseId, table.objectType, table.objectId],
+    }),
+    check(
+      "literature_case_objects_type_check",
+      sql`${table.objectType} in ('project', 'host', 'release', 'feedback', 'sandbox', 'ai_route', 'external')`,
+    ),
+    index("literature_case_objects_type_id_idx").on(table.objectType, table.objectId),
   ],
 );
 
@@ -189,6 +231,8 @@ export type LiteratureSourceTokenRow = typeof literatureSourceTokens.$inferSelec
 export type NewLiteratureSourceTokenRow = typeof literatureSourceTokens.$inferInsert;
 export type LiteratureCaseRow = typeof literatureCases.$inferSelect;
 export type NewLiteratureCaseRow = typeof literatureCases.$inferInsert;
+export type LiteratureCaseObjectRow = typeof literatureCaseObjects.$inferSelect;
+export type NewLiteratureCaseObjectRow = typeof literatureCaseObjects.$inferInsert;
 export type LiteratureEntryRow = typeof literatureEntries.$inferSelect;
 export type NewLiteratureEntryRow = typeof literatureEntries.$inferInsert;
 export type LiteratureCaseFeedbackRow = typeof literatureCaseFeedbacks.$inferSelect;

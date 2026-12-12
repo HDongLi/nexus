@@ -1,17 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { LiteratureError, isUniqueViolation, literatureErrorCodes } from "./codes.ts";
 import { TELEMETRY_INGESTED } from "./events.ts";
+import { sanitizeIngestPayload, type SanitizedIngestPayload } from "./ingest-sanitize.ts";
+import type { IngestLiteratureEventInput, IngestLiteratureEventResponse } from "./schemas.ts";
+import { ZERO_PROJECT_ID, type LiteratureContext } from "./shared.ts";
 import {
-  hasNul,
-  type IngestLiteratureEventInput,
-  type IngestLiteratureEventResponse,
-} from "./schemas.ts";
-import {
-  ZERO_PROJECT_ID,
-  type LiteratureContext,
-  type LiteratureInspection,
-  type LiteratureInspectionHit,
-} from "./shared.ts";
+  classifyCaseIntentGenre,
+  deriveCaseBusinessDomain,
+  extractCaseObjectsFromIngest,
+} from "./taxonomy.ts";
 import {
   secondsUntilNextUtcDay,
   secondsUntilNextUtcMinute,
@@ -20,12 +17,12 @@ import {
 } from "./tokens.ts";
 
 /**
- * R223 外部机器事件入库流水线（2026-12-10 T-0120，设计 3A §4.1）：
+ * R223 外部机器事件入库流水线（2026-12-10 T-0120，2026-12-11 T-0125 扩展三层分类与 OCEL 多锚点）：
  * 1. 事件源一致性核验（请求体显式 source 不符回 403 literature_source_mismatch）；
  * 2. 单行 FOR UPDATE 分钟/日两级限频（超限回 429 literature_rate_limited 带 Retry-After）；
- * 3. 完整保留 UTF-8 中文并递归过 inspection.inspect 9 类凭据脱敏/422 拦截；
+ * 3. 事务外只读解析关联工程与门户业务域，并递归过 inspection.inspect 9 类凭据脱敏/422 拦截；
  * 4. (source, externalId) 幂等去重（重复退还当日配额并回 200 deduplicated: true）；
- * 5. 首次写入单事务归卷、追加 L1_signal 条目并发射 literature.telemetry.ingested，提交后 notify()。
+ * 5. 首次写入单事务归卷、挂接多锚点对象、追加 L1_signal 条目并发射 literature.telemetry.ingested。
  */
 
 export interface AuthenticatedLiteratureToken {
@@ -38,59 +35,6 @@ export interface AuthenticatedLiteratureToken {
 export interface IngestOutcome {
   status: 200 | 201;
   body: IngestLiteratureEventResponse;
-}
-
-interface SanitizeAcc {
-  redacted: boolean;
-  blocked: boolean;
-  hits: LiteratureInspectionHit[];
-}
-
-function mergeHitList(hits: readonly LiteratureInspectionHit[]): LiteratureInspectionHit[] {
-  const counts = new Map<string, number>();
-  for (const h of hits) {
-    counts.set(h.type, (counts.get(h.type) ?? 0) + h.count);
-  }
-  return [...counts.entries()].map(([type, count]) => ({ type, count }));
-}
-
-function sanitizeValue(
-  value: unknown,
-  inspect: LiteratureInspection,
-  projectId: string,
-  acc: SanitizeAcc,
-  depth: number,
-): unknown {
-  if (depth > 8) return "[MAX_DEPTH]";
-  if (typeof value === "string") {
-    if (hasNul(value)) {
-      throw new LiteratureError(400, "invalid_request", "属性文本不能包含空字符");
-    }
-    const res = inspect(value, "in", projectId);
-    if (res.hits.length > 0) acc.hits.push(...res.hits);
-    if (res.verdict === "blocked") {
-      acc.blocked = true;
-      return value;
-    }
-    if (res.verdict === "redacted") {
-      acc.redacted = true;
-    }
-    return res.text;
-  }
-  if (Array.isArray(value)) {
-    return value.map((item) => sanitizeValue(item, inspect, projectId, acc, depth + 1));
-  }
-  if (value !== null && typeof value === "object") {
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      if (hasNul(k)) {
-        throw new LiteratureError(400, "invalid_request", "属性键名不能包含空字符");
-      }
-      out[k] = sanitizeValue(v, inspect, projectId, acc, depth + 1);
-    }
-    return out;
-  }
-  return value;
 }
 
 async function tryRefundDaily(
@@ -169,7 +113,7 @@ export async function ingestExternalEvent(
     return dayKeyNow;
   });
 
-  // 2. 解析关联工程编号（支持显式 projectId、监控桥 projectSlug 或令牌缺省工程）
+  // 2. 事务外只读解析关联工程与门户业务域（防单连接 PGlite 死锁）
   let resolvedProjectId: string | null = null;
   if (input.projectId !== undefined) {
     resolvedProjectId = (await ctx.deps.projectExists(input.projectId)) ? input.projectId : null;
@@ -180,38 +124,21 @@ export async function ingestExternalEvent(
       ? auth.defaultProjectId
       : null;
   }
+  const inheritedProjectDomain =
+    resolvedProjectId !== null
+      ? await ctx.deps.resolveProjectBusinessDomain(resolvedProjectId)
+      : undefined;
 
-  // 3. 递归过 9 类凭据检查件（保留全部 UTF-8 中文，命中 blocked 退还当日配额并回 422）
-  const acc: SanitizeAcc = { redacted: false, blocked: false, hits: [] };
-  const inspectProject = resolvedProjectId ?? ZERO_PROJECT_ID;
-  let safeTitle: string;
-  let safeSummary: string;
-  let safeAttributes: Record<string, unknown>;
+  // 3. 递归过 9 类凭据检查件（保留全部 UTF-8 中文，含 objects，命中 blocked 或格式非法退还当日配额）
+  let sanitized: SanitizedIngestPayload;
   try {
-    safeTitle = sanitizeValue(input.title, inspect, inspectProject, acc, 0) as string;
-    safeSummary = sanitizeValue(input.summary ?? "", inspect, inspectProject, acc, 0) as string;
-    safeAttributes = sanitizeValue(
-      input.attributes ?? {},
-      inspect,
-      inspectProject,
-      acc,
-      0,
-    ) as Record<string, unknown>;
+    sanitized = sanitizeIngestPayload(input, inspect, resolvedProjectId ?? ZERO_PROJECT_ID);
   } catch (err: unknown) {
     await tryRefundDaily(ctx, auth.id, dayKey, traceId);
     throw err;
   }
 
-  if (acc.blocked) {
-    await tryRefundDaily(ctx, auth.id, dayKey, traceId);
-    throw new LiteratureError(
-      422,
-      literatureErrorCodes.textBlocked,
-      "安检拦截了外部入库事件：包含禁止入库的高危凭据内容",
-      { hits: mergeHitList(acc.hits) },
-    );
-  }
-
+  const { safeTitle, safeSummary, safeAttributes, safeExplicitObjects, redacted } = sanitized;
   const severity = input.severity ?? "info";
   const occurredIso = input.occurredAt ?? ctx.now().toISOString();
   const occurredDate = new Date(occurredIso);
@@ -219,8 +146,32 @@ export async function ingestExternalEvent(
   const rawHop = safeAttributes.causalHop;
   const causalHop =
     typeof rawHop === "number" && Number.isInteger(rawHop) && rawHop >= 0 ? rawHop : 0;
+  const derivedDomain = deriveCaseBusinessDomain({
+    explicitDomain: safeAttributes.businessDomain,
+    inheritedProjectDomain,
+    source: auth.source,
+    eventType: input.kind,
+    projectId: resolvedProjectId,
+  });
+  const classifiedGenre = classifyCaseIntentGenre({
+    currentGenre: null,
+    taxonomyOverridden: false,
+    explicitGenre: safeAttributes.intentGenre,
+    source: auth.source,
+    eventType: input.kind,
+    severity,
+    externalIngest: true,
+    payload: safeAttributes,
+  });
+  const extractedObjects = extractCaseObjectsFromIngest({
+    resolvedProjectId,
+    projectSlug: input.projectSlug,
+    hostNode: input.hostNode,
+    attributes: safeAttributes,
+    explicitObjects: safeExplicitObjects,
+  });
 
-  // 4. 幂等归卷、追加 L1_signal 条目并同事务发射 literature.telemetry.ingested
+  // 4. 幂等归卷、挂接多锚点对象、追加 L1_signal 条目并同事务发射 literature.telemetry.ingested
   try {
     const result = await db.transaction(async (tx) => {
       const existing = await repo.findEntryBySourceAndExternalId(tx, auth.source, input.externalId);
@@ -242,9 +193,21 @@ export async function ingestExternalEvent(
         primarySource: auth.source,
         latestKind: input.kind,
         severity,
+        highConfidenceDomain: derivedDomain.highConfidenceDomain,
+        fallbackDomain: derivedDomain.fallbackDomain,
+        intentGenreCandidate: classifiedGenre.candidate,
         traceId: input.traceId ?? traceId ?? null,
         occurredAt: occurredDate,
       });
+
+      if (extractedObjects.length > 0) {
+        await ctx.deps.taxonomyRepo.upsertCaseObjects(
+          tx,
+          caseRow.id,
+          extractedObjects,
+          occurredDate,
+        );
+      }
 
       const entry = await repo.insertEntry(tx, {
         caseId: caseRow.id,
@@ -261,7 +224,7 @@ export async function ingestExternalEvent(
         title: safeTitle,
         summary: safeSummary,
         attributes: safeAttributes,
-        redacted: acc.redacted,
+        redacted,
         occurredAt: occurredDate,
       });
 
@@ -283,7 +246,7 @@ export async function ingestExternalEvent(
           title: safeTitle,
           summary: safeSummary,
           causalHop,
-          redacted: acc.redacted,
+          redacted,
         },
         { subject: caseRow.id, traceId: input.traceId ?? traceId, occurredAt: occurredIso },
       );

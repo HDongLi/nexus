@@ -1,9 +1,18 @@
 import type { Tx } from "@nexus/db";
 import type { EventRecord } from "@nexus/event-log";
 import { randomUUID } from "node:crypto";
-import { TELEMETRY_INGESTED } from "./events.ts";
+import { CASE_TAXONOMY_UPDATED, TELEMETRY_INGESTED } from "./events.ts";
 import type { CausalLayer, LiteratureSeverity } from "./schemas.ts";
 import { ZERO_PROJECT_ID, type LiteratureContext } from "./shared.ts";
+import {
+  INTENT_GENRE_LABELS,
+  classifyCaseIntentGenre,
+  deriveCaseBusinessDomain,
+  extractCaseObjectsFromEvent,
+  isIntentGenre,
+  resolveEventProjectId,
+  type ExtractedCaseObject,
+} from "./taxonomy.ts";
 
 /**
  * 全站 EventLog 确定性案卷归并器、四层（L1..L4）因果分类与单飞游标消费者
@@ -70,6 +79,7 @@ export function classifyCausalLayer(eventType: string, source: string): CausalLa
     eventType === "sessions.sandbox.conflicted" ||
     source === "projects" ||
     source === "identity" ||
+    eventType === CASE_TAXONOMY_UPDATED ||
     eventType.startsWith("app-tasks.token.") ||
     eventType.startsWith("literature.token.")
   ) {
@@ -156,6 +166,20 @@ function summarizeEvent(
         title: `人工现实反馈打标：${p.verdict === "valid" ? "有效处置" : "误报噪音"}`,
         summary: `标注人 ${String(p.actorId ?? "")}`,
       };
+    case CASE_TAXONOMY_UPDATED: {
+      const domainLabel = strOf(p, "businessDomain") ?? "未归域";
+      const genreLabel = isIntentGenre(p.intentGenre)
+        ? INTENT_GENRE_LABELS[p.intentGenre]
+        : String(p.intentGenre ?? "");
+      const prevDomain = strOf(p, "previousBusinessDomain") ?? "未归域";
+      const prevGenre = isIntentGenre(p.previousIntentGenre)
+        ? INTENT_GENRE_LABELS[p.previousIntentGenre]
+        : String(p.previousIntentGenre ?? "");
+      return {
+        title: `人工分类校准：${domainLabel} · ${genreLabel}`,
+        summary: `原分类 ${prevDomain} · ${prevGenre}，校准人 ${String(p.actorId ?? "")}`,
+      };
+    }
     default:
       return {
         title: `领域事件：${event.type}`,
@@ -168,15 +192,16 @@ export async function archiveEventInTx(
   ctx: LiteratureContext,
   tx: Tx,
   event: EventRecord,
+  inheritedProjectDomain?: string,
 ): Promise<void> {
   // R223 首次入库已在 ingest.ts 单事务内直接写入 L1_signal 条目，跳过对应事件防重复
   if (event.type === TELEMETRY_INGESTED) return;
 
-  const { repo, inspect } = ctx.deps;
+  const { repo, taxonomyRepo, inspect } = ctx.deps;
   if ((await repo.findEntryByEventId(tx, event.id)) !== undefined) return;
 
   const p = asObj(event.payload);
-  const projectId = uuidOf(p, "projectId") ?? null;
+  const projectId = resolveEventProjectId(event);
   const hostNode = strOf(p, "hostNode") ?? strOf(p, "nodeId") ?? strOf(p, "targetNode") ?? null;
   const actorId = uuidOf(p, "actorId") ?? null;
   const feedbackItemId =
@@ -255,6 +280,22 @@ export async function archiveEventInTx(
   const causalLayer = classifyCausalLayer(event.type, event.source);
   const severity = inferEventSeverity(event.type, p);
   const occurredDate = new Date(event.occurredAt);
+  const derivedDomain = deriveCaseBusinessDomain({
+    explicitDomain: p.businessDomain,
+    inheritedProjectDomain,
+    source: event.source,
+    eventType: event.type,
+    projectId,
+  });
+  const classifiedGenre = classifyCaseIntentGenre({
+    currentGenre: null,
+    taxonomyOverridden: false,
+    explicitGenre: p.intentGenre,
+    source: event.source,
+    eventType: event.type,
+    externalIngest: false,
+    payload: p,
+  });
 
   const caseRow = await repo.upsertCaseOnEntry(tx, {
     id: randomUUID(),
@@ -265,6 +306,9 @@ export async function archiveEventInTx(
     primarySource: event.source,
     latestKind: event.type,
     severity,
+    highConfidenceDomain: derivedDomain.highConfidenceDomain,
+    fallbackDomain: derivedDomain.fallbackDomain,
+    intentGenreCandidate: classifiedGenre.candidate,
     feedbackItemId: feedbackItemId ?? null,
     taskId: taskId ?? null,
     sandboxId: sandboxId ?? null,
@@ -273,6 +317,24 @@ export async function archiveEventInTx(
     traceId: event.traceId ?? null,
     occurredAt: occurredDate,
   });
+
+  const rawObjects = extractCaseObjectsFromEvent(event, projectId);
+  if (rawObjects.length > 0) {
+    const safeObjects: ExtractedCaseObject[] = [];
+    for (const item of rawObjects) {
+      const checkedId = inspect(item.objectId, "out", inspectProj);
+      if (checkedId.verdict === "blocked") continue;
+      const checkedLabel = inspect(item.label, "out", inspectProj);
+      safeObjects.push({
+        objectType: item.objectType,
+        objectId: checkedId.text.slice(0, 160),
+        label: checkedLabel.verdict === "blocked" ? "" : checkedLabel.text.slice(0, 200),
+      });
+    }
+    if (safeObjects.length > 0) {
+      await taxonomyRepo.upsertCaseObjects(tx, caseRow.id, safeObjects, occurredDate);
+    }
+  }
 
   await repo.insertEntry(tx, {
     caseId: caseRow.id,

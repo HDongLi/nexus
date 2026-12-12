@@ -1,5 +1,10 @@
 import { API_PREFIX, errors, json, route } from "@nexus/http-kit";
 import {
+  getLiteratureFacetsQuery,
+  getLiteratureFacetsResponse,
+  updateLiteratureCaseTaxonomyRequest,
+} from "./schemas-taxonomy.ts";
+import {
   caseIdParam,
   createLiteratureTokenRequest,
   getLiteratureCaseResponse,
@@ -14,20 +19,37 @@ import {
   tagLiteratureCaseFeedbackRequest,
   tagLiteratureCaseFeedbackResponse,
   tokenIdParam,
+  updateLiteratureCaseTaxonomyResponse,
   updateLiteratureTokenRequest,
 } from "./schemas.ts";
 
 /**
- * 纯粹文献馆案卷检索、因果溯源、人工现实反馈打标与 5 条 admin 令牌管理路由声明
- * （2026-12-10 T-0120，铁律 1 & 5、设计 3A §4.3）。
+ * 纯粹文献馆分面聚合、案卷检索、因果溯源、现实反馈打标、分类校准与 5 条 admin 令牌管理路由声明
+ * （2026-12-10 T-0120，2026-12-11 T-0125 扩展 /facets 与 /cases/{caseId}/taxonomy，铁律 1 & 5）。
  */
 
 const BASE = `${API_PREFIX}/literature`;
+const FACETS = `${BASE}/facets`;
 const CASES = `${BASE}/cases`;
 const CASE_ITEM = `${CASES}/{caseId}`;
 const TOKENS = `${BASE}/tokens`;
 const TOKEN_ITEM = `${TOKENS}/{tokenId}`;
 const TAG = ["literature"];
+
+export const getLiteratureFacetsRoute = route("user", {
+  method: "get",
+  path: FACETS,
+  operationId: "getLiteratureFacets",
+  summary: "查询文献案卷多维分面实时聚合计数",
+  description:
+    "按调用者可见工程范围实时统计总案卷数、企业五大业务职能域（固定价值链预设排前）、五大变更意图题材、现实反馈标签与 OCEL 七类锚点对象的去重案卷数。",
+  tags: TAG,
+  request: { query: getLiteratureFacetsQuery },
+  responses: {
+    200: json(getLiteratureFacetsResponse, "文献案卷三层分类与多锚点分面计数"),
+    ...errors(400, 401, 404, 500),
+  },
+});
 
 export const listLiteratureCasesRoute = route("user", {
   method: "get",
@@ -91,6 +113,27 @@ export const tagLiteratureCaseFeedbackRoute = route("user", {
   },
   responses: {
     200: json(tagLiteratureCaseFeedbackResponse, "已更新案卷反馈标签"),
+    ...errors(400, 401, 403, 404, 422, 500),
+  },
+});
+
+export const updateLiteratureCaseTaxonomyRoute = route("user", {
+  method: "patch",
+  path: `${CASE_ITEM}/taxonomy`,
+  operationId: "updateLiteratureCaseTaxonomy",
+  summary: "校准文献案卷业务职能域与变更意图题材",
+  description:
+    "系统管理员或本工程管理员原位校准案卷业务职能域与/或变更意图题材，原子置 taxonomy_overridden=true 永久防止自动覆盖并追加 L3 审计事件（不可见回 404，普通协作者回 403）。",
+  tags: TAG,
+  request: {
+    params: caseIdParam,
+    body: {
+      required: true,
+      content: { "application/json": { schema: updateLiteratureCaseTaxonomyRequest } },
+    },
+  },
+  responses: {
+    200: json(updateLiteratureCaseTaxonomyResponse, "已校准并锁定案卷三层分类"),
     ...errors(400, 401, 403, 404, 422, 500),
   },
 });
@@ -181,10 +224,12 @@ export const revokeLiteratureTokenRoute = route("admin", {
 export const literatureContract = {
   name: "literature",
   routes: [
+    getLiteratureFacetsRoute,
     listLiteratureCasesRoute,
     getLiteratureCaseRoute,
     getLiteratureCaseWhyRoute,
     tagLiteratureCaseFeedbackRoute,
+    updateLiteratureCaseTaxonomyRoute,
     listLiteratureTokensRoute,
     createLiteratureTokenRoute,
     updateLiteratureTokenRoute,

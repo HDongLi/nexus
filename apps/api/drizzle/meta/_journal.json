@@ -253,6 +253,13 @@
       "when": 1796989084692,
       "tag": "0035_portal_app_category",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1796994798112,
+      "tag": "0036_literature_case_taxonomy",
+      "breakpoints": true
     }
   ]
 }

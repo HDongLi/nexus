@@ -39,7 +39,7 @@ beforeEach(async () => {
   await clearWave3Tables(database);
 });
 
-describe("NEXUS_FACE_MODE 部署面隔离（prod 面全部 11 条文献馆与 /api/event 路由回 404）", () => {
+describe("NEXUS_FACE_MODE 部署面隔离（prod 面全部 13 条文献馆与 /api/event 路由回 404）", () => {
   it("all/dev 正常服务且 /api/event 带 Cache-Control: no-store；prod 面即使持有效 Bearer 亦回 404", async () => {
     const root = await roots.fresh();
     await withThreeWave3Faces(
@@ -84,6 +84,7 @@ describe("NEXUS_FACE_MODE 部署面隔离（prod 面全部 11 条文献馆与 /a
             headers: { authorization: `Bearer ${secret}` },
             body: { externalId: "p2", kind: "k", title: "t" },
           },
+          { method: "GET", path: "/api/v1/literature/facets", cookie },
           { method: "GET", path: CASES_URL, cookie },
           { method: "GET", path: `${CASES_URL}/${randomUUID()}`, cookie },
           { method: "GET", path: `${CASES_URL}/${randomUUID()}/why`, cookie },
@@ -92,6 +93,12 @@ describe("NEXUS_FACE_MODE 部署面隔离（prod 面全部 11 条文献馆与 /a
             path: `${CASES_URL}/${randomUUID()}/feedback`,
             cookie,
             body: { verdict: "valid" },
+          },
+          {
+            method: "PATCH",
+            path: `${CASES_URL}/${randomUUID()}/taxonomy`,
+            cookie,
+            body: { intentGenre: "governance" },
           },
           { method: "GET", path: TOKENS_URL, cookie },
           { method: "POST", path: TOKENS_URL, cookie, body: { source: "kuma-bridge", name: "p" } },

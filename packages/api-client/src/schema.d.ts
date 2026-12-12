@@ -2948,6 +2948,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/literature/facets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查询文献案卷多维分面实时聚合计数
+         * @description 按调用者可见工程范围实时统计总案卷数、企业五大业务职能域（固定价值链预设排前）、五大变更意图题材、现实反馈标签与 OCEL 七类锚点对象的去重案卷数。
+         */
+        get: operations["getLiteratureFacets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/literature/cases": {
         parameters: {
             query?: never;
@@ -3026,6 +3046,26 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/literature/cases/{caseId}/taxonomy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * 校准文献案卷业务职能域与变更意图题材
+         * @description 系统管理员或本工程管理员原位校准案卷业务职能域与/或变更意图题材，原子置 taxonomy_overridden=true 永久防止自动覆盖并追加 L3 审计事件（不可见回 404，普通协作者回 403）。
+         */
+        patch: operations["updateLiteratureCaseTaxonomy"];
         trace?: never;
     };
     "/api/v1/literature/tokens": {
@@ -26300,6 +26340,127 @@ export interface operations {
             };
         };
     };
+    getLiteratureFacets: {
+        parameters: {
+            query?: {
+                projectId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 文献案卷三层分类与多锚点分面计数 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        totalCases: number;
+                        byBusinessDomain: {
+                            businessDomain: string;
+                            count: number;
+                        }[];
+                        byIntentGenre: {
+                            creation: number;
+                            evolution: number;
+                            remediation: number;
+                            incident: number;
+                            governance: number;
+                        };
+                        byVerdict: {
+                            untagged: number;
+                            valid: number;
+                            false_positive: number;
+                        };
+                        byObjectType: {
+                            project: number;
+                            host: number;
+                            release: number;
+                            feedback: number;
+                            sandbox: number;
+                            ai_route: number;
+                            external: number;
+                        };
+                    };
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有登录，或登录已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 找不到 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
     listLiteratureCases: {
         parameters: {
             query?: {
@@ -26308,6 +26469,10 @@ export interface operations {
                 source?: string;
                 severity?: "info" | "warn" | "critical";
                 feedbackVerdict?: "untagged" | "valid" | "false_positive";
+                businessDomain?: string;
+                intentGenre?: "creation" | "evolution" | "remediation" | "incident" | "governance";
+                objectType?: "project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "external";
+                objectId?: string;
                 from?: string;
                 to?: string;
                 before?: string;
@@ -26350,6 +26515,18 @@ export interface operations {
                             /** Format: uuid */
                             approvalId: string | null;
                             traceId: string | null;
+                            businessDomain: string;
+                            /** @enum {string} */
+                            intentGenre: "creation" | "evolution" | "remediation" | "incident" | "governance";
+                            taxonomyOverridden: boolean;
+                            objects: {
+                                /** @enum {string} */
+                                objectType: "project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "external";
+                                objectId: string;
+                                label: string;
+                                /** Format: date-time */
+                                createdAt: string;
+                            }[];
                             /** @enum {string|null} */
                             feedbackVerdict: "valid" | "false_positive" | null;
                             feedbackNote: string | null;
@@ -26482,6 +26659,18 @@ export interface operations {
                             /** Format: uuid */
                             approvalId: string | null;
                             traceId: string | null;
+                            businessDomain: string;
+                            /** @enum {string} */
+                            intentGenre: "creation" | "evolution" | "remediation" | "incident" | "governance";
+                            taxonomyOverridden: boolean;
+                            objects: {
+                                /** @enum {string} */
+                                objectType: "project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "external";
+                                objectId: string;
+                                label: string;
+                                /** Format: date-time */
+                                createdAt: string;
+                            }[];
                             /** @enum {string|null} */
                             feedbackVerdict: "valid" | "false_positive" | null;
                             feedbackNote: string | null;
@@ -26637,6 +26826,18 @@ export interface operations {
                         hostNode: string | null;
                         /** @enum {string} */
                         severity: "info" | "warn" | "critical";
+                        businessDomain: string;
+                        /** @enum {string} */
+                        intentGenre: "creation" | "evolution" | "remediation" | "incident" | "governance";
+                        taxonomyOverridden: boolean;
+                        objects: {
+                            /** @enum {string} */
+                            objectType: "project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "external";
+                            objectId: string;
+                            label: string;
+                            /** Format: date-time */
+                            createdAt: string;
+                        }[];
                         /** @enum {string|null} */
                         feedbackVerdict: "valid" | "false_positive" | null;
                         feedbackNote: string | null;
@@ -26877,6 +27078,18 @@ export interface operations {
                             /** Format: uuid */
                             approvalId: string | null;
                             traceId: string | null;
+                            businessDomain: string;
+                            /** @enum {string} */
+                            intentGenre: "creation" | "evolution" | "remediation" | "incident" | "governance";
+                            taxonomyOverridden: boolean;
+                            objects: {
+                                /** @enum {string} */
+                                objectType: "project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "external";
+                                objectId: string;
+                                label: string;
+                                /** Format: date-time */
+                                createdAt: string;
+                            }[];
                             /** @enum {string|null} */
                             feedbackVerdict: "valid" | "false_positive" | null;
                             feedbackNote: string | null;
@@ -26900,6 +27113,193 @@ export interface operations {
                             actorId: string;
                             /** Format: date-time */
                             createdAt: string;
+                        };
+                    };
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有登录，或登录已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 找不到 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 失败 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
+    updateLiteratureCaseTaxonomy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                caseId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    businessDomain?: string;
+                    /** @enum {string} */
+                    intentGenre?: "creation" | "evolution" | "remediation" | "incident" | "governance";
+                };
+            };
+        };
+        responses: {
+            /** @description 已校准并锁定案卷三层分类 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        case: {
+                            /** Format: uuid */
+                            id: string;
+                            caseKey: string;
+                            title: string;
+                            /** Format: uuid */
+                            projectId: string | null;
+                            hostNode: string | null;
+                            primarySource: string;
+                            latestKind: string;
+                            /** @enum {string} */
+                            severity: "info" | "warn" | "critical";
+                            entryCount: number;
+                            /** Format: uuid */
+                            feedbackItemId: string | null;
+                            /** Format: uuid */
+                            taskId: string | null;
+                            /** Format: uuid */
+                            sandboxId: string | null;
+                            /** Format: uuid */
+                            sessionId: string | null;
+                            /** Format: uuid */
+                            approvalId: string | null;
+                            traceId: string | null;
+                            businessDomain: string;
+                            /** @enum {string} */
+                            intentGenre: "creation" | "evolution" | "remediation" | "incident" | "governance";
+                            taxonomyOverridden: boolean;
+                            objects: {
+                                /** @enum {string} */
+                                objectType: "project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "external";
+                                objectId: string;
+                                label: string;
+                                /** Format: date-time */
+                                createdAt: string;
+                            }[];
+                            /** @enum {string|null} */
+                            feedbackVerdict: "valid" | "false_positive" | null;
+                            feedbackNote: string | null;
+                            /** Format: uuid */
+                            feedbackById: string | null;
+                            /** Format: date-time */
+                            feedbackAt: string | null;
+                            /** Format: date-time */
+                            openedAt: string;
+                            /** Format: date-time */
+                            lastActivityAt: string;
                         };
                     };
                 };
@@ -27728,6 +28128,12 @@ export interface operations {
                     attributes?: {
                         [key: string]: unknown;
                     };
+                    objects?: {
+                        /** @enum {string} */
+                        objectType: "project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "external";
+                        objectId: string;
+                        label?: string;
+                    }[];
                 };
             };
         };
@@ -27920,6 +28326,12 @@ export interface operations {
                     attributes?: {
                         [key: string]: unknown;
                     };
+                    objects?: {
+                        /** @enum {string} */
+                        objectType: "project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "external";
+                        objectId: string;
+                        label?: string;
+                    }[];
                 };
             };
         };

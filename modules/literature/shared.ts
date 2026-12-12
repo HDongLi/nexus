@@ -3,6 +3,7 @@ import type { EventLog, EventRecord } from "@nexus/event-log";
 import { createRealTimers, type Timers } from "@nexus/timers";
 import type { ZodType } from "zod";
 import { payloadSchemas } from "./events.ts";
+import { createLiteratureTaxonomyRepo, type LiteratureTaxonomyRepo } from "./repo-taxonomy.ts";
 import { createLiteratureTokensRepo, type LiteratureTokensRepo } from "./repo-tokens.ts";
 import { createLiteratureRepo, type LiteratureRepo } from "./repo.ts";
 
@@ -63,6 +64,7 @@ export interface LiteratureDeps {
   db: Db;
   repo?: LiteratureRepo | undefined;
   tokensRepo?: LiteratureTokensRepo | undefined;
+  taxonomyRepo?: LiteratureTaxonomyRepo | undefined;
   eventLog: Pick<EventLog, "emit" | "listAfter" | "subscribe" | "notify">;
   /** 同步 9 类凭据检查件（组合根接 inspection.inspect）。 */
   inspect: LiteratureInspection;
@@ -76,6 +78,8 @@ export interface LiteratureDeps {
   projectExists: (projectId: string) => Promise<boolean>;
   /** 按工程短名反查工程编号（组合根接 projects.service.bySlug，供 kuma-bridge 绑定工程）。 */
   resolveProjectIdBySlug: (slug: string) => Promise<string | undefined>;
+  /** 事务外只读读取工程在门户配置的业务域分组（组合根经 @nexus/portal createPortalRepo 注入）。 */
+  resolveProjectBusinessDomain?: ((projectId: string) => Promise<string | undefined>) | undefined;
   timers?: Timers | undefined;
   log?: LiteratureLog | undefined;
   now?: (() => Date) | undefined;
@@ -86,6 +90,7 @@ export interface ResolvedLiteratureDeps {
   db: Db;
   repo: LiteratureRepo;
   tokensRepo: LiteratureTokensRepo;
+  taxonomyRepo: LiteratureTaxonomyRepo;
   eventLog: Pick<EventLog, "emit" | "listAfter" | "subscribe" | "notify">;
   inspect: LiteratureInspection;
   canEditProject: (caller: LiteratureCaller, projectId: string) => Promise<boolean>;
@@ -93,6 +98,7 @@ export interface ResolvedLiteratureDeps {
   isProjectAdmin: (projectId: string, userId: string) => Promise<boolean>;
   projectExists: (projectId: string) => Promise<boolean>;
   resolveProjectIdBySlug: (slug: string) => Promise<string | undefined>;
+  resolveProjectBusinessDomain: (projectId: string) => Promise<string | undefined>;
   timers: Timers;
   log: LiteratureLog;
   now: () => Date;
@@ -115,6 +121,7 @@ export function resolveLiteratureDeps(deps: LiteratureDeps): ResolvedLiteratureD
     db: deps.db,
     repo: deps.repo ?? createLiteratureRepo(),
     tokensRepo: deps.tokensRepo ?? createLiteratureTokensRepo(),
+    taxonomyRepo: deps.taxonomyRepo ?? createLiteratureTaxonomyRepo(),
     eventLog: deps.eventLog,
     inspect: deps.inspect,
     canEditProject: deps.canEditProject,
@@ -122,6 +129,7 @@ export function resolveLiteratureDeps(deps: LiteratureDeps): ResolvedLiteratureD
     isProjectAdmin: deps.isProjectAdmin,
     projectExists: deps.projectExists,
     resolveProjectIdBySlug: deps.resolveProjectIdBySlug,
+    resolveProjectBusinessDomain: deps.resolveProjectBusinessDomain ?? (async () => undefined),
     timers: deps.timers ?? createRealTimers(),
     log: deps.log ?? { warn: () => undefined, error: () => undefined },
     now: deps.now ?? (() => new Date()),

@@ -99,11 +99,13 @@ export async function clearWave3Tables(database: DatabaseHandle): Promise<void> 
   await database.db.execute(sql`delete from stalker_steps`);
   await database.db.execute(sql`delete from stalker_items`);
   await database.db.execute(sql`delete from stalker_cursors`);
+  await database.db.execute(sql`delete from literature_case_objects`);
   await database.db.execute(sql`delete from literature_case_feedbacks`);
   await database.db.execute(sql`delete from literature_entries`);
   await database.db.execute(sql`delete from literature_cases`);
   await database.db.execute(sql`delete from literature_source_tokens`);
   await database.db.execute(sql`delete from literature_cursors`);
+  await database.db.execute(sql`delete from portal_app_entries`);
   await database.db.execute(sql`delete from feedback_likes`);
   await database.db.execute(sql`delete from feedback_posts`);
   await database.db.execute(sql`delete from feedback_items`);

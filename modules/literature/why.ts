@@ -1,6 +1,7 @@
 import { LiteratureError, literatureErrorCodes } from "./codes.ts";
 import { CASE_TAGGED } from "./events.ts";
 import type { LiteratureCaseRow, LiteratureEntryRow } from "./schema.ts";
+import type { IntentGenre, LiteratureCaseObjectView } from "./schemas-taxonomy.ts";
 import {
   toLiteratureCaseFeedbackView,
   toLiteratureCaseSummary,
@@ -16,13 +17,15 @@ import {
 import { ZERO_PROJECT_ID, type LiteratureCaller, type LiteratureContext } from "./shared.ts";
 
 /**
- * /why 四层（L1..L4）因果溯源组装与人工现实反馈打标用例（2026-12-10 T-0120，设计 3A §4.2）。
+ * /why 四层（L1..L4）因果溯源组装与人工现实反馈打标用例
+ * （2026-12-10 T-0120，2026-12-11 T-0125 附带三层分类与 OCEL 多锚点对象）。
  * 按产品负责人裁决，本期仅做 valid / false_positive 打标留痕与检索筛选，不做「连续 3 次误报自动停规则」。
  */
 
 export function buildCaseWhyView(
   caseRow: LiteratureCaseRow,
   entries: readonly LiteratureEntryRow[],
+  objects: readonly LiteratureCaseObjectView[] = [],
 ): LiteratureCaseWhyView {
   const signal: LiteratureEntryView[] = [];
   const judgment: LiteratureEntryView[] = [];
@@ -54,6 +57,10 @@ export function buildCaseWhyView(
     projectId: caseRow.projectId,
     hostNode: caseRow.hostNode,
     severity: caseRow.severity as LiteratureSeverity,
+    businessDomain: caseRow.businessDomain,
+    intentGenre: caseRow.intentGenre as IntentGenre,
+    taxonomyOverridden: caseRow.taxonomyOverridden,
+    objects: [...objects],
     feedbackVerdict: (caseRow.feedbackVerdict as FeedbackVerdict | null) ?? null,
     feedbackNote: caseRow.feedbackNote,
     layers: {
@@ -152,9 +159,10 @@ export async function tagCaseFeedback(
 
   if (updated === undefined) return undefined;
   ctx.deps.eventLog.notify();
+  const objectsByCase = await ctx.deps.taxonomyRepo.listObjectsForCases(db, [updated.nextCase.id]);
 
   return {
-    case: toLiteratureCaseSummary(updated.nextCase),
+    case: toLiteratureCaseSummary(updated.nextCase, objectsByCase.get(updated.nextCase.id) ?? []),
     feedback: toLiteratureCaseFeedbackView(updated.feedbackRow),
   };
 }

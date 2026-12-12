@@ -5,10 +5,21 @@ import type {
   LiteratureEntryRow,
   LiteratureSourceTokenRow,
 } from "./schema.ts";
+import {
+  hasControlChar,
+  hasNul,
+  ingestCaseObjectSchema,
+  taxonomyCasesQueryFields,
+  taxonomySummaryFields,
+  type IntentGenre,
+  type LiteratureCaseObjectView,
+} from "./schemas-taxonomy.ts";
 import { usedTodayOf } from "./tokens.ts";
 
+export { hasControlChar, hasNul };
+
 /**
- * 纯粹文献馆 HTTP 契约 Schema 与行转换纯函数（2026-12-10 T-0120，设计 3A §4.1–§4.3）。
+ * 纯粹文献馆 HTTP 契约 Schema 与行转换纯函数（2026-12-10 T-0120，2026-12-11 T-0125 扩展三层分类）。
  */
 
 export const LITERATURE_SOURCE_PATTERN = /^[a-z][a-z0-9-]{1,47}$/;
@@ -20,18 +31,6 @@ export const TOKEN_NAME_MAX_CODEPOINTS = 64;
 
 const uuid = z.string().uuid();
 const datetime = z.iso.datetime();
-
-export function hasNul(value: string): boolean {
-  return value.includes("\u0000");
-}
-
-export function hasControlChar(value: string): boolean {
-  for (let i = 0; i < value.length; i++) {
-    const code = value.charCodeAt(i);
-    if (code <= 0x1f || code === 0x7f) return true;
-  }
-  return false;
-}
 
 export const causalLayerSchema = z.enum(["L1_signal", "L2_judgment", "L3_decision", "L4_outcome"]);
 export type CausalLayer = z.output<typeof causalLayerSchema>;
@@ -83,6 +82,7 @@ export const ingestLiteratureEventRequest = z.strictObject({
     .optional(),
   occurredAt: datetime.optional(),
   attributes: z.record(z.string(), z.unknown()).optional(),
+  objects: z.array(ingestCaseObjectSchema).max(32).optional(),
 });
 export type IngestLiteratureEventInput = z.output<typeof ingestLiteratureEventRequest>;
 
@@ -113,6 +113,7 @@ export const literatureCaseSummarySchema = z.strictObject({
   sessionId: uuid.nullable(),
   approvalId: uuid.nullable(),
   traceId: z.string().nullable(),
+  ...taxonomySummaryFields,
   feedbackVerdict: feedbackVerdictSchema.nullable(),
   feedbackNote: z.string().nullable(),
   feedbackById: uuid.nullable(),
@@ -163,6 +164,7 @@ export const listLiteratureCasesQuery = z.strictObject({
   source: z.string().min(1).max(64).optional(),
   severity: literatureSeveritySchema.optional(),
   feedbackVerdict: feedbackVerdictFilterSchema.optional(),
+  ...taxonomyCasesQueryFields,
   from: datetime.optional(),
   to: datetime.optional(),
   before: datetime.optional(),
@@ -190,6 +192,7 @@ export const getLiteratureCaseWhyResponse = z.strictObject({
   projectId: uuid.nullable(),
   hostNode: z.string().nullable(),
   severity: literatureSeveritySchema,
+  ...taxonomySummaryFields,
   feedbackVerdict: feedbackVerdictSchema.nullable(),
   feedbackNote: z.string().nullable(),
   layers: z.strictObject({
@@ -215,6 +218,13 @@ export const tagLiteratureCaseFeedbackResponse = z.strictObject({
   case: literatureCaseSummarySchema,
   feedback: literatureCaseFeedbackViewSchema,
 });
+
+export const updateLiteratureCaseTaxonomyResponse = z.strictObject({
+  case: literatureCaseSummarySchema,
+});
+export type UpdateLiteratureCaseTaxonomyResponse = z.output<
+  typeof updateLiteratureCaseTaxonomyResponse
+>;
 
 // ---- 5 条 admin 外部事件源令牌管理 ----
 
@@ -282,7 +292,10 @@ export const okResponse = z.strictObject({ ok: z.literal(true) });
 
 // ---- 视图投影 ----
 
-export function toLiteratureCaseSummary(row: LiteratureCaseRow): LiteratureCaseSummary {
+export function toLiteratureCaseSummary(
+  row: LiteratureCaseRow,
+  objects: readonly LiteratureCaseObjectView[] = [],
+): LiteratureCaseSummary {
   return {
     id: row.id,
     caseKey: row.caseKey,
@@ -299,6 +312,10 @@ export function toLiteratureCaseSummary(row: LiteratureCaseRow): LiteratureCaseS
     sessionId: row.sessionId,
     approvalId: row.approvalId,
     traceId: row.traceId,
+    businessDomain: row.businessDomain,
+    intentGenre: row.intentGenre as IntentGenre,
+    taxonomyOverridden: row.taxonomyOverridden,
+    objects: [...objects],
     feedbackVerdict: (row.feedbackVerdict as FeedbackVerdict | null) ?? null,
     feedbackNote: row.feedbackNote,
     feedbackById: row.feedbackById,
