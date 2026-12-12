@@ -1,21 +1,19 @@
 import type { paths } from "@nexus/api-client";
 import type { StatusTone } from "@nexus/ui-kit";
+import {
+  isLiteratureIntentGenre,
+  isLiteratureObjectType,
+  type LiteratureIntentGenre,
+  type LiteratureObjectType,
+} from "./literature-taxonomy.ts";
 
 /**
- * 「文献馆」（不可篡改案卷检索、轨迹时间线、/why 四层因果溯源与现实反馈打标）纯逻辑（2026-12-11 T-0122）。
- * 术语严格对齐 IEEE Std 1849 (XES) / CoALA：顶层历史实例称「案卷」，时间序列称「轨迹」，底层日志称「领域事件 / 信号」。
+ * 「文献馆」（不可篡改案卷检索、三层分面分类、轨迹时间线、/why 四层因果溯源与现实反馈打标）纯逻辑
+ * （2026-12-11 T-0122，2026-12-12 T-0126 扩展三层同心圆分面与 OCEL 锚点检索）。
  */
 
-export {
-  buildLiteratureIngestExample,
-  formatLiteratureTokenLimits,
-  parseLiteratureTokenDraft,
-  type IssuedLiteratureToken,
-  type LiteratureToken,
-  type LiteratureTokenDraft,
-  type LiteratureTokenField,
-  type ParsedLiteratureTokenDraft,
-} from "./literature-tokens.ts";
+export * from "./literature-taxonomy.ts";
+export * from "./literature-tokens.ts";
 
 type CasesListOk = NonNullable<
   paths["/api/v1/literature/cases"]["get"]["responses"][200]
@@ -41,24 +39,54 @@ export type LiteratureDetailTab = "timeline" | "why";
 export interface LiteratureSearch {
   q?: string;
   tab?: LiteratureDetailTab;
+  businessDomain?: string;
+  intentGenre?: LiteratureIntentGenre;
+  objectType?: LiteratureObjectType;
+  objectId?: string;
 }
 
 export function parseLiteratureSearch(raw: Record<string, unknown>): LiteratureSearch {
   const q = typeof raw.q === "string" && raw.q.trim() !== "" ? raw.q.trim() : undefined;
   const tab: LiteratureDetailTab | undefined =
     raw.tab === "why" || raw.tab === "timeline" ? raw.tab : undefined;
+  const businessDomain =
+    typeof raw.businessDomain === "string" && raw.businessDomain.trim() !== ""
+      ? raw.businessDomain.trim()
+      : undefined;
+  const intentGenre = isLiteratureIntentGenre(raw.intentGenre) ? raw.intentGenre : undefined;
+  const objectType = isLiteratureObjectType(raw.objectType) ? raw.objectType : undefined;
+  const objectId =
+    typeof raw.objectId === "string" && raw.objectId.trim() !== ""
+      ? raw.objectId.trim()
+      : undefined;
   return {
     ...(q === undefined ? {} : { q }),
     ...(tab === undefined ? {} : { tab }),
+    ...(businessDomain === undefined ? {} : { businessDomain }),
+    ...(intentGenre === undefined ? {} : { intentGenre }),
+    ...(objectType === undefined ? {} : { objectType }),
+    ...(objectId === undefined ? {} : { objectId }),
   };
 }
 
-export interface LiteratureFilter {
+export interface LiteratureCasesQueryInput {
   q: string;
   projectId: string;
   source: string;
   severity: "" | LiteratureSeverity;
   feedbackVerdict: "" | FeedbackVerdictFilter;
+  businessDomain?: string | undefined;
+  intentGenre?: "" | LiteratureIntentGenre | undefined;
+  objectType?: "" | LiteratureObjectType | undefined;
+  objectId?: string | undefined;
+}
+
+export interface LiteratureFilter extends LiteratureCasesQueryInput {
+  businessDomain: string;
+  intentGenre: "" | LiteratureIntentGenre;
+  objectType: "" | LiteratureObjectType;
+  objectId: string;
+  objectLabel: string;
 }
 
 export const EMPTY_LITERATURE_FILTER: LiteratureFilter = {
@@ -67,20 +95,47 @@ export const EMPTY_LITERATURE_FILTER: LiteratureFilter = {
   source: "",
   severity: "",
   feedbackVerdict: "",
+  businessDomain: "",
+  intentGenre: "",
+  objectType: "",
+  objectId: "",
+  objectLabel: "",
 };
 
-export function hasActiveLiteratureFilter(filter: LiteratureFilter): boolean {
+export function mergeLiteratureSearchIntoFilter(
+  base: LiteratureFilter,
+  search: LiteratureSearch,
+): LiteratureFilter {
+  return {
+    ...base,
+    ...(search.q === undefined ? {} : { q: search.q }),
+    ...(search.businessDomain === undefined ? {} : { businessDomain: search.businessDomain }),
+    ...(search.intentGenre === undefined ? {} : { intentGenre: search.intentGenre }),
+    ...(search.objectType === undefined ? {} : { objectType: search.objectType }),
+    ...(search.objectId === undefined ? {} : { objectId: search.objectId }),
+  };
+}
+
+export function hasActiveLiteratureFilter(filter: LiteratureCasesQueryInput): boolean {
   return (
     filter.q.trim() !== "" ||
     filter.projectId !== "" ||
     filter.source !== "" ||
     filter.severity !== "" ||
-    filter.feedbackVerdict !== ""
+    filter.feedbackVerdict !== "" ||
+    (filter.businessDomain ?? "") !== "" ||
+    (filter.intentGenre ?? "") !== "" ||
+    (filter.objectType ?? "") !== "" ||
+    (filter.objectId ?? "").trim() !== ""
   );
 }
 
-export function buildLiteratureCasesQuery(filter: LiteratureFilter): CasesListQuery {
+export function buildLiteratureCasesQuery(filter: LiteratureCasesQueryInput): CasesListQuery {
   const q = filter.q.trim();
+  const businessDomain = (filter.businessDomain ?? "").trim();
+  const intentGenre = filter.intentGenre ?? "";
+  const objectType = filter.objectType ?? "";
+  const objectId = (filter.objectId ?? "").trim();
   return {
     limit: 50,
     ...(q === "" ? {} : { q }),
@@ -88,10 +143,14 @@ export function buildLiteratureCasesQuery(filter: LiteratureFilter): CasesListQu
     ...(filter.source === "" ? {} : { source: filter.source }),
     ...(filter.severity === "" ? {} : { severity: filter.severity }),
     ...(filter.feedbackVerdict === "" ? {} : { feedbackVerdict: filter.feedbackVerdict }),
+    ...(businessDomain === "" ? {} : { businessDomain }),
+    ...(intentGenre === "" ? {} : { intentGenre }),
+    ...(objectType === "" ? {} : { objectType }),
+    ...(objectId === "" ? {} : { objectId }),
   };
 }
 
-export function literatureCasesKey(filter: LiteratureFilter): string[] {
+export function literatureCasesKey(filter: LiteratureCasesQueryInput): string[] {
   return [
     "literature",
     "cases",
@@ -100,13 +159,14 @@ export function literatureCasesKey(filter: LiteratureFilter): string[] {
     filter.source,
     filter.severity,
     filter.feedbackVerdict,
+    (filter.businessDomain ?? "").trim(),
+    filter.intentGenre ?? "",
+    filter.objectType ?? "",
+    (filter.objectId ?? "").trim(),
   ];
 }
 
-export function severityBadgeOf(severity: LiteratureSeverity): {
-  tone: StatusTone;
-  label: string;
-} {
+export function severityBadgeOf(severity: LiteratureSeverity): { tone: StatusTone; label: string } {
   if (severity === "critical") return { tone: "fail", label: "严重" };
   if (severity === "warn") return { tone: "warn", label: "警告" };
   return { tone: "neutral", label: "提示" };
@@ -175,7 +235,8 @@ export const LITERATURE_SOURCE_OPTIONS: ReadonlyArray<{ value: string; label: st
   { value: "queue", label: "queue（任务队列）" },
   { value: "feedback", label: "feedback（用户意见）" },
   { value: "deploy", label: "deploy（发布流水线）" },
+  { value: "projects", label: "projects（工程与仓库）" },
   { value: "face-bridge", label: "face-bridge（跨面桥）" },
   { value: "ai-gateway", label: "ai-gateway（AI 网关）" },
-  { value: "literature", label: "literature（人工反馈）" },
+  { value: "literature", label: "literature（人工标注）" },
 ];

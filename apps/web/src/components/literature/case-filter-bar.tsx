@@ -1,35 +1,39 @@
 import { Button, Panel, SelectInput, TextInput } from "@nexus/ui-kit";
 import { RotateCcw } from "lucide-react";
 import {
+  LITERATURE_OBJECT_TYPE_OPTIONS,
   LITERATURE_SOURCE_OPTIONS,
   hasActiveLiteratureFilter,
   type FeedbackVerdictFilter,
+  type LiteratureFacets,
   type LiteratureFilter,
+  type LiteratureObjectType,
   type LiteratureSeverity,
 } from "../../lib/literature.ts";
 import { displayNameOf, type Project } from "../../lib/projects.ts";
 
 export interface CaseFilterBarProps {
   filter: LiteratureFilter;
+  facets?: LiteratureFacets | undefined;
   projects: readonly Project[];
   onChange: (next: LiteratureFilter) => void;
   onReset: () => void;
 }
 
 /**
- * 文献馆案卷多维检索栏（2026-12-11 T-0122，设计 3B §5.2）。
- * 支持关键词、工程、信号来源、严重度与现实反馈标签五维组合过滤。
+ * 文献馆案卷多维检索栏（2026-12-11 T-0122，2026-12-12 T-0126 扩展第 6 列「锚点对象类型」）。
+ * 100% 原名保留既有 5 个表单控件标签（兼容 wave3-stalker-cybernetics.spec.ts），新增 OCEL 锚点对象类型过滤。
  */
-export function CaseFilterBar({ filter, projects, onChange, onReset }: CaseFilterBarProps) {
+export function CaseFilterBar({ filter, facets, projects, onChange, onReset }: CaseFilterBarProps) {
   const active = hasActiveLiteratureFilter(filter);
 
   return (
     <Panel aria-label="案卷多维检索">
       <div className="space-y-3">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
           <TextInput
             label="关键词"
-            placeholder="搜索案卷标题、关联键或摘要…"
+            placeholder="搜索案卷标题、关联键或锚点…"
             autoComplete="off"
             value={filter.q}
             onChange={(e) => onChange({ ...filter, q: e.target.value })}
@@ -87,6 +91,30 @@ export function CaseFilterBar({ filter, projects, onChange, onReset }: CaseFilte
             <option value="untagged">未打标</option>
             <option value="valid">有效处置</option>
             <option value="false_positive">误报噪音</option>
+          </SelectInput>
+
+          <SelectInput
+            label="锚点对象类型"
+            value={filter.objectType}
+            onChange={(e) =>
+              onChange({
+                ...filter,
+                objectType: e.target.value as "" | LiteratureObjectType,
+                objectId: "",
+                objectLabel: "",
+              })
+            }
+          >
+            <option value="">全部对象类型</option>
+            {LITERATURE_OBJECT_TYPE_OPTIONS.map((opt) => {
+              const count = facets?.byObjectType[opt.value];
+              const text = count === undefined ? opt.label : `${opt.label}（${String(count)}）`;
+              return (
+                <option key={opt.value} value={opt.value}>
+                  {text}
+                </option>
+              );
+            })}
           </SelectInput>
         </div>
 

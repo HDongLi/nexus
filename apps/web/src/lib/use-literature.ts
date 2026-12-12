@@ -1,18 +1,24 @@
+import type { ApiFailure } from "@nexus/api-client";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, callApi, type Outcome } from "./api.ts";
-import type { Explanation } from "./failure.ts";
+import type { Explanation, FailureDetails } from "./failure.ts";
 import {
   EMPTY_LITERATURE_FILTER,
   buildLiteratureCasesQuery,
+  extractCaseSpeechActTrace,
   literatureCasesKey,
+  mergeLiteratureSearchIntoFilter,
   type FeedbackVerdict,
   type LiteratureCase,
   type LiteratureCaseFeedback,
+  type LiteratureCaseObject,
   type LiteratureCaseWhy,
   type LiteratureDetailTab,
   type LiteratureEntry,
+  type LiteratureFacets,
   type LiteratureFilter,
+  type LiteratureIntentGenre,
   type LiteratureSearch,
 } from "./literature.ts";
 import { displayNameOf, type Project } from "./projects.ts";
@@ -22,13 +28,21 @@ import { useEndpoint } from "./use-endpoint.ts";
 import { explainWave3Failure, outcomeFailureOf } from "./wave3-failure.ts";
 
 /**
- * 「文献馆」页面数据检索、时间线、/why 四层因果溯源与现实反馈打标钩子（2026-12-11 T-0122，设计 3B §5.2）。
+ * 「文献馆」页面数据检索、三层分面计数、8×8 言行步马尔可夫联动、分类校准与现实反馈打标钩子
+ * （2026-12-11 T-0122，2026-12-12 T-0126 扩展 Wave 5A 三层分面档案柜）。
  */
 
 function useStickyValue<T>(outcome: Outcome<T> | undefined): T | undefined {
   const lastRef = useRef<T | undefined>(undefined);
   if (outcome?.ok === true) lastRef.current = outcome.data;
   return outcome?.ok === true ? outcome.data : lastRef.current;
+}
+
+function explainActionFailure(failure: ApiFailure, details: FailureDetails): Explanation {
+  const explained = explainWave3Failure(failure, details);
+  return explained.requestId === undefined && failure.requestId !== "unknown"
+    ? { ...explained, requestId: failure.requestId }
+    : explained;
 }
 
 export function useLiteraturePage(initialSearch: LiteratureSearch) {
@@ -38,10 +52,9 @@ export function useLiteraturePage(initialSearch: LiteratureSearch) {
   const administered = useAdministeredProjects();
   const isSystemAdmin = me.data?.isAdmin === true;
 
-  const [filter, setFilter] = useState<LiteratureFilter>(() => ({
-    ...EMPTY_LITERATURE_FILTER,
-    ...(initialSearch.q === undefined ? {} : { q: initialSearch.q }),
-  }));
+  const [filter, setFilter] = useState<LiteratureFilter>(() =>
+    mergeLiteratureSearchIntoFilter(EMPTY_LITERATURE_FILTER, initialSearch),
+  );
   const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
   const [detailTab, setDetailTab] = useState<LiteratureDetailTab>(initialSearch.tab ?? "timeline");
   const [tokensOpen, setTokensOpen] = useState(false);
@@ -50,23 +63,37 @@ export function useLiteraturePage(initialSearch: LiteratureSearch) {
   const [tagFailure, setTagFailure] = useState<Explanation | null>(null);
   const [tagSavedVerdict, setTagSavedVerdict] = useState<FeedbackVerdict | null>(null);
 
-  // 当从控制芯核确认单点击「查看案卷 /why」深链跳入时，自动同步检索词与视图标签页。
+  const [calibrating, setCalibrating] = useState(false);
+  const [calibrateFailure, setCalibrateFailure] = useState<Explanation | null>(null);
+  const [calibrateSaved, setCalibrateSaved] = useState(false);
+
   useEffect(() => {
-    if (initialSearch.q !== undefined) {
-      setFilter((prev) => (prev.q === initialSearch.q ? prev : { ...prev, q: initialSearch.q! }));
-    }
-    if (initialSearch.tab !== undefined) {
-      setDetailTab(initialSearch.tab);
-    }
-  }, [initialSearch.q, initialSearch.tab]);
+    setFilter((prev) => mergeLiteratureSearchIntoFilter(prev, initialSearch));
+    if (initialSearch.tab !== undefined) setDetailTab(initialSearch.tab);
+  }, [
+    initialSearch.q,
+    initialSearch.tab,
+    initialSearch.businessDomain,
+    initialSearch.intentGenre,
+    initialSearch.objectType,
+    initialSearch.objectId,
+  ]);
 
   const casesQuery = useEndpoint(literatureCasesKey(filter), () =>
     api.GET("/api/v1/literature/cases", { params: { query: buildLiteratureCasesQuery(filter) } }),
+  );
+  const facetsQuery = useEndpoint(["literature", "facets", filter.projectId], () =>
+    filter.projectId === ""
+      ? api.GET("/api/v1/literature/facets")
+      : api.GET("/api/v1/literature/facets", {
+          params: { query: { projectId: filter.projectId } },
+        }),
   );
   const projectsQuery = useEndpoint(["projects", "list"], () => api.GET("/api/v1/projects"));
 
   const casesSticky = useStickyValue(casesQuery.data);
   const cases: readonly LiteratureCase[] | undefined = casesSticky?.cases;
+  const facets: LiteratureFacets | undefined = useStickyValue(facetsQuery.data);
 
   const activeCaseId = useMemo(() => {
     if (cases === undefined || cases.length === 0) return null;
@@ -79,6 +106,8 @@ export function useLiteraturePage(initialSearch: LiteratureSearch) {
   useEffect(() => {
     setTagFailure(null);
     setTagSavedVerdict(null);
+    setCalibrateFailure(null);
+    setCalibrateSaved(false);
   }, [activeCaseId]);
 
   const detailQuery = useEndpoint(
@@ -90,7 +119,6 @@ export function useLiteraturePage(initialSearch: LiteratureSearch) {
     false,
     activeCaseId !== null,
   );
-
   const whyQuery = useEndpoint(
     ["literature", "case-why", activeCaseId ?? ""],
     () =>
@@ -100,14 +128,6 @@ export function useLiteraturePage(initialSearch: LiteratureSearch) {
     false,
     activeCaseId !== null && detailTab === "why",
   );
-
-  const projects: readonly Project[] =
-    projectsQuery.data?.ok === true ? projectsQuery.data.data.projects : [];
-  const projectNames = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const p of projects) map.set(p.id, displayNameOf(p));
-    return map;
-  }, [projects]);
 
   const activeSummary = cases?.find((c) => c.id === activeCaseId);
   const detailCase: LiteratureCase | undefined =
@@ -119,7 +139,28 @@ export function useLiteraturePage(initialSearch: LiteratureSearch) {
   const whyData: LiteratureCaseWhy | undefined =
     whyQuery.data?.ok === true ? whyQuery.data.data : undefined;
 
-  const canTagActiveCase =
+  const markovProjectId =
+    detailCase?.projectId ?? (filter.projectId !== "" ? filter.projectId : null);
+  const markovQuery = useEndpoint(["stalker", "metrics", markovProjectId ?? "all"], () =>
+    markovProjectId === null
+      ? api.GET("/api/v1/stalker/metrics")
+      : api.GET("/api/v1/stalker/metrics", { params: { query: { projectId: markovProjectId } } }),
+  );
+  const markovMetrics = useStickyValue(markovQuery.data)?.metrics;
+  const speechActTrace = useMemo(
+    () => extractCaseSpeechActTrace(entries, markovMetrics),
+    [entries, markovMetrics],
+  );
+
+  const projects: readonly Project[] =
+    projectsQuery.data?.ok === true ? projectsQuery.data.data.projects : [];
+  const projectNames = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const p of projects) map.set(p.id, displayNameOf(p));
+    return map;
+  }, [projects]);
+
+  const canManageActiveCase =
     detailCase !== undefined &&
     (isSystemAdmin ||
       (detailCase.projectId !== null && administered.isProjectAdminOf(detailCase.projectId)));
@@ -130,7 +171,6 @@ export function useLiteraturePage(initialSearch: LiteratureSearch) {
       setTaggingVerdict(verdict);
       setTagFailure(null);
       setTagSavedVerdict(null);
-
       const trimmed = note.trim();
       const res = await callApi(() =>
         api.PUT("/api/v1/literature/cases/{caseId}/feedback", {
@@ -139,16 +179,14 @@ export function useLiteraturePage(initialSearch: LiteratureSearch) {
         }),
       );
       setTaggingVerdict(null);
-
       if (!res.ok) {
         if (res.failure.code === "auth_required") {
           expire();
           return false;
         }
-        setTagFailure(explainWave3Failure(res.failure, res.details));
+        setTagFailure(explainActionFailure(res.failure, res.details));
         return false;
       }
-
       setTagSavedVerdict(verdict);
       void queryClient.invalidateQueries({ queryKey: ["literature"] });
       return true;
@@ -156,16 +194,62 @@ export function useLiteraturePage(initialSearch: LiteratureSearch) {
     [activeCaseId, expire, queryClient, taggingVerdict],
   );
 
+  const calibrateCaseTaxonomy = useCallback(
+    async (input: {
+      businessDomain: string;
+      intentGenre: LiteratureIntentGenre;
+    }): Promise<boolean> => {
+      if (activeCaseId === null || calibrating) return false;
+      setCalibrating(true);
+      setCalibrateFailure(null);
+      setCalibrateSaved(false);
+      const res = await callApi(() =>
+        api.PATCH("/api/v1/literature/cases/{caseId}/taxonomy", {
+          params: { path: { caseId: activeCaseId } },
+          body: { businessDomain: input.businessDomain, intentGenre: input.intentGenre },
+        }),
+      );
+      setCalibrating(false);
+      if (!res.ok) {
+        if (res.failure.code === "auth_required") {
+          expire();
+          return false;
+        }
+        setCalibrateFailure(explainActionFailure(res.failure, res.details));
+        return false;
+      }
+      setCalibrateSaved(true);
+      void queryClient.invalidateQueries({ queryKey: ["literature"] });
+      return true;
+    },
+    [activeCaseId, calibrating, expire, queryClient],
+  );
+
   const refresh = useCallback((): void => {
     void queryClient.invalidateQueries({ queryKey: ["literature"] });
     void queryClient.invalidateQueries({ queryKey: ["projects", "list"] });
+    void queryClient.invalidateQueries({ queryKey: ["stalker", "metrics"] });
   }, [queryClient]);
 
   return {
     isSystemAdmin,
     filter,
     setFilter,
+    setBusinessDomain: (businessDomain: string) =>
+      setFilter((prev) => ({ ...prev, businessDomain })),
+    setIntentGenre: (intentGenre: "" | LiteratureIntentGenre) =>
+      setFilter((prev) => ({ ...prev, intentGenre })),
+    filterByCaseObject: (obj: Pick<LiteratureCaseObject, "objectType" | "objectId" | "label">) =>
+      setFilter((prev) => ({
+        ...prev,
+        objectType: obj.objectType,
+        objectId: obj.objectId,
+        objectLabel: obj.label,
+      })),
+    clearObjectAnchor: () =>
+      setFilter((prev) => ({ ...prev, objectType: "", objectId: "", objectLabel: "" })),
     resetFilter: () => setFilter(EMPTY_LITERATURE_FILTER),
+    facets,
     projects,
     projectNames,
     cases,
@@ -178,17 +262,23 @@ export function useLiteraturePage(initialSearch: LiteratureSearch) {
     detailCase,
     entries,
     feedbacks,
+    speechActTrace,
     detailPending: detailQuery.isPending,
     detailFailure: activeCaseId === null ? null : outcomeFailureOf(detailQuery.data),
     whyData,
     whyPending: whyQuery.isPending,
     whyFailure:
       activeCaseId === null || detailTab !== "why" ? null : outcomeFailureOf(whyQuery.data),
-    canTagActiveCase,
+    canTagActiveCase: canManageActiveCase,
     taggingVerdict,
     tagFailure,
     tagSavedVerdict,
     tagCaseFeedback,
+    canCalibrateActiveCase: canManageActiveCase,
+    calibrating,
+    calibrateFailure,
+    calibrateSaved,
+    calibrateCaseTaxonomy,
     tokensOpen,
     openTokens: () => setTokensOpen(true),
     closeTokens: () => setTokensOpen(false),

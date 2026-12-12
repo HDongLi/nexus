@@ -11,10 +11,14 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 import { KeyRound, RefreshCw } from "lucide-react";
 import { CaseDetailPanel } from "../components/literature/case-detail-panel.tsx";
 import { CaseFilterBar } from "../components/literature/case-filter-bar.tsx";
+import { CaseObjectChips } from "../components/literature/case-object-chips.tsx";
+import { TaxonomyFacetsBar } from "../components/literature/taxonomy-facets-bar.tsx";
 import { LiteratureTokensDrawer } from "../components/literature/tokens-drawer.tsx";
 import { faceModeQuery, useFaceMode } from "../lib/face-mode.ts";
 import {
   feedbackVerdictBadgeOf,
+  formatBusinessDomainLabel,
+  intentGenreBadgeOf,
   parseLiteratureSearch,
   severityBadgeOf,
   type LiteratureSearch,
@@ -23,7 +27,7 @@ import { formatLocalTime } from "../lib/time.ts";
 import { useLiteraturePage } from "../lib/use-literature.ts";
 
 /**
- * 文献馆路由 `/literature`（2026-12-11 T-0122，设计 3B §5.1–§5.2）：
+ * 文献馆路由 `/literature`（2026-12-11 T-0122，2026-12-12 T-0126 升级三层同心圆分面档案柜）：
  * `beforeLoad` + 首行 `return null` 双重守卫确保 `prod` 面零研发治理请求。
  */
 export const Route = createFileRoute("/literature")({
@@ -51,7 +55,7 @@ function LiteraturePage() {
     <>
       <PageHeader
         title="文献馆"
-        description="不可篡改组织情景记忆案卷检索、轨迹时间线、/why 四层因果溯源与现实反馈打标"
+        description="三层同心圆事项分类档案柜：企业业务职能域、变更意图题材、OCEL 多锚点对象与 /why 四层因果溯源"
         actions={
           <>
             {model.isSystemAdmin ? (
@@ -68,8 +72,17 @@ function LiteraturePage() {
       />
 
       <PageBody wide>
+        <TaxonomyFacetsBar
+          facets={model.facets}
+          filter={model.filter}
+          onSelectBusinessDomain={model.setBusinessDomain}
+          onSelectIntentGenre={model.setIntentGenre}
+          onClearObjectAnchor={model.clearObjectAnchor}
+        />
+
         <CaseFilterBar
           filter={model.filter}
+          facets={model.facets}
           projects={model.projects}
           onChange={model.setFilter}
           onReset={model.resetFilter}
@@ -104,6 +117,7 @@ function LiteraturePage() {
                 {model.cases.map((item) => {
                   const active = item.id === model.activeCaseId;
                   const sev = severityBadgeOf(item.severity);
+                  const genre = intentGenreBadgeOf(item.intentGenre);
                   const verdict = feedbackVerdictBadgeOf(item.feedbackVerdict);
                   const projectName =
                     item.projectId !== null ? model.projectNames.get(item.projectId) : undefined;
@@ -122,6 +136,13 @@ function LiteraturePage() {
                       >
                         <div className="flex flex-wrap items-center gap-1.5">
                           <StatusBadge tone={sev.tone}>{sev.label}</StatusBadge>
+                          <StatusBadge tone="neutral">
+                            {formatBusinessDomainLabel(item.businessDomain)}
+                          </StatusBadge>
+                          <StatusBadge tone={genre.tone}>{genre.label}</StatusBadge>
+                          {item.taxonomyOverridden ? (
+                            <StatusBadge tone="ok">人工已校准</StatusBadge>
+                          ) : null}
                           <StatusBadge tone={verdict.tone}>{verdict.label}</StatusBadge>
                           {projectName !== undefined ? (
                             <span className="text-caption font-medium text-ink-2">
@@ -131,6 +152,12 @@ function LiteraturePage() {
                         </div>
 
                         <p className="break-words font-medium text-foreground">{item.title}</p>
+
+                        <CaseObjectChips
+                          mode="compact"
+                          objects={item.objects}
+                          projectNames={model.projectNames}
+                        />
 
                         <div className="flex flex-wrap items-center justify-between gap-2 text-caption text-ink-3">
                           <InlineCode className="max-w-full whitespace-normal break-all text-caption">
@@ -148,28 +175,7 @@ function LiteraturePage() {
             </div>
 
             <div className="min-w-0 lg:col-span-7">
-              <CaseDetailPanel
-                caseItem={model.detailCase}
-                projectName={
-                  model.detailCase?.projectId !== null && model.detailCase?.projectId !== undefined
-                    ? model.projectNames.get(model.detailCase.projectId)
-                    : undefined
-                }
-                entries={model.entries}
-                feedbacks={model.feedbacks}
-                detailPending={model.detailPending}
-                detailFailure={model.detailFailure}
-                detailTab={model.detailTab}
-                onTabChange={model.setDetailTab}
-                whyData={model.whyData}
-                whyPending={model.whyPending}
-                whyFailure={model.whyFailure}
-                canTagFeedback={model.canTagActiveCase}
-                taggingVerdict={model.taggingVerdict}
-                tagFailure={model.tagFailure}
-                tagSavedVerdict={model.tagSavedVerdict}
-                onTagFeedback={model.tagCaseFeedback}
-              />
+              <CaseDetailPanel model={model} />
             </div>
           </div>
         ) : null}
