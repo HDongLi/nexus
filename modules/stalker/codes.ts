@@ -4,6 +4,7 @@
 
 export const stalkerErrorCodes = {
   forbidden: "stalker_forbidden",
+  itemNotFound: "stalker_item_not_found",
   alreadyTerminal: "stalker_already_terminal",
   illegalTransition: "stalker_illegal_transition",
   unauthorizedDirection: "stalker_unauthorized_direction",

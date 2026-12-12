@@ -6,6 +6,7 @@ import { ITEM_STEPPED } from "./events.ts";
 import type { StalkerItemRow } from "./schema.ts";
 import { rowToGuardTuple, type RecordStalkerStepInput } from "./schemas.ts";
 import type { StalkerContext } from "./shared.ts";
+import { settleParentIfReady } from "./subitem-settle.ts";
 
 /**
  * Stalker 矩阵步进持久化引擎与显式步进执行器（2026-12-10 T-0120，设计 3A §3.2 & §3.4）。
@@ -153,6 +154,9 @@ export async function applyStepsInTx(
         deadlineAt: deadlineDate,
         breachedAt: breachedDate,
         isTerminal: res.isTerminal,
+        executionStage: res.next.executionStage,
+        hasPledged: res.next.hasPledged,
+        breachKind: res.next.breachKind,
         lastEventId: meta.eventId ?? null,
         createdAt: atDate,
         updatedAt: atDate,
@@ -172,6 +176,9 @@ export async function applyStepsInTx(
         deadlineAt: deadlineDate,
         breachedAt: breachedDate,
         isTerminal: res.isTerminal,
+        executionStage: res.next.executionStage,
+        hasPledged: res.next.hasPledged,
+        breachKind: res.next.breachKind,
         ...(meta.eventId === undefined ? {} : { lastEventId: meta.eventId }),
         updatedAt: atDate,
       });
@@ -218,6 +225,9 @@ export async function applyStepsInTx(
       },
       { subject: row.id, traceId: meta.traceId, occurredAt },
     );
+
+    // 2026-12-12 T-0135：子单经显式步进或事件投射进 declare，同事务唤醒等子单的在途父单
+    if (res.isTerminal) await settleParentIfReady(ctx, tx, row, occurredAt, meta.traceId);
 
     tuple = res.next;
   }

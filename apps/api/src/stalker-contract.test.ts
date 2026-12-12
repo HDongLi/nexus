@@ -7,7 +7,7 @@ import { buildOpenApiDocument } from "./contract.ts";
 
 /**
  * 在途任务球权计分牌契约测试（2026-12-10 T-0120，设计 3A §3.1 & §3.4）：
- * 核验 6 条 /api/v1/stalker/* 路由、静态路径注册顺序、唯一 cookieSession 安全方案锁，
+ * 核验 7 条 /api/v1/stalker/* 路由（2026-12-12 T-0135 加子单派生）、静态路径注册顺序、唯一 cookieSession 安全方案锁，
  * 以及正式退役的旧路径 POST /api/letters 与 POST /api/receipt 不在契约内且回 404 not_found。
  */
 
@@ -26,11 +26,12 @@ const STALKER_OPS: Array<[string, string, string]> = [
   ["/api/v1/stalker/metrics", "get", "getStalkerMarkovMetrics"],
   ["/api/v1/stalker/steps", "post", "recordStalkerStep"],
   ["/api/v1/stalker/items", "get", "listStalkerItems"],
+  ["/api/v1/stalker/items/{itemId}/subitems", "post", "createStalkerSubitem"],
   ["/api/v1/stalker/items/{itemId}", "get", "getStalkerItem"],
 ];
 
-describe("Stalker 6 条路由、静态路径次序与顶层唯一安全方案锁（设计 3A §3.4）", () => {
-  it("6 条路由全部为 user 级 cookieSession；静态路径全部排在 /items/{itemId} 之前；全文档唯一 securityScheme 为 cookieSession", () => {
+describe("Stalker 7 条路由、静态路径次序与顶层唯一安全方案锁（设计 3A §3.4）", () => {
+  it("7 条路由全部为 user 级 cookieSession；静态路径全部排在 /items/{itemId} 之前；全文档唯一 securityScheme 为 cookieSession", () => {
     const stalkerPaths = Object.keys(paths).filter((p) => p.startsWith("/api/v1/stalker/"));
     expect(stalkerPaths).toEqual([
       "/api/v1/stalker/my-ball",
@@ -38,6 +39,7 @@ describe("Stalker 6 条路由、静态路径次序与顶层唯一安全方案锁
       "/api/v1/stalker/metrics",
       "/api/v1/stalker/steps",
       "/api/v1/stalker/items",
+      "/api/v1/stalker/items/{itemId}/subitems",
       "/api/v1/stalker/items/{itemId}",
     ]);
 
@@ -80,6 +82,8 @@ describe("Stalker 6 条路由、静态路径次序与顶层唯一安全方案锁
     expect(keysOf(field(myBallRes, "counts"))).toEqual(["myBall", "overdue"]);
 
     const metricsRes = json(op("/api/v1/stalker/metrics", "get"), "200");
+    // 2026-12-12 T-0135：违约二分计数在顶层与 metrics 并列，内层形状不变
+    expect(keysOf(metricsRes)).toEqual(["metrics", "pledgeBreachCount", "unacceptedTimeoutCount"]);
     expect(keysOf(field(metricsRes, "metrics"))).toEqual([
       "absorptionByState",
       "computable",
@@ -106,5 +110,32 @@ describe("Stalker 6 条路由、静态路径次序与顶层唯一安全方案锁
     ]);
     expect(field(body(stepOp), "direction").enum).toEqual(["up", "peer", "down"]);
     expect(keysOf(json(stepOp, "201"))).toEqual(["deduplicated", "item"]);
+
+    const itemRes = json(op("/api/v1/stalker/items/{itemId}", "get"), "200");
+    expect(keysOf(itemRes)).toEqual(["item", "parent", "steps", "subitems"]);
+    const itemKeys = keysOf(field(itemRes, "item"));
+    for (const key of ["executionStage", "hasPledged", "breachKind", "parentItemId"]) {
+      expect(itemKeys, key).toContain(key);
+    }
+    expect(field(field(itemRes, "item"), "ballKind").enum).toEqual([
+      "system_admin",
+      "project_admin",
+      "agent_role",
+      "submitter",
+      "none",
+    ]);
+
+    const subOp = op("/api/v1/stalker/items/{itemId}/subitems", "post");
+    expect(body(subOp).additionalProperties).toBe(false);
+    expect(keysOf(body(subOp))).toEqual([
+      "ballWith",
+      "deadlineAt",
+      "idempotencyKey",
+      "kind",
+      "summary",
+      "title",
+    ]);
+    expect(field(body(subOp), "kind").enum).toEqual(["request", "query"]);
+    expect(keysOf(json(subOp, "201"))).toEqual(["deduplicated", "item", "parent"]);
   });
 });

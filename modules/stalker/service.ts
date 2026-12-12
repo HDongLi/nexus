@@ -7,14 +7,15 @@ import type { StalkerProjectScope } from "./repo-queries.ts";
 import {
   toStalkerItemView,
   toStalkerStepView,
+  type CreateStalkerSubitemInput,
   type GetMarkovMetricsQuery,
+  type GetMarkovMetricsResult,
+  type GetStalkerItemResult,
   type ListMyBallQuery,
   type ListOverdueQuery,
   type ListStalkerItemsQuery,
   type RecordStalkerStepInput,
   type StalkerItemView,
-  type StalkerMarkovMetricsView,
-  type StalkerStepView,
 } from "./schemas.ts";
 import {
   createStalkerContext,
@@ -22,6 +23,7 @@ import {
   type StalkerCaller,
   type StalkerDeps,
 } from "./shared.ts";
+import { canSeeItem, createSubitemForCaller, type CreateSubitemResult } from "./subitems.ts";
 
 /**
  * 在途任务球权计分牌与死线吹哨人服务门面（2026-12-10 T-0120，铁律 8：service.ts <= 300 行）。
@@ -44,11 +46,14 @@ export interface StalkerService {
   getMarkovMetrics(
     caller: StalkerCaller,
     query: GetMarkovMetricsQuery,
-  ): Promise<StalkerMarkovMetricsView>;
-  getItem(
+  ): Promise<GetMarkovMetricsResult>;
+  getItem(caller: StalkerCaller, itemId: string): Promise<GetStalkerItemResult | undefined>;
+  createSubitem(
     caller: StalkerCaller,
-    itemId: string,
-  ): Promise<{ item: StalkerItemView; steps: StalkerStepView[] } | undefined>;
+    parentItemId: string,
+    input: CreateStalkerSubitemInput,
+    traceId?: string | undefined,
+  ): Promise<CreateSubitemResult>;
   recordStep(
     caller: StalkerCaller,
     input: RecordStalkerStepInput,
@@ -140,34 +145,48 @@ export function createStalkerService(input: StalkerDeps): StalkerService {
       await consumer.catchUp();
       await assertOptionalProjectEditable(caller, query.projectId);
       const scope = await resolveScope(caller);
-      const samples = await deps.repo.aggregateMarkovTransitions(deps.db, scope, query.projectId);
+      const [samples, breaches] = await Promise.all([
+        deps.repo.aggregateMarkovTransitions(deps.db, scope, query.projectId),
+        deps.repo.countBreachKinds(deps.db, scope, query.projectId),
+      ]);
       const raw = computeMarkovAbsorptionMetrics(samples);
       return {
-        computable: raw.computable,
-        reason: raw.reason,
-        sampleSize: raw.sampleSize,
-        fundamentalMatrix:
-          raw.fundamentalMatrix === null ? null : raw.fundamentalMatrix.map((row) => [...row]),
-        expectedStepsByState: raw.expectedStepsByState,
-        absorptionByState: raw.absorptionByState,
-        transitionCounts8x8: raw.transitionCounts8x8.map((row) => [...row]),
+        metrics: {
+          computable: raw.computable,
+          reason: raw.reason,
+          sampleSize: raw.sampleSize,
+          fundamentalMatrix:
+            raw.fundamentalMatrix === null ? null : raw.fundamentalMatrix.map((row) => [...row]),
+          expectedStepsByState: raw.expectedStepsByState,
+          absorptionByState: raw.absorptionByState,
+          transitionCounts8x8: raw.transitionCounts8x8.map((row) => [...row]),
+        },
+        unacceptedTimeoutCount: breaches.unacceptedTimeout,
+        pledgeBreachCount: breaches.pledgeBreach,
       };
     },
 
     async getItem(caller, itemId) {
       await consumer.catchUp();
       const row = await deps.repo.findById(deps.db, itemId);
-      if (row === undefined) return undefined;
-      if (!caller.isAdmin && row.submitterId !== caller.id) {
-        if (row.projectId === null || !(await deps.canEditProject(caller, row.projectId))) {
-          return undefined;
-        }
-      }
-      const steps = await deps.repo.listStepsForItem(deps.db, row.id);
+      if (row === undefined || !(await canSeeItem(ctx, caller, row))) return undefined;
+      const [steps, parentRow, children] = await Promise.all([
+        deps.repo.listStepsForItem(deps.db, row.id),
+        row.parentItemId === null ? undefined : deps.repo.findById(deps.db, row.parentItemId),
+        deps.repo.listChildren(deps.db, row.id),
+      ]);
+      const parentVisible = parentRow !== undefined && (await canSeeItem(ctx, caller, parentRow));
       return {
         item: toStalkerItemView(row),
         steps: steps.map(toStalkerStepView),
+        parent: parentRow !== undefined && parentVisible ? toStalkerItemView(parentRow) : null,
+        subitems: children.map(toStalkerItemView),
       };
+    },
+
+    async createSubitem(caller, parentItemId, input, traceId) {
+      await consumer.catchUp();
+      return createSubitemForCaller(ctx, caller, parentItemId, input, traceId);
     },
 
     async recordStep(caller, input, traceId) {

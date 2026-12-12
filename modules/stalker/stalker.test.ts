@@ -51,7 +51,7 @@ afterAll(async () => {
 });
 
 describe("modules/stalker 球权计分牌与死线吹哨人", () => {
-  it("静态路由 my-ball / overdue / metrics / steps / items 全部排在 /items/{itemId} 之前", () => {
+  it("静态路由 my-ball / overdue / metrics / steps / items 与子单派生全部排在 /items/{itemId} 之前", () => {
     const routePaths = stalkerContract.routes.map((r) => r.route.path);
     const paramIdx = routePaths.indexOf("/api/v1/stalker/items/{itemId}");
     expect(paramIdx).toBe(routePaths.length - 1);
@@ -61,6 +61,7 @@ describe("modules/stalker 球权计分牌与死线吹哨人", () => {
       "/api/v1/stalker/metrics",
       "/api/v1/stalker/steps",
       "/api/v1/stalker/items",
+      "/api/v1/stalker/items/{itemId}/subitems",
     ]);
   });
 
@@ -350,9 +351,14 @@ describe("modules/stalker 球权计分牌与死线吹哨人", () => {
     expect(rescued.item.breachedAt).toBe(lockedBreachedAt);
 
     // 吸收马尔可夫指标既有 Dc 也有 Ex 样本，矩阵可逆且概率合法
-    const metrics = await mod.service.getMarkovMetrics(PROJ_ADMIN_CALLER, {
+    const report = await mod.service.getMarkovMetrics(PROJ_ADMIN_CALLER, {
       projectId: PROJECT_ID,
     });
+    // 2026-12-12 T-0135：立约后超期计入顶层 pledgeBreachCount，与内层 metrics 并列
+    expect(report.pledgeBreachCount).toBeGreaterThanOrEqual(1);
+    expect(rescued.item.breachKind).toBe("pledge_breach");
+    expect(rescued.item.hasPledged).toBe(true);
+    const metrics = report.metrics;
     expect(metrics.computable).toBe(true);
     expect(metrics.sampleSize).toBeGreaterThan(0);
     expect(metrics.expectedStepsByState?.pledge).toBeGreaterThan(0);

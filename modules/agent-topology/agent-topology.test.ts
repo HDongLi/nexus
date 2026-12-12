@@ -286,8 +286,8 @@ describe("自顶向下有效血缘规约合并、热停用阻断与 Stalker 三�
   it("Stalker 三项聚合谓词严格区分在途队列球、人工待接球、超期违约与已封存终态", () => {
     const p1 = "22222222-2222-4222-8222-222222222222";
     const map = aggregateStalkerCountsByProject([
-      { projectId: p1, status: "open", ballKind: "project_queue", isTerminal: false },
-      { projectId: p1, status: "working", ballKind: "sandbox_session", isTerminal: false },
+      { projectId: p1, status: "open", ballKind: "agent_role", isTerminal: false },
+      { projectId: p1, status: "working", ballKind: "agent_role", isTerminal: false },
       { projectId: p1, status: "blocked", ballKind: "project_admin", isTerminal: false },
       { projectId: p1, status: "open", ballKind: "system_admin", isTerminal: false },
       { projectId: p1, status: "blocked", ballKind: "submitter", isTerminal: false },

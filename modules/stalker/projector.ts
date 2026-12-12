@@ -27,6 +27,7 @@ import type { StalkerContext } from "./shared.ts";
 /**
  * EventLog 领域事件到 @nexus/stalker 8×8 矩阵步进的总分派与沙盒启动/6键回执分支
  * （2026-12-10 T-0120，设计 3A §3.2）。
+ * 2026-12-12 T-0135：沙盒/会话一侧的球归「工程代理角色」（agent_role），在跑记作 executionStage = in_sandbox。
  */
 
 export { executeExplicitRecordStep };
@@ -41,6 +42,7 @@ function buildResumeToPledgeSteps(
     to: "pledge",
     direction: "up",
     ballWith,
+    executionStage: "in_sandbox",
     deadlineAt,
     occurredAt,
   };
@@ -139,7 +141,12 @@ export async function projectEventInTx(
           {
             to: "directive",
             direction: "down",
-            ballWith: { kind: "sandbox_session", targetId: sessionId, label: "沙盒会话准备启动" },
+            ballWith: {
+              kind: "agent_role",
+              targetId: sessionId,
+              label: "工程代理角色（沙盒准备启动）",
+            },
+            executionStage: "in_sandbox",
             deadlineAt: plusMs(occurredAt, DEADLINE_QUEUE_OR_SANDBOX_MS),
             occurredAt,
           },
@@ -190,7 +197,12 @@ export async function projectEventInTx(
           {
             to: "directive",
             direction: "down",
-            ballWith: { kind: "sandbox_session", targetId: sandboxId, label: "隔离沙盒已就绪" },
+            ballWith: {
+              kind: "agent_role",
+              targetId: sandboxId,
+              label: "工程代理角色（隔离沙盒已就绪）",
+            },
+            executionStage: "in_sandbox",
             deadlineAt: plusMs(occurredAt, DEADLINE_QUEUE_OR_SANDBOX_MS),
             occurredAt,
           },
@@ -222,9 +234,9 @@ export async function projectEventInTx(
         })) ?? active;
 
       const sandboxBall: StalkerBallHolder = {
-        kind: "sandbox_session",
+        kind: "agent_role",
         targetId: updated.sessionId ?? updated.sandboxId ?? updated.taskId,
-        label: "沙盒代理执行立约中",
+        label: "工程代理角色（沙盒履约中）",
       };
       const steps = buildResumeToPledgeSteps(
         updated,
@@ -273,7 +285,12 @@ export async function projectEventInTx(
               {
                 to: "pledge",
                 direction: "up",
-                ballWith: { kind: "sandbox_session", targetId: sessionId, label: "诊断会话执行中" },
+                ballWith: {
+                  kind: "agent_role",
+                  targetId: sessionId,
+                  label: "工程代理角色（诊断会话执行中）",
+                },
+                executionStage: "in_sandbox",
                 deadlineAt: plusMs(occurredAt, DEADLINE_QUEUE_OR_SANDBOX_MS),
                 occurredAt,
               },

@@ -2,12 +2,17 @@ import {
   stalkerActorDirectionSchema,
   stalkerBallHolderSchema,
   stalkerBallKindSchema,
+  stalkerBreachKindSchema,
   stalkerDirectionSchema,
+  stalkerExecutionStageSchema,
   stalkerMatrixStateSchema,
   stalkerResolutionSchema,
   stalkerStatusSchema,
+  stalkerSubitemKindSchema,
   type StalkerBallKind,
+  type StalkerBreachKind,
   type StalkerDirection,
+  type StalkerExecutionStage,
   type StalkerGuardTuple,
   type StalkerMatrixState,
   type StalkerResolution,
@@ -19,6 +24,7 @@ import type { StalkerItemRow, StalkerStepRow } from "./schema.ts";
 /**
  * 在途任务球权计分牌 HTTP 契约 Schema 与行转换纯函数（2026-12-10 T-0120，设计 3A §3.4）。
  * 只依赖 @nexus/stalker、zod 与表行类型，生成契约时零 I/O。
+ * 2026-12-12 T-0135：追溯项视图暴露 executionStage / hasPledged / breachKind，新增子单派生契约。
  */
 
 const uuid = z.string().uuid();
@@ -68,6 +74,9 @@ export const stalkerItemViewSchema = z.strictObject({
   deadlineAt: datetime.nullable(),
   breachedAt: datetime.nullable(),
   isTerminal: z.boolean(),
+  executionStage: stalkerExecutionStageSchema,
+  hasPledged: z.boolean(),
+  breachKind: stalkerBreachKindSchema.nullable(),
   createdAt: datetime,
   updatedAt: datetime,
 });
@@ -186,13 +195,37 @@ export const listOverdueResponse = z.strictObject({
   items: z.array(stalkerItemViewSchema),
 });
 
+// 2026-12-12 T-0135：违约二分计数放顶层、与 metrics 并列，不动内层 stalkerMarkovMetricsViewSchema
+// （前端夹具按内层形状写死，设计 §1.3 第 3 条②）。
 export const getMarkovMetricsResponse = z.strictObject({
   metrics: stalkerMarkovMetricsViewSchema,
+  unacceptedTimeoutCount: z.number().int().min(0),
+  pledgeBreachCount: z.number().int().min(0),
 });
+export type GetMarkovMetricsResult = z.output<typeof getMarkovMetricsResponse>;
 
 export const getStalkerItemResponse = z.strictObject({
   item: stalkerItemViewSchema,
   steps: z.array(stalkerStepViewSchema),
+  parent: stalkerItemViewSchema.nullable(),
+  subitems: z.array(stalkerItemViewSchema),
+});
+export type GetStalkerItemResult = z.output<typeof getStalkerItemResponse>;
+
+export const createStalkerSubitemRequest = z.strictObject({
+  kind: stalkerSubitemKindSchema,
+  title: nonEmptyCleanText(240, "标题"),
+  summary: nonEmptyCleanText(2000, "摘要"),
+  ballWith: stalkerBallHolderSchema.optional(),
+  deadlineAt: datetime.nullable().optional(),
+  idempotencyKey: nonEmptyCleanText(160, "幂等键"),
+});
+export type CreateStalkerSubitemInput = z.output<typeof createStalkerSubitemRequest>;
+
+export const createStalkerSubitemResponse = z.strictObject({
+  item: stalkerItemViewSchema,
+  parent: stalkerItemViewSchema,
+  deduplicated: z.boolean(),
 });
 
 export const recordStalkerStepResponse = z.strictObject({
@@ -233,6 +266,9 @@ export function toStalkerItemView(row: StalkerItemRow): StalkerItemView {
     deadlineAt: row.deadlineAt ? row.deadlineAt.toISOString() : null,
     breachedAt: row.breachedAt ? row.breachedAt.toISOString() : null,
     isTerminal: row.isTerminal,
+    executionStage: row.executionStage as StalkerExecutionStage,
+    hasPledged: row.hasPledged,
+    breachKind: (row.breachKind as StalkerBreachKind | null) ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -275,5 +311,8 @@ export function rowToGuardTuple(row: StalkerItemRow): StalkerGuardTuple {
     resolution: (row.resolution as StalkerResolution | null) ?? null,
     lastReportOutcome:
       row.matrixState === "report" ? (row.status === "blocked" ? "failed" : "done") : null,
+    executionStage: row.executionStage as StalkerExecutionStage,
+    hasPledged: row.hasPledged,
+    breachKind: (row.breachKind as StalkerBreachKind | null) ?? null,
   };
 }

@@ -73,6 +73,7 @@ export async function projectClosureOrTelemetryEvent(
           direction: "up",
           reportOutcome: "done",
           ballWith: releaseBall,
+          executionStage: "idle",
           deadlineAt: followDeadline,
           occurredAt,
         };
@@ -100,6 +101,7 @@ export async function projectClosureOrTelemetryEvent(
             ballKind: releaseBall.kind,
             ballTargetId: releaseBall.targetId,
             ballLabel: releaseBall.label,
+            executionStage: "idle",
             deadlineAt: new Date(followDeadline),
             lastEventId: event.id,
             updatedAt: atDate,

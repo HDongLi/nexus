@@ -83,6 +83,7 @@ describe("部署面边界、退役路径 404 与 Hall 三面挂载", () => {
           ["GET", "/api/v1/stalker/items"],
           ["GET", `/api/v1/stalker/items/${randomUUID()}`],
           ["POST", "/api/v1/stalker/steps"],
+          ["POST", `/api/v1/stalker/items/${randomUUID()}/subitems`],
         ] as const) {
           const body = {
             correlationKey: "k",
@@ -374,9 +375,17 @@ describe("两级管理员球权流转、8×8 矩阵守卫过闸、死线吹哨�
         cookie: aliceCookie,
       });
       expect(metricsRes.status).toBe(200);
-      expect(
-        (metricsRes.body as { metrics: { computable: boolean; sampleSize: number } }).metrics,
-      ).toMatchObject({ computable: true });
+      const metricsBody = metricsRes.body as {
+        metrics: { computable: boolean; sampleSize: number };
+        unacceptedTimeoutCount: number;
+        pledgeBreachCount: number;
+      };
+      expect(metricsBody.metrics).toMatchObject({ computable: true });
+      // 2026-12-12 T-0135：30 秒承诺超期 → 立约后违约，计入顶层 pledgeBreachCount
+      expect(metricsBody.pledgeBreachCount).toBeGreaterThanOrEqual(1);
+      expect((aliceRescue.body as { item: { breachKind: string | null } }).item.breachKind).toBe(
+        "pledge_breach",
+      );
     } finally {
       await shutdownApp(mounted.composed, { close: async () => undefined });
     }

@@ -1,5 +1,7 @@
 import { API_PREFIX, errors, json, route } from "@nexus/http-kit";
 import {
+  createStalkerSubitemRequest,
+  createStalkerSubitemResponse,
   getMarkovMetricsQuery,
   getMarkovMetricsResponse,
   getStalkerItemResponse,
@@ -17,6 +19,7 @@ import {
 /**
  * 在途任务球权计分牌 6 条 HTTP 路由声明（2026-12-10 T-0120，铁律 1 & 5、设计 3A §3.4）。
  * 静态路径 my-ball、overdue、metrics、steps、items 严格排在参数路径 items/{itemId} 之前。
+ * 2026-12-12 T-0135：加 POST items/{itemId}/subitems（第 7 条），注册在 GET items/{itemId} 之前。
  */
 
 const BASE = `${API_PREFIX}/stalker`;
@@ -102,12 +105,35 @@ export const listStalkerItemsRoute = route("user", {
   },
 });
 
+export const createStalkerSubitemRoute = route("user", {
+  method: "post",
+  path: `${BASE}/items/{itemId}/subitems`,
+  operationId: "createStalkerSubitem",
+  summary: "在途父单派生子请示或子提问",
+  description:
+    "在非终态父单下开一张并发子单（request 或 query），父单矩阵态、球权与跳数不变，只把执行阶段挂成 awaiting_child；全部子单进 declare 后同事务自动恢复。按 (父单, idempotencyKey) 幂等。系统管理员或本工程研发编辑者可用；不可见回 404，只读回 403，父单已封存回 409。",
+  tags: TAG,
+  request: {
+    params: stalkerItemIdParam,
+    body: {
+      required: true,
+      content: { "application/json": { schema: createStalkerSubitemRequest } },
+    },
+  },
+  responses: {
+    201: json(createStalkerSubitemResponse, "子单已开卷"),
+    200: json(createStalkerSubitemResponse, "幂等键命中，返回既有子单"),
+    ...errors(400, 401, 403, 404, 409, 500),
+  },
+});
+
 export const getStalkerItemRoute = route("user", {
   method: "get",
   path: `${BASE}/items/{itemId}`,
   operationId: "getStalkerItem",
   summary: "查询单条任务追溯详情与矩阵步进轨迹",
-  description: "返回单条追溯项的五元组状态及按因果顺序排列的完整步进链；不存在或无可见权回 404。",
+  description:
+    "返回单条追溯项的五元组状态、按因果顺序排列的完整步进链、可见的父单与全部派生子单；不存在或无可见权回 404。",
   tags: TAG,
   request: { params: stalkerItemIdParam },
   responses: {
@@ -124,6 +150,7 @@ export const stalkerContract = {
     getStalkerMarkovMetricsRoute,
     recordStalkerStepRoute,
     listStalkerItemsRoute,
+    createStalkerSubitemRoute,
     getStalkerItemRoute,
   ],
 } as const;

@@ -20,6 +20,9 @@ import {
  * 2. stalker_items：五元组 S_t=(x_t, b_t, d_t, k_t, h_t) 及永久违约锁 breached_at；
  * 3. stalker_steps：每次言语行为步进审计与 6×6 吸收马尔可夫统计样本。
  *
+ * 2026-12-12 T-0135（迁移 0040）：stalker_items 加正交执行阶段 execution_stage、立约锁 has_pledged、
+ * 违约性质 breach_kind 与父子查询索引；球权 CHECK 收敛为组织责任主体，stalker_steps 首次加同款 CHECK。
+ *
  * 零内部文件依赖（守住架构闸 schema-depends-on-nothing-internal），零跨模块硬外键（不阻塞工程或账号删除）。
  */
 export const stalkerCursors = pgTable("stalker_cursors", {
@@ -57,6 +60,9 @@ export const stalkerItems = pgTable(
     deadlineAt: timestamp("deadline_at", { withTimezone: true }),
     breachedAt: timestamp("breached_at", { withTimezone: true }),
     isTerminal: boolean("is_terminal").notNull().default(false),
+    executionStage: text("execution_stage").notNull().default("idle"),
+    hasPledged: boolean("has_pledged").notNull().default(false),
+    breachKind: text("breach_kind"),
     lastEventId: bigint("last_event_id", { mode: "number" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
@@ -72,7 +78,15 @@ export const stalkerItems = pgTable(
     ),
     check(
       "stalker_items_ball_kind_check",
-      sql`${table.ballKind} in ('system_admin', 'project_admin', 'project_queue', 'sandbox_session', 'submitter', 'none')`,
+      sql`${table.ballKind} in ('system_admin', 'project_admin', 'agent_role', 'submitter', 'none')`,
+    ),
+    check(
+      "stalker_items_execution_stage_check",
+      sql`${table.executionStage} in ('idle', 'queued', 'in_sandbox', 'awaiting_child')`,
+    ),
+    check(
+      "stalker_items_breach_kind_check",
+      sql`${table.breachKind} is null or ${table.breachKind} in ('unaccepted_timeout', 'pledge_breach')`,
     ),
     check(
       "stalker_items_query_streak_check",
@@ -100,6 +114,9 @@ export const stalkerItems = pgTable(
     index("stalker_items_session_id_idx")
       .on(table.sessionId)
       .where(sql`${table.sessionId} is not null`),
+    index("stalker_items_parent_idx")
+      .on(table.parentItemId, table.isTerminal)
+      .where(sql`${table.parentItemId} is not null`),
     index("stalker_items_sandbox_tag_idx")
       .on(table.projectId, table.sandboxTaskTag)
       .where(sql`${table.sandboxTaskTag} is not null and ${table.isTerminal} = false`),
@@ -133,6 +150,10 @@ export const stalkerSteps = pgTable(
     check(
       "stalker_steps_direction_check",
       sql`${table.direction} in ('up', 'peer', 'down', 'clock')`,
+    ),
+    check(
+      "stalker_steps_ball_kind_check",
+      sql`${table.ballKind} in ('system_admin', 'project_admin', 'agent_role', 'submitter', 'none')`,
     ),
     index("stalker_steps_item_seq_idx").on(table.itemId, table.id),
     index("stalker_steps_markov_idx")

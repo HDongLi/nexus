@@ -2928,6 +2928,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/stalker/items/{itemId}/subitems": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 在途父单派生子请示或子提问
+         * @description 在非终态父单下开一张并发子单（request 或 query），父单矩阵态、球权与跳数不变，只把执行阶段挂成 awaiting_child；全部子单进 declare 后同事务自动恢复。按 (父单, idempotencyKey) 幂等。系统管理员或本工程研发编辑者可用；不可见回 404，只读回 403，父单已封存回 409。
+         */
+        post: operations["createStalkerSubitem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/stalker/items/{itemId}": {
         parameters: {
             query?: never;
@@ -2937,7 +2957,7 @@ export interface paths {
         };
         /**
          * 查询单条任务追溯详情与矩阵步进轨迹
-         * @description 返回单条追溯项的五元组状态及按因果顺序排列的完整步进链；不存在或无可见权回 404。
+         * @description 返回单条追溯项的五元组状态、按因果顺序排列的完整步进链、可见的父单与全部派生子单；不存在或无可见权回 404。
          */
         get: operations["getStalkerItem"];
         put?: never;
@@ -25804,12 +25824,12 @@ export interface operations {
                             /** @enum {string|null} */
                             resolution: "completed" | "rejected" | null;
                             /** @enum {string} */
-                            ballKind: "system_admin" | "project_admin" | "project_queue" | "sandbox_session" | "submitter" | "none";
+                            ballKind: "system_admin" | "project_admin" | "agent_role" | "submitter" | "none";
                             ballTargetId: string | null;
                             ballLabel: string;
                             ballWith: {
                                 /** @enum {string} */
-                                kind: "system_admin" | "project_admin" | "project_queue" | "sandbox_session" | "submitter" | "none";
+                                kind: "system_admin" | "project_admin" | "agent_role" | "submitter" | "none";
                                 targetId: string | null;
                                 label: string;
                             };
@@ -25822,6 +25842,11 @@ export interface operations {
                             /** Format: date-time */
                             breachedAt: string | null;
                             isTerminal: boolean;
+                            /** @enum {string} */
+                            executionStage: "idle" | "queued" | "in_sandbox" | "awaiting_child";
+                            hasPledged: boolean;
+                            /** @enum {string|null} */
+                            breachKind: "unaccepted_timeout" | "pledge_breach" | null;
                             /** Format: date-time */
                             createdAt: string;
                             /** Format: date-time */
@@ -25955,12 +25980,12 @@ export interface operations {
                             /** @enum {string|null} */
                             resolution: "completed" | "rejected" | null;
                             /** @enum {string} */
-                            ballKind: "system_admin" | "project_admin" | "project_queue" | "sandbox_session" | "submitter" | "none";
+                            ballKind: "system_admin" | "project_admin" | "agent_role" | "submitter" | "none";
                             ballTargetId: string | null;
                             ballLabel: string;
                             ballWith: {
                                 /** @enum {string} */
-                                kind: "system_admin" | "project_admin" | "project_queue" | "sandbox_session" | "submitter" | "none";
+                                kind: "system_admin" | "project_admin" | "agent_role" | "submitter" | "none";
                                 targetId: string | null;
                                 label: string;
                             };
@@ -25973,6 +25998,11 @@ export interface operations {
                             /** Format: date-time */
                             breachedAt: string | null;
                             isTerminal: boolean;
+                            /** @enum {string} */
+                            executionStage: "idle" | "queued" | "in_sandbox" | "awaiting_child";
+                            hasPledged: boolean;
+                            /** @enum {string|null} */
+                            breachKind: "unaccepted_timeout" | "pledge_breach" | null;
                             /** Format: date-time */
                             createdAt: string;
                             /** Format: date-time */
@@ -26121,6 +26151,8 @@ export interface operations {
                             } | null;
                             transitionCounts8x8: number[][];
                         };
+                        unacceptedTimeoutCount: number;
+                        pledgeBreachCount: number;
                     };
                 };
             };
@@ -26219,7 +26251,7 @@ export interface operations {
                     summary: string;
                     ballWith?: {
                         /** @enum {string} */
-                        kind: "system_admin" | "project_admin" | "project_queue" | "sandbox_session" | "submitter" | "none";
+                        kind: "system_admin" | "project_admin" | "agent_role" | "submitter" | "none";
                         targetId: string | null;
                         label: string;
                     };
@@ -26267,12 +26299,12 @@ export interface operations {
                             /** @enum {string|null} */
                             resolution: "completed" | "rejected" | null;
                             /** @enum {string} */
-                            ballKind: "system_admin" | "project_admin" | "project_queue" | "sandbox_session" | "submitter" | "none";
+                            ballKind: "system_admin" | "project_admin" | "agent_role" | "submitter" | "none";
                             ballTargetId: string | null;
                             ballLabel: string;
                             ballWith: {
                                 /** @enum {string} */
-                                kind: "system_admin" | "project_admin" | "project_queue" | "sandbox_session" | "submitter" | "none";
+                                kind: "system_admin" | "project_admin" | "agent_role" | "submitter" | "none";
                                 targetId: string | null;
                                 label: string;
                             };
@@ -26285,6 +26317,11 @@ export interface operations {
                             /** Format: date-time */
                             breachedAt: string | null;
                             isTerminal: boolean;
+                            /** @enum {string} */
+                            executionStage: "idle" | "queued" | "in_sandbox" | "awaiting_child";
+                            hasPledged: boolean;
+                            /** @enum {string|null} */
+                            breachKind: "unaccepted_timeout" | "pledge_breach" | null;
                             /** Format: date-time */
                             createdAt: string;
                             /** Format: date-time */
@@ -26329,12 +26366,12 @@ export interface operations {
                             /** @enum {string|null} */
                             resolution: "completed" | "rejected" | null;
                             /** @enum {string} */
-                            ballKind: "system_admin" | "project_admin" | "project_queue" | "sandbox_session" | "submitter" | "none";
+                            ballKind: "system_admin" | "project_admin" | "agent_role" | "submitter" | "none";
                             ballTargetId: string | null;
                             ballLabel: string;
                             ballWith: {
                                 /** @enum {string} */
-                                kind: "system_admin" | "project_admin" | "project_queue" | "sandbox_session" | "submitter" | "none";
+                                kind: "system_admin" | "project_admin" | "agent_role" | "submitter" | "none";
                                 targetId: string | null;
                                 label: string;
                             };
@@ -26347,6 +26384,11 @@ export interface operations {
                             /** Format: date-time */
                             breachedAt: string | null;
                             isTerminal: boolean;
+                            /** @enum {string} */
+                            executionStage: "idle" | "queued" | "in_sandbox" | "awaiting_child";
+                            hasPledged: boolean;
+                            /** @enum {string|null} */
+                            breachKind: "unaccepted_timeout" | "pledge_breach" | null;
                             /** Format: date-time */
                             createdAt: string;
                             /** Format: date-time */
@@ -26515,12 +26557,12 @@ export interface operations {
                             /** @enum {string|null} */
                             resolution: "completed" | "rejected" | null;
                             /** @enum {string} */
-                            ballKind: "system_admin" | "project_admin" | "project_queue" | "sandbox_session" | "submitter" | "none";
+                            ballKind: "system_admin" | "project_admin" | "agent_role" | "submitter" | "none";
                             ballTargetId: string | null;
                             ballLabel: string;
                             ballWith: {
                                 /** @enum {string} */
-                                kind: "system_admin" | "project_admin" | "project_queue" | "sandbox_session" | "submitter" | "none";
+                                kind: "system_admin" | "project_admin" | "agent_role" | "submitter" | "none";
                                 targetId: string | null;
                                 label: string;
                             };
@@ -26533,6 +26575,11 @@ export interface operations {
                             /** Format: date-time */
                             breachedAt: string | null;
                             isTerminal: boolean;
+                            /** @enum {string} */
+                            executionStage: "idle" | "queued" | "in_sandbox" | "awaiting_child";
+                            hasPledged: boolean;
+                            /** @enum {string|null} */
+                            breachKind: "unaccepted_timeout" | "pledge_breach" | null;
                             /** Format: date-time */
                             createdAt: string;
                             /** Format: date-time */
@@ -26615,6 +26662,391 @@ export interface operations {
             };
         };
     };
+    createStalkerSubitem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    kind: "request" | "query";
+                    title: string;
+                    summary: string;
+                    ballWith?: {
+                        /** @enum {string} */
+                        kind: "system_admin" | "project_admin" | "agent_role" | "submitter" | "none";
+                        targetId: string | null;
+                        label: string;
+                    };
+                    /** Format: date-time */
+                    deadlineAt?: string | null;
+                    idempotencyKey: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 幂等键命中，返回既有子单 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        item: {
+                            /** Format: uuid */
+                            id: string;
+                            correlationKey: string;
+                            /** Format: uuid */
+                            parentItemId: string | null;
+                            sourceKind: string;
+                            title: string;
+                            /** Format: uuid */
+                            projectId: string | null;
+                            /** Format: uuid */
+                            feedbackItemId: string | null;
+                            /** Format: uuid */
+                            taskId: string | null;
+                            /** Format: uuid */
+                            sandboxId: string | null;
+                            /** Format: uuid */
+                            sessionId: string | null;
+                            /** Format: uuid */
+                            submitterId: string | null;
+                            hostNode: string | null;
+                            /** @enum {string} */
+                            matrixState: "opinion" | "query" | "request" | "directive" | "pledge" | "report" | "declare" | "expired";
+                            /** @enum {string} */
+                            status: "open" | "working" | "blocked" | "completed" | "rejected" | "expired";
+                            /** @enum {string|null} */
+                            resolution: "completed" | "rejected" | null;
+                            /** @enum {string} */
+                            ballKind: "system_admin" | "project_admin" | "agent_role" | "submitter" | "none";
+                            ballTargetId: string | null;
+                            ballLabel: string;
+                            ballWith: {
+                                /** @enum {string} */
+                                kind: "system_admin" | "project_admin" | "agent_role" | "submitter" | "none";
+                                targetId: string | null;
+                                label: string;
+                            };
+                            expectedNext: ("opinion" | "query" | "request" | "directive" | "pledge" | "report" | "declare" | "expired")[];
+                            queryStreak: number;
+                            hopCount: number;
+                            maxHops: number;
+                            /** Format: date-time */
+                            deadlineAt: string | null;
+                            /** Format: date-time */
+                            breachedAt: string | null;
+                            isTerminal: boolean;
+                            /** @enum {string} */
+                            executionStage: "idle" | "queued" | "in_sandbox" | "awaiting_child";
+                            hasPledged: boolean;
+                            /** @enum {string|null} */
+                            breachKind: "unaccepted_timeout" | "pledge_breach" | null;
+                            /** Format: date-time */
+                            createdAt: string;
+                            /** Format: date-time */
+                            updatedAt: string;
+                        };
+                        parent: {
+                            /** Format: uuid */
+                            id: string;
+                            correlationKey: string;
+                            /** Format: uuid */
+                            parentItemId: string | null;
+                            sourceKind: string;
+                            title: string;
+                            /** Format: uuid */
+                            projectId: string | null;
+                            /** Format: uuid */
+                            feedbackItemId: string | null;
+                            /** Format: uuid */
+                            taskId: string | null;
+                            /** Format: uuid */
+                            sandboxId: string | null;
+                            /** Format: uuid */
+                            sessionId: string | null;
+                            /** Format: uuid */
+                            submitterId: string | null;
+                            hostNode: string | null;
+                            /** @enum {string} */
+                            matrixState: "opinion" | "query" | "request" | "directive" | "pledge" | "report" | "declare" | "expired";
+                            /** @enum {string} */
+                            status: "open" | "working" | "blocked" | "completed" | "rejected" | "expired";
+                            /** @enum {string|null} */
+                            resolution: "completed" | "rejected" | null;
+                            /** @enum {string} */
+                            ballKind: "system_admin" | "project_admin" | "agent_role" | "submitter" | "none";
+                            ballTargetId: string | null;
+                            ballLabel: string;
+                            ballWith: {
+                                /** @enum {string} */
+                                kind: "system_admin" | "project_admin" | "agent_role" | "submitter" | "none";
+                                targetId: string | null;
+                                label: string;
+                            };
+                            expectedNext: ("opinion" | "query" | "request" | "directive" | "pledge" | "report" | "declare" | "expired")[];
+                            queryStreak: number;
+                            hopCount: number;
+                            maxHops: number;
+                            /** Format: date-time */
+                            deadlineAt: string | null;
+                            /** Format: date-time */
+                            breachedAt: string | null;
+                            isTerminal: boolean;
+                            /** @enum {string} */
+                            executionStage: "idle" | "queued" | "in_sandbox" | "awaiting_child";
+                            hasPledged: boolean;
+                            /** @enum {string|null} */
+                            breachKind: "unaccepted_timeout" | "pledge_breach" | null;
+                            /** Format: date-time */
+                            createdAt: string;
+                            /** Format: date-time */
+                            updatedAt: string;
+                        };
+                        deduplicated: boolean;
+                    };
+                };
+            };
+            /** @description 子单已开卷 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        item: {
+                            /** Format: uuid */
+                            id: string;
+                            correlationKey: string;
+                            /** Format: uuid */
+                            parentItemId: string | null;
+                            sourceKind: string;
+                            title: string;
+                            /** Format: uuid */
+                            projectId: string | null;
+                            /** Format: uuid */
+                            feedbackItemId: string | null;
+                            /** Format: uuid */
+                            taskId: string | null;
+                            /** Format: uuid */
+                            sandboxId: string | null;
+                            /** Format: uuid */
+                            sessionId: string | null;
+                            /** Format: uuid */
+                            submitterId: string | null;
+                            hostNode: string | null;
+                            /** @enum {string} */
+                            matrixState: "opinion" | "query" | "request" | "directive" | "pledge" | "report" | "declare" | "expired";
+                            /** @enum {string} */
+                            status: "open" | "working" | "blocked" | "completed" | "rejected" | "expired";
+                            /** @enum {string|null} */
+                            resolution: "completed" | "rejected" | null;
+                            /** @enum {string} */
+                            ballKind: "system_admin" | "project_admin" | "agent_role" | "submitter" | "none";
+                            ballTargetId: string | null;
+                            ballLabel: string;
+                            ballWith: {
+                                /** @enum {string} */
+                                kind: "system_admin" | "project_admin" | "agent_role" | "submitter" | "none";
+                                targetId: string | null;
+                                label: string;
+                            };
+                            expectedNext: ("opinion" | "query" | "request" | "directive" | "pledge" | "report" | "declare" | "expired")[];
+                            queryStreak: number;
+                            hopCount: number;
+                            maxHops: number;
+                            /** Format: date-time */
+                            deadlineAt: string | null;
+                            /** Format: date-time */
+                            breachedAt: string | null;
+                            isTerminal: boolean;
+                            /** @enum {string} */
+                            executionStage: "idle" | "queued" | "in_sandbox" | "awaiting_child";
+                            hasPledged: boolean;
+                            /** @enum {string|null} */
+                            breachKind: "unaccepted_timeout" | "pledge_breach" | null;
+                            /** Format: date-time */
+                            createdAt: string;
+                            /** Format: date-time */
+                            updatedAt: string;
+                        };
+                        parent: {
+                            /** Format: uuid */
+                            id: string;
+                            correlationKey: string;
+                            /** Format: uuid */
+                            parentItemId: string | null;
+                            sourceKind: string;
+                            title: string;
+                            /** Format: uuid */
+                            projectId: string | null;
+                            /** Format: uuid */
+                            feedbackItemId: string | null;
+                            /** Format: uuid */
+                            taskId: string | null;
+                            /** Format: uuid */
+                            sandboxId: string | null;
+                            /** Format: uuid */
+                            sessionId: string | null;
+                            /** Format: uuid */
+                            submitterId: string | null;
+                            hostNode: string | null;
+                            /** @enum {string} */
+                            matrixState: "opinion" | "query" | "request" | "directive" | "pledge" | "report" | "declare" | "expired";
+                            /** @enum {string} */
+                            status: "open" | "working" | "blocked" | "completed" | "rejected" | "expired";
+                            /** @enum {string|null} */
+                            resolution: "completed" | "rejected" | null;
+                            /** @enum {string} */
+                            ballKind: "system_admin" | "project_admin" | "agent_role" | "submitter" | "none";
+                            ballTargetId: string | null;
+                            ballLabel: string;
+                            ballWith: {
+                                /** @enum {string} */
+                                kind: "system_admin" | "project_admin" | "agent_role" | "submitter" | "none";
+                                targetId: string | null;
+                                label: string;
+                            };
+                            expectedNext: ("opinion" | "query" | "request" | "directive" | "pledge" | "report" | "declare" | "expired")[];
+                            queryStreak: number;
+                            hopCount: number;
+                            maxHops: number;
+                            /** Format: date-time */
+                            deadlineAt: string | null;
+                            /** Format: date-time */
+                            breachedAt: string | null;
+                            isTerminal: boolean;
+                            /** @enum {string} */
+                            executionStage: "idle" | "queued" | "in_sandbox" | "awaiting_child";
+                            hasPledged: boolean;
+                            /** @enum {string|null} */
+                            breachKind: "unaccepted_timeout" | "pledge_breach" | null;
+                            /** Format: date-time */
+                            createdAt: string;
+                            /** Format: date-time */
+                            updatedAt: string;
+                        };
+                        deduplicated: boolean;
+                    };
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有登录，或登录已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 找不到 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 和现有状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
     getStalkerItem: {
         parameters: {
             query?: never;
@@ -26661,12 +27093,12 @@ export interface operations {
                             /** @enum {string|null} */
                             resolution: "completed" | "rejected" | null;
                             /** @enum {string} */
-                            ballKind: "system_admin" | "project_admin" | "project_queue" | "sandbox_session" | "submitter" | "none";
+                            ballKind: "system_admin" | "project_admin" | "agent_role" | "submitter" | "none";
                             ballTargetId: string | null;
                             ballLabel: string;
                             ballWith: {
                                 /** @enum {string} */
-                                kind: "system_admin" | "project_admin" | "project_queue" | "sandbox_session" | "submitter" | "none";
+                                kind: "system_admin" | "project_admin" | "agent_role" | "submitter" | "none";
                                 targetId: string | null;
                                 label: string;
                             };
@@ -26679,6 +27111,11 @@ export interface operations {
                             /** Format: date-time */
                             breachedAt: string | null;
                             isTerminal: boolean;
+                            /** @enum {string} */
+                            executionStage: "idle" | "queued" | "in_sandbox" | "awaiting_child";
+                            hasPledged: boolean;
+                            /** @enum {string|null} */
+                            breachKind: "unaccepted_timeout" | "pledge_breach" | null;
                             /** Format: date-time */
                             createdAt: string;
                             /** Format: date-time */
@@ -26702,7 +27139,7 @@ export interface operations {
                             /** @enum {string} */
                             toStatus: "open" | "working" | "blocked" | "completed" | "rejected" | "expired";
                             /** @enum {string} */
-                            ballKind: "system_admin" | "project_admin" | "project_queue" | "sandbox_session" | "submitter" | "none";
+                            ballKind: "system_admin" | "project_admin" | "agent_role" | "submitter" | "none";
                             ballLabel: string;
                             queryStreak: number;
                             hopCount: number;
@@ -26711,6 +27148,118 @@ export interface operations {
                             actorId: string | null;
                             /** Format: date-time */
                             occurredAt: string;
+                        }[];
+                        parent: {
+                            /** Format: uuid */
+                            id: string;
+                            correlationKey: string;
+                            /** Format: uuid */
+                            parentItemId: string | null;
+                            sourceKind: string;
+                            title: string;
+                            /** Format: uuid */
+                            projectId: string | null;
+                            /** Format: uuid */
+                            feedbackItemId: string | null;
+                            /** Format: uuid */
+                            taskId: string | null;
+                            /** Format: uuid */
+                            sandboxId: string | null;
+                            /** Format: uuid */
+                            sessionId: string | null;
+                            /** Format: uuid */
+                            submitterId: string | null;
+                            hostNode: string | null;
+                            /** @enum {string} */
+                            matrixState: "opinion" | "query" | "request" | "directive" | "pledge" | "report" | "declare" | "expired";
+                            /** @enum {string} */
+                            status: "open" | "working" | "blocked" | "completed" | "rejected" | "expired";
+                            /** @enum {string|null} */
+                            resolution: "completed" | "rejected" | null;
+                            /** @enum {string} */
+                            ballKind: "system_admin" | "project_admin" | "agent_role" | "submitter" | "none";
+                            ballTargetId: string | null;
+                            ballLabel: string;
+                            ballWith: {
+                                /** @enum {string} */
+                                kind: "system_admin" | "project_admin" | "agent_role" | "submitter" | "none";
+                                targetId: string | null;
+                                label: string;
+                            };
+                            expectedNext: ("opinion" | "query" | "request" | "directive" | "pledge" | "report" | "declare" | "expired")[];
+                            queryStreak: number;
+                            hopCount: number;
+                            maxHops: number;
+                            /** Format: date-time */
+                            deadlineAt: string | null;
+                            /** Format: date-time */
+                            breachedAt: string | null;
+                            isTerminal: boolean;
+                            /** @enum {string} */
+                            executionStage: "idle" | "queued" | "in_sandbox" | "awaiting_child";
+                            hasPledged: boolean;
+                            /** @enum {string|null} */
+                            breachKind: "unaccepted_timeout" | "pledge_breach" | null;
+                            /** Format: date-time */
+                            createdAt: string;
+                            /** Format: date-time */
+                            updatedAt: string;
+                        } | null;
+                        subitems: {
+                            /** Format: uuid */
+                            id: string;
+                            correlationKey: string;
+                            /** Format: uuid */
+                            parentItemId: string | null;
+                            sourceKind: string;
+                            title: string;
+                            /** Format: uuid */
+                            projectId: string | null;
+                            /** Format: uuid */
+                            feedbackItemId: string | null;
+                            /** Format: uuid */
+                            taskId: string | null;
+                            /** Format: uuid */
+                            sandboxId: string | null;
+                            /** Format: uuid */
+                            sessionId: string | null;
+                            /** Format: uuid */
+                            submitterId: string | null;
+                            hostNode: string | null;
+                            /** @enum {string} */
+                            matrixState: "opinion" | "query" | "request" | "directive" | "pledge" | "report" | "declare" | "expired";
+                            /** @enum {string} */
+                            status: "open" | "working" | "blocked" | "completed" | "rejected" | "expired";
+                            /** @enum {string|null} */
+                            resolution: "completed" | "rejected" | null;
+                            /** @enum {string} */
+                            ballKind: "system_admin" | "project_admin" | "agent_role" | "submitter" | "none";
+                            ballTargetId: string | null;
+                            ballLabel: string;
+                            ballWith: {
+                                /** @enum {string} */
+                                kind: "system_admin" | "project_admin" | "agent_role" | "submitter" | "none";
+                                targetId: string | null;
+                                label: string;
+                            };
+                            expectedNext: ("opinion" | "query" | "request" | "directive" | "pledge" | "report" | "declare" | "expired")[];
+                            queryStreak: number;
+                            hopCount: number;
+                            maxHops: number;
+                            /** Format: date-time */
+                            deadlineAt: string | null;
+                            /** Format: date-time */
+                            breachedAt: string | null;
+                            isTerminal: boolean;
+                            /** @enum {string} */
+                            executionStage: "idle" | "queued" | "in_sandbox" | "awaiting_child";
+                            hasPledged: boolean;
+                            /** @enum {string|null} */
+                            breachKind: "unaccepted_timeout" | "pledge_breach" | null;
+                            /** Format: date-time */
+                            createdAt: string;
+                            /** Format: date-time */
+                            updatedAt: string;
                         }[];
                     };
                 };

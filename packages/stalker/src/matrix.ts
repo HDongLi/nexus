@@ -5,10 +5,12 @@ import {
   STALKER_MATRIX_STATES,
   STALKER_MIN_MAX_HOPS,
   STALKER_QUERY_STREAK_LIMIT,
+  STALKER_SUBITEM_KINDS,
   TERMINAL_BALL_HOLDER,
   type StalkerBallHolder,
   type StalkerDerivedView,
   type StalkerDirection,
+  type StalkerExecutionStage,
   type StalkerGuardTuple,
   type StalkerMatrixState,
   type StalkerRejectCode,
@@ -88,9 +90,10 @@ function defaultBallHolderFor(state: StalkerMatrixState): StalkerBallHolder {
     case "expired":
       return { kind: "project_admin", targetId: null, label: "工程管理员" };
     case "directive":
-      return { kind: "project_queue", targetId: null, label: "工程任务队列" };
+      // 2026-12-12 T-0135：球归组织责任主体「代理角色」，排队/沙盒改由 executionStage 表达
+      return { kind: "agent_role", targetId: null, label: "代理角色待接令" };
     case "pledge":
-      return { kind: "sandbox_session", targetId: null, label: "沙盒执行会话" };
+      return { kind: "agent_role", targetId: null, label: "代理角色履约中" };
     case "declare":
       return TERMINAL_BALL_HOLDER;
   }
@@ -178,6 +181,10 @@ export interface AdvanceStalkerInput {
   gateVerified?: boolean | undefined;
   reportOutcome?: StalkerReportOutcome | undefined;
   maxHops?: number | undefined;
+  /** 显式改写正交执行阶段；省略时沿用当前阶段（开卷缺省 idle），declare 恒归 idle */
+  executionStage?: StalkerExecutionStage | undefined;
+  /** 在途父单派生子事务开卷：放行 STALKER_SUBITEM_KINDS（request / query） */
+  isSubitem?: boolean | undefined;
 }
 
 export interface AdvanceStalkerSuccess {
@@ -227,7 +234,9 @@ export function advanceStalker(
 
   // 1. 查开卷白名单或 8×8 转移矩阵
   if (current === null) {
-    if (!(STALKER_INITIAL_STATES as readonly string[]).includes(input.to)) {
+    const openable: readonly string[] =
+      input.isSubitem === true ? STALKER_SUBITEM_KINDS : STALKER_INITIAL_STATES;
+    if (!openable.includes(input.to)) {
       return {
         ok: false,
         code: "stalker_illegal_transition",
@@ -301,11 +310,14 @@ export function advanceStalker(
 
   // 4. 计算新五元组 S_{t+1} 与精确 expectedNext
   const isDeclare = input.to === "declare";
+  const isExpire = input.to === "expired";
   const nextDeadlineAt = isDeclare
     ? null
     : input.deadlineAt !== undefined
       ? input.deadlineAt
       : (current?.deadlineAt ?? null);
+  const prevHasPledged = current?.hasPledged ?? false;
+  const prevBreachKind = current?.breachKind ?? null;
   const next: StalkerGuardTuple = {
     state: input.to,
     ballWith: isDeclare
@@ -315,10 +327,17 @@ export function advanceStalker(
     queryStreak: input.to === "query" ? prevQueryStreak + 1 : 0,
     hopCount: incrementsHop ? prevHopCount + 1 : prevHopCount,
     maxHops,
-    breachedAt:
-      input.to === "expired" ? (current?.breachedAt ?? occurredAt) : (current?.breachedAt ?? null),
+    breachedAt: isExpire ? (current?.breachedAt ?? occurredAt) : (current?.breachedAt ?? null),
     resolution: isDeclare ? (input.resolution ?? "completed") : null,
     lastReportOutcome: input.to === "report" ? (input.reportOutcome ?? "done") : null,
+    executionStage: isDeclare
+      ? "idle"
+      : (input.executionStage ?? current?.executionStage ?? "idle"),
+    hasPledged: prevHasPledged || input.to === "pledge",
+    // 违约性质只在首次进 expired 时锁一次（设计 §3.2）：后续 Ex→Dr 救援、再超期都不改写
+    breachKind: isExpire
+      ? (prevBreachKind ?? (prevHasPledged ? "pledge_breach" : "unaccepted_timeout"))
+      : prevBreachKind,
   };
   const view = deriveStalkerView(next);
   return {

@@ -1,13 +1,16 @@
 /**
  * @nexus/stalker 唯一出口（2026-12-10 T-0119，设计 3A §1）。
  * 零业务依赖通用任务追溯协议包：8×8 守卫转移矩阵、三维方向权限切片、6 键回执推导与吸收马尔可夫核。
+ * 2026-12-12 T-0135：加正交执行阶段、道义违约二分与子事务开卷，矩阵与马尔可夫核不变。
  */
 export {
   STALKER_ABSORBING_STATES,
   STALKER_ACTOR_DIRECTIONS,
   STALKER_BALL_KINDS,
+  STALKER_BREACH_KINDS,
   STALKER_DEFAULT_MAX_HOPS,
   STALKER_DIRECTIONS,
+  STALKER_EXECUTION_STAGES,
   STALKER_HARD_MAX_HOPS,
   STALKER_INITIAL_STATES,
   STALKER_MATRIX_STATES,
@@ -16,24 +19,30 @@ export {
   STALKER_RESOLUTIONS,
   STALKER_STATE_LABELS,
   STALKER_STATUSES,
+  STALKER_SUBITEM_KINDS,
   STALKER_TRANSIENT_STATES,
   TERMINAL_BALL_HOLDER,
   stalkerActorDirectionSchema,
   stalkerBallHolderSchema,
   stalkerBallKindSchema,
+  stalkerBreachKindSchema,
   stalkerDirectionSchema,
+  stalkerExecutionStageSchema,
   stalkerMatrixStateSchema,
   stalkerReceiptAskSchema,
   stalkerReceiptEmitSchema,
   stalkerReceiptPayloadSchema,
   stalkerResolutionSchema,
   stalkerStatusSchema,
+  stalkerSubitemKindSchema,
   type StalkerAbsorbingState,
   type StalkerActorDirection,
   type StalkerBallHolder,
   type StalkerBallKind,
+  type StalkerBreachKind,
   type StalkerDerivedView,
   type StalkerDirection,
+  type StalkerExecutionStage,
   type StalkerGuardTuple,
   type StalkerInitialState,
   type StalkerMatrixState,
@@ -42,6 +51,7 @@ export {
   type StalkerReportOutcome,
   type StalkerResolution,
   type StalkerStatus,
+  type StalkerSubitemKind,
   type StalkerTransientState,
 } from "./types.ts";
 

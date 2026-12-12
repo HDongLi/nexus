@@ -54575,8 +54575,7 @@
                             "enum": [
                               "system_admin",
                               "project_admin",
-                              "project_queue",
-                              "sandbox_session",
+                              "agent_role",
                               "submitter",
                               "none"
                             ]
@@ -54598,8 +54597,7 @@
                                 "enum": [
                                   "system_admin",
                                   "project_admin",
-                                  "project_queue",
-                                  "sandbox_session",
+                                  "agent_role",
                                   "submitter",
                                   "none"
                                 ]
@@ -54671,6 +54669,29 @@
                           "isTerminal": {
                             "type": "boolean"
                           },
+                          "executionStage": {
+                            "type": "string",
+                            "enum": [
+                              "idle",
+                              "queued",
+                              "in_sandbox",
+                              "awaiting_child"
+                            ]
+                          },
+                          "hasPledged": {
+                            "type": "boolean"
+                          },
+                          "breachKind": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "enum": [
+                              "unaccepted_timeout",
+                              "pledge_breach",
+                              null
+                            ]
+                          },
                           "createdAt": {
                             "type": "string",
                             "format": "date-time"
@@ -54707,6 +54728,9 @@
                           "deadlineAt",
                           "breachedAt",
                           "isTerminal",
+                          "executionStage",
+                          "hasPledged",
+                          "breachKind",
                           "createdAt",
                           "updatedAt"
                         ],
@@ -55064,8 +55088,7 @@
                             "enum": [
                               "system_admin",
                               "project_admin",
-                              "project_queue",
-                              "sandbox_session",
+                              "agent_role",
                               "submitter",
                               "none"
                             ]
@@ -55087,8 +55110,7 @@
                                 "enum": [
                                   "system_admin",
                                   "project_admin",
-                                  "project_queue",
-                                  "sandbox_session",
+                                  "agent_role",
                                   "submitter",
                                   "none"
                                 ]
@@ -55160,6 +55182,29 @@
                           "isTerminal": {
                             "type": "boolean"
                           },
+                          "executionStage": {
+                            "type": "string",
+                            "enum": [
+                              "idle",
+                              "queued",
+                              "in_sandbox",
+                              "awaiting_child"
+                            ]
+                          },
+                          "hasPledged": {
+                            "type": "boolean"
+                          },
+                          "breachKind": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "enum": [
+                              "unaccepted_timeout",
+                              "pledge_breach",
+                              null
+                            ]
+                          },
                           "createdAt": {
                             "type": "string",
                             "format": "date-time"
@@ -55196,6 +55241,9 @@
                           "deadlineAt",
                           "breachedAt",
                           "isTerminal",
+                          "executionStage",
+                          "hasPledged",
+                          "breachKind",
                           "createdAt",
                           "updatedAt"
                         ],
@@ -55673,10 +55721,20 @@
                         "transitionCounts8x8"
                       ],
                       "additionalProperties": false
+                    },
+                    "unacceptedTimeoutCount": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "pledgeBreachCount": {
+                      "type": "integer",
+                      "minimum": 0
                     }
                   },
                   "required": [
-                    "metrics"
+                    "metrics",
+                    "unacceptedTimeoutCount",
+                    "pledgeBreachCount"
                   ],
                   "additionalProperties": false
                 }
@@ -55919,8 +55977,7 @@
                         "enum": [
                           "system_admin",
                           "project_admin",
-                          "project_queue",
-                          "sandbox_session",
+                          "agent_role",
                           "submitter",
                           "none"
                         ]
@@ -56094,8 +56151,7 @@
                           "enum": [
                             "system_admin",
                             "project_admin",
-                            "project_queue",
-                            "sandbox_session",
+                            "agent_role",
                             "submitter",
                             "none"
                           ]
@@ -56117,8 +56173,7 @@
                               "enum": [
                                 "system_admin",
                                 "project_admin",
-                                "project_queue",
-                                "sandbox_session",
+                                "agent_role",
                                 "submitter",
                                 "none"
                               ]
@@ -56190,6 +56245,29 @@
                         "isTerminal": {
                           "type": "boolean"
                         },
+                        "executionStage": {
+                          "type": "string",
+                          "enum": [
+                            "idle",
+                            "queued",
+                            "in_sandbox",
+                            "awaiting_child"
+                          ]
+                        },
+                        "hasPledged": {
+                          "type": "boolean"
+                        },
+                        "breachKind": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "enum": [
+                            "unaccepted_timeout",
+                            "pledge_breach",
+                            null
+                          ]
+                        },
                         "createdAt": {
                           "type": "string",
                           "format": "date-time"
@@ -56226,6 +56304,9 @@
                         "deadlineAt",
                         "breachedAt",
                         "isTerminal",
+                        "executionStage",
+                        "hasPledged",
+                        "breachKind",
                         "createdAt",
                         "updatedAt"
                       ],
@@ -56362,8 +56443,7 @@
                           "enum": [
                             "system_admin",
                             "project_admin",
-                            "project_queue",
-                            "sandbox_session",
+                            "agent_role",
                             "submitter",
                             "none"
                           ]
@@ -56385,8 +56465,7 @@
                               "enum": [
                                 "system_admin",
                                 "project_admin",
-                                "project_queue",
-                                "sandbox_session",
+                                "agent_role",
                                 "submitter",
                                 "none"
                               ]
@@ -56458,6 +56537,29 @@
                         "isTerminal": {
                           "type": "boolean"
                         },
+                        "executionStage": {
+                          "type": "string",
+                          "enum": [
+                            "idle",
+                            "queued",
+                            "in_sandbox",
+                            "awaiting_child"
+                          ]
+                        },
+                        "hasPledged": {
+                          "type": "boolean"
+                        },
+                        "breachKind": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "enum": [
+                            "unaccepted_timeout",
+                            "pledge_breach",
+                            null
+                          ]
+                        },
                         "createdAt": {
                           "type": "string",
                           "format": "date-time"
@@ -56494,6 +56596,9 @@
                         "deadlineAt",
                         "breachedAt",
                         "isTerminal",
+                        "executionStage",
+                        "hasPledged",
+                        "breachKind",
                         "createdAt",
                         "updatedAt"
                       ],
@@ -56952,8 +57057,7 @@
                             "enum": [
                               "system_admin",
                               "project_admin",
-                              "project_queue",
-                              "sandbox_session",
+                              "agent_role",
                               "submitter",
                               "none"
                             ]
@@ -56975,8 +57079,7 @@
                                 "enum": [
                                   "system_admin",
                                   "project_admin",
-                                  "project_queue",
-                                  "sandbox_session",
+                                  "agent_role",
                                   "submitter",
                                   "none"
                                 ]
@@ -57048,6 +57151,29 @@
                           "isTerminal": {
                             "type": "boolean"
                           },
+                          "executionStage": {
+                            "type": "string",
+                            "enum": [
+                              "idle",
+                              "queued",
+                              "in_sandbox",
+                              "awaiting_child"
+                            ]
+                          },
+                          "hasPledged": {
+                            "type": "boolean"
+                          },
+                          "breachKind": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "enum": [
+                              "unaccepted_timeout",
+                              "pledge_breach",
+                              null
+                            ]
+                          },
                           "createdAt": {
                             "type": "string",
                             "format": "date-time"
@@ -57084,6 +57210,9 @@
                           "deadlineAt",
                           "breachedAt",
                           "isTerminal",
+                          "executionStage",
+                          "hasPledged",
+                          "breachKind",
                           "createdAt",
                           "updatedAt"
                         ],
@@ -57272,11 +57401,1493 @@
         ]
       }
     },
+    "/api/v1/stalker/items/{itemId}/subitems": {
+      "post": {
+        "operationId": "createStalkerSubitem",
+        "summary": "在途父单派生子请示或子提问",
+        "description": "在非终态父单下开一张并发子单（request 或 query），父单矩阵态、球权与跳数不变，只把执行阶段挂成 awaiting_child；全部子单进 declare 后同事务自动恢复。按 (父单, idempotencyKey) 幂等。系统管理员或本工程研发编辑者可用；不可见回 404，只读回 403，父单已封存回 409。",
+        "tags": [
+          "stalker"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "itemId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "request",
+                      "query"
+                    ]
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "summary": {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "ballWith": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "system_admin",
+                          "project_admin",
+                          "agent_role",
+                          "submitter",
+                          "none"
+                        ]
+                      },
+                      "targetId": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "minLength": 1
+                      },
+                      "label": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "targetId",
+                      "label"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "deadlineAt": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date-time"
+                  },
+                  "idempotencyKey": {
+                    "type": "string",
+                    "maxLength": 160
+                  }
+                },
+                "required": [
+                  "kind",
+                  "title",
+                  "summary",
+                  "idempotencyKey"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "幂等键命中，返回既有子单",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "item": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "correlationKey": {
+                          "type": "string"
+                        },
+                        "parentItemId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "sourceKind": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "projectId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "feedbackItemId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "taskId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "sandboxId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "sessionId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "submitterId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "hostNode": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "matrixState": {
+                          "type": "string",
+                          "enum": [
+                            "opinion",
+                            "query",
+                            "request",
+                            "directive",
+                            "pledge",
+                            "report",
+                            "declare",
+                            "expired"
+                          ]
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "open",
+                            "working",
+                            "blocked",
+                            "completed",
+                            "rejected",
+                            "expired"
+                          ]
+                        },
+                        "resolution": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "enum": [
+                            "completed",
+                            "rejected",
+                            null
+                          ]
+                        },
+                        "ballKind": {
+                          "type": "string",
+                          "enum": [
+                            "system_admin",
+                            "project_admin",
+                            "agent_role",
+                            "submitter",
+                            "none"
+                          ]
+                        },
+                        "ballTargetId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "ballLabel": {
+                          "type": "string"
+                        },
+                        "ballWith": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "system_admin",
+                                "project_admin",
+                                "agent_role",
+                                "submitter",
+                                "none"
+                              ]
+                            },
+                            "targetId": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "minLength": 1
+                            },
+                            "label": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "targetId",
+                            "label"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "expectedNext": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "opinion",
+                              "query",
+                              "request",
+                              "directive",
+                              "pledge",
+                              "report",
+                              "declare",
+                              "expired"
+                            ]
+                          }
+                        },
+                        "queryStreak": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 2
+                        },
+                        "hopCount": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 5
+                        },
+                        "maxHops": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 5
+                        },
+                        "deadlineAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
+                        },
+                        "breachedAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
+                        },
+                        "isTerminal": {
+                          "type": "boolean"
+                        },
+                        "executionStage": {
+                          "type": "string",
+                          "enum": [
+                            "idle",
+                            "queued",
+                            "in_sandbox",
+                            "awaiting_child"
+                          ]
+                        },
+                        "hasPledged": {
+                          "type": "boolean"
+                        },
+                        "breachKind": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "enum": [
+                            "unaccepted_timeout",
+                            "pledge_breach",
+                            null
+                          ]
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "updatedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "correlationKey",
+                        "parentItemId",
+                        "sourceKind",
+                        "title",
+                        "projectId",
+                        "feedbackItemId",
+                        "taskId",
+                        "sandboxId",
+                        "sessionId",
+                        "submitterId",
+                        "hostNode",
+                        "matrixState",
+                        "status",
+                        "resolution",
+                        "ballKind",
+                        "ballTargetId",
+                        "ballLabel",
+                        "ballWith",
+                        "expectedNext",
+                        "queryStreak",
+                        "hopCount",
+                        "maxHops",
+                        "deadlineAt",
+                        "breachedAt",
+                        "isTerminal",
+                        "executionStage",
+                        "hasPledged",
+                        "breachKind",
+                        "createdAt",
+                        "updatedAt"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "parent": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "correlationKey": {
+                          "type": "string"
+                        },
+                        "parentItemId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "sourceKind": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "projectId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "feedbackItemId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "taskId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "sandboxId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "sessionId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "submitterId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "hostNode": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "matrixState": {
+                          "type": "string",
+                          "enum": [
+                            "opinion",
+                            "query",
+                            "request",
+                            "directive",
+                            "pledge",
+                            "report",
+                            "declare",
+                            "expired"
+                          ]
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "open",
+                            "working",
+                            "blocked",
+                            "completed",
+                            "rejected",
+                            "expired"
+                          ]
+                        },
+                        "resolution": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "enum": [
+                            "completed",
+                            "rejected",
+                            null
+                          ]
+                        },
+                        "ballKind": {
+                          "type": "string",
+                          "enum": [
+                            "system_admin",
+                            "project_admin",
+                            "agent_role",
+                            "submitter",
+                            "none"
+                          ]
+                        },
+                        "ballTargetId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "ballLabel": {
+                          "type": "string"
+                        },
+                        "ballWith": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "system_admin",
+                                "project_admin",
+                                "agent_role",
+                                "submitter",
+                                "none"
+                              ]
+                            },
+                            "targetId": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "minLength": 1
+                            },
+                            "label": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "targetId",
+                            "label"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "expectedNext": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "opinion",
+                              "query",
+                              "request",
+                              "directive",
+                              "pledge",
+                              "report",
+                              "declare",
+                              "expired"
+                            ]
+                          }
+                        },
+                        "queryStreak": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 2
+                        },
+                        "hopCount": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 5
+                        },
+                        "maxHops": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 5
+                        },
+                        "deadlineAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
+                        },
+                        "breachedAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
+                        },
+                        "isTerminal": {
+                          "type": "boolean"
+                        },
+                        "executionStage": {
+                          "type": "string",
+                          "enum": [
+                            "idle",
+                            "queued",
+                            "in_sandbox",
+                            "awaiting_child"
+                          ]
+                        },
+                        "hasPledged": {
+                          "type": "boolean"
+                        },
+                        "breachKind": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "enum": [
+                            "unaccepted_timeout",
+                            "pledge_breach",
+                            null
+                          ]
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "updatedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "correlationKey",
+                        "parentItemId",
+                        "sourceKind",
+                        "title",
+                        "projectId",
+                        "feedbackItemId",
+                        "taskId",
+                        "sandboxId",
+                        "sessionId",
+                        "submitterId",
+                        "hostNode",
+                        "matrixState",
+                        "status",
+                        "resolution",
+                        "ballKind",
+                        "ballTargetId",
+                        "ballLabel",
+                        "ballWith",
+                        "expectedNext",
+                        "queryStreak",
+                        "hopCount",
+                        "maxHops",
+                        "deadlineAt",
+                        "breachedAt",
+                        "isTerminal",
+                        "executionStage",
+                        "hasPledged",
+                        "breachKind",
+                        "createdAt",
+                        "updatedAt"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "deduplicated": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "item",
+                    "parent",
+                    "deduplicated"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "子单已开卷",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "item": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "correlationKey": {
+                          "type": "string"
+                        },
+                        "parentItemId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "sourceKind": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "projectId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "feedbackItemId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "taskId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "sandboxId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "sessionId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "submitterId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "hostNode": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "matrixState": {
+                          "type": "string",
+                          "enum": [
+                            "opinion",
+                            "query",
+                            "request",
+                            "directive",
+                            "pledge",
+                            "report",
+                            "declare",
+                            "expired"
+                          ]
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "open",
+                            "working",
+                            "blocked",
+                            "completed",
+                            "rejected",
+                            "expired"
+                          ]
+                        },
+                        "resolution": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "enum": [
+                            "completed",
+                            "rejected",
+                            null
+                          ]
+                        },
+                        "ballKind": {
+                          "type": "string",
+                          "enum": [
+                            "system_admin",
+                            "project_admin",
+                            "agent_role",
+                            "submitter",
+                            "none"
+                          ]
+                        },
+                        "ballTargetId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "ballLabel": {
+                          "type": "string"
+                        },
+                        "ballWith": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "system_admin",
+                                "project_admin",
+                                "agent_role",
+                                "submitter",
+                                "none"
+                              ]
+                            },
+                            "targetId": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "minLength": 1
+                            },
+                            "label": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "targetId",
+                            "label"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "expectedNext": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "opinion",
+                              "query",
+                              "request",
+                              "directive",
+                              "pledge",
+                              "report",
+                              "declare",
+                              "expired"
+                            ]
+                          }
+                        },
+                        "queryStreak": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 2
+                        },
+                        "hopCount": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 5
+                        },
+                        "maxHops": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 5
+                        },
+                        "deadlineAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
+                        },
+                        "breachedAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
+                        },
+                        "isTerminal": {
+                          "type": "boolean"
+                        },
+                        "executionStage": {
+                          "type": "string",
+                          "enum": [
+                            "idle",
+                            "queued",
+                            "in_sandbox",
+                            "awaiting_child"
+                          ]
+                        },
+                        "hasPledged": {
+                          "type": "boolean"
+                        },
+                        "breachKind": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "enum": [
+                            "unaccepted_timeout",
+                            "pledge_breach",
+                            null
+                          ]
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "updatedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "correlationKey",
+                        "parentItemId",
+                        "sourceKind",
+                        "title",
+                        "projectId",
+                        "feedbackItemId",
+                        "taskId",
+                        "sandboxId",
+                        "sessionId",
+                        "submitterId",
+                        "hostNode",
+                        "matrixState",
+                        "status",
+                        "resolution",
+                        "ballKind",
+                        "ballTargetId",
+                        "ballLabel",
+                        "ballWith",
+                        "expectedNext",
+                        "queryStreak",
+                        "hopCount",
+                        "maxHops",
+                        "deadlineAt",
+                        "breachedAt",
+                        "isTerminal",
+                        "executionStage",
+                        "hasPledged",
+                        "breachKind",
+                        "createdAt",
+                        "updatedAt"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "parent": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "correlationKey": {
+                          "type": "string"
+                        },
+                        "parentItemId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "sourceKind": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "projectId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "feedbackItemId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "taskId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "sandboxId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "sessionId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "submitterId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "hostNode": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "matrixState": {
+                          "type": "string",
+                          "enum": [
+                            "opinion",
+                            "query",
+                            "request",
+                            "directive",
+                            "pledge",
+                            "report",
+                            "declare",
+                            "expired"
+                          ]
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "open",
+                            "working",
+                            "blocked",
+                            "completed",
+                            "rejected",
+                            "expired"
+                          ]
+                        },
+                        "resolution": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "enum": [
+                            "completed",
+                            "rejected",
+                            null
+                          ]
+                        },
+                        "ballKind": {
+                          "type": "string",
+                          "enum": [
+                            "system_admin",
+                            "project_admin",
+                            "agent_role",
+                            "submitter",
+                            "none"
+                          ]
+                        },
+                        "ballTargetId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "ballLabel": {
+                          "type": "string"
+                        },
+                        "ballWith": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "system_admin",
+                                "project_admin",
+                                "agent_role",
+                                "submitter",
+                                "none"
+                              ]
+                            },
+                            "targetId": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "minLength": 1
+                            },
+                            "label": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "targetId",
+                            "label"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "expectedNext": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "opinion",
+                              "query",
+                              "request",
+                              "directive",
+                              "pledge",
+                              "report",
+                              "declare",
+                              "expired"
+                            ]
+                          }
+                        },
+                        "queryStreak": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 2
+                        },
+                        "hopCount": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 5
+                        },
+                        "maxHops": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 5
+                        },
+                        "deadlineAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
+                        },
+                        "breachedAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
+                        },
+                        "isTerminal": {
+                          "type": "boolean"
+                        },
+                        "executionStage": {
+                          "type": "string",
+                          "enum": [
+                            "idle",
+                            "queued",
+                            "in_sandbox",
+                            "awaiting_child"
+                          ]
+                        },
+                        "hasPledged": {
+                          "type": "boolean"
+                        },
+                        "breachKind": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "enum": [
+                            "unaccepted_timeout",
+                            "pledge_breach",
+                            null
+                          ]
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "updatedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "correlationKey",
+                        "parentItemId",
+                        "sourceKind",
+                        "title",
+                        "projectId",
+                        "feedbackItemId",
+                        "taskId",
+                        "sandboxId",
+                        "sessionId",
+                        "submitterId",
+                        "hostNode",
+                        "matrixState",
+                        "status",
+                        "resolution",
+                        "ballKind",
+                        "ballTargetId",
+                        "ballLabel",
+                        "ballWith",
+                        "expectedNext",
+                        "queryStreak",
+                        "hopCount",
+                        "maxHops",
+                        "deadlineAt",
+                        "breachedAt",
+                        "isTerminal",
+                        "executionStage",
+                        "hasPledged",
+                        "breachKind",
+                        "createdAt",
+                        "updatedAt"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "deduplicated": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "item",
+                    "parent",
+                    "deduplicated"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "details": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "没有登录，或登录已过期",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "details": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "没有权限",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "details": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "找不到",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "details": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "和现有状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "details": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "服务器内部错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "details": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "x-auth": "user",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ]
+      }
+    },
     "/api/v1/stalker/items/{itemId}": {
       "get": {
         "operationId": "getStalkerItem",
         "summary": "查询单条任务追溯详情与矩阵步进轨迹",
-        "description": "返回单条追溯项的五元组状态及按因果顺序排列的完整步进链；不存在或无可见权回 404。",
+        "description": "返回单条追溯项的五元组状态、按因果顺序排列的完整步进链、可见的父单与全部派生子单；不存在或无可见权回 404。",
         "tags": [
           "stalker"
         ],
@@ -57410,8 +59021,7 @@
                           "enum": [
                             "system_admin",
                             "project_admin",
-                            "project_queue",
-                            "sandbox_session",
+                            "agent_role",
                             "submitter",
                             "none"
                           ]
@@ -57433,8 +59043,7 @@
                               "enum": [
                                 "system_admin",
                                 "project_admin",
-                                "project_queue",
-                                "sandbox_session",
+                                "agent_role",
                                 "submitter",
                                 "none"
                               ]
@@ -57506,6 +59115,29 @@
                         "isTerminal": {
                           "type": "boolean"
                         },
+                        "executionStage": {
+                          "type": "string",
+                          "enum": [
+                            "idle",
+                            "queued",
+                            "in_sandbox",
+                            "awaiting_child"
+                          ]
+                        },
+                        "hasPledged": {
+                          "type": "boolean"
+                        },
+                        "breachKind": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "enum": [
+                            "unaccepted_timeout",
+                            "pledge_breach",
+                            null
+                          ]
+                        },
                         "createdAt": {
                           "type": "string",
                           "format": "date-time"
@@ -57542,6 +59174,9 @@
                         "deadlineAt",
                         "breachedAt",
                         "isTerminal",
+                        "executionStage",
+                        "hasPledged",
+                        "breachKind",
                         "createdAt",
                         "updatedAt"
                       ],
@@ -57644,8 +59279,7 @@
                             "enum": [
                               "system_admin",
                               "project_admin",
-                              "project_queue",
-                              "sandbox_session",
+                              "agent_role",
                               "submitter",
                               "none"
                             ]
@@ -57698,11 +59332,563 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "parent": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "correlationKey": {
+                          "type": "string"
+                        },
+                        "parentItemId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "sourceKind": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "projectId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "feedbackItemId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "taskId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "sandboxId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "sessionId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "submitterId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "hostNode": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "matrixState": {
+                          "type": "string",
+                          "enum": [
+                            "opinion",
+                            "query",
+                            "request",
+                            "directive",
+                            "pledge",
+                            "report",
+                            "declare",
+                            "expired"
+                          ]
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "open",
+                            "working",
+                            "blocked",
+                            "completed",
+                            "rejected",
+                            "expired"
+                          ]
+                        },
+                        "resolution": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "enum": [
+                            "completed",
+                            "rejected",
+                            null
+                          ]
+                        },
+                        "ballKind": {
+                          "type": "string",
+                          "enum": [
+                            "system_admin",
+                            "project_admin",
+                            "agent_role",
+                            "submitter",
+                            "none"
+                          ]
+                        },
+                        "ballTargetId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "ballLabel": {
+                          "type": "string"
+                        },
+                        "ballWith": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "system_admin",
+                                "project_admin",
+                                "agent_role",
+                                "submitter",
+                                "none"
+                              ]
+                            },
+                            "targetId": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "minLength": 1
+                            },
+                            "label": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "targetId",
+                            "label"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "expectedNext": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "opinion",
+                              "query",
+                              "request",
+                              "directive",
+                              "pledge",
+                              "report",
+                              "declare",
+                              "expired"
+                            ]
+                          }
+                        },
+                        "queryStreak": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 2
+                        },
+                        "hopCount": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 5
+                        },
+                        "maxHops": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 5
+                        },
+                        "deadlineAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
+                        },
+                        "breachedAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
+                        },
+                        "isTerminal": {
+                          "type": "boolean"
+                        },
+                        "executionStage": {
+                          "type": "string",
+                          "enum": [
+                            "idle",
+                            "queued",
+                            "in_sandbox",
+                            "awaiting_child"
+                          ]
+                        },
+                        "hasPledged": {
+                          "type": "boolean"
+                        },
+                        "breachKind": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "enum": [
+                            "unaccepted_timeout",
+                            "pledge_breach",
+                            null
+                          ]
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "updatedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "correlationKey",
+                        "parentItemId",
+                        "sourceKind",
+                        "title",
+                        "projectId",
+                        "feedbackItemId",
+                        "taskId",
+                        "sandboxId",
+                        "sessionId",
+                        "submitterId",
+                        "hostNode",
+                        "matrixState",
+                        "status",
+                        "resolution",
+                        "ballKind",
+                        "ballTargetId",
+                        "ballLabel",
+                        "ballWith",
+                        "expectedNext",
+                        "queryStreak",
+                        "hopCount",
+                        "maxHops",
+                        "deadlineAt",
+                        "breachedAt",
+                        "isTerminal",
+                        "executionStage",
+                        "hasPledged",
+                        "breachKind",
+                        "createdAt",
+                        "updatedAt"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "subitems": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "correlationKey": {
+                            "type": "string"
+                          },
+                          "parentItemId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "uuid"
+                          },
+                          "sourceKind": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "projectId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "uuid"
+                          },
+                          "feedbackItemId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "uuid"
+                          },
+                          "taskId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "uuid"
+                          },
+                          "sandboxId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "uuid"
+                          },
+                          "sessionId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "uuid"
+                          },
+                          "submitterId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "uuid"
+                          },
+                          "hostNode": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "matrixState": {
+                            "type": "string",
+                            "enum": [
+                              "opinion",
+                              "query",
+                              "request",
+                              "directive",
+                              "pledge",
+                              "report",
+                              "declare",
+                              "expired"
+                            ]
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "open",
+                              "working",
+                              "blocked",
+                              "completed",
+                              "rejected",
+                              "expired"
+                            ]
+                          },
+                          "resolution": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "enum": [
+                              "completed",
+                              "rejected",
+                              null
+                            ]
+                          },
+                          "ballKind": {
+                            "type": "string",
+                            "enum": [
+                              "system_admin",
+                              "project_admin",
+                              "agent_role",
+                              "submitter",
+                              "none"
+                            ]
+                          },
+                          "ballTargetId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "ballLabel": {
+                            "type": "string"
+                          },
+                          "ballWith": {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "system_admin",
+                                  "project_admin",
+                                  "agent_role",
+                                  "submitter",
+                                  "none"
+                                ]
+                              },
+                              "targetId": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "minLength": 1
+                              },
+                              "label": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "targetId",
+                              "label"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "expectedNext": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "opinion",
+                                "query",
+                                "request",
+                                "directive",
+                                "pledge",
+                                "report",
+                                "declare",
+                                "expired"
+                              ]
+                            }
+                          },
+                          "queryStreak": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 2
+                          },
+                          "hopCount": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 5
+                          },
+                          "maxHops": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 5
+                          },
+                          "deadlineAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "date-time"
+                          },
+                          "breachedAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "date-time"
+                          },
+                          "isTerminal": {
+                            "type": "boolean"
+                          },
+                          "executionStage": {
+                            "type": "string",
+                            "enum": [
+                              "idle",
+                              "queued",
+                              "in_sandbox",
+                              "awaiting_child"
+                            ]
+                          },
+                          "hasPledged": {
+                            "type": "boolean"
+                          },
+                          "breachKind": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "enum": [
+                              "unaccepted_timeout",
+                              "pledge_breach",
+                              null
+                            ]
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "updatedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "correlationKey",
+                          "parentItemId",
+                          "sourceKind",
+                          "title",
+                          "projectId",
+                          "feedbackItemId",
+                          "taskId",
+                          "sandboxId",
+                          "sessionId",
+                          "submitterId",
+                          "hostNode",
+                          "matrixState",
+                          "status",
+                          "resolution",
+                          "ballKind",
+                          "ballTargetId",
+                          "ballLabel",
+                          "ballWith",
+                          "expectedNext",
+                          "queryStreak",
+                          "hopCount",
+                          "maxHops",
+                          "deadlineAt",
+                          "breachedAt",
+                          "isTerminal",
+                          "executionStage",
+                          "hasPledged",
+                          "breachKind",
+                          "createdAt",
+                          "updatedAt"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
                     "item",
-                    "steps"
+                    "steps",
+                    "parent",
+                    "subitems"
                   ],
                   "additionalProperties": false
                 }

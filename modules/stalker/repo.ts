@@ -2,6 +2,7 @@ import type { Executor, Tx } from "@nexus/db";
 import type { StalkerMatrixState } from "@nexus/stalker";
 import { and, asc, desc, eq, ne, or, sql } from "drizzle-orm";
 import { createStalkerQueryMethods, type StalkerQueryMethods } from "./repo-queries.ts";
+import { createStalkerSubitemMethods, type StalkerSubitemMethods } from "./repo-subitems.ts";
 import {
   stalkerCursors,
   stalkerItems,
@@ -40,6 +41,9 @@ export interface StalkerItemPatch {
   deadlineAt?: Date | null;
   breachedAt?: Date | null;
   isTerminal?: boolean;
+  executionStage?: string;
+  hasPledged?: boolean;
+  breachKind?: string | null;
   lastEventId?: number | null;
   updatedAt: Date;
 }
@@ -48,7 +52,7 @@ function escapeLike(raw: string): string {
   return raw.replaceAll("\\", "\\\\").replaceAll("%", "\\%").replaceAll("_", "\\_");
 }
 
-export interface StalkerRepo extends StalkerQueryMethods {
+export interface StalkerRepo extends StalkerQueryMethods, StalkerSubitemMethods {
   getCursor(ex: Executor, consumer: string): Promise<number>;
   upsertCursor(tx: Tx, consumer: string, lastEventId: number, updatedAt: Date): Promise<void>;
   findById(ex: Executor, id: string): Promise<StalkerItemRow | undefined>;
@@ -85,6 +89,7 @@ export interface StalkerRepo extends StalkerQueryMethods {
       ballLabel: string;
       expectedNext: StalkerMatrixState[];
       breachedAt: Date;
+      breachKind: string;
       updatedAt: Date;
     },
   ): Promise<StalkerItemRow | undefined>;
@@ -93,15 +98,22 @@ export interface StalkerRepo extends StalkerQueryMethods {
 
 export function createStalkerRepo(): StalkerRepo {
   const queries = createStalkerQueryMethods();
+  const subitems = createStalkerSubitemMethods();
 
+  // 2026-12-12 T-0135：子单键是 `<父键>:sub:<哈希>`，父键若是 `<base>:r1` 会被 `<base>:r%` 误吞，
+  // 退回重开的周期链查找要把派生子单排除在外，否则下一周期会挂到子单名下。
   const baseCycleWhere = (baseKey: string) =>
-    or(
-      eq(stalkerItems.correlationKey, baseKey),
-      sql`${stalkerItems.correlationKey} like ${`${escapeLike(baseKey)}:r%`} escape '\\'`,
+    and(
+      ne(stalkerItems.sourceKind, "subitem"),
+      or(
+        eq(stalkerItems.correlationKey, baseKey),
+        sql`${stalkerItems.correlationKey} like ${`${escapeLike(baseKey)}:r%`} escape '\\'`,
+      ),
     );
 
   return {
     ...queries,
+    ...subitems,
 
     async getCursor(ex, consumer) {
       const rows = await ex
@@ -305,6 +317,7 @@ export function createStalkerRepo(): StalkerRepo {
           ballLabel: patch.ballLabel,
           expectedNext: patch.expectedNext,
           breachedAt: sql`coalesce(${stalkerItems.breachedAt}, ${patch.breachedAt})`,
+          breachKind: sql`coalesce(${stalkerItems.breachKind}, ${patch.breachKind})`,
           updatedAt: patch.updatedAt,
         })
         .where(

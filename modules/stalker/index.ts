@@ -2,6 +2,7 @@ import { bind, fail, requireUser, type AnyRouteBinding, type AppEnv } from "@nex
 import type { Context } from "hono";
 import { StalkerError, stalkerErrorCodes } from "./codes.ts";
 import {
+  createStalkerSubitemRoute,
   getStalkerItemRoute,
   getStalkerMarkovMetricsRoute,
   listMyBallStalkerItemsRoute,
@@ -15,7 +16,7 @@ import type { StalkerCaller, StalkerDeps } from "./shared.ts";
 
 /**
  * 在途任务球权计分牌与死线吹哨人模块唯一出口（2026-12-10 T-0120，铁律 3、设计 3A §3）。
- * 静态路径 my-ball、overdue、metrics、steps、items 严格排在 items/{itemId} 之前。
+ * 静态路径 my-ball、overdue、metrics、steps、items 与 items/{itemId}/subitems 严格排在 items/{itemId} 之前。
  */
 
 export interface StalkerModule {
@@ -62,10 +63,7 @@ export function createStalkerModule(deps: StalkerDeps): StalkerModule {
       ),
       bind(getStalkerMarkovMetricsRoute, async (c) =>
         guardError(c, async () =>
-          c.json(
-            { metrics: await service.getMarkovMetrics(callerOf(c), c.req.valid("query")) },
-            200,
-          ),
+          c.json(await service.getMarkovMetrics(callerOf(c), c.req.valid("query")), 200),
         ),
       ),
       bind(recordStalkerStepRoute, async (c) =>
@@ -83,6 +81,17 @@ export function createStalkerModule(deps: StalkerDeps): StalkerModule {
           c.json(await service.listItems(callerOf(c), c.req.valid("query")), 200),
         ),
       ),
+      bind(createStalkerSubitemRoute, async (c) =>
+        guardError(c, async () => {
+          const result = await service.createSubitem(
+            callerOf(c),
+            c.req.valid("param").itemId,
+            c.req.valid("json"),
+            c.get("requestId"),
+          );
+          return c.json(result, result.deduplicated ? 200 : 201);
+        }),
+      ),
       bind(getStalkerItemRoute, async (c) =>
         guardError(c, async () => {
           const found = await service.getItem(callerOf(c), c.req.valid("param").itemId);
@@ -96,6 +105,7 @@ export function createStalkerModule(deps: StalkerDeps): StalkerModule {
 
 export {
   StalkerError,
+  createStalkerSubitemRoute,
   getStalkerItemRoute,
   getStalkerMarkovMetricsRoute,
   listMyBallStalkerItemsRoute,
@@ -106,8 +116,20 @@ export {
   stalkerErrorCodes,
 };
 export { computeSandboxTaskTag } from "./projector-engine.ts";
-export { ITEM_OVERDUE, ITEM_STEPPED, payloadSchemas, stalkerEventNames } from "./events.ts";
-export type { ItemOverduePayload, ItemSteppedPayload } from "./events.ts";
+export {
+  ITEM_OPENED,
+  ITEM_OVERDUE,
+  ITEM_STEPPED,
+  SUBITEM_SETTLED,
+  payloadSchemas,
+  stalkerEventNames,
+} from "./events.ts";
+export type {
+  ItemOpenedPayload,
+  ItemOverduePayload,
+  ItemSteppedPayload,
+  SubitemSettledPayload,
+} from "./events.ts";
 export { createStalkerRepo } from "./repo.ts";
 export type { StalkerItemPatch, StalkerRepo } from "./repo.ts";
 export type { StalkerProjectScope } from "./repo-queries.ts";
@@ -129,7 +151,10 @@ export {
   toStalkerStepView,
 } from "./schemas.ts";
 export type {
+  CreateStalkerSubitemInput,
   GetMarkovMetricsQuery,
+  GetMarkovMetricsResult,
+  GetStalkerItemResult,
   ListMyBallQuery,
   ListOverdueQuery,
   ListStalkerItemsQuery,
@@ -140,5 +165,6 @@ export type {
 } from "./schemas.ts";
 export { createStalkerService } from "./service.ts";
 export type { StalkerService } from "./service.ts";
+export type { CreateSubitemResult } from "./subitems.ts";
 export { DEFAULT_STALKER_TUNING, STALKER_CONSUMER_NAME } from "./shared.ts";
 export type { StalkerCaller, StalkerDeps, StalkerLog, StalkerTuning } from "./shared.ts";

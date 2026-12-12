@@ -51,6 +51,12 @@ export interface StalkerQueryMethods {
     scope: StalkerProjectScope,
     projectId?: string,
   ): Promise<MarkovTransitionSample[]>;
+  /** 道义违约二分实证计数（与马尔可夫样本同一可见口径，设计 §3.2）。 */
+  countBreachKinds(
+    ex: Executor,
+    scope: StalkerProjectScope,
+    projectId?: string,
+  ): Promise<{ unacceptedTimeout: number; pledgeBreach: number }>;
 }
 
 function buildMyBallConditions(filter: MyBallRepoFilter): {
@@ -227,6 +233,29 @@ export function createStalkerQueryMethods(): StalkerQueryMethods {
           to: r.toState as StalkerMatrixState,
           count: r.count,
         }));
+    },
+
+    async countBreachKinds(ex, scope, projectId) {
+      if (scope.kind === "projects" && scope.projectIds.length === 0) {
+        return { unacceptedTimeout: 0, pledgeBreach: 0 };
+      }
+      const parts: SQL[] = [isNotNull(stalkerItems.breachKind)];
+      if (projectId !== undefined) {
+        parts.push(eq(stalkerItems.projectId, projectId));
+      } else if (scope.kind === "projects") {
+        parts.push(inArray(stalkerItems.projectId, [...scope.projectIds]));
+      }
+      const rows = await ex
+        .select({
+          unacceptedTimeout: sql<number>`count(*) filter (where ${stalkerItems.breachKind} = 'unaccepted_timeout')::int`,
+          pledgeBreach: sql<number>`count(*) filter (where ${stalkerItems.breachKind} = 'pledge_breach')::int`,
+        })
+        .from(stalkerItems)
+        .where(and(...parts));
+      return {
+        unacceptedTimeout: rows[0]?.unacceptedTimeout ?? 0,
+        pledgeBreach: rows[0]?.pledgeBreach ?? 0,
+      };
     },
   };
 }

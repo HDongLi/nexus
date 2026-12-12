@@ -77,17 +77,43 @@ export const stalkerResolutionSchema = z.enum(STALKER_RESOLUTIONS);
 
 export type StalkerReportOutcome = "done" | "failed";
 
-/** 唯一球权归属角色类别。 */
+/**
+ * 唯一球权归属：只认组织责任主体（2026-12-12 T-0135，设计 §3.1，DEMO 角色/执行管道剥离）。
+ * 原先与责任角色并列的 project_queue、sandbox_session 是技术执行载体，不是谁在负责：
+ * 二者收进 agent_role，排队还是在沙盒里跑，改由正交的 executionStage 表达。
+ */
 export const STALKER_BALL_KINDS = [
   "system_admin",
   "project_admin",
-  "project_queue",
-  "sandbox_session",
+  "agent_role",
   "submitter",
   "none",
 ] as const;
 export type StalkerBallKind = (typeof STALKER_BALL_KINDS)[number];
 export const stalkerBallKindSchema = z.enum(STALKER_BALL_KINDS);
+
+/** 技术执行管道阶段：与球权正交，不进 8×8 状态基（设计 §3.1 非目标：不膨胀矩阵维数）。 */
+export const STALKER_EXECUTION_STAGES = [
+  "idle", // 空闲 / 等待人工决策或已封存
+  "queued", // 已入工程队列等待执行器认领
+  "in_sandbox", // 沙盒会话正在履约执行
+  "awaiting_child", // 已派生并发子事务，挂起等待子单全部收口
+] as const;
+export type StalkerExecutionStage = (typeof STALKER_EXECUTION_STAGES)[number];
+export const stalkerExecutionStageSchema = z.enum(STALKER_EXECUTION_STAGES);
+
+/** 道义违约二分（设计 §3.2）：首次超期时按是否立过 pledge 永久锁定，救援后不回退。 */
+export const STALKER_BREACH_KINDS = [
+  "unaccepted_timeout", // 未接单超时：从未进入 pledge 承诺态便超期
+  "pledge_breach", // 承诺后违约：已进入过 pledge 立约后未能按期交付
+] as const;
+export type StalkerBreachKind = (typeof STALKER_BREACH_KINDS)[number];
+export const stalkerBreachKindSchema = z.enum(STALKER_BREACH_KINDS);
+
+/** 在途父单可派生的子事务开卷态（根任务仍禁止裸发 query，设计 §3.3）。 */
+export const STALKER_SUBITEM_KINDS = ["request", "query"] as const;
+export type StalkerSubitemKind = (typeof STALKER_SUBITEM_KINDS)[number];
+export const stalkerSubitemKindSchema = z.enum(STALKER_SUBITEM_KINDS);
 
 export interface StalkerBallHolder {
   kind: StalkerBallKind;
@@ -133,6 +159,12 @@ export interface StalkerGuardTuple {
   resolution: StalkerResolution | null;
   /** 最近一次 report 的结果语义（区分 report 态的 open 与 blocked） */
   lastReportOutcome?: StalkerReportOutcome | null | undefined;
+  /** 正交技术执行阶段（不参与矩阵判定；declare 封存时归 idle） */
+  executionStage: StalkerExecutionStage;
+  /** 是否曾立约：开卷或步进到达 pledge 即永久为真，同一追溯项生命周期内不回退 */
+  hasPledged: boolean;
+  /** 首次超期时锁定的违约性质；未超期为 null，救援重派后仍保留 */
+  breachKind: StalkerBreachKind | null;
 }
 
 /** 由五元组机械派生的工作台展示态。 */

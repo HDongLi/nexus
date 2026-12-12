@@ -222,7 +222,8 @@ export async function projectFeedbackEvent(
       const directiveStep: AdvanceStalkerInput = {
         to: "directive",
         direction: "down",
-        ballWith: { kind: "project_queue", targetId: projectId, label: "工程任务队列" },
+        ballWith: { kind: "agent_role", targetId: projectId, label: "工程代理角色（队列待派）" },
+        executionStage: "queued",
         deadlineAt: plusMs(occurredAt, DEADLINE_QUEUE_OR_SANDBOX_MS),
         occurredAt,
       };

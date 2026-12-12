@@ -40,6 +40,9 @@ function makeTuple(
     maxHops: 3,
     breachedAt: state === "expired" ? T_AFTER : null,
     resolution: state === "declare" ? "completed" : null,
+    executionStage: "idle",
+    hasPledged: state === "pledge",
+    breachKind: state === "expired" ? "unaccepted_timeout" : null,
     ...overrides,
   };
 }

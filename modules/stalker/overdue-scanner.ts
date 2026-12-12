@@ -7,7 +7,7 @@ import type { StalkerContext } from "./shared.ts";
 /**
  * 死线违约时钟算子扫描循环（2026-12-10 T-0120，设计 3A §3.3）：
  * 定时扫描 deadline_at <= now 的未结在途项，经 @nexus/stalker clock 切片校验后执行原子 CAS 更新，
- * 永久锁死 breached_at，写 stalker_steps(direction='clock') 并同事务发射 stalker.item.overdue，
+ * 永久锁死 breached_at 与违约性质 breach_kind（未立约超时 / 立约后违约），写 stalker_steps(direction='clock') 并同事务发射 stalker.item.overdue，
  * 事务提交后调 eventLog.notify()。
  */
 
@@ -71,6 +71,8 @@ export function createOverdueScanner(ctx: StalkerContext): OverdueScanner {
 
       const stepKey = `overdue:${item.id}:${item.deadlineAt.toISOString()}:${String(item.hopCount)}`;
       const breachedAtIso = res.next.breachedAt ?? nowIso;
+      // 2026-12-12 T-0135：违约性质由协议包按 hasPledged 推出；落库用 coalesce，已锁的不改写
+      const breachKind = res.next.breachKind ?? "unaccepted_timeout";
       const overdueMs = Math.max(0, now.getTime() - item.deadlineAt.getTime());
 
       const won = await db.transaction(async (tx) => {
@@ -83,6 +85,7 @@ export function createOverdueScanner(ctx: StalkerContext): OverdueScanner {
           ballLabel: res.next.ballWith.label,
           expectedNext: res.expectedNext,
           breachedAt: new Date(breachedAtIso),
+          breachKind,
           updatedAt: now,
         });
         if (updated === undefined) return false;
@@ -117,6 +120,7 @@ export function createOverdueScanner(ctx: StalkerContext): OverdueScanner {
             ballKind: res.next.ballWith.kind,
             deadlineAt: item.deadlineAt!.toISOString(),
             breachedAt: (updated.breachedAt ?? new Date(breachedAtIso)).toISOString(),
+            breachKind: updated.breachKind ?? breachKind,
             overdueMs,
           },
           { subject: item.id, occurredAt: nowIso },

@@ -13,6 +13,8 @@ import {
  * 6 键完工回执融合、通用两步过闸收口引理与外部遥测投射纯函数
  * （2026-12-10 T-0119，设计 3A §1.2、§1.4）。
  *
+ * 2026-12-12 T-0135：回执把球交回工程管理员时，执行管道一并归 idle（球权与执行阶段正交，设计 §3.1）。
+ *
  * 严格遵守 8×8 矩阵零元红线 A[Pl,Dc]=0 与 A[Qu,Dc]=0：
  * 凡无改码轻案自动结案，或在 Qu/Pl 态遭遇权威强制收口 / 监控恢复绿灯，
  * 均按法定两步序列 x_t → Rp → Dc 过闸封存，零矩阵死角。
@@ -69,6 +71,7 @@ export function deriveClosureSteps(
       to: "report",
       direction: "peer",
       reportOutcome: resolution === "completed" ? "done" : "failed",
+      executionStage: "idle",
       ...timeField,
     };
     return [reportStep, declareStep];
@@ -131,6 +134,7 @@ export function deriveStepsFromReceipt(
         to: target,
         direction: "up",
         ballWith: projectAdminBall,
+        executionStage: "idle",
         deadlineAt,
         ...timeField,
       },
@@ -144,6 +148,7 @@ export function deriveStepsFromReceipt(
         direction: "up",
         reportOutcome: "failed",
         ballWith: projectAdminBall,
+        executionStage: "idle",
         deadlineAt,
         ...timeField,
       },
@@ -158,6 +163,7 @@ export function deriveStepsFromReceipt(
         direction: "up",
         reportOutcome: "done",
         ballWith: projectAdminBall,
+        executionStage: "idle",
         deadlineAt,
         ...timeField,
       },
@@ -183,6 +189,7 @@ export function deriveStepsFromReceipt(
       direction: "up",
       reportOutcome: "done",
       ballWith: projectAdminBall,
+      executionStage: "idle",
       ...timeField,
     },
     declareStep,

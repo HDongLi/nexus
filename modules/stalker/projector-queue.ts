@@ -22,6 +22,8 @@ import type { StalkerContext } from "./shared.ts";
 
 /**
  * 工程任务队列领域事件到 8×8 矩阵步进的确定性投射（2026-12-10 T-0120，设计 3A §3.2）。
+ * 2026-12-12 T-0135：队列侧的球归「工程代理角色」（agent_role），排队记作 executionStage = queued；
+ * 另消费 agent-topology.task.dispatched，把岗位接球时限折算的死线同步给追溯项。
  */
 
 export async function projectQueueEvent(
@@ -63,9 +65,9 @@ export async function projectQueueEvent(
       }
 
       const queueBall: StalkerBallHolder = {
-        kind: "project_queue",
+        kind: "agent_role",
         targetId: projectId,
-        label: "工程任务队列排队待派发",
+        label: "工程代理角色（队列待派）",
       };
       const queueDeadline = plusMs(occurredAt, DEADLINE_QUEUE_OR_SANDBOX_MS);
 
@@ -82,6 +84,7 @@ export async function projectQueueEvent(
           to: "directive",
           direction: "down",
           ballWith: queueBall,
+          executionStage: "queued",
           deadlineAt: queueDeadline,
           occurredAt,
         };
@@ -119,6 +122,7 @@ export async function projectQueueEvent(
             to: "directive",
             direction: "down",
             ballWith: queueBall,
+            executionStage: "queued",
             deadlineAt: queueDeadline,
             occurredAt,
           },
@@ -153,6 +157,7 @@ export async function projectQueueEvent(
               targetId: projectId ?? active.projectId,
               label: "执行中断等待工程管理员介入",
             },
+            executionStage: "idle",
             deadlineAt: plusMs(occurredAt, DEADLINE_FOLLOW_UP_MS),
             occurredAt,
           },
@@ -184,6 +189,70 @@ export async function projectQueueEvent(
       const steps = deriveClosureSteps(rowToGuardTuple(active), "rejected", occurredAt);
       await applyStepsInTx(ctx, tx, active, null, steps, meta("队列任务已取消收口"));
       return true;
+    }
+
+    case "agent-topology.task.dispatched": {
+      // 2026-12-12 T-0135（设计 §3.1 第 2 条）：组织拓扑派单带来按岗位接球时限算出的 deadlineAt，
+      // 它才是这张单的初始接球死线；入队投射给的 30 分钟只是占位。只在追溯项仍停在开卷的
+      // directive + queued 时同步（代理已接球立约、或已超期的不回改），幂等重发的派单不再动死线。
+      const taskId = strOf(p, "taskId");
+      const deadlineAt = strOf(p, "deadlineAt");
+      const projectId = strOf(p, "projectId") ?? null;
+      const toNodeId = strOf(p, "toNodeId") ?? null;
+      if (!taskId || !deadlineAt || !Number.isFinite(Date.parse(deadlineAt))) return false;
+      if (p.deduplicated === true) return false;
+      const roleBall: StalkerBallHolder = {
+        kind: "agent_role",
+        targetId: toNodeId ?? projectId,
+        label: `代理角色 ${toNodeId ?? "工程"}（岗位待接球）`,
+      };
+
+      const active = await repo.findActiveByTaskId(tx, taskId);
+      if (active === undefined) {
+        // 派单事件先于入队事件到：按岗位死线直接开卷；随后到的 queue.task.enqueued 走
+        // 「directive + attempt 1」分支只补关联，不重复开卷、不覆盖死线
+        const { correlationKey, parentItemId } = await allocateNewCycleKey(
+          ctx,
+          tx,
+          `task:${taskId}`,
+        );
+        await applyStepsInTx(
+          ctx,
+          tx,
+          null,
+          {
+            correlationKey,
+            parentItemId,
+            sourceKind: "queue_task",
+            title: strOf(p, "title") ?? "组织拓扑受控派单",
+            projectId,
+            taskId,
+            sandboxTaskTag: computeSandboxTaskTag(taskId, 1),
+          },
+          [
+            {
+              to: "directive",
+              direction: "down",
+              ballWith: roleBall,
+              executionStage: "queued",
+              deadlineAt,
+              occurredAt,
+            },
+          ],
+          meta("组织拓扑派单按岗位接球时限开卷"),
+        );
+        return true;
+      }
+      if (active.matrixState !== "directive" || active.executionStage !== "queued") return false;
+      await repo.updateItem(tx, active.id, {
+        deadlineAt: new Date(deadlineAt),
+        ...(active.ballKind === "agent_role"
+          ? { ballTargetId: roleBall.targetId, ballLabel: roleBall.label }
+          : {}),
+        lastEventId: event.id,
+        updatedAt: atDate,
+      });
+      return false;
     }
 
     default:
