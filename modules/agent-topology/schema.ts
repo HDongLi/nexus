@@ -28,6 +28,7 @@ export const agentTopologyNodes = pgTable(
     charterPrompt: text("charter_prompt").default("").notNull(),
     inheritedSkills: jsonb("inherited_skills").$type<string[]>().default([]).notNull(),
     hostProjectId: uuid("host_project_id"),
+    responseSlaSeconds: integer("response_sla_seconds"),
     enabled: boolean("enabled").default(true).notNull(),
     sortOrder: integer("sort_order").default(0).notNull(),
     createdById: uuid("created_by_id"),
@@ -40,6 +41,10 @@ export const agentTopologyNodes = pgTable(
     check(
       "agent_topology_nodes_role_check",
       sql`${table.functionalRole} IN ('executive', 'domain_lead', 'triage', 'security_reviewer', 'ops_inspector')`,
+    ),
+    check(
+      "agent_topology_nodes_response_sla_check",
+      sql`${table.responseSlaSeconds} IS NULL OR (${table.responseSlaSeconds} >= 60 AND ${table.responseSlaSeconds} <= 86400)`,
     ),
   ],
 );

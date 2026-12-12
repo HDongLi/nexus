@@ -4,7 +4,7 @@
 |---|---|
 | 名字 | `@nexus/mcp-gateway` |
 | 一句话 | 两级确定性 Skill / MCP 能力目录、代持密钥加密、双阶段 SSRF 防护与外部 BYOA JSON-RPC 2.0 反向代理安全网关 |
-| 日期 | 2026-12-11（Wave 5B `T-0127` 落地） |
+| 日期 | 2026-12-11（Wave 5B `T-0127` 落地）；2026-12-12（Wave 7D `T-0137` + 迁移 `0042` 扩充客观物理可变性 `mutability` / `target_object_types` 与控制芯核护栏窄端口 `evaluateToolGuardrail`） |
 
 ## 职责
 
@@ -45,4 +45,4 @@
 
 - 不在外部 `/rpc` 网关上代执行任何宿主机 `stdio` 子进程（全局受控 `stdio` 仅注入本机常驻 OpenHands 会话）。
 - 不在纯 `prod` 生产面暴露研发 MCP 网关（托管业务应用推理归 `modules/ai-gateway`）。
-- 不跨模块共享事务，不直写其他模块库表，不与 `modules/sessions` 互相 import。
+- 不跨模块共享事务，不直写其他模块库表，不与 `modules/sessions` 或 `modules/cybernetics` 互相 import；绝不私设工具权限白名单或独立审批表（一切 `allow / deny / require_approval` 裁决唯一归属 `modules/cybernetics`）。

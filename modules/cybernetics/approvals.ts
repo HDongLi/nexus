@@ -1,5 +1,10 @@
 import { CyberneticsError, cyberneticsErrorCodes } from "./codes.ts";
 import { APPROVAL_DECIDED, APPROVAL_FAILED, ROUTE_APPLIED } from "./events.ts";
+import {
+  DEFAULT_MCP_TOOL_GRANT_TTL_SECONDS,
+  MAX_MCP_TOOL_GRANT_TTL_SECONDS,
+  MIN_MCP_TOOL_GRANT_TTL_SECONDS,
+} from "./guardrail.ts";
 import { sanitizeCyberneticsTextForWrite } from "./proposals.ts";
 import type {
   ApprovalDecisionInput,
@@ -160,6 +165,53 @@ export async function approvePendingApproval(
     });
     eventLog.notify();
     return toCyberneticsApprovalView(approvedDiag ?? claimed);
+  }
+
+  if (claimed.actionKind === "allow_critical_mcp_tool") {
+    const rawTtl = claimed.payload.grantTtlSeconds;
+    const grantTtlSeconds =
+      typeof rawTtl === "number" &&
+      Number.isInteger(rawTtl) &&
+      rawTtl >= MIN_MCP_TOOL_GRANT_TTL_SECONDS &&
+      rawTtl <= MAX_MCP_TOOL_GRANT_TTL_SECONDS
+        ? rawTtl
+        : DEFAULT_MCP_TOOL_GRANT_TTL_SECONDS;
+    const doneNow = ctx.now();
+    const doneIso = doneNow.toISOString();
+    const expiresAt = new Date(doneNow.getTime() + grantTtlSeconds * 1000).toISOString();
+    const approvedTool = await db.transaction(async (tx) => {
+      const row = await approvalsRepo.markApprovalApproved(tx, claimed.id, {
+        actorId: caller.id,
+        decisionNote,
+        appliedResult: {
+          kind: "mcp_tool_grant",
+          projectId: claimed.projectId,
+          serverSlug: claimed.targetNode,
+          toolName: claimed.capability,
+          grantTtlSeconds,
+          expiresAt,
+        },
+        now: doneNow,
+      });
+      await ctx.emit(
+        tx,
+        APPROVAL_DECIDED,
+        {
+          approvalId: claimed.id,
+          caseKey: claimed.caseKey,
+          ruleId: claimed.ruleId,
+          ruleVersion: claimed.ruleVersion,
+          targetNode: claimed.targetNode,
+          capability: claimed.capability,
+          decision: "approved",
+          actorId: caller.id,
+        },
+        { subject: claimed.id, traceId, occurredAt: doneIso },
+      );
+      return row;
+    });
+    eventLog.notify();
+    return toCyberneticsApprovalView(approvedTool ?? claimed);
   }
 
   const p = claimed.payload;

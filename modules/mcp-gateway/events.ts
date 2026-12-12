@@ -1,3 +1,4 @@
+import { ontologyObjectTypeSchema, ontologyToolMutabilitySchema } from "@nexus/ontology";
 import { z, type ZodType } from "zod";
 
 /**
@@ -49,6 +50,8 @@ export const rpcOutcomeValues = [
   "blocked_in",
   "blocked_out",
   "denied",
+  "guardrail_denied",
+  "approval_required",
   "upstream_timeout",
   "upstream_error",
 ] as const;
@@ -101,6 +104,8 @@ export const rpcCalledPayload = z.strictObject({
 export const catalogSkillUpsertedPayload = z.strictObject({
   skillId: uuid,
   slug: z.string().min(1),
+  mutability: ontologyToolMutabilitySchema,
+  targetObjectTypes: z.array(ontologyObjectTypeSchema),
   enabled: z.boolean(),
   actorId: uuid,
   title: z.string().min(1),
@@ -122,6 +127,8 @@ export const catalogServerUpsertedPayload = z.strictObject({
   slug: z.string().min(1),
   transport: z.enum(["http", "stdio"]),
   hasSecret: z.boolean(),
+  mutability: ontologyToolMutabilitySchema,
+  targetObjectTypes: z.array(ontologyObjectTypeSchema),
   enabled: z.boolean(),
   actorId: uuid,
   title: z.string().min(1),
@@ -142,6 +149,8 @@ export const projectSkillUpsertedPayload = z.strictObject({
   projectId: uuid,
   skillId: uuid,
   slug: z.string().min(1),
+  mutability: ontologyToolMutabilitySchema,
+  targetObjectTypes: z.array(ontologyObjectTypeSchema),
   enabled: z.boolean(),
   actorId: uuid,
   caseKey: z.string().min(1),
@@ -167,6 +176,8 @@ export const projectServerUpsertedPayload = z.strictObject({
   slug: z.string().min(1),
   transport: z.literal("http"),
   hasSecret: z.boolean(),
+  mutability: ontologyToolMutabilitySchema,
+  targetObjectTypes: z.array(ontologyObjectTypeSchema),
   enabled: z.boolean(),
   actorId: uuid,
   caseKey: z.string().min(1),

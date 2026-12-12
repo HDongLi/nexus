@@ -90,6 +90,9 @@
       "name": "cybernetics"
     },
     {
+      "name": "ontology"
+    },
+    {
       "name": "agent-topology"
     },
     {
@@ -66328,6 +66331,32 @@
                           "contentMarkdown": {
                             "type": "string"
                           },
+                          "mutability": {
+                            "type": "string",
+                            "enum": [
+                              "read_only",
+                              "reversible_write",
+                              "critical_write"
+                            ]
+                          },
+                          "targetObjectTypes": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "project",
+                                "host",
+                                "release",
+                                "feedback",
+                                "sandbox",
+                                "ai_route",
+                                "mcp_server",
+                                "skill",
+                                "agent_role",
+                                "external"
+                              ]
+                            }
+                          },
                           "enabled": {
                             "type": "boolean"
                           },
@@ -66353,6 +66382,8 @@
                           "title",
                           "description",
                           "contentMarkdown",
+                          "mutability",
+                          "targetObjectTypes",
                           "enabled",
                           "createdById",
                           "createdAt",
@@ -66413,6 +66444,32 @@
                               "type": "string"
                             }
                           },
+                          "mutability": {
+                            "type": "string",
+                            "enum": [
+                              "read_only",
+                              "reversible_write",
+                              "critical_write"
+                            ]
+                          },
+                          "targetObjectTypes": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "project",
+                                "host",
+                                "release",
+                                "feedback",
+                                "sandbox",
+                                "ai_route",
+                                "mcp_server",
+                                "skill",
+                                "agent_role",
+                                "external"
+                              ]
+                            }
+                          },
                           "enabled": {
                             "type": "boolean"
                           },
@@ -66445,6 +66502,8 @@
                           "command",
                           "args",
                           "envNames",
+                          "mutability",
+                          "targetObjectTypes",
                           "enabled",
                           "createdById",
                           "createdAt",
@@ -66624,6 +66683,33 @@
                   "contentMarkdown": {
                     "type": "string"
                   },
+                  "mutability": {
+                    "type": "string",
+                    "enum": [
+                      "read_only",
+                      "reversible_write",
+                      "critical_write"
+                    ]
+                  },
+                  "targetObjectTypes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "project",
+                        "host",
+                        "release",
+                        "feedback",
+                        "sandbox",
+                        "ai_route",
+                        "mcp_server",
+                        "skill",
+                        "agent_role",
+                        "external"
+                      ]
+                    },
+                    "maxItems": 10
+                  },
                   "enabled": {
                     "type": "boolean"
                   }
@@ -66665,6 +66751,32 @@
                         "contentMarkdown": {
                           "type": "string"
                         },
+                        "mutability": {
+                          "type": "string",
+                          "enum": [
+                            "read_only",
+                            "reversible_write",
+                            "critical_write"
+                          ]
+                        },
+                        "targetObjectTypes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "project",
+                              "host",
+                              "release",
+                              "feedback",
+                              "sandbox",
+                              "ai_route",
+                              "mcp_server",
+                              "skill",
+                              "agent_role",
+                              "external"
+                            ]
+                          }
+                        },
                         "enabled": {
                           "type": "boolean"
                         },
@@ -66690,6 +66802,8 @@
                         "title",
                         "description",
                         "contentMarkdown",
+                        "mutability",
+                        "targetObjectTypes",
                         "enabled",
                         "createdById",
                         "createdAt",
@@ -67000,6 +67114,33 @@
                   "contentMarkdown": {
                     "type": "string"
                   },
+                  "mutability": {
+                    "type": "string",
+                    "enum": [
+                      "read_only",
+                      "reversible_write",
+                      "critical_write"
+                    ]
+                  },
+                  "targetObjectTypes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "project",
+                        "host",
+                        "release",
+                        "feedback",
+                        "sandbox",
+                        "ai_route",
+                        "mcp_server",
+                        "skill",
+                        "agent_role",
+                        "external"
+                      ]
+                    },
+                    "maxItems": 10
+                  },
                   "enabled": {
                     "type": "boolean"
                   }
@@ -67036,6 +67177,32 @@
                         "contentMarkdown": {
                           "type": "string"
                         },
+                        "mutability": {
+                          "type": "string",
+                          "enum": [
+                            "read_only",
+                            "reversible_write",
+                            "critical_write"
+                          ]
+                        },
+                        "targetObjectTypes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "project",
+                              "host",
+                              "release",
+                              "feedback",
+                              "sandbox",
+                              "ai_route",
+                              "mcp_server",
+                              "skill",
+                              "agent_role",
+                              "external"
+                            ]
+                          }
+                        },
                         "enabled": {
                           "type": "boolean"
                         },
@@ -67061,6 +67228,8 @@
                         "title",
                         "description",
                         "contentMarkdown",
+                        "mutability",
+                        "targetObjectTypes",
                         "enabled",
                         "createdById",
                         "createdAt",
@@ -67692,6 +67861,33 @@
                     },
                     "maxItems": 32
                   },
+                  "mutability": {
+                    "type": "string",
+                    "enum": [
+                      "read_only",
+                      "reversible_write",
+                      "critical_write"
+                    ]
+                  },
+                  "targetObjectTypes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "project",
+                        "host",
+                        "release",
+                        "feedback",
+                        "sandbox",
+                        "ai_route",
+                        "mcp_server",
+                        "skill",
+                        "agent_role",
+                        "external"
+                      ]
+                    },
+                    "maxItems": 10
+                  },
                   "enabled": {
                     "type": "boolean"
                   }
@@ -67764,6 +67960,32 @@
                             "type": "string"
                           }
                         },
+                        "mutability": {
+                          "type": "string",
+                          "enum": [
+                            "read_only",
+                            "reversible_write",
+                            "critical_write"
+                          ]
+                        },
+                        "targetObjectTypes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "project",
+                              "host",
+                              "release",
+                              "feedback",
+                              "sandbox",
+                              "ai_route",
+                              "mcp_server",
+                              "skill",
+                              "agent_role",
+                              "external"
+                            ]
+                          }
+                        },
                         "enabled": {
                           "type": "boolean"
                         },
@@ -67796,6 +68018,8 @@
                         "command",
                         "args",
                         "envNames",
+                        "mutability",
+                        "targetObjectTypes",
                         "enabled",
                         "createdById",
                         "createdAt",
@@ -68104,6 +68328,33 @@
                     },
                     "maxItems": 32
                   },
+                  "mutability": {
+                    "type": "string",
+                    "enum": [
+                      "read_only",
+                      "reversible_write",
+                      "critical_write"
+                    ]
+                  },
+                  "targetObjectTypes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "project",
+                        "host",
+                        "release",
+                        "feedback",
+                        "sandbox",
+                        "ai_route",
+                        "mcp_server",
+                        "skill",
+                        "agent_role",
+                        "external"
+                      ]
+                    },
+                    "maxItems": 10
+                  },
                   "enabled": {
                     "type": "boolean"
                   }
@@ -68171,6 +68422,32 @@
                             "type": "string"
                           }
                         },
+                        "mutability": {
+                          "type": "string",
+                          "enum": [
+                            "read_only",
+                            "reversible_write",
+                            "critical_write"
+                          ]
+                        },
+                        "targetObjectTypes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "project",
+                              "host",
+                              "release",
+                              "feedback",
+                              "sandbox",
+                              "ai_route",
+                              "mcp_server",
+                              "skill",
+                              "agent_role",
+                              "external"
+                            ]
+                          }
+                        },
                         "enabled": {
                           "type": "boolean"
                         },
@@ -68203,6 +68480,8 @@
                         "command",
                         "args",
                         "envNames",
+                        "mutability",
+                        "targetObjectTypes",
                         "enabled",
                         "createdById",
                         "createdAt",
@@ -68794,6 +69073,32 @@
                           "contentMarkdown": {
                             "type": "string"
                           },
+                          "mutability": {
+                            "type": "string",
+                            "enum": [
+                              "read_only",
+                              "reversible_write",
+                              "critical_write"
+                            ]
+                          },
+                          "targetObjectTypes": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "project",
+                                "host",
+                                "release",
+                                "feedback",
+                                "sandbox",
+                                "ai_route",
+                                "mcp_server",
+                                "skill",
+                                "agent_role",
+                                "external"
+                              ]
+                            }
+                          },
                           "enabled": {
                             "type": "boolean"
                           },
@@ -68820,6 +69125,8 @@
                           "title",
                           "description",
                           "contentMarkdown",
+                          "mutability",
+                          "targetObjectTypes",
                           "enabled",
                           "createdById",
                           "createdAt",
@@ -68868,6 +69175,32 @@
                           "secretMask": {
                             "type": "string"
                           },
+                          "mutability": {
+                            "type": "string",
+                            "enum": [
+                              "read_only",
+                              "reversible_write",
+                              "critical_write"
+                            ]
+                          },
+                          "targetObjectTypes": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "project",
+                                "host",
+                                "release",
+                                "feedback",
+                                "sandbox",
+                                "ai_route",
+                                "mcp_server",
+                                "skill",
+                                "agent_role",
+                                "external"
+                              ]
+                            }
+                          },
                           "enabled": {
                             "type": "boolean"
                           },
@@ -68898,6 +69231,8 @@
                           "authHeaderName",
                           "hasSecret",
                           "secretMask",
+                          "mutability",
+                          "targetObjectTypes",
                           "enabled",
                           "createdById",
                           "createdAt",
@@ -68930,6 +69265,32 @@
                               "contentMarkdown": {
                                 "type": "string"
                               },
+                              "mutability": {
+                                "type": "string",
+                                "enum": [
+                                  "read_only",
+                                  "reversible_write",
+                                  "critical_write"
+                                ]
+                              },
+                              "targetObjectTypes": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "project",
+                                    "host",
+                                    "release",
+                                    "feedback",
+                                    "sandbox",
+                                    "ai_route",
+                                    "mcp_server",
+                                    "skill",
+                                    "agent_role",
+                                    "external"
+                                  ]
+                                }
+                              },
                               "sourceScope": {
                                 "type": "string",
                                 "enum": [
@@ -68947,6 +69308,8 @@
                               "title",
                               "description",
                               "contentMarkdown",
+                              "mutability",
+                              "targetObjectTypes",
                               "sourceScope",
                               "overridesGlobal"
                             ],
@@ -69005,6 +69368,32 @@
                                   "type": "string"
                                 }
                               },
+                              "mutability": {
+                                "type": "string",
+                                "enum": [
+                                  "read_only",
+                                  "reversible_write",
+                                  "critical_write"
+                                ]
+                              },
+                              "targetObjectTypes": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "project",
+                                    "host",
+                                    "release",
+                                    "feedback",
+                                    "sandbox",
+                                    "ai_route",
+                                    "mcp_server",
+                                    "skill",
+                                    "agent_role",
+                                    "external"
+                                  ]
+                                }
+                              },
                               "sourceScope": {
                                 "type": "string",
                                 "enum": [
@@ -69029,6 +69418,8 @@
                               "command",
                               "args",
                               "envNames",
+                              "mutability",
+                              "targetObjectTypes",
                               "sourceScope",
                               "overridesGlobal"
                             ],
@@ -69368,6 +69759,32 @@
                           "contentMarkdown": {
                             "type": "string"
                           },
+                          "mutability": {
+                            "type": "string",
+                            "enum": [
+                              "read_only",
+                              "reversible_write",
+                              "critical_write"
+                            ]
+                          },
+                          "targetObjectTypes": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "project",
+                                "host",
+                                "release",
+                                "feedback",
+                                "sandbox",
+                                "ai_route",
+                                "mcp_server",
+                                "skill",
+                                "agent_role",
+                                "external"
+                              ]
+                            }
+                          },
                           "enabled": {
                             "type": "boolean"
                           },
@@ -69394,6 +69811,8 @@
                           "title",
                           "description",
                           "contentMarkdown",
+                          "mutability",
+                          "targetObjectTypes",
                           "enabled",
                           "createdById",
                           "createdAt",
@@ -69442,6 +69861,32 @@
                           "secretMask": {
                             "type": "string"
                           },
+                          "mutability": {
+                            "type": "string",
+                            "enum": [
+                              "read_only",
+                              "reversible_write",
+                              "critical_write"
+                            ]
+                          },
+                          "targetObjectTypes": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "project",
+                                "host",
+                                "release",
+                                "feedback",
+                                "sandbox",
+                                "ai_route",
+                                "mcp_server",
+                                "skill",
+                                "agent_role",
+                                "external"
+                              ]
+                            }
+                          },
                           "enabled": {
                             "type": "boolean"
                           },
@@ -69472,6 +69917,8 @@
                           "authHeaderName",
                           "hasSecret",
                           "secretMask",
+                          "mutability",
+                          "targetObjectTypes",
                           "enabled",
                           "createdById",
                           "createdAt",
@@ -69504,6 +69951,32 @@
                               "contentMarkdown": {
                                 "type": "string"
                               },
+                              "mutability": {
+                                "type": "string",
+                                "enum": [
+                                  "read_only",
+                                  "reversible_write",
+                                  "critical_write"
+                                ]
+                              },
+                              "targetObjectTypes": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "project",
+                                    "host",
+                                    "release",
+                                    "feedback",
+                                    "sandbox",
+                                    "ai_route",
+                                    "mcp_server",
+                                    "skill",
+                                    "agent_role",
+                                    "external"
+                                  ]
+                                }
+                              },
                               "sourceScope": {
                                 "type": "string",
                                 "enum": [
@@ -69521,6 +69994,8 @@
                               "title",
                               "description",
                               "contentMarkdown",
+                              "mutability",
+                              "targetObjectTypes",
                               "sourceScope",
                               "overridesGlobal"
                             ],
@@ -69579,6 +70054,32 @@
                                   "type": "string"
                                 }
                               },
+                              "mutability": {
+                                "type": "string",
+                                "enum": [
+                                  "read_only",
+                                  "reversible_write",
+                                  "critical_write"
+                                ]
+                              },
+                              "targetObjectTypes": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "project",
+                                    "host",
+                                    "release",
+                                    "feedback",
+                                    "sandbox",
+                                    "ai_route",
+                                    "mcp_server",
+                                    "skill",
+                                    "agent_role",
+                                    "external"
+                                  ]
+                                }
+                              },
                               "sourceScope": {
                                 "type": "string",
                                 "enum": [
@@ -69603,6 +70104,8 @@
                               "command",
                               "args",
                               "envNames",
+                              "mutability",
+                              "targetObjectTypes",
                               "sourceScope",
                               "overridesGlobal"
                             ],
@@ -69883,6 +70386,33 @@
                   "contentMarkdown": {
                     "type": "string"
                   },
+                  "mutability": {
+                    "type": "string",
+                    "enum": [
+                      "read_only",
+                      "reversible_write",
+                      "critical_write"
+                    ]
+                  },
+                  "targetObjectTypes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "project",
+                        "host",
+                        "release",
+                        "feedback",
+                        "sandbox",
+                        "ai_route",
+                        "mcp_server",
+                        "skill",
+                        "agent_role",
+                        "external"
+                      ]
+                    },
+                    "maxItems": 10
+                  },
                   "enabled": {
                     "type": "boolean"
                   }
@@ -69928,6 +70458,32 @@
                         "contentMarkdown": {
                           "type": "string"
                         },
+                        "mutability": {
+                          "type": "string",
+                          "enum": [
+                            "read_only",
+                            "reversible_write",
+                            "critical_write"
+                          ]
+                        },
+                        "targetObjectTypes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "project",
+                              "host",
+                              "release",
+                              "feedback",
+                              "sandbox",
+                              "ai_route",
+                              "mcp_server",
+                              "skill",
+                              "agent_role",
+                              "external"
+                            ]
+                          }
+                        },
                         "enabled": {
                           "type": "boolean"
                         },
@@ -69954,6 +70510,8 @@
                         "title",
                         "description",
                         "contentMarkdown",
+                        "mutability",
+                        "targetObjectTypes",
                         "enabled",
                         "createdById",
                         "createdAt",
@@ -70315,6 +70873,33 @@
                   "contentMarkdown": {
                     "type": "string"
                   },
+                  "mutability": {
+                    "type": "string",
+                    "enum": [
+                      "read_only",
+                      "reversible_write",
+                      "critical_write"
+                    ]
+                  },
+                  "targetObjectTypes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "project",
+                        "host",
+                        "release",
+                        "feedback",
+                        "sandbox",
+                        "ai_route",
+                        "mcp_server",
+                        "skill",
+                        "agent_role",
+                        "external"
+                      ]
+                    },
+                    "maxItems": 10
+                  },
                   "enabled": {
                     "type": "boolean"
                   }
@@ -70355,6 +70940,32 @@
                         "contentMarkdown": {
                           "type": "string"
                         },
+                        "mutability": {
+                          "type": "string",
+                          "enum": [
+                            "read_only",
+                            "reversible_write",
+                            "critical_write"
+                          ]
+                        },
+                        "targetObjectTypes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "project",
+                              "host",
+                              "release",
+                              "feedback",
+                              "sandbox",
+                              "ai_route",
+                              "mcp_server",
+                              "skill",
+                              "agent_role",
+                              "external"
+                            ]
+                          }
+                        },
                         "enabled": {
                           "type": "boolean"
                         },
@@ -70381,6 +70992,8 @@
                         "title",
                         "description",
                         "contentMarkdown",
+                        "mutability",
+                        "targetObjectTypes",
                         "enabled",
                         "createdById",
                         "createdAt",
@@ -71011,6 +71624,33 @@
                     "type": "string",
                     "maxLength": 4096
                   },
+                  "mutability": {
+                    "type": "string",
+                    "enum": [
+                      "read_only",
+                      "reversible_write",
+                      "critical_write"
+                    ]
+                  },
+                  "targetObjectTypes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "project",
+                        "host",
+                        "release",
+                        "feedback",
+                        "sandbox",
+                        "ai_route",
+                        "mcp_server",
+                        "skill",
+                        "agent_role",
+                        "external"
+                      ]
+                    },
+                    "maxItems": 10
+                  },
                   "enabled": {
                     "type": "boolean"
                   }
@@ -71071,6 +71711,32 @@
                         "secretMask": {
                           "type": "string"
                         },
+                        "mutability": {
+                          "type": "string",
+                          "enum": [
+                            "read_only",
+                            "reversible_write",
+                            "critical_write"
+                          ]
+                        },
+                        "targetObjectTypes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "project",
+                              "host",
+                              "release",
+                              "feedback",
+                              "sandbox",
+                              "ai_route",
+                              "mcp_server",
+                              "skill",
+                              "agent_role",
+                              "external"
+                            ]
+                          }
+                        },
                         "enabled": {
                           "type": "boolean"
                         },
@@ -71101,6 +71767,8 @@
                         "authHeaderName",
                         "hasSecret",
                         "secretMask",
+                        "mutability",
+                        "targetObjectTypes",
                         "enabled",
                         "createdById",
                         "createdAt",
@@ -71440,6 +72108,33 @@
                     ],
                     "maxLength": 4096
                   },
+                  "mutability": {
+                    "type": "string",
+                    "enum": [
+                      "read_only",
+                      "reversible_write",
+                      "critical_write"
+                    ]
+                  },
+                  "targetObjectTypes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "project",
+                        "host",
+                        "release",
+                        "feedback",
+                        "sandbox",
+                        "ai_route",
+                        "mcp_server",
+                        "skill",
+                        "agent_role",
+                        "external"
+                      ]
+                    },
+                    "maxItems": 10
+                  },
                   "enabled": {
                     "type": "boolean"
                   }
@@ -71495,6 +72190,32 @@
                         "secretMask": {
                           "type": "string"
                         },
+                        "mutability": {
+                          "type": "string",
+                          "enum": [
+                            "read_only",
+                            "reversible_write",
+                            "critical_write"
+                          ]
+                        },
+                        "targetObjectTypes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "project",
+                              "host",
+                              "release",
+                              "feedback",
+                              "sandbox",
+                              "ai_route",
+                              "mcp_server",
+                              "skill",
+                              "agent_role",
+                              "external"
+                            ]
+                          }
+                        },
                         "enabled": {
                           "type": "boolean"
                         },
@@ -71525,6 +72246,8 @@
                         "authHeaderName",
                         "hasSecret",
                         "secretMask",
+                        "mutability",
+                        "targetObjectTypes",
                         "enabled",
                         "createdById",
                         "createdAt",
@@ -73440,7 +74163,8 @@
                             "enum": [
                               "alert_only",
                               "enqueue_project_diagnosis",
-                              "upsert_ai_gateway_route"
+                              "upsert_ai_gateway_route",
+                              "allow_critical_mcp_tool"
                             ]
                           },
                           "requireApproval": {
@@ -74031,7 +74755,8 @@
                           "enum": [
                             "alert_only",
                             "enqueue_project_diagnosis",
-                            "upsert_ai_gateway_route"
+                            "upsert_ai_gateway_route",
+                            "allow_critical_mcp_tool"
                           ]
                         },
                         "requireApproval": {
@@ -74376,7 +75101,9 @@
                 "breaker_cooldown",
                 "breaker_hop_limit",
                 "breaker_in_flight",
-                "skipped_disabled"
+                "skipped_disabled",
+                "guardrail_allowed",
+                "guardrail_denied"
               ]
             },
             "required": false,
@@ -74480,7 +75207,9 @@
                               "breaker_cooldown",
                               "breaker_hop_limit",
                               "breaker_in_flight",
-                              "skipped_disabled"
+                              "skipped_disabled",
+                              "guardrail_allowed",
+                              "guardrail_denied"
                             ]
                           },
                           "detail": {
@@ -74774,7 +75503,8 @@
                             "enum": [
                               "alert_only",
                               "enqueue_project_diagnosis",
-                              "upsert_ai_gateway_route"
+                              "upsert_ai_gateway_route",
+                              "allow_critical_mcp_tool"
                             ]
                           },
                           "targetNode": {
@@ -75200,7 +75930,8 @@
                           "enum": [
                             "alert_only",
                             "enqueue_project_diagnosis",
-                            "upsert_ai_gateway_route"
+                            "upsert_ai_gateway_route",
+                            "allow_critical_mcp_tool"
                           ]
                         },
                         "targetNode": {
@@ -75650,7 +76381,8 @@
                           "enum": [
                             "alert_only",
                             "enqueue_project_diagnosis",
-                            "upsert_ai_gateway_route"
+                            "upsert_ai_gateway_route",
+                            "allow_critical_mcp_tool"
                           ]
                         },
                         "targetNode": {
@@ -76182,7 +76914,8 @@
                           "enum": [
                             "alert_only",
                             "enqueue_project_diagnosis",
-                            "upsert_ai_gateway_route"
+                            "upsert_ai_gateway_route",
+                            "allow_critical_mcp_tool"
                           ]
                         },
                         "targetNode": {
@@ -76605,6 +77338,1323 @@
         ]
       }
     },
+    "/api/v1/ontology/summary": {
+      "get": {
+        "operationId": "getOntologySummary",
+        "summary": "查询客观语义本体规模与 O2O 关系谓词分布摘要",
+        "description": "在调用方两级管理员可见范围内统计十类客观实体活跃/退役计数、六类 O2O 活跃关系边分布与投影游标位置。",
+        "tags": [
+          "ontology"
+        ],
+        "responses": {
+          "200": {
+            "description": "客观本体规模与谓词分布摘要",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "totalObjects": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "activeObjects": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "retiredObjects": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "totalActiveEdges": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "byObjectType": {
+                      "type": "object",
+                      "properties": {
+                        "project": {
+                          "type": "object",
+                          "properties": {
+                            "active": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "retired": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          },
+                          "required": [
+                            "active",
+                            "retired"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "host": {
+                          "type": "object",
+                          "properties": {
+                            "active": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "retired": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          },
+                          "required": [
+                            "active",
+                            "retired"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "release": {
+                          "type": "object",
+                          "properties": {
+                            "active": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "retired": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          },
+                          "required": [
+                            "active",
+                            "retired"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "feedback": {
+                          "type": "object",
+                          "properties": {
+                            "active": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "retired": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          },
+                          "required": [
+                            "active",
+                            "retired"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "sandbox": {
+                          "type": "object",
+                          "properties": {
+                            "active": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "retired": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          },
+                          "required": [
+                            "active",
+                            "retired"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "ai_route": {
+                          "type": "object",
+                          "properties": {
+                            "active": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "retired": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          },
+                          "required": [
+                            "active",
+                            "retired"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "mcp_server": {
+                          "type": "object",
+                          "properties": {
+                            "active": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "retired": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          },
+                          "required": [
+                            "active",
+                            "retired"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "skill": {
+                          "type": "object",
+                          "properties": {
+                            "active": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "retired": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          },
+                          "required": [
+                            "active",
+                            "retired"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "agent_role": {
+                          "type": "object",
+                          "properties": {
+                            "active": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "retired": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          },
+                          "required": [
+                            "active",
+                            "retired"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "external": {
+                          "type": "object",
+                          "properties": {
+                            "active": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "retired": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          },
+                          "required": [
+                            "active",
+                            "retired"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "project",
+                        "host",
+                        "release",
+                        "feedback",
+                        "sandbox",
+                        "ai_route",
+                        "mcp_server",
+                        "skill",
+                        "agent_role",
+                        "external"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "byRelation": {
+                      "type": "object",
+                      "properties": {
+                        "deployed_on": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "bound_to": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "governed_by": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "exposes_tool": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "routes_via": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "collaborates_with": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "deployed_on",
+                        "bound_to",
+                        "governed_by",
+                        "exposes_tool",
+                        "routes_via",
+                        "collaborates_with"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "lastProjectedEventId": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "totalObjects",
+                    "activeObjects",
+                    "retiredObjects",
+                    "totalActiveEdges",
+                    "byObjectType",
+                    "byRelation",
+                    "lastProjectedEventId"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "没有登录，或登录已过期",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "details": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "服务器内部错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "details": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "x-auth": "user",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ]
+      }
+    },
+    "/api/v1/ontology/objects": {
+      "get": {
+        "operationId": "listOntologyObjects",
+        "summary": "检索可见客观本体实体列表",
+        "description": "支持按实体类型、生命周期状态、所属工程、关联活跃 O2O 关系谓词与关键词筛选规范 nx://<type>/<id> 延续体。",
+        "tags": [
+          "ontology"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "project",
+                "host",
+                "release",
+                "feedback",
+                "sandbox",
+                "ai_route",
+                "mcp_server",
+                "skill",
+                "agent_role",
+                "external"
+              ]
+            },
+            "required": false,
+            "name": "objectType",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "retired"
+              ]
+            },
+            "required": false,
+            "name": "lifecycleState",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false,
+            "name": "projectId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "deployed_on",
+                "bound_to",
+                "governed_by",
+                "exposes_tool",
+                "routes_via",
+                "collaborates_with"
+              ]
+            },
+            "required": false,
+            "name": "relation",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "required": false,
+            "name": "q",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "客观本体实体列表",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "uri": {
+                            "type": "string"
+                          },
+                          "objectType": {
+                            "type": "string",
+                            "enum": [
+                              "project",
+                              "host",
+                              "release",
+                              "feedback",
+                              "sandbox",
+                              "ai_route",
+                              "mcp_server",
+                              "skill",
+                              "agent_role",
+                              "external"
+                            ]
+                          },
+                          "objectId": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 160
+                          },
+                          "projectId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "uuid"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "subtitle": {
+                            "type": "string"
+                          },
+                          "lifecycleState": {
+                            "type": "string",
+                            "enum": [
+                              "active",
+                              "retired"
+                            ]
+                          },
+                          "attributes": {
+                            "type": "object",
+                            "additionalProperties": {}
+                          },
+                          "firstEventId": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "lastEventId": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "updatedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        },
+                        "required": [
+                          "uri",
+                          "objectType",
+                          "objectId",
+                          "projectId",
+                          "title",
+                          "subtitle",
+                          "lifecycleState",
+                          "attributes",
+                          "firstEventId",
+                          "lastEventId",
+                          "createdAt",
+                          "updatedAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "details": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "没有登录，或登录已过期",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "details": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "服务器内部错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "details": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "x-auth": "user",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ]
+      }
+    },
+    "/api/v1/ontology/objects/{objectType}/{objectId}": {
+      "get": {
+        "operationId": "getOntologyObject",
+        "summary": "查询单个客观本体实体详情、一跳 O2O 关系邻居与快照时间线",
+        "description": "返回指定 nx://<objectType>/<objectId> 的客观属性、附带对端摘要的一跳出边与入边以及不可篡改状态变迁快照；不存在或不在调用方可见域内回 404 ontology_object_not_found。",
+        "tags": [
+          "ontology"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "project",
+                "host",
+                "release",
+                "feedback",
+                "sandbox",
+                "ai_route",
+                "mcp_server",
+                "skill",
+                "agent_role",
+                "external"
+              ]
+            },
+            "required": true,
+            "name": "objectType",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            },
+            "required": true,
+            "name": "objectId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "客观本体实体详情与一跳邻居图",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "object": {
+                      "type": "object",
+                      "properties": {
+                        "uri": {
+                          "type": "string"
+                        },
+                        "objectType": {
+                          "type": "string",
+                          "enum": [
+                            "project",
+                            "host",
+                            "release",
+                            "feedback",
+                            "sandbox",
+                            "ai_route",
+                            "mcp_server",
+                            "skill",
+                            "agent_role",
+                            "external"
+                          ]
+                        },
+                        "objectId": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 160
+                        },
+                        "projectId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "subtitle": {
+                          "type": "string"
+                        },
+                        "lifecycleState": {
+                          "type": "string",
+                          "enum": [
+                            "active",
+                            "retired"
+                          ]
+                        },
+                        "attributes": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        },
+                        "firstEventId": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "lastEventId": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "updatedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      },
+                      "required": [
+                        "uri",
+                        "objectType",
+                        "objectId",
+                        "projectId",
+                        "title",
+                        "subtitle",
+                        "lifecycleState",
+                        "attributes",
+                        "firstEventId",
+                        "lastEventId",
+                        "createdAt",
+                        "updatedAt"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "outgoingEdges": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "fromUri": {
+                            "type": "string"
+                          },
+                          "relation": {
+                            "type": "string",
+                            "enum": [
+                              "deployed_on",
+                              "bound_to",
+                              "governed_by",
+                              "exposes_tool",
+                              "routes_via",
+                              "collaborates_with"
+                            ]
+                          },
+                          "toUri": {
+                            "type": "string"
+                          },
+                          "lifecycleState": {
+                            "type": "string",
+                            "enum": [
+                              "active",
+                              "retired"
+                            ]
+                          },
+                          "projectId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "uuid"
+                          },
+                          "attributes": {
+                            "type": "object",
+                            "additionalProperties": {}
+                          },
+                          "firstEventId": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "lastEventId": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "updatedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "neighbor": {
+                            "type": "object",
+                            "properties": {
+                              "uri": {
+                                "type": "string"
+                              },
+                              "objectType": {
+                                "type": "string",
+                                "enum": [
+                                  "project",
+                                  "host",
+                                  "release",
+                                  "feedback",
+                                  "sandbox",
+                                  "ai_route",
+                                  "mcp_server",
+                                  "skill",
+                                  "agent_role",
+                                  "external"
+                                ]
+                              },
+                              "objectId": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 160
+                              },
+                              "title": {
+                                "type": "string"
+                              },
+                              "subtitle": {
+                                "type": "string"
+                              },
+                              "lifecycleState": {
+                                "type": "string",
+                                "enum": [
+                                  "active",
+                                  "retired"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "uri",
+                              "objectType",
+                              "objectId",
+                              "title",
+                              "subtitle",
+                              "lifecycleState"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "fromUri",
+                          "relation",
+                          "toUri",
+                          "lifecycleState",
+                          "projectId",
+                          "attributes",
+                          "firstEventId",
+                          "lastEventId",
+                          "createdAt",
+                          "updatedAt",
+                          "neighbor"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "incomingEdges": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "fromUri": {
+                            "type": "string"
+                          },
+                          "relation": {
+                            "type": "string",
+                            "enum": [
+                              "deployed_on",
+                              "bound_to",
+                              "governed_by",
+                              "exposes_tool",
+                              "routes_via",
+                              "collaborates_with"
+                            ]
+                          },
+                          "toUri": {
+                            "type": "string"
+                          },
+                          "lifecycleState": {
+                            "type": "string",
+                            "enum": [
+                              "active",
+                              "retired"
+                            ]
+                          },
+                          "projectId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "uuid"
+                          },
+                          "attributes": {
+                            "type": "object",
+                            "additionalProperties": {}
+                          },
+                          "firstEventId": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "lastEventId": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "updatedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "neighbor": {
+                            "type": "object",
+                            "properties": {
+                              "uri": {
+                                "type": "string"
+                              },
+                              "objectType": {
+                                "type": "string",
+                                "enum": [
+                                  "project",
+                                  "host",
+                                  "release",
+                                  "feedback",
+                                  "sandbox",
+                                  "ai_route",
+                                  "mcp_server",
+                                  "skill",
+                                  "agent_role",
+                                  "external"
+                                ]
+                              },
+                              "objectId": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 160
+                              },
+                              "title": {
+                                "type": "string"
+                              },
+                              "subtitle": {
+                                "type": "string"
+                              },
+                              "lifecycleState": {
+                                "type": "string",
+                                "enum": [
+                                  "active",
+                                  "retired"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "uri",
+                              "objectType",
+                              "objectId",
+                              "title",
+                              "subtitle",
+                              "lifecycleState"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "fromUri",
+                          "relation",
+                          "toUri",
+                          "lifecycleState",
+                          "projectId",
+                          "attributes",
+                          "firstEventId",
+                          "lastEventId",
+                          "createdAt",
+                          "updatedAt",
+                          "neighbor"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "snapshots": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer",
+                            "minimum": 1
+                          },
+                          "uri": {
+                            "type": "string"
+                          },
+                          "eventId": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "eventType": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "lifecycleState": {
+                            "type": "string",
+                            "enum": [
+                              "active",
+                              "retired"
+                            ]
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "attributes": {
+                            "type": "object",
+                            "additionalProperties": {}
+                          },
+                          "summary": {
+                            "type": "string"
+                          },
+                          "occurredAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "uri",
+                          "eventId",
+                          "eventType",
+                          "lifecycleState",
+                          "title",
+                          "attributes",
+                          "summary",
+                          "occurredAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "object",
+                    "outgoingEdges",
+                    "incomingEdges",
+                    "snapshots"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "details": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "没有登录，或登录已过期",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "details": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "找不到",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "details": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "服务器内部错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "details": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "x-auth": "user",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ]
+      }
+    },
     "/api/v1/agent-topology": {
       "get": {
         "operationId": "getAgentTopology",
@@ -76676,6 +78726,14 @@
                                 ],
                                 "format": "uuid"
                               },
+                              "responseSlaSeconds": {
+                                "type": [
+                                  "integer",
+                                  "null"
+                                ],
+                                "minimum": 60,
+                                "maximum": 86400
+                              },
                               "enabled": {
                                 "type": "boolean"
                               },
@@ -76713,6 +78771,7 @@
                               "charterPrompt",
                               "inheritedSkills",
                               "hostProjectId",
+                              "responseSlaSeconds",
                               "enabled",
                               "sortOrder",
                               "level",
@@ -77206,6 +79265,14 @@
                           "minimum": 1,
                           "maximum": 3
                         },
+                        "responseSlaSeconds": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 60,
+                          "maximum": 86400
+                        },
                         "deadlineMinutes": {
                           "type": "integer",
                           "minimum": 1
@@ -77239,6 +79306,7 @@
                         "direction",
                         "speechAct",
                         "hop",
+                        "responseSlaSeconds",
                         "deadlineMinutes",
                         "deadlineAt",
                         "compiledText",
@@ -77354,6 +79422,14 @@
                           "minimum": 1,
                           "maximum": 3
                         },
+                        "responseSlaSeconds": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 60,
+                          "maximum": 86400
+                        },
                         "deadlineMinutes": {
                           "type": "integer",
                           "minimum": 1
@@ -77387,6 +79463,7 @@
                         "direction",
                         "speechAct",
                         "hop",
+                        "responseSlaSeconds",
                         "deadlineMinutes",
                         "deadlineAt",
                         "compiledText",
@@ -78822,6 +80899,14 @@
                     ],
                     "format": "uuid"
                   },
+                  "responseSlaSeconds": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 60,
+                    "maximum": 86400
+                  },
                   "enabled": {
                     "type": "boolean"
                   },
@@ -78899,6 +80984,14 @@
                           ],
                           "format": "uuid"
                         },
+                        "responseSlaSeconds": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 60,
+                          "maximum": 86400
+                        },
                         "enabled": {
                           "type": "boolean"
                         },
@@ -78936,6 +81029,7 @@
                         "charterPrompt",
                         "inheritedSkills",
                         "hostProjectId",
+                        "responseSlaSeconds",
                         "enabled",
                         "sortOrder",
                         "level",
@@ -79724,6 +81818,14 @@
                     ],
                     "format": "uuid"
                   },
+                  "responseSlaSeconds": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 60,
+                    "maximum": 86400
+                  },
                   "enabled": {
                     "type": "boolean"
                   },
@@ -79797,6 +81899,14 @@
                           ],
                           "format": "uuid"
                         },
+                        "responseSlaSeconds": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 60,
+                          "maximum": 86400
+                        },
                         "enabled": {
                           "type": "boolean"
                         },
@@ -79834,6 +81944,7 @@
                         "charterPrompt",
                         "inheritedSkills",
                         "hostProjectId",
+                        "responseSlaSeconds",
                         "enabled",
                         "sortOrder",
                         "level",

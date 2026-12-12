@@ -34,12 +34,15 @@ export const evaluationVerdictValues = [
   "breaker_hop_limit",
   "breaker_in_flight",
   "skipped_disabled",
+  "guardrail_allowed",
+  "guardrail_denied",
 ] as const;
 
 export const actionKindValues = [
   "alert_only",
   "enqueue_project_diagnosis",
   "upsert_ai_gateway_route",
+  "allow_critical_mcp_tool",
 ] as const;
 
 export const ruleUpdatedPayload = z.strictObject({

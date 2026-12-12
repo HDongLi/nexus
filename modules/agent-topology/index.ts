@@ -164,8 +164,10 @@ export {
 } from "./dag.ts";
 export {
   compileTopologyDispatchText,
+  resolveTopologyDispatchDeadline,
   resolveTopologyDispatchEdge,
   validateTopologySpeechAct,
+  type ResolvedDispatchDeadline,
   type ResolvedDispatchEdge,
 } from "./dispatch.ts";
 export {
@@ -209,6 +211,8 @@ export {
   FUNCTIONAL_ROLES,
   FUNCTIONAL_ROLE_LABELS,
   FUNCTIONAL_ROLE_PRIORITY,
+  RESPONSE_SLA_SECONDS_MAX,
+  RESPONSE_SLA_SECONDS_MIN,
   TOPOLOGY_EDGE_KINDS,
   TOPOLOGY_MAX_EDGE_HOPS,
   TOPOLOGY_MAX_NODE_DEPTH,
@@ -224,6 +228,7 @@ export {
   getAgentTopologyResponse,
   getTopologyLineageResponse,
   projectTopologyNodeSchema,
+  responseSlaSecondsSchema,
   swimlaneForFunctionalRole,
   topologyDispatchResultSchema,
   topologyEdgeKindSchema,

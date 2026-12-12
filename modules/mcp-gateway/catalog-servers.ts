@@ -3,7 +3,12 @@ import { randomUUID } from "node:crypto";
 import { McpGatewayError, mcpGatewayErrorCodes } from "./codes.ts";
 import { encryptUpstreamSecret, maskSecretValue } from "./crypto.ts";
 import { CATALOG_SERVER_DELETED, CATALOG_SERVER_UPSERTED } from "./events.ts";
-import { normalizeSlug, validateAuthHeaderName, validateStdioConfig } from "./rules.ts";
+import {
+  normalizeSlug,
+  normalizeTargetObjectTypes,
+  validateAuthHeaderName,
+  validateStdioConfig,
+} from "./rules.ts";
 import type { GlobalServerRow } from "./schema.ts";
 import type {
   CreateGlobalMcpServerInput,
@@ -31,6 +36,8 @@ export function toGlobalMcpServer(row: GlobalServerRow): GlobalMcpServerShape {
     command: row.command,
     args: [...row.argsJson],
     envNames: [...row.envNamesJson],
+    mutability: row.mutability,
+    targetObjectTypes: [...row.targetObjectTypes],
     enabled: row.enabled,
     createdById: row.createdById,
     createdAt: row.createdAt.toISOString(),
@@ -69,6 +76,8 @@ function buildGlobalServerFields(ctx: McpGatewayContext, input: CreateGlobalMcpS
   const slug = slugOrThrow(input.slug);
   const title = input.title.trim();
   const description = (input.description ?? "").trim();
+  const mutability = input.mutability ?? "reversible_write";
+  const targetObjectTypes = normalizeTargetObjectTypes(input.targetObjectTypes);
   const enabled = input.enabled ?? true;
 
   if (input.transport === "http") {
@@ -98,6 +107,8 @@ function buildGlobalServerFields(ctx: McpGatewayContext, input: CreateGlobalMcpS
       command: "",
       argsJson: [] as string[],
       envNamesJson: [] as string[],
+      mutability,
+      targetObjectTypes,
       enabled,
     };
   }
@@ -127,6 +138,8 @@ function buildGlobalServerFields(ctx: McpGatewayContext, input: CreateGlobalMcpS
     command: stdioCheck.command,
     argsJson: stdioCheck.args,
     envNamesJson: stdioCheck.envNames,
+    mutability,
+    targetObjectTypes,
     enabled,
   };
 }
@@ -163,6 +176,8 @@ export async function createGlobalMcpServer(
         slug: row.slug,
         transport: fields.transport,
         hasSecret: row.secretCipher !== "",
+        mutability: row.mutability,
+        targetObjectTypes: [...row.targetObjectTypes],
         enabled: row.enabled,
         actorId,
         title: `登记全局可信 MCP 服务：${row.slug}`,
@@ -195,6 +210,11 @@ export async function updateGlobalMcpServer(
     const title = patch.title === undefined ? current.title : patch.title.trim();
     const description =
       patch.description === undefined ? current.description : patch.description.trim();
+    const mutability = patch.mutability ?? current.mutability;
+    const targetObjectTypes =
+      patch.targetObjectTypes === undefined
+        ? [...current.targetObjectTypes]
+        : normalizeTargetObjectTypes(patch.targetObjectTypes);
     const enabled = patch.enabled ?? current.enabled;
 
     let url = current.url;
@@ -253,6 +273,8 @@ export async function updateGlobalMcpServer(
       command === current.command &&
       JSON.stringify(argsJson) === JSON.stringify(current.argsJson) &&
       JSON.stringify(envNamesJson) === JSON.stringify(current.envNamesJson) &&
+      mutability === current.mutability &&
+      JSON.stringify(targetObjectTypes) === JSON.stringify(current.targetObjectTypes) &&
       enabled === current.enabled;
     if (same) return { row: current, changed: false };
 
@@ -277,6 +299,8 @@ export async function updateGlobalMcpServer(
           command,
           argsJson,
           envNamesJson,
+          mutability,
+          targetObjectTypes,
           enabled,
         },
         ctx.now(),
@@ -296,6 +320,8 @@ export async function updateGlobalMcpServer(
         slug: saved.slug,
         transport: nextTransport,
         hasSecret: saved.secretCipher !== "",
+        mutability: saved.mutability,
+        targetObjectTypes: [...saved.targetObjectTypes],
         enabled: saved.enabled,
         actorId,
         title: `更新全局可信 MCP 服务：${saved.slug}`,

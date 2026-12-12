@@ -36,6 +36,8 @@ function mapProjectSkill(row: ProjectSkillRow): ProjectSkillShape {
     title: row.title,
     description: row.description,
     contentMarkdown: row.contentMarkdown,
+    mutability: row.mutability,
+    targetObjectTypes: [...row.targetObjectTypes],
     enabled: row.enabled,
     createdById: row.createdById,
     createdAt: row.createdAt.toISOString(),
@@ -55,6 +57,8 @@ function mapProjectServer(row: ProjectServerRow): ProjectMcpServerShape {
     authHeaderName: row.authHeaderName,
     hasSecret: row.secretCipher !== "",
     secretMask: row.secretMask,
+    mutability: row.mutability,
+    targetObjectTypes: [...row.targetObjectTypes],
     enabled: row.enabled,
     createdById: row.createdById,
     createdAt: row.createdAt.toISOString(),
@@ -67,7 +71,10 @@ function toPublicEffective(
   servers: readonly EffectiveServerInternal[],
 ): EffectiveCapabilitiesShape {
   return {
-    skills: skills.map((s) => ({ ...s })),
+    skills: skills.map((s) => ({
+      ...s,
+      targetObjectTypes: [...s.targetObjectTypes],
+    })),
     servers: servers.map((srv) => ({
       id: srv.id,
       slug: srv.slug,
@@ -81,6 +88,8 @@ function toPublicEffective(
       command: srv.command,
       args: [...srv.args],
       envNames: [...srv.envNames],
+      mutability: srv.mutability,
+      targetObjectTypes: [...srv.targetObjectTypes],
       sourceScope: srv.sourceScope,
       overridesGlobal: srv.overridesGlobal,
     })),

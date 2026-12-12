@@ -5,6 +5,7 @@ import { createRealTimers, type Timers } from "@nexus/timers";
 import { parseCyberneticsEventPayload, type CyberneticsEventName } from "./events.ts";
 import { createCyberneticsRepo, type CyberneticsRepo } from "./repo.ts";
 import { createCyberneticsApprovalsRepo, type CyberneticsApprovalsRepo } from "./repo-approvals.ts";
+import { createCyberneticsGuardrailRepo, type CyberneticsGuardrailRepo } from "./repo-guardrail.ts";
 import type {
   CyberneticsApprovalRow,
   CyberneticsEvaluationRow,
@@ -142,6 +143,7 @@ export interface CyberneticsDeps {
   inspect?: CyberneticsInspection | undefined;
   repo?: CyberneticsRepo | undefined;
   approvalsRepo?: CyberneticsApprovalsRepo | undefined;
+  guardrailRepo?: CyberneticsGuardrailRepo | undefined;
   timers?: Timers | undefined;
   now?: (() => Date) | undefined;
   log?: CyberneticsLog | undefined;
@@ -157,6 +159,7 @@ export interface ResolvedCyberneticsDeps {
   inspect: CyberneticsInspection;
   repo: CyberneticsRepo;
   approvalsRepo: CyberneticsApprovalsRepo;
+  guardrailRepo: CyberneticsGuardrailRepo;
   timers: Timers;
   now: () => Date;
   log: CyberneticsLog;
@@ -196,6 +199,7 @@ export function createCyberneticsContext(input: CyberneticsDeps): CyberneticsCon
     inspect: input.inspect ?? passthroughInspect,
     repo: input.repo ?? createCyberneticsRepo(),
     approvalsRepo: input.approvalsRepo ?? createCyberneticsApprovalsRepo(),
+    guardrailRepo: input.guardrailRepo ?? createCyberneticsGuardrailRepo(),
     timers: input.timers ?? createRealTimers(),
     now: input.now ?? ((): Date => new Date()),
     log: input.log ?? silentLog,

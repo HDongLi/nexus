@@ -19,6 +19,7 @@ import { createQueueModule } from "@nexus/queue";
 import { createRealTimers } from "@nexus/timers";
 import { createSystemModule, createSystemRepo } from "@nexus/system";
 import { randomUUID } from "node:crypto";
+import type { CyberneticsModule } from "@nexus/cybernetics";
 import type { DataJobsModule } from "@nexus/data-jobs";
 import type { DeployModule } from "@nexus/deploy";
 import { wireAgentTopology } from "./agent-topology-module.ts";
@@ -30,6 +31,7 @@ import {
   bootCoreDevModules,
   bootDevDocsAndPreview,
   wireAndBootOpsModules,
+  wireGovernanceDevModules,
 } from "./compose-boot.ts";
 import { buildFeedbackBridgeHooks, wireFaceBridge } from "./face-bridge-module.ts";
 import { onTaskSettledFor, wireFeedback } from "./feedback-module.ts";
@@ -39,44 +41,14 @@ import { wireProjectDocs } from "./project-docs-module.ts";
 import { wireDataJobs } from "./data-jobs-module.ts";
 import { wireSessions } from "./sessions-module.ts";
 import { gitDeps } from "./git-module.ts";
-import { wireHall } from "./hall-module.ts";
 import { clientIp } from "./http/client-ip.ts";
-import { wireCybernetics } from "./cybernetics-module.ts";
 import { wireInspection } from "./inspection-module.ts";
-import { wireLiterature } from "./literature-module.ts";
 import { wireMcpGateway } from "./mcp-gateway-module.ts";
-import { wireStalker } from "./stalker-module.ts";
 import type { Composed, ComposeInput } from "./compose-types.ts";
 
 // 可替换件、入参、产出三样 2026-12-03（T-0091 并入主干时）挪去 compose-types.ts：工程文档模块接进来之后这个文件过了 400 行（铁律 8）。
 // 这里原样转出，引用方（main.ts、testing/ 下的夹具、各集成测试）不用改。
-export type {
-  AgentTopologyOptions,
-  AiGatewayOptions,
-  AppTasksOptions,
-  BackupOptions,
-  BatchDispatchOptions,
-  Composed,
-  ComposeInput,
-  CyberneticsOptions,
-  DataJobsOptions,
-  DataMapOptions,
-  DeployOptions,
-  DrExtensionOptions,
-  FaceBridgeOptions,
-  HallOptions,
-  InspectionOptions,
-  LiteratureOptions,
-  McpGatewayOptions,
-  PortalOptions,
-  PreviewRelayOptions,
-  ProjectDocsOptions,
-  ProjectsOptions,
-  QueueOptions,
-  ServersOptions,
-  SessionsOptions,
-  StalkerOptions,
-} from "./compose-types.ts";
+export type * from "./compose-types.ts";
 
 /**
  * 把各模块装进应用。进程启动、集成测试都走这一个函数，走的是同一份接线：
@@ -180,7 +152,17 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
     },
   );
 
-  const mcpGateway = wireMcpGateway(input, { projects, inspection, eventLog });
+  // 控制芯核与 MCP 网关互不 import（2026-12-12 T-0137，设计 §1.2）：借延迟绑定闭包将全站唯一工具护栏注入 wireMcpGateway。
+  let cyberneticsRef: CyberneticsModule | undefined;
+  const mcpGateway = wireMcpGateway(input, {
+    projects,
+    inspection,
+    eventLog,
+    evaluateToolGuardrail: (req) =>
+      cyberneticsRef === undefined
+        ? Promise.resolve({ verdict: "allow" })
+        : cyberneticsRef.service.evaluateToolGuardrail(req),
+  });
 
   // 会话模块的接线在 sessions-module.ts（2026-12-02 T-0067 搬出：这个文件超了 400 行）。
   // 合入成功那一刻的回调接到发布模块（设计 06b「自动发布」的快路）：两个模块互不 import，接线只在这里——
@@ -271,31 +253,16 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
   faceBridgeRef = faceBridge;
   await faceBridge.service.start();
 
-  const stalker = wireStalker(
-    { db: input.db, log: input.log, ...clock, stalker: input.stalker },
-    { projects, eventLog },
-  );
-  const literature = wireLiterature(
-    {
-      db: input.db,
-      log: input.log,
-      ...clock,
-      literature: input.literature,
-      fallbackInspect: input.sessions?.inspect,
-    },
-    { projects, inspection, eventLog },
-  );
-  const cybernetics = wireCybernetics(
-    {
-      db: input.db,
-      log: input.log,
-      ...clock,
-      cybernetics: input.cybernetics,
-      fallbackInspect: input.sessions?.inspect,
-    },
-    { projects, queue, faceBridge, aiGateway, inspection, eventLog },
-  );
-  const hall = wireHall(input.hall);
+  // 治理与研发模块构造统一抽入 compose-boot.ts（2026-12-12 T-0137，设计 §1.2，守住 compose.ts ≤ 385 行）。
+  const { stalker, literature, cybernetics, ontology, hall } = wireGovernanceDevModules(input, {
+    projects,
+    queue,
+    faceBridge,
+    aiGateway,
+    inspection,
+    eventLog,
+  });
+  cyberneticsRef = cybernetics;
 
   // 开发面后台对账与常驻循环只在非 prod 模式下启动（规格 PA-24、设计 P1；抽入 compose-boot.ts 守 400 行红线）。
   if (!isProdFace) {
@@ -307,6 +274,7 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
       stalker,
       literature,
       cybernetics,
+      ontology,
     });
   }
 
@@ -374,6 +342,7 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
     literature,
     mcpGateway,
     cybernetics,
+    ontology,
     hall,
     agentTopology,
     projectDocs,

@@ -40,6 +40,8 @@
     "@nexus/inspection": "workspace:*",
     "@nexus/literature": "workspace:*",
     "@nexus/mcp-gateway": "workspace:*",
+    "@nexus/ontology": "workspace:*",
+    "@nexus/ontology-module": "workspace:*",
     "@nexus/portal": "workspace:*",
     "@nexus/preview-relay": "workspace:*",
     "@nexus/project-docs": "workspace:*",

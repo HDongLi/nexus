@@ -168,3 +168,65 @@ export function computeEffectiveLineage(
     compiledCharter: charterBlocks.join("\n\n"),
   };
 }
+
+export interface ResolvedDispatchDeadline {
+  readonly responseSlaSeconds: number | null;
+  readonly deadlineMinutes: number;
+  readonly deadlineAt: string;
+}
+
+const DEFAULT_DISPATCH_DEADLINE_MINUTES = 30;
+
+/**
+ * 推导派单初始死线（2026-12-12 T-0137，设计 §5.2）：
+ * 显式 deadlineMinutes 优先；否则取目标职能节点的 responseSlaSeconds，
+ * 或目标节点直属启用态督导上级中最严 SLA；均未配置回退 30 分钟。
+ */
+export function resolveTopologyDispatchDeadline(
+  graph: LiveTopologyGraph,
+  toNode: TopologyNodeView,
+  now: Date,
+  explicitDeadlineMinutes?: number | undefined,
+): ResolvedDispatchDeadline {
+  if (explicitDeadlineMinutes !== undefined) {
+    return {
+      responseSlaSeconds: null,
+      deadlineMinutes: explicitDeadlineMinutes,
+      deadlineAt: new Date(now.getTime() + explicitDeadlineMinutes * 60_000).toISOString(),
+    };
+  }
+  let matchedSla: number | null =
+    toNode.kind === "functional" && toNode.responseSlaSeconds !== null
+      ? toNode.responseSlaSeconds
+      : null;
+  if (matchedSla === null) {
+    for (const edge of graph.edges) {
+      if (edge.edgeKind !== "supervises" || edge.toNodeId !== toNode.nodeId) continue;
+      const supervisor = graph.nodesById.get(edge.fromNodeId);
+      if (
+        supervisor === undefined ||
+        supervisor.kind !== "functional" ||
+        !supervisor.enabled ||
+        supervisor.responseSlaSeconds === null
+      ) {
+        continue;
+      }
+      matchedSla =
+        matchedSla === null
+          ? supervisor.responseSlaSeconds
+          : Math.min(matchedSla, supervisor.responseSlaSeconds);
+    }
+  }
+  if (matchedSla !== null) {
+    return {
+      responseSlaSeconds: matchedSla,
+      deadlineMinutes: Math.max(1, Math.ceil(matchedSla / 60)),
+      deadlineAt: new Date(now.getTime() + matchedSla * 1_000).toISOString(),
+    };
+  }
+  return {
+    responseSlaSeconds: null,
+    deadlineMinutes: DEFAULT_DISPATCH_DEADLINE_MINUTES,
+    deadlineAt: new Date(now.getTime() + DEFAULT_DISPATCH_DEADLINE_MINUTES * 60_000).toISOString(),
+  };
+}

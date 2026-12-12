@@ -298,7 +298,7 @@ describe("受 @nexus/stalker 8×8 与 hop<=3 管辖的确定性派单、下游�
           }>;
         }
       ).nodes.find((n) => n.nodeId === `project:${proj.id}`);
-      // 3 个在途追溯项：队列派单(project_queue) + 意见待接球(system_admin) + 超期承诺(expired)
+      // 3 个在途追溯项：队列派单(agent_role / queued) + 意见待接球(system_admin) + 超期承诺(expired)
       expect(projLeaf).toMatchObject({
         openQueueCount: 1,
         activeStalkerCount: 3,

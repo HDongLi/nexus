@@ -94,6 +94,7 @@ export async function createFunctionalNode(
 ): Promise<MutateNodeOutcome> {
   const { deps } = ctx;
   const hostProjectId = body.hostProjectId ?? null;
+  const responseSlaSeconds = body.responseSlaSeconds ?? null;
   await assertHostProjectExists(ctx, hostProjectId);
   const checked = inspectCharterOrThrow(ctx, body.charterPrompt ?? "", hostProjectId);
   const name = body.name.trim();
@@ -114,6 +115,7 @@ export async function createFunctionalNode(
         charterPrompt: checked.text,
         inheritedSkills,
         hostProjectId,
+        responseSlaSeconds,
         enabled,
         sortOrder,
         createdById: actorId,
@@ -129,6 +131,7 @@ export async function createFunctionalNode(
           functionalRole: body.functionalRole,
           domainCategory,
           hostProjectId,
+          responseSlaSeconds,
           enabled,
           actorId,
         },
@@ -172,6 +175,10 @@ export async function updateFunctionalNode(
       }
       const nextHostProjectId =
         patch.hostProjectId === undefined ? existing.hostProjectId : patch.hostProjectId;
+      const nextResponseSlaSeconds =
+        patch.responseSlaSeconds === undefined
+          ? (existing.responseSlaSeconds ?? null)
+          : patch.responseSlaSeconds;
       const charterCheck =
         patch.charterPrompt === undefined
           ? { text: existing.charterPrompt, hits: [] as const }
@@ -206,6 +213,7 @@ export async function updateFunctionalNode(
         charterCheck.text === existing.charterPrompt &&
         sameStringArray(nextSkills, existing.inheritedSkills) &&
         nextHostProjectId === existing.hostProjectId &&
+        nextResponseSlaSeconds === (existing.responseSlaSeconds ?? null) &&
         nextEnabled === existing.enabled &&
         nextSortOrder === existing.sortOrder;
 
@@ -225,6 +233,7 @@ export async function updateFunctionalNode(
         charterPrompt: charterCheck.text,
         inheritedSkills: nextSkills,
         hostProjectId: nextHostProjectId,
+        responseSlaSeconds: nextResponseSlaSeconds,
         enabled: nextEnabled,
         sortOrder: nextSortOrder,
         updatedAt: now,
@@ -237,6 +246,9 @@ export async function updateFunctionalNode(
           nodeId,
           name: row.name,
           functionalRole: row.functionalRole as FunctionalTopologyNodeView["functionalRole"],
+          domainCategory: row.domainCategory,
+          hostProjectId: row.hostProjectId,
+          responseSlaSeconds: row.responseSlaSeconds ?? null,
           enabled: row.enabled,
           actorId,
         },

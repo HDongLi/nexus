@@ -1,5 +1,10 @@
 import { approvePendingApproval, rejectPendingApproval } from "./approvals.ts";
 import { createCyberneticsConsumer } from "./consumer.ts";
+import {
+  evaluateToolGuardrail,
+  type ToolGuardrailDecision,
+  type ToolGuardrailInput,
+} from "./guardrail.ts";
 import { createManualRouteProposal } from "./proposals.ts";
 import type {
   ApprovalDecisionInput,
@@ -67,6 +72,8 @@ export interface CyberneticsService {
     input?: ApprovalDecisionInput | undefined,
     traceId?: string | undefined,
   ): Promise<CyberneticsApprovalView | undefined>;
+
+  evaluateToolGuardrail(input: ToolGuardrailInput): Promise<ToolGuardrailDecision>;
 }
 
 export function createCyberneticsService(input: CyberneticsDeps): CyberneticsService {
@@ -156,5 +163,7 @@ export function createCyberneticsService(input: CyberneticsDeps): CyberneticsSer
 
     rejectApproval: (caller, approvalId, body, traceId) =>
       rejectPendingApproval(ctx, caller, approvalId, body, traceId),
+
+    evaluateToolGuardrail: (guardrailInput) => evaluateToolGuardrail(ctx, guardrailInput),
   };
 }

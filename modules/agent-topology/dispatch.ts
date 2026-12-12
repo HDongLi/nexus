@@ -10,7 +10,12 @@ import {
 import { randomUUID } from "node:crypto";
 import { AgentTopologyError, agentTopologyErrorCodes } from "./codes.ts";
 import { TASK_DISPATCHED } from "./events.ts";
-import { computeEffectiveLineage, type LiveTopologyGraph } from "./lineage.ts";
+import {
+  computeEffectiveLineage,
+  resolveTopologyDispatchDeadline,
+  type LiveTopologyGraph,
+  type ResolvedDispatchDeadline,
+} from "./lineage.ts";
 import type {
   DispatchTopologyTaskInput,
   TopologyDispatchResult,
@@ -39,6 +44,8 @@ function sliceCodepoints(value: string, maxCodepoints: number): string {
   const keep = Math.max(0, maxCodepoints - [...suffix].length);
   return `${chars.slice(0, keep).join("")}${suffix}`;
 }
+
+export { resolveTopologyDispatchDeadline, type ResolvedDispatchDeadline };
 
 export interface ResolvedDispatchEdge {
   readonly edge: TopologyEdgeView;
@@ -196,8 +203,12 @@ export async function executeTopologyDispatch(
   // 4. @nexus/stalker 8×8 矩阵与三维方向切片校验
   const now = ctx.now();
   const occurredAt = now.toISOString();
-  const deadlineMinutes = input.deadlineMinutes ?? 30;
-  const deadlineAt = new Date(now.getTime() + deadlineMinutes * 60_000).toISOString();
+  const { responseSlaSeconds, deadlineMinutes, deadlineAt } = resolveTopologyDispatchDeadline(
+    graph,
+    toNode,
+    now,
+    input.deadlineMinutes,
+  );
   const matrixVerdict = validateTopologySpeechAct({
     direction: resolvedEdge.direction,
     speechAct: input.speechAct,
@@ -300,6 +311,7 @@ export async function executeTopologyDispatch(
       direction: resolvedEdge.direction,
       speechAct: input.speechAct,
       hop,
+      responseSlaSeconds,
       deadlineMinutes,
       deadlineAt,
       deduplicated,
@@ -324,6 +336,7 @@ export async function executeTopologyDispatch(
       direction: resolvedEdge.direction,
       speechAct: input.speechAct,
       hop,
+      responseSlaSeconds,
       deadlineMinutes,
       deadlineAt,
       compiledText: enq.text,

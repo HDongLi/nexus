@@ -3641,6 +3641,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ontology/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查询客观语义本体规模与 O2O 关系谓词分布摘要
+         * @description 在调用方两级管理员可见范围内统计十类客观实体活跃/退役计数、六类 O2O 活跃关系边分布与投影游标位置。
+         */
+        get: operations["getOntologySummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ontology/objects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 检索可见客观本体实体列表
+         * @description 支持按实体类型、生命周期状态、所属工程、关联活跃 O2O 关系谓词与关键词筛选规范 nx://<type>/<id> 延续体。
+         */
+        get: operations["listOntologyObjects"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ontology/objects/{objectType}/{objectId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查询单个客观本体实体详情、一跳 O2O 关系邻居与快照时间线
+         * @description 返回指定 nx://<objectType>/<objectId> 的客观属性、附带对端摘要的一跳出边与入边以及不可篡改状态变迁快照；不存在或不在调用方可见域内回 404 ontology_object_not_found。
+         */
+        get: operations["getOntologyObject"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent-topology": {
         parameters: {
             query?: never;
@@ -29547,6 +29607,9 @@ export interface operations {
                             title: string;
                             description: string;
                             contentMarkdown: string;
+                            /** @enum {string} */
+                            mutability: "read_only" | "reversible_write" | "critical_write";
+                            targetObjectTypes: ("project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "mcp_server" | "skill" | "agent_role" | "external")[];
                             enabled: boolean;
                             /** Format: uuid */
                             createdById: string | null;
@@ -29570,6 +29633,9 @@ export interface operations {
                             command: string;
                             args: string[];
                             envNames: string[];
+                            /** @enum {string} */
+                            mutability: "read_only" | "reversible_write" | "critical_write";
+                            targetObjectTypes: ("project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "mcp_server" | "skill" | "agent_role" | "external")[];
                             enabled: boolean;
                             /** Format: uuid */
                             createdById: string | null;
@@ -29651,6 +29717,9 @@ export interface operations {
                     title: string;
                     description?: string;
                     contentMarkdown: string;
+                    /** @enum {string} */
+                    mutability?: "read_only" | "reversible_write" | "critical_write";
+                    targetObjectTypes?: ("project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "mcp_server" | "skill" | "agent_role" | "external")[];
                     enabled?: boolean;
                 };
             };
@@ -29670,6 +29739,9 @@ export interface operations {
                             title: string;
                             description: string;
                             contentMarkdown: string;
+                            /** @enum {string} */
+                            mutability: "read_only" | "reversible_write" | "critical_write";
+                            targetObjectTypes: ("project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "mcp_server" | "skill" | "agent_role" | "external")[];
                             enabled: boolean;
                             /** Format: uuid */
                             createdById: string | null;
@@ -29922,6 +29994,9 @@ export interface operations {
                     title?: string;
                     description?: string;
                     contentMarkdown?: string;
+                    /** @enum {string} */
+                    mutability?: "read_only" | "reversible_write" | "critical_write";
+                    targetObjectTypes?: ("project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "mcp_server" | "skill" | "agent_role" | "external")[];
                     enabled?: boolean;
                 };
             };
@@ -29941,6 +30016,9 @@ export interface operations {
                             title: string;
                             description: string;
                             contentMarkdown: string;
+                            /** @enum {string} */
+                            mutability: "read_only" | "reversible_write" | "critical_write";
+                            targetObjectTypes: ("project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "mcp_server" | "skill" | "agent_role" | "external")[];
                             enabled: boolean;
                             /** Format: uuid */
                             createdById: string | null;
@@ -30101,6 +30179,9 @@ export interface operations {
                     command?: string;
                     args?: string[];
                     envNames?: string[];
+                    /** @enum {string} */
+                    mutability?: "read_only" | "reversible_write" | "critical_write";
+                    targetObjectTypes?: ("project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "mcp_server" | "skill" | "agent_role" | "external")[];
                     enabled?: boolean;
                 };
             };
@@ -30128,6 +30209,9 @@ export interface operations {
                             command: string;
                             args: string[];
                             envNames: string[];
+                            /** @enum {string} */
+                            mutability: "read_only" | "reversible_write" | "critical_write";
+                            targetObjectTypes: ("project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "mcp_server" | "skill" | "agent_role" | "external")[];
                             enabled: boolean;
                             /** Format: uuid */
                             createdById: string | null;
@@ -30369,6 +30453,9 @@ export interface operations {
                     command?: string;
                     args?: string[];
                     envNames?: string[];
+                    /** @enum {string} */
+                    mutability?: "read_only" | "reversible_write" | "critical_write";
+                    targetObjectTypes?: ("project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "mcp_server" | "skill" | "agent_role" | "external")[];
                     enabled?: boolean;
                 };
             };
@@ -30396,6 +30483,9 @@ export interface operations {
                             command: string;
                             args: string[];
                             envNames: string[];
+                            /** @enum {string} */
+                            mutability: "read_only" | "reversible_write" | "critical_write";
+                            targetObjectTypes: ("project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "mcp_server" | "skill" | "agent_role" | "external")[];
                             enabled: boolean;
                             /** Format: uuid */
                             createdById: string | null;
@@ -30546,6 +30636,9 @@ export interface operations {
                             title: string;
                             description: string;
                             contentMarkdown: string;
+                            /** @enum {string} */
+                            mutability: "read_only" | "reversible_write" | "critical_write";
+                            targetObjectTypes: ("project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "mcp_server" | "skill" | "agent_role" | "external")[];
                             enabled: boolean;
                             /** Format: uuid */
                             createdById: string | null;
@@ -30568,6 +30661,9 @@ export interface operations {
                             authHeaderName: string;
                             hasSecret: boolean;
                             secretMask: string;
+                            /** @enum {string} */
+                            mutability: "read_only" | "reversible_write" | "critical_write";
+                            targetObjectTypes: ("project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "mcp_server" | "skill" | "agent_role" | "external")[];
                             enabled: boolean;
                             /** Format: uuid */
                             createdById: string | null;
@@ -30584,6 +30680,9 @@ export interface operations {
                                 title: string;
                                 description: string;
                                 contentMarkdown: string;
+                                /** @enum {string} */
+                                mutability: "read_only" | "reversible_write" | "critical_write";
+                                targetObjectTypes: ("project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "mcp_server" | "skill" | "agent_role" | "external")[];
                                 /** @enum {string} */
                                 sourceScope: "global" | "project";
                                 overridesGlobal: boolean;
@@ -30603,6 +30702,9 @@ export interface operations {
                                 command: string;
                                 args: string[];
                                 envNames: string[];
+                                /** @enum {string} */
+                                mutability: "read_only" | "reversible_write" | "critical_write";
+                                targetObjectTypes: ("project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "mcp_server" | "skill" | "agent_role" | "external")[];
                                 /** @enum {string} */
                                 sourceScope: "global" | "project";
                                 overridesGlobal: boolean;
@@ -30739,6 +30841,9 @@ export interface operations {
                             title: string;
                             description: string;
                             contentMarkdown: string;
+                            /** @enum {string} */
+                            mutability: "read_only" | "reversible_write" | "critical_write";
+                            targetObjectTypes: ("project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "mcp_server" | "skill" | "agent_role" | "external")[];
                             enabled: boolean;
                             /** Format: uuid */
                             createdById: string | null;
@@ -30761,6 +30866,9 @@ export interface operations {
                             authHeaderName: string;
                             hasSecret: boolean;
                             secretMask: string;
+                            /** @enum {string} */
+                            mutability: "read_only" | "reversible_write" | "critical_write";
+                            targetObjectTypes: ("project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "mcp_server" | "skill" | "agent_role" | "external")[];
                             enabled: boolean;
                             /** Format: uuid */
                             createdById: string | null;
@@ -30777,6 +30885,9 @@ export interface operations {
                                 title: string;
                                 description: string;
                                 contentMarkdown: string;
+                                /** @enum {string} */
+                                mutability: "read_only" | "reversible_write" | "critical_write";
+                                targetObjectTypes: ("project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "mcp_server" | "skill" | "agent_role" | "external")[];
                                 /** @enum {string} */
                                 sourceScope: "global" | "project";
                                 overridesGlobal: boolean;
@@ -30796,6 +30907,9 @@ export interface operations {
                                 command: string;
                                 args: string[];
                                 envNames: string[];
+                                /** @enum {string} */
+                                mutability: "read_only" | "reversible_write" | "critical_write";
+                                targetObjectTypes: ("project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "mcp_server" | "skill" | "agent_role" | "external")[];
                                 /** @enum {string} */
                                 sourceScope: "global" | "project";
                                 overridesGlobal: boolean;
@@ -30912,6 +31026,9 @@ export interface operations {
                     title: string;
                     description?: string;
                     contentMarkdown: string;
+                    /** @enum {string} */
+                    mutability?: "read_only" | "reversible_write" | "critical_write";
+                    targetObjectTypes?: ("project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "mcp_server" | "skill" | "agent_role" | "external")[];
                     enabled?: boolean;
                 };
             };
@@ -30933,6 +31050,9 @@ export interface operations {
                             title: string;
                             description: string;
                             contentMarkdown: string;
+                            /** @enum {string} */
+                            mutability: "read_only" | "reversible_write" | "critical_write";
+                            targetObjectTypes: ("project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "mcp_server" | "skill" | "agent_role" | "external")[];
                             enabled: boolean;
                             /** Format: uuid */
                             createdById: string | null;
@@ -31205,6 +31325,9 @@ export interface operations {
                     title?: string;
                     description?: string;
                     contentMarkdown?: string;
+                    /** @enum {string} */
+                    mutability?: "read_only" | "reversible_write" | "critical_write";
+                    targetObjectTypes?: ("project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "mcp_server" | "skill" | "agent_role" | "external")[];
                     enabled?: boolean;
                 };
             };
@@ -31226,6 +31349,9 @@ export interface operations {
                             title: string;
                             description: string;
                             contentMarkdown: string;
+                            /** @enum {string} */
+                            mutability: "read_only" | "reversible_write" | "critical_write";
+                            targetObjectTypes: ("project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "mcp_server" | "skill" | "agent_role" | "external")[];
                             enabled: boolean;
                             /** Format: uuid */
                             createdById: string | null;
@@ -31385,6 +31511,9 @@ export interface operations {
                     url: string;
                     authHeaderName?: string;
                     secretValue?: string;
+                    /** @enum {string} */
+                    mutability?: "read_only" | "reversible_write" | "critical_write";
+                    targetObjectTypes?: ("project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "mcp_server" | "skill" | "agent_role" | "external")[];
                     enabled?: boolean;
                 };
             };
@@ -31411,6 +31540,9 @@ export interface operations {
                             authHeaderName: string;
                             hasSecret: boolean;
                             secretMask: string;
+                            /** @enum {string} */
+                            mutability: "read_only" | "reversible_write" | "critical_write";
+                            targetObjectTypes: ("project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "mcp_server" | "skill" | "agent_role" | "external")[];
                             enabled: boolean;
                             /** Format: uuid */
                             createdById: string | null;
@@ -31669,6 +31801,9 @@ export interface operations {
                     url?: string;
                     authHeaderName?: string;
                     secretValue?: string | null;
+                    /** @enum {string} */
+                    mutability?: "read_only" | "reversible_write" | "critical_write";
+                    targetObjectTypes?: ("project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "mcp_server" | "skill" | "agent_role" | "external")[];
                     enabled?: boolean;
                 };
             };
@@ -31695,6 +31830,9 @@ export interface operations {
                             authHeaderName: string;
                             hasSecret: boolean;
                             secretMask: string;
+                            /** @enum {string} */
+                            mutability: "read_only" | "reversible_write" | "critical_write";
+                            targetObjectTypes: ("project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "mcp_server" | "skill" | "agent_role" | "external")[];
                             enabled: boolean;
                             /** Format: uuid */
                             createdById: string | null;
@@ -32406,7 +32544,7 @@ export interface operations {
                             enabled: boolean;
                             triggerKind: string;
                             /** @enum {string} */
-                            actionKind: "alert_only" | "enqueue_project_diagnosis" | "upsert_ai_gateway_route";
+                            actionKind: "alert_only" | "enqueue_project_diagnosis" | "upsert_ai_gateway_route" | "allow_critical_mcp_tool";
                             requireApproval: boolean;
                             approvalLocked: boolean;
                             cooldownSeconds: number;
@@ -32644,7 +32782,7 @@ export interface operations {
                             enabled: boolean;
                             triggerKind: string;
                             /** @enum {string} */
-                            actionKind: "alert_only" | "enqueue_project_diagnosis" | "upsert_ai_gateway_route";
+                            actionKind: "alert_only" | "enqueue_project_diagnosis" | "upsert_ai_gateway_route" | "allow_critical_mcp_tool";
                             requireApproval: boolean;
                             approvalLocked: boolean;
                             cooldownSeconds: number;
@@ -32776,7 +32914,7 @@ export interface operations {
     listCyberneticsEvaluations: {
         parameters: {
             query?: {
-                verdict?: "auto_executed" | "approval_created" | "alert_only" | "breaker_cooldown" | "breaker_hop_limit" | "breaker_in_flight" | "skipped_disabled";
+                verdict?: "auto_executed" | "approval_created" | "alert_only" | "breaker_cooldown" | "breaker_hop_limit" | "breaker_in_flight" | "skipped_disabled" | "guardrail_allowed" | "guardrail_denied";
                 ruleId?: string;
                 caseKey?: string;
                 limit?: number;
@@ -32806,7 +32944,7 @@ export interface operations {
                             causalHop: number;
                             fingerprint: string;
                             /** @enum {string} */
-                            verdict: "auto_executed" | "approval_created" | "alert_only" | "breaker_cooldown" | "breaker_hop_limit" | "breaker_in_flight" | "skipped_disabled";
+                            verdict: "auto_executed" | "approval_created" | "alert_only" | "breaker_cooldown" | "breaker_hop_limit" | "breaker_in_flight" | "skipped_disabled" | "guardrail_allowed" | "guardrail_denied";
                             detail: string;
                             /** Format: uuid */
                             taskId: string | null;
@@ -32918,7 +33056,7 @@ export interface operations {
                             ruleId: string;
                             ruleVersion: number;
                             /** @enum {string} */
-                            actionKind: "alert_only" | "enqueue_project_diagnosis" | "upsert_ai_gateway_route";
+                            actionKind: "alert_only" | "enqueue_project_diagnosis" | "upsert_ai_gateway_route" | "allow_critical_mcp_tool";
                             targetNode: string;
                             capability: string | null;
                             /** Format: uuid */
@@ -33066,7 +33204,7 @@ export interface operations {
                             ruleId: string;
                             ruleVersion: number;
                             /** @enum {string} */
-                            actionKind: "alert_only" | "enqueue_project_diagnosis" | "upsert_ai_gateway_route";
+                            actionKind: "alert_only" | "enqueue_project_diagnosis" | "upsert_ai_gateway_route" | "allow_critical_mcp_tool";
                             targetNode: string;
                             capability: string | null;
                             /** Format: uuid */
@@ -33239,7 +33377,7 @@ export interface operations {
                             ruleId: string;
                             ruleVersion: number;
                             /** @enum {string} */
-                            actionKind: "alert_only" | "enqueue_project_diagnosis" | "upsert_ai_gateway_route";
+                            actionKind: "alert_only" | "enqueue_project_diagnosis" | "upsert_ai_gateway_route" | "allow_critical_mcp_tool";
                             targetNode: string;
                             capability: string | null;
                             /** Format: uuid */
@@ -33448,7 +33586,7 @@ export interface operations {
                             ruleId: string;
                             ruleVersion: number;
                             /** @enum {string} */
-                            actionKind: "alert_only" | "enqueue_project_diagnosis" | "upsert_ai_gateway_route";
+                            actionKind: "alert_only" | "enqueue_project_diagnosis" | "upsert_ai_gateway_route" | "allow_critical_mcp_tool";
                             targetNode: string;
                             capability: string | null;
                             /** Format: uuid */
@@ -33608,6 +33746,411 @@ export interface operations {
             };
         };
     };
+    getOntologySummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 客观本体规模与谓词分布摘要 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        totalObjects: number;
+                        activeObjects: number;
+                        retiredObjects: number;
+                        totalActiveEdges: number;
+                        byObjectType: {
+                            project: {
+                                active: number;
+                                retired: number;
+                            };
+                            host: {
+                                active: number;
+                                retired: number;
+                            };
+                            release: {
+                                active: number;
+                                retired: number;
+                            };
+                            feedback: {
+                                active: number;
+                                retired: number;
+                            };
+                            sandbox: {
+                                active: number;
+                                retired: number;
+                            };
+                            ai_route: {
+                                active: number;
+                                retired: number;
+                            };
+                            mcp_server: {
+                                active: number;
+                                retired: number;
+                            };
+                            skill: {
+                                active: number;
+                                retired: number;
+                            };
+                            agent_role: {
+                                active: number;
+                                retired: number;
+                            };
+                            external: {
+                                active: number;
+                                retired: number;
+                            };
+                        };
+                        byRelation: {
+                            deployed_on: number;
+                            bound_to: number;
+                            governed_by: number;
+                            exposes_tool: number;
+                            routes_via: number;
+                            collaborates_with: number;
+                        };
+                        lastProjectedEventId: number;
+                    };
+                };
+            };
+            /** @description 没有登录，或登录已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listOntologyObjects: {
+        parameters: {
+            query?: {
+                objectType?: "project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "mcp_server" | "skill" | "agent_role" | "external";
+                lifecycleState?: "active" | "retired";
+                projectId?: string;
+                relation?: "deployed_on" | "bound_to" | "governed_by" | "exposes_tool" | "routes_via" | "collaborates_with";
+                q?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 客观本体实体列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            uri: string;
+                            /** @enum {string} */
+                            objectType: "project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "mcp_server" | "skill" | "agent_role" | "external";
+                            objectId: string;
+                            /** Format: uuid */
+                            projectId: string | null;
+                            title: string;
+                            subtitle: string;
+                            /** @enum {string} */
+                            lifecycleState: "active" | "retired";
+                            attributes: {
+                                [key: string]: unknown;
+                            };
+                            firstEventId: number;
+                            lastEventId: number;
+                            /** Format: date-time */
+                            createdAt: string;
+                            /** Format: date-time */
+                            updatedAt: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有登录，或登录已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
+    getOntologyObject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                objectType: "project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "mcp_server" | "skill" | "agent_role" | "external";
+                objectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 客观本体实体详情与一跳邻居图 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        object: {
+                            uri: string;
+                            /** @enum {string} */
+                            objectType: "project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "mcp_server" | "skill" | "agent_role" | "external";
+                            objectId: string;
+                            /** Format: uuid */
+                            projectId: string | null;
+                            title: string;
+                            subtitle: string;
+                            /** @enum {string} */
+                            lifecycleState: "active" | "retired";
+                            attributes: {
+                                [key: string]: unknown;
+                            };
+                            firstEventId: number;
+                            lastEventId: number;
+                            /** Format: date-time */
+                            createdAt: string;
+                            /** Format: date-time */
+                            updatedAt: string;
+                        };
+                        outgoingEdges: {
+                            fromUri: string;
+                            /** @enum {string} */
+                            relation: "deployed_on" | "bound_to" | "governed_by" | "exposes_tool" | "routes_via" | "collaborates_with";
+                            toUri: string;
+                            /** @enum {string} */
+                            lifecycleState: "active" | "retired";
+                            /** Format: uuid */
+                            projectId: string | null;
+                            attributes: {
+                                [key: string]: unknown;
+                            };
+                            firstEventId: number;
+                            lastEventId: number;
+                            /** Format: date-time */
+                            createdAt: string;
+                            /** Format: date-time */
+                            updatedAt: string;
+                            neighbor: {
+                                uri: string;
+                                /** @enum {string} */
+                                objectType: "project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "mcp_server" | "skill" | "agent_role" | "external";
+                                objectId: string;
+                                title: string;
+                                subtitle: string;
+                                /** @enum {string} */
+                                lifecycleState: "active" | "retired";
+                            };
+                        }[];
+                        incomingEdges: {
+                            fromUri: string;
+                            /** @enum {string} */
+                            relation: "deployed_on" | "bound_to" | "governed_by" | "exposes_tool" | "routes_via" | "collaborates_with";
+                            toUri: string;
+                            /** @enum {string} */
+                            lifecycleState: "active" | "retired";
+                            /** Format: uuid */
+                            projectId: string | null;
+                            attributes: {
+                                [key: string]: unknown;
+                            };
+                            firstEventId: number;
+                            lastEventId: number;
+                            /** Format: date-time */
+                            createdAt: string;
+                            /** Format: date-time */
+                            updatedAt: string;
+                            neighbor: {
+                                uri: string;
+                                /** @enum {string} */
+                                objectType: "project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "mcp_server" | "skill" | "agent_role" | "external";
+                                objectId: string;
+                                title: string;
+                                subtitle: string;
+                                /** @enum {string} */
+                                lifecycleState: "active" | "retired";
+                            };
+                        }[];
+                        snapshots: {
+                            id: number;
+                            uri: string;
+                            eventId: number;
+                            eventType: string;
+                            /** @enum {string} */
+                            lifecycleState: "active" | "retired";
+                            title: string;
+                            attributes: {
+                                [key: string]: unknown;
+                            };
+                            summary: string;
+                            /** Format: date-time */
+                            occurredAt: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有登录，或登录已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 找不到 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
     getAgentTopology: {
         parameters: {
             query?: never;
@@ -33638,6 +34181,7 @@ export interface operations {
                             inheritedSkills: string[];
                             /** Format: uuid */
                             hostProjectId: string | null;
+                            responseSlaSeconds: number | null;
                             enabled: boolean;
                             sortOrder: number;
                             level: number;
@@ -33807,6 +34351,7 @@ export interface operations {
                             /** @enum {string} */
                             speechAct: "opinion" | "query" | "request" | "directive" | "pledge" | "report" | "declare" | "expired";
                             hop: number;
+                            responseSlaSeconds: number | null;
                             deadlineMinutes: number;
                             /** Format: date-time */
                             deadlineAt: string;
@@ -33849,6 +34394,7 @@ export interface operations {
                             /** @enum {string} */
                             speechAct: "opinion" | "query" | "request" | "directive" | "pledge" | "report" | "declare" | "expired";
                             hop: number;
+                            responseSlaSeconds: number | null;
                             deadlineMinutes: number;
                             /** Format: date-time */
                             deadlineAt: string;
@@ -34427,6 +34973,7 @@ export interface operations {
                     inheritedSkills?: string[];
                     /** Format: uuid */
                     hostProjectId?: string | null;
+                    responseSlaSeconds?: number | null;
                     enabled?: boolean;
                     sortOrder?: number;
                 };
@@ -34454,6 +35001,7 @@ export interface operations {
                             inheritedSkills: string[];
                             /** Format: uuid */
                             hostProjectId: string | null;
+                            responseSlaSeconds: number | null;
                             enabled: boolean;
                             sortOrder: number;
                             level: number;
@@ -34868,6 +35416,7 @@ export interface operations {
                     inheritedSkills?: string[];
                     /** Format: uuid */
                     hostProjectId?: string | null;
+                    responseSlaSeconds?: number | null;
                     enabled?: boolean;
                     sortOrder?: number;
                 };
@@ -34895,6 +35444,7 @@ export interface operations {
                             inheritedSkills: string[];
                             /** Format: uuid */
                             hostProjectId: string | null;
+                            responseSlaSeconds: number | null;
                             enabled: boolean;
                             sortOrder: number;
                             level: number;

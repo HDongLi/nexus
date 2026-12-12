@@ -16,6 +16,7 @@ import {
 export const RULE_ID_KUMA_HOST_OFFLINE = "kuma-host-offline-alert" as const;
 export const RULE_ID_KUMA_SERVICE_DOWN = "kuma-service-down-diagnose" as const;
 export const RULE_ID_GATEWAY_ROUTE_SWITCH = "ai-gateway-health-route-switch" as const;
+export const RULE_ID_CRITICAL_MCP_GUARD = "rule-critical-mcp-write-guard" as const;
 
 export interface SeedRuleSpec {
   id: string;
@@ -23,7 +24,11 @@ export interface SeedRuleSpec {
   description: string;
   enabled: boolean;
   triggerKind: string;
-  actionKind: "alert_only" | "enqueue_project_diagnosis" | "upsert_ai_gateway_route";
+  actionKind:
+    | "alert_only"
+    | "enqueue_project_diagnosis"
+    | "upsert_ai_gateway_route"
+    | "allow_critical_mcp_tool";
   requireApproval: boolean;
   cooldownSeconds: number;
   maxHops: number;
@@ -69,6 +74,23 @@ export const BUILTIN_SEED_RULES: readonly SeedRuleSpec[] = [
     cooldownSeconds: 1800,
     maxHops: 3,
     config: {},
+  },
+  {
+    id: RULE_ID_CRITICAL_MCP_GUARD,
+    name: "高危关键写 MCP 工具调用控制芯核护栏",
+    description:
+      "对客观物理可变性命中高危关键写（critical_write）的 MCP tools/call 实施统一护栏裁决：默认生成待确认单待系统管理员两步确认后同作用域放行，也可切换为代码级硬阻断（mode=deny）。",
+    enabled: true,
+    triggerKind: "mcp-gateway.tools.call",
+    actionKind: "allow_critical_mcp_tool",
+    requireApproval: true,
+    cooldownSeconds: 0,
+    maxHops: 3,
+    config: {
+      targetMutabilities: ["critical_write"],
+      mode: "require_approval",
+      grantTtlSeconds: 3600,
+    },
   },
 ];
 

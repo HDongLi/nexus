@@ -1,0 +1,20 @@
+ALTER TABLE "cybernetics_evaluations" DROP CONSTRAINT "cybernetics_evaluations_verdict_check";--> statement-breakpoint
+ALTER TABLE "cybernetics_rules" DROP CONSTRAINT "cybernetics_rules_action_check";--> statement-breakpoint
+ALTER TABLE "agent_topology_nodes" ADD COLUMN "response_sla_seconds" integer;--> statement-breakpoint
+ALTER TABLE "mcp_gateway_global_servers" ADD COLUMN "mutability" text DEFAULT 'reversible_write' NOT NULL;--> statement-breakpoint
+ALTER TABLE "mcp_gateway_global_servers" ADD COLUMN "target_object_types" jsonb DEFAULT '[]'::jsonb NOT NULL;--> statement-breakpoint
+ALTER TABLE "mcp_gateway_global_skills" ADD COLUMN "mutability" text DEFAULT 'read_only' NOT NULL;--> statement-breakpoint
+ALTER TABLE "mcp_gateway_global_skills" ADD COLUMN "target_object_types" jsonb DEFAULT '[]'::jsonb NOT NULL;--> statement-breakpoint
+ALTER TABLE "mcp_gateway_project_servers" ADD COLUMN "mutability" text DEFAULT 'reversible_write' NOT NULL;--> statement-breakpoint
+ALTER TABLE "mcp_gateway_project_servers" ADD COLUMN "target_object_types" jsonb DEFAULT '[]'::jsonb NOT NULL;--> statement-breakpoint
+ALTER TABLE "mcp_gateway_project_skills" ADD COLUMN "mutability" text DEFAULT 'read_only' NOT NULL;--> statement-breakpoint
+ALTER TABLE "mcp_gateway_project_skills" ADD COLUMN "target_object_types" jsonb DEFAULT '[]'::jsonb NOT NULL;--> statement-breakpoint
+CREATE UNIQUE INDEX "cybernetics_approvals_mcp_tool_inflight_unique" ON "cybernetics_approvals" USING btree ("project_id","capability") WHERE "cybernetics_approvals"."status" in ('pending', 'executing') and "cybernetics_approvals"."action_kind" = 'allow_critical_mcp_tool' and "cybernetics_approvals"."project_id" is not null and "cybernetics_approvals"."capability" is not null;--> statement-breakpoint
+ALTER TABLE "agent_topology_nodes" ADD CONSTRAINT "agent_topology_nodes_response_sla_check" CHECK ("agent_topology_nodes"."response_sla_seconds" IS NULL OR ("agent_topology_nodes"."response_sla_seconds" >= 60 AND "agent_topology_nodes"."response_sla_seconds" <= 86400));--> statement-breakpoint
+ALTER TABLE "cybernetics_approvals" ADD CONSTRAINT "cybernetics_approvals_action_check" CHECK ("cybernetics_approvals"."action_kind" in ('alert_only', 'enqueue_project_diagnosis', 'upsert_ai_gateway_route', 'allow_critical_mcp_tool'));--> statement-breakpoint
+ALTER TABLE "cybernetics_evaluations" ADD CONSTRAINT "cybernetics_evaluations_verdict_check" CHECK ("cybernetics_evaluations"."verdict" in ('auto_executed', 'approval_created', 'alert_only', 'breaker_cooldown', 'breaker_hop_limit', 'breaker_in_flight', 'skipped_disabled', 'guardrail_allowed', 'guardrail_denied'));--> statement-breakpoint
+ALTER TABLE "cybernetics_rules" ADD CONSTRAINT "cybernetics_rules_action_check" CHECK ("cybernetics_rules"."action_kind" in ('alert_only', 'enqueue_project_diagnosis', 'upsert_ai_gateway_route', 'allow_critical_mcp_tool'));--> statement-breakpoint
+ALTER TABLE "mcp_gateway_global_servers" ADD CONSTRAINT "mcp_gw_global_servers_mutability_check" CHECK ("mcp_gateway_global_servers"."mutability" IN ('read_only', 'reversible_write', 'critical_write'));--> statement-breakpoint
+ALTER TABLE "mcp_gateway_global_skills" ADD CONSTRAINT "mcp_gw_global_skills_mutability_check" CHECK ("mcp_gateway_global_skills"."mutability" IN ('read_only', 'reversible_write', 'critical_write'));--> statement-breakpoint
+ALTER TABLE "mcp_gateway_project_servers" ADD CONSTRAINT "mcp_gw_project_servers_mutability_check" CHECK ("mcp_gateway_project_servers"."mutability" IN ('read_only', 'reversible_write', 'critical_write'));--> statement-breakpoint
+ALTER TABLE "mcp_gateway_project_skills" ADD CONSTRAINT "mcp_gw_project_skills_mutability_check" CHECK ("mcp_gateway_project_skills"."mutability" IN ('read_only', 'reversible_write', 'critical_write'));

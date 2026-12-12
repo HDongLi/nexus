@@ -224,6 +224,50 @@ export async function handleToolsCall(
     });
   }
 
+  // 控制芯核统一工具护栏（2026-12-12 T-0137，设计 §5.1）：打上游前执行客观物理可变性裁决，零上游请求拦截。
+  if (ctx.deps.evaluateToolGuardrail !== undefined) {
+    const decision = await ctx.deps.evaluateToolGuardrail({
+      projectId: auth.projectId,
+      tokenId: auth.id,
+      tokenPrefix: auth.tokenPrefix,
+      serverId: server.id,
+      serverSlug: server.slug,
+      sourceScope: server.sourceScope,
+      toolName: rawToolParam,
+      rawToolName: parsedName.rawToolName,
+      mutability: server.mutability,
+      targetObjectTypes: server.targetObjectTypes,
+      traceId,
+    });
+    if (decision.verdict !== "allow") {
+      const isDeny = decision.verdict === "deny";
+      await emitRpcAudit(ctx, {
+        auth,
+        method: "tools/call",
+        targetName: rawToolParam,
+        serverSlug: server.slug,
+        outcome: isDeny ? "guardrail_denied" : "approval_required",
+        startedMs,
+        redacted: false,
+        hitTypes: [],
+        traceId,
+      });
+      return replyError(
+        req.id,
+        isDeny ? -32043 : -32044,
+        decision.reason,
+        isDeny
+          ? { verdict: "deny", ruleId: decision.ruleId, mutability: server.mutability }
+          : {
+              verdict: "require_approval",
+              approvalId: decision.approvalId,
+              ruleId: decision.ruleId,
+              mutability: server.mutability,
+            },
+      );
+    }
+  }
+
   let envelope;
   try {
     envelope = await callUpstreamMcpHttp({

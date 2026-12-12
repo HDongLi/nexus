@@ -5,6 +5,7 @@
 | 名字 | `@nexus/agent-topology`（契约名与事件 `source` 为 `"agent-topology"`） |
 | 一句话 | 零常驻进程声明式全系统组织拓扑树：自动物化工程叶子、排他锁 DAG 防环与 `level <= 4` 守卫、两级管理员血缘规约向下继承、受 `@nexus/stalker` `8×8` 言行矩阵与 `hop <= 3` 管辖的确定性队列派单 |
 | 2026-12-11 | T-0129（Wave 5C-BE）按 `docs/changes/2026-12-11-agent-org-topology/design.md` 落地 |
+| 2026-12-12 | T-0137（Wave 7D-BE）与迁移 `0042` 增补职能岗位客观接球时限 `response_sla_seconds`（60..86400 秒），派单未传 `deadlineMinutes` 时自动折算初始死线写入 `agent-topology.task.dispatched` |
 
 ## 职责
 
@@ -43,3 +44,4 @@
 - **零常驻守护进程、零后台轮询定时器、零自然语言多轮闲聊通道**：平时 `0` 进程开销，仅在查询血缘或受控派单时按需唤醒目标工程队列工位。
 - **不直接读写其他模块的数据库表、不对 `projects(id)` 建阻塞外键**：跨模块只经组合根显式注入端口交互，工程删除绝不被拓扑表阻塞。
 - **不在纯生产面（`NEXUS_FACE_MODE=prod`）开放路由**：`prod` 面全部路由回 `404`。
+- **绝不自建工具权限白名单、拦截引擎或审批流**：仅存客观岗位时限 `response_sla_seconds`，严守休谟法则。

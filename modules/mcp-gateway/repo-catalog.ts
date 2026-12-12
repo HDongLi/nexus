@@ -1,4 +1,5 @@
 import type { Executor, Tx } from "@nexus/db";
+import type { OntologyObjectType, OntologyToolMutability } from "@nexus/ontology";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import {
   mcpGatewayGlobalServers,
@@ -19,6 +20,8 @@ export interface GlobalSkillPatch {
   title?: string;
   description?: string;
   contentMarkdown?: string;
+  mutability?: OntologyToolMutability;
+  targetObjectTypes?: OntologyObjectType[];
   enabled?: boolean;
 }
 
@@ -34,6 +37,8 @@ export interface GlobalServerPatch {
   command?: string;
   argsJson?: string[];
   envNamesJson?: string[];
+  mutability?: OntologyToolMutability;
+  targetObjectTypes?: OntologyObjectType[];
   enabled?: boolean;
 }
 

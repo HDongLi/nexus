@@ -22,6 +22,7 @@ export interface AgentTopologyNodePatch {
   readonly charterPrompt: string;
   readonly inheritedSkills: string[];
   readonly hostProjectId: string | null;
+  readonly responseSlaSeconds: number | null;
   readonly enabled: boolean;
   readonly sortOrder: number;
   readonly updatedAt: Date;
@@ -84,6 +85,7 @@ export function createAgentTopologyRepo(): AgentTopologyRepo {
           charterPrompt: patch.charterPrompt,
           inheritedSkills: patch.inheritedSkills,
           hostProjectId: patch.hostProjectId,
+          responseSlaSeconds: patch.responseSlaSeconds,
           enabled: patch.enabled,
           sortOrder: patch.sortOrder,
           updatedAt: patch.updatedAt,

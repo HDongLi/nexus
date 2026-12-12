@@ -1,3 +1,4 @@
+import type { OntologyObjectType, OntologyToolMutability } from "@nexus/ontology";
 import { projects } from "@nexus/projects";
 import { desc, sql } from "drizzle-orm";
 import {
@@ -29,12 +30,23 @@ export const mcpGatewayGlobalSkills = pgTable(
     title: text("title").notNull(),
     description: text("description").notNull().default(""),
     contentMarkdown: text("content_markdown").notNull(),
+    mutability: text("mutability").$type<OntologyToolMutability>().notNull().default("read_only"),
+    targetObjectTypes: jsonb("target_object_types")
+      .$type<OntologyObjectType[]>()
+      .notNull()
+      .default([]),
     enabled: boolean("enabled").notNull().default(true),
     createdById: uuid("created_by_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
   },
-  (table) => [uniqueIndex("mcp_gw_global_skills_slug_lower_idx").on(sql`lower(${table.slug})`)],
+  (table) => [
+    uniqueIndex("mcp_gw_global_skills_slug_lower_idx").on(sql`lower(${table.slug})`),
+    check(
+      "mcp_gw_global_skills_mutability_check",
+      sql`${table.mutability} IN ('read_only', 'reversible_write', 'critical_write')`,
+    ),
+  ],
 );
 
 export const mcpGatewayGlobalServers = pgTable(
@@ -52,6 +64,14 @@ export const mcpGatewayGlobalServers = pgTable(
     command: text("command").notNull().default(""),
     argsJson: jsonb("args_json").$type<string[]>().notNull().default([]),
     envNamesJson: jsonb("env_names_json").$type<string[]>().notNull().default([]),
+    mutability: text("mutability")
+      .$type<OntologyToolMutability>()
+      .notNull()
+      .default("reversible_write"),
+    targetObjectTypes: jsonb("target_object_types")
+      .$type<OntologyObjectType[]>()
+      .notNull()
+      .default([]),
     enabled: boolean("enabled").notNull().default(true),
     createdById: uuid("created_by_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
@@ -60,6 +80,10 @@ export const mcpGatewayGlobalServers = pgTable(
   (table) => [
     uniqueIndex("mcp_gw_global_servers_slug_lower_idx").on(sql`lower(${table.slug})`),
     check("mcp_gw_global_servers_transport_check", sql`${table.transport} IN ('http', 'stdio')`),
+    check(
+      "mcp_gw_global_servers_mutability_check",
+      sql`${table.mutability} IN ('read_only', 'reversible_write', 'critical_write')`,
+    ),
   ],
 );
 
@@ -74,6 +98,11 @@ export const mcpGatewayProjectSkills = pgTable(
     title: text("title").notNull(),
     description: text("description").notNull().default(""),
     contentMarkdown: text("content_markdown").notNull(),
+    mutability: text("mutability").$type<OntologyToolMutability>().notNull().default("read_only"),
+    targetObjectTypes: jsonb("target_object_types")
+      .$type<OntologyObjectType[]>()
+      .notNull()
+      .default([]),
     enabled: boolean("enabled").notNull().default(true),
     createdById: uuid("created_by_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
@@ -85,6 +114,10 @@ export const mcpGatewayProjectSkills = pgTable(
       sql`lower(${table.slug})`,
     ),
     index("mcp_gw_project_skills_proj_idx").on(table.projectId),
+    check(
+      "mcp_gw_project_skills_mutability_check",
+      sql`${table.mutability} IN ('read_only', 'reversible_write', 'critical_write')`,
+    ),
   ],
 );
 
@@ -103,6 +136,14 @@ export const mcpGatewayProjectServers = pgTable(
     authHeaderName: text("auth_header_name").notNull().default(""),
     secretCipher: text("secret_cipher").notNull().default(""),
     secretMask: text("secret_mask").notNull().default(""),
+    mutability: text("mutability")
+      .$type<OntologyToolMutability>()
+      .notNull()
+      .default("reversible_write"),
+    targetObjectTypes: jsonb("target_object_types")
+      .$type<OntologyObjectType[]>()
+      .notNull()
+      .default([]),
     enabled: boolean("enabled").notNull().default(true),
     createdById: uuid("created_by_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
@@ -115,6 +156,10 @@ export const mcpGatewayProjectServers = pgTable(
     ),
     index("mcp_gw_project_servers_proj_idx").on(table.projectId),
     check("mcp_gw_project_servers_http_only_check", sql`${table.transport} = 'http'`),
+    check(
+      "mcp_gw_project_servers_mutability_check",
+      sql`${table.mutability} IN ('read_only', 'reversible_write', 'critical_write')`,
+    ),
   ],
 );
 

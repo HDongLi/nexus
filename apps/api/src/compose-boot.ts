@@ -1,3 +1,4 @@
+import type { AiGatewayModule } from "@nexus/ai-gateway";
 import type { BackupModule } from "@nexus/backup";
 import type { CyberneticsModule } from "@nexus/cybernetics";
 import type { DataJobsModule } from "@nexus/data-jobs";
@@ -5,10 +6,13 @@ import type { DataMapModule } from "@nexus/data-map";
 import type { DeployModule } from "@nexus/deploy";
 import type { DrExtensionModule } from "@nexus/dr-extension";
 import type { EventLog } from "@nexus/event-log";
+import type { FaceBridgeModule } from "@nexus/face-bridge";
 import type { FeedbackModule } from "@nexus/feedback";
+import type { HallModule } from "@nexus/hall";
 import type { IdentityModule } from "@nexus/identity";
 import type { InspectionModule } from "@nexus/inspection";
 import type { LiteratureModule } from "@nexus/literature";
+import type { OntologyModule } from "@nexus/ontology-module";
 import type { PreviewRelayModule } from "@nexus/preview-relay";
 import type { ProjectDocsModule } from "@nexus/project-docs";
 import { createGitRunner, type ProjectsModule } from "@nexus/projects";
@@ -24,15 +28,78 @@ import type { StalkerModule } from "@nexus/stalker-module";
 import { createRealTimers } from "@nexus/timers";
 import { resolveBackupExecutor, wireBackup } from "./backup-module.ts";
 import type { ComposeInput } from "./compose-types.ts";
+import { wireCybernetics } from "./cybernetics-module.ts";
 import { wireDataMap } from "./data-map-module.ts";
 import { sshKnownHostsFile } from "./deploy-key.ts";
 import { wireDeploy } from "./deploy-module.ts";
 import { wireDrExtension } from "./dr-extension-module.ts";
+import { wireHall } from "./hall-module.ts";
+import { wireLiterature } from "./literature-module.ts";
+import { wireOntology } from "./ontology-module.ts";
+import { wireStalker } from "./stalker-module.ts";
 
 /**
- * 组合根启动对账、后台循环起动与运维模块装配辅助（2026-12-07 随设计 D2 从 compose.ts 拆出，守住 400 行红线）。
- * 严守部署面隔离（PA-24、PR-18）：开发面循环与 previewRelay 仅在非 prod 模式下启动。
+ * 组合根启动对账、后台循环起动与运维/治理模块装配辅助（2026-12-07 随设计 D2 从 compose.ts 拆出，
+ * 2026-12-12 T-0137 迁入 wireGovernanceDevModules 守住 compose.ts ≤ 385 行红线）。
+ * 严守部署面隔离（PA-24、PR-18）：开发面循环、ontology 与 previewRelay 仅在非 prod 模式下启动。
  */
+
+export function wireGovernanceDevModules(
+  input: ComposeInput,
+  parts: {
+    projects: ProjectsModule;
+    queue: QueueModule;
+    faceBridge: FaceBridgeModule;
+    aiGateway: AiGatewayModule;
+    inspection: InspectionModule;
+    eventLog: EventLog;
+  },
+): {
+  stalker: StalkerModule;
+  literature: LiteratureModule;
+  cybernetics: CyberneticsModule;
+  ontology: OntologyModule;
+  hall: HallModule;
+} {
+  const clock = input.now === undefined ? {} : { now: input.now };
+  const stalker = wireStalker(
+    { db: input.db, log: input.log, ...clock, stalker: input.stalker },
+    { projects: parts.projects, eventLog: parts.eventLog },
+  );
+  const literature = wireLiterature(
+    {
+      db: input.db,
+      log: input.log,
+      ...clock,
+      literature: input.literature,
+      fallbackInspect: input.sessions?.inspect,
+    },
+    { projects: parts.projects, inspection: parts.inspection, eventLog: parts.eventLog },
+  );
+  const cybernetics = wireCybernetics(
+    {
+      db: input.db,
+      log: input.log,
+      ...clock,
+      cybernetics: input.cybernetics,
+      fallbackInspect: input.sessions?.inspect,
+    },
+    {
+      projects: parts.projects,
+      queue: parts.queue,
+      faceBridge: parts.faceBridge,
+      aiGateway: parts.aiGateway,
+      inspection: parts.inspection,
+      eventLog: parts.eventLog,
+    },
+  );
+  const ontology = wireOntology(
+    { db: input.db, log: input.log, ...clock, ontology: input.ontology },
+    { projects: parts.projects, eventLog: parts.eventLog },
+  );
+  const hall = wireHall(input.hall);
+  return { stalker, literature, cybernetics, ontology, hall };
+}
 
 export interface CoreDevBootModules {
   inspection: InspectionModule;
@@ -42,6 +109,7 @@ export interface CoreDevBootModules {
   stalker: StalkerModule;
   literature: LiteratureModule;
   cybernetics: CyberneticsModule;
+  ontology: OntologyModule;
 }
 
 export async function bootCoreDevModules(mods: CoreDevBootModules): Promise<void> {
@@ -55,6 +123,7 @@ export async function bootCoreDevModules(mods: CoreDevBootModules): Promise<void
   await mods.stalker.service.start();
   await mods.literature.service.start();
   await mods.cybernetics.service.start();
+  await mods.ontology.service.start();
   mods.queue.service.wake();
 }
 

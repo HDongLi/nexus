@@ -29,6 +29,7 @@ export const cyberneticsActionKindSchema = z.enum([
   "alert_only",
   "enqueue_project_diagnosis",
   "upsert_ai_gateway_route",
+  "allow_critical_mcp_tool",
 ]);
 export type CyberneticsActionKind = z.output<typeof cyberneticsActionKindSchema>;
 
@@ -40,6 +41,8 @@ export const cyberneticsEvaluationVerdictSchema = z.enum([
   "breaker_hop_limit",
   "breaker_in_flight",
   "skipped_disabled",
+  "guardrail_allowed",
+  "guardrail_denied",
 ]);
 export type CyberneticsEvaluationVerdict = z.output<typeof cyberneticsEvaluationVerdictSchema>;
 

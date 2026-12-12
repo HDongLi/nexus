@@ -47,6 +47,8 @@ export function cyberneticsActionLabel(kind: CyberneticsActionKind): string {
       return "零前置审批自动入队唤醒沙盒排障";
     case "upsert_ai_gateway_route":
       return "切换 AI 网关模型路由（强制两步确认）";
+    case "allow_critical_mcp_tool":
+      return "高危关键写 MCP 工具调用护栏确认";
   }
 }
 
@@ -58,7 +60,7 @@ export function evaluationVerdictBadgeOf(verdict: CyberneticsEvaluationVerdict):
     case "auto_executed":
       return { tone: "ok", label: "自动派单执行" };
     case "approval_created":
-      return { tone: "warn", label: "已建路由切换确认单" };
+      return { tone: "warn", label: "已建待确认单" };
     case "alert_only":
       return { tone: "neutral", label: "整机仅告警" };
     case "breaker_cooldown":
@@ -69,6 +71,10 @@ export function evaluationVerdictBadgeOf(verdict: CyberneticsEvaluationVerdict):
       return { tone: "warn", label: "第三道熔断：在途互斥拦截" };
     case "skipped_disabled":
       return { tone: "neutral", label: "规则已停用跳过" };
+    case "guardrail_allowed":
+      return { tone: "ok", label: "护栏授权放行" };
+    case "guardrail_denied":
+      return { tone: "fail", label: "护栏硬阻断" };
   }
 }
 
@@ -78,7 +84,9 @@ export const EVALUATION_VERDICT_OPTIONS: ReadonlyArray<{
 }> = [
   { value: "", label: "全部判定结论" },
   { value: "auto_executed", label: "自动派单执行" },
-  { value: "approval_created", label: "已建路由切换确认单" },
+  { value: "approval_created", label: "已建待确认单" },
+  { value: "guardrail_allowed", label: "护栏授权放行" },
+  { value: "guardrail_denied", label: "护栏硬阻断" },
   { value: "alert_only", label: "整机仅告警" },
   { value: "breaker_cooldown", label: "第一道熔断：冷却窗折叠" },
   { value: "breaker_hop_limit", label: "第二道熔断：因果跳数超限" },

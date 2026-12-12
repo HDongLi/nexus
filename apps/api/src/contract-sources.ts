@@ -13,6 +13,7 @@ import { inspectionContract } from "@nexus/inspection";
 import { feedbackContract } from "@nexus/feedback";
 import { literatureContract, literatureIngestContract } from "@nexus/literature";
 import { mcpGatewayContract, mcpGatewayRpcContract } from "@nexus/mcp-gateway";
+import { ontologyContract } from "@nexus/ontology-module";
 import { projectDocsContract } from "@nexus/project-docs";
 import { queueContract } from "@nexus/queue";
 import { projectsContract } from "@nexus/projects";
@@ -59,6 +60,7 @@ export function contractSources(): ContractSource[] {
     mcpGatewayContract,
     mcpGatewayRpcContract,
     cyberneticsContract,
+    ontologyContract,
     agentTopologyContract,
     projectDocsContract,
     previewRelayContract,

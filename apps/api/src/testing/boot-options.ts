@@ -86,6 +86,8 @@ export interface BootOptions {
   stalker?: ComposeInput["stalker"];
   /** 纯粹文献馆可替换件（2026-12-10 T-0120）。 */
   literature?: ComposeInput["literature"];
+  /** 企业纯粹客观语义本体可替换件（2026-12-12 T-0137）。 */
+  ontology?: ComposeInput["ontology"];
   /** 名人堂占位可替换件（2026-12-10 T-0120）。 */
   hall?: ComposeInput["hall"];
   /** 统一 Skill & MCP 反向代理安全网关环境变量配置（2026-12-11 T-0127）。 */

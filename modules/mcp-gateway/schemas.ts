@@ -1,3 +1,4 @@
+import { ontologyObjectTypeSchema, ontologyToolMutabilitySchema } from "@nexus/ontology";
 import { z } from "zod";
 import {
   codepointLength,
@@ -85,20 +86,24 @@ export const projectSkillIdParam = z.strictObject({ projectId: uuid, skillId: uu
 export const projectServerIdParam = z.strictObject({ projectId: uuid, serverId: uuid });
 export const projectTokenIdParam = z.strictObject({ projectId: uuid, tokenId: uuid });
 
-/** GlobalSkill 严格 9 键（设计 §4）。 */
+export const targetObjectTypesSchema = z.array(ontologyObjectTypeSchema).max(10);
+
+/** GlobalSkill 严格 11 键（设计 §4 & Wave 7 §5.1）。 */
 export const globalSkillSchema = z.strictObject({
   id: uuid,
   slug: z.string(),
   title: z.string(),
   description: z.string(),
   contentMarkdown: z.string(),
+  mutability: ontologyToolMutabilitySchema,
+  targetObjectTypes: z.array(ontologyObjectTypeSchema),
   enabled: z.boolean(),
   createdById: uuid.nullable(),
   createdAt: datetime,
   updatedAt: datetime,
 });
 
-/** GlobalMcpServer 严格 16 键（设计 §4）：仅含 hasSecret 与 secretMask，零明文/零密文。 */
+/** GlobalMcpServer 严格 18 键（设计 §4 & Wave 7 §5.1）：仅含 hasSecret 与 secretMask，零明文/零密文。 */
 export const globalMcpServerSchema = z.strictObject({
   id: uuid,
   slug: z.string(),
@@ -112,13 +117,15 @@ export const globalMcpServerSchema = z.strictObject({
   command: z.string(),
   args: z.array(z.string()),
   envNames: z.array(z.string()),
+  mutability: ontologyToolMutabilitySchema,
+  targetObjectTypes: z.array(ontologyObjectTypeSchema),
   enabled: z.boolean(),
   createdById: uuid.nullable(),
   createdAt: datetime,
   updatedAt: datetime,
 });
 
-/** ProjectSkill 严格 10 键（设计 §4）。 */
+/** ProjectSkill 严格 12 键（设计 §4 & Wave 7 §5.1）。 */
 export const projectSkillSchema = z.strictObject({
   id: uuid,
   projectId: uuid,
@@ -126,13 +133,15 @@ export const projectSkillSchema = z.strictObject({
   title: z.string(),
   description: z.string(),
   contentMarkdown: z.string(),
+  mutability: ontologyToolMutabilitySchema,
+  targetObjectTypes: z.array(ontologyObjectTypeSchema),
   enabled: z.boolean(),
   createdById: uuid.nullable(),
   createdAt: datetime,
   updatedAt: datetime,
 });
 
-/** ProjectMcpServer 严格 14 键（设计 §4）：transport 硬锁死为 "http"，仅含 hasSecret 与 secretMask。 */
+/** ProjectMcpServer 严格 16 键（设计 §4 & Wave 7 §5.1）：transport 硬锁死为 "http"，仅含 hasSecret 与 secretMask。 */
 export const projectMcpServerSchema = z.strictObject({
   id: uuid,
   projectId: uuid,
@@ -144,6 +153,8 @@ export const projectMcpServerSchema = z.strictObject({
   authHeaderName: z.string(),
   hasSecret: z.boolean(),
   secretMask: z.string(),
+  mutability: ontologyToolMutabilitySchema,
+  targetObjectTypes: z.array(ontologyObjectTypeSchema),
   enabled: z.boolean(),
   createdById: uuid.nullable(),
   createdAt: datetime,
@@ -174,6 +185,8 @@ export const effectiveSkillSchema = z.strictObject({
   title: z.string(),
   description: z.string(),
   contentMarkdown: z.string(),
+  mutability: ontologyToolMutabilitySchema,
+  targetObjectTypes: z.array(ontologyObjectTypeSchema),
   sourceScope: z.enum(["global", "project"]),
   overridesGlobal: z.boolean(),
 });
@@ -191,6 +204,8 @@ export const effectiveMcpServerSchema = z.strictObject({
   command: z.string(),
   args: z.array(z.string()),
   envNames: z.array(z.string()),
+  mutability: ontologyToolMutabilitySchema,
+  targetObjectTypes: z.array(ontologyObjectTypeSchema),
   sourceScope: z.enum(["global", "project"]),
   overridesGlobal: z.boolean(),
 });
@@ -205,6 +220,8 @@ export const createSkillRequest = z.strictObject({
   title: titleInputSchema,
   description: descriptionInputSchema.optional(),
   contentMarkdown: skillContentInputSchema,
+  mutability: ontologyToolMutabilitySchema.optional(),
+  targetObjectTypes: targetObjectTypesSchema.optional(),
   enabled: z.boolean().optional(),
 });
 
@@ -214,6 +231,8 @@ export const updateSkillRequest = z
     title: titleInputSchema.optional(),
     description: descriptionInputSchema.optional(),
     contentMarkdown: skillContentInputSchema.optional(),
+    mutability: ontologyToolMutabilitySchema.optional(),
+    targetObjectTypes: targetObjectTypesSchema.optional(),
     enabled: z.boolean().optional(),
   })
   .refine((v) => Object.values(v).some((val) => val !== undefined), "至少提供一个要修改的字段");
@@ -229,6 +248,8 @@ export const createGlobalMcpServerRequest = z.strictObject({
   command: z.string().max(1024).optional(),
   args: z.array(z.string().max(1024)).max(STDIO_ARGS_MAX).optional(),
   envNames: z.array(z.string().max(128)).max(STDIO_ARGS_MAX).optional(),
+  mutability: ontologyToolMutabilitySchema.optional(),
+  targetObjectTypes: targetObjectTypesSchema.optional(),
   enabled: z.boolean().optional(),
 });
 
@@ -244,6 +265,8 @@ export const updateGlobalMcpServerRequest = z
     command: z.string().max(1024).optional(),
     args: z.array(z.string().max(1024)).max(STDIO_ARGS_MAX).optional(),
     envNames: z.array(z.string().max(128)).max(STDIO_ARGS_MAX).optional(),
+    mutability: ontologyToolMutabilitySchema.optional(),
+    targetObjectTypes: targetObjectTypesSchema.optional(),
     enabled: z.boolean().optional(),
   })
   .refine((v) => Object.values(v).some((val) => val !== undefined), "至少提供一个要修改的字段");
@@ -256,6 +279,8 @@ export const createProjectMcpServerRequest = z.strictObject({
   url: z.string().min(1).max(2048),
   authHeaderName: z.string().max(64).optional(),
   secretValue: secretValueInputSchema.optional(),
+  mutability: ontologyToolMutabilitySchema.optional(),
+  targetObjectTypes: targetObjectTypesSchema.optional(),
   enabled: z.boolean().optional(),
 });
 
@@ -268,6 +293,8 @@ export const updateProjectMcpServerRequest = z
     url: z.string().min(1).max(2048).optional(),
     authHeaderName: z.string().max(64).optional(),
     secretValue: secretValueInputSchema.nullable().optional(),
+    mutability: ontologyToolMutabilitySchema.optional(),
+    targetObjectTypes: targetObjectTypesSchema.optional(),
     enabled: z.boolean().optional(),
   })
   .refine((v) => Object.values(v).some((val) => val !== undefined), "至少提供一个要修改的字段");

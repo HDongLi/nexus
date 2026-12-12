@@ -36,6 +36,7 @@ function makeFuncNode(
     charterPrompt: "",
     inheritedSkills: [],
     hostProjectId: null,
+    responseSlaSeconds: null,
     enabled: true,
     sortOrder: 0,
     level: 1,

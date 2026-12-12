@@ -281,6 +281,12 @@ importers:
       '@nexus/mcp-gateway':
         specifier: workspace:*
         version: link:../../modules/mcp-gateway
+      '@nexus/ontology':
+        specifier: workspace:*
+        version: link:../../packages/ontology
+      '@nexus/ontology-module':
+        specifier: workspace:*
+        version: link:../../modules/ontology
       '@nexus/portal':
         specifier: workspace:*
         version: link:../../modules/portal
@@ -579,6 +585,9 @@ importers:
       '@nexus/http-kit':
         specifier: workspace:*
         version: link:../../packages/http-kit
+      '@nexus/ontology':
+        specifier: workspace:*
+        version: link:../../packages/ontology
       '@nexus/timers':
         specifier: workspace:*
         version: link:../../packages/timers
@@ -987,6 +996,9 @@ importers:
       '@nexus/http-kit':
         specifier: workspace:*
         version: link:../../packages/http-kit
+      '@nexus/ontology':
+        specifier: workspace:*
+        version: link:../../packages/ontology
       '@nexus/projects':
         specifier: workspace:*
         version: link:../projects

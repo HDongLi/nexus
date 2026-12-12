@@ -88,6 +88,7 @@ describe("组织拓扑 9 条路由、两级访问级别与顶层唯一安全方�
       "hostProjectId",
       "inheritedSkills",
       "name",
+      "responseSlaSeconds",
       "sortOrder",
     ]);
     expect(field(body(createNode), "functionalRole").enum).toEqual([
@@ -205,6 +206,7 @@ describe("组织拓扑 9 条路由、两级访问级别与顶层唯一安全方�
       "fromNodeId",
       "hop",
       "projectId",
+      "responseSlaSeconds",
       "speechAct",
       "taskId",
       "toNodeId",

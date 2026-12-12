@@ -3,7 +3,12 @@ import { randomUUID } from "node:crypto";
 import { toGlobalMcpServer } from "./catalog-servers.ts";
 import { McpGatewayError, mcpGatewayErrorCodes } from "./codes.ts";
 import { CATALOG_SKILL_DELETED, CATALOG_SKILL_UPSERTED } from "./events.ts";
-import { inspectSkillFields, normalizeSlug, ZERO_PROJECT_ID } from "./rules.ts";
+import {
+  inspectSkillFields,
+  normalizeSlug,
+  normalizeTargetObjectTypes,
+  ZERO_PROJECT_ID,
+} from "./rules.ts";
 import type { GlobalSkillRow } from "./schema.ts";
 import type {
   CreateSkillInput,
@@ -24,6 +29,8 @@ export function toGlobalSkill(row: GlobalSkillRow): GlobalSkillShape {
     title: row.title,
     description: row.description,
     contentMarkdown: row.contentMarkdown,
+    mutability: row.mutability,
+    targetObjectTypes: [...row.targetObjectTypes],
     enabled: row.enabled,
     createdById: row.createdById,
     createdAt: row.createdAt.toISOString(),
@@ -88,6 +95,8 @@ export async function createGlobalSkill(
   const title = input.title.trim();
   const description = (input.description ?? "").trim();
   const contentMarkdown = input.contentMarkdown;
+  const mutability = input.mutability ?? "read_only";
+  const targetObjectTypes = normalizeTargetObjectTypes(input.targetObjectTypes);
   const enabled = input.enabled ?? true;
   assertGlobalSkillClean(ctx, { title, description, contentMarkdown });
 
@@ -109,6 +118,8 @@ export async function createGlobalSkill(
         title,
         description,
         contentMarkdown,
+        mutability,
+        targetObjectTypes,
         enabled,
         createdById: actorId,
         createdAt: now,
@@ -130,6 +141,8 @@ export async function createGlobalSkill(
       {
         skillId: row.id,
         slug: row.slug,
+        mutability: row.mutability,
+        targetObjectTypes: [...row.targetObjectTypes],
         enabled: row.enabled,
         actorId,
         title: `登记全局可信 Skill：${row.slug}`,
@@ -161,6 +174,11 @@ export async function updateGlobalSkill(
     const description =
       patch.description === undefined ? current.description : patch.description.trim();
     const contentMarkdown = patch.contentMarkdown ?? current.contentMarkdown;
+    const mutability = patch.mutability ?? current.mutability;
+    const targetObjectTypes =
+      patch.targetObjectTypes === undefined
+        ? [...current.targetObjectTypes]
+        : normalizeTargetObjectTypes(patch.targetObjectTypes);
     const enabled = patch.enabled ?? current.enabled;
     assertGlobalSkillClean(ctx, { title, description, contentMarkdown });
 
@@ -169,6 +187,8 @@ export async function updateGlobalSkill(
       title === current.title &&
       description === current.description &&
       contentMarkdown === current.contentMarkdown &&
+      mutability === current.mutability &&
+      JSON.stringify(targetObjectTypes) === JSON.stringify(current.targetObjectTypes) &&
       enabled === current.enabled
     ) {
       return { row: current, changed: false };
@@ -188,7 +208,7 @@ export async function updateGlobalSkill(
       saved = await ctx.deps.repo.catalog.updateSkill(
         tx,
         skillId,
-        { slug, title, description, contentMarkdown, enabled },
+        { slug, title, description, contentMarkdown, mutability, targetObjectTypes, enabled },
         ctx.now(),
       );
     } catch (err: unknown) {
@@ -210,6 +230,8 @@ export async function updateGlobalSkill(
       {
         skillId: saved.id,
         slug: saved.slug,
+        mutability: saved.mutability,
+        targetObjectTypes: [...saved.targetObjectTypes],
         enabled: saved.enabled,
         actorId,
         title: `更新全局可信 Skill：${saved.slug}`,

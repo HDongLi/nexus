@@ -57,6 +57,7 @@ export async function mountWave3Face(
         : { tuning: { maxBodyBytes: options.maxBodyBytes } }),
     },
     cybernetics: { timers },
+    ontology: { timers },
     now: clk.now,
     faceMode,
   });
@@ -89,6 +90,10 @@ export async function withThreeWave3Faces(
 }
 
 export async function clearWave3Tables(database: DatabaseHandle): Promise<void> {
+  await database.db.execute(sql`delete from ontology_object_snapshots`);
+  await database.db.execute(sql`delete from ontology_edges`);
+  await database.db.execute(sql`delete from ontology_objects`);
+  await database.db.execute(sql`delete from ontology_cursors`);
   await database.db.execute(sql`delete from cybernetics_evaluations`);
   await database.db.execute(sql`delete from cybernetics_approvals`);
   await database.db.execute(sql`delete from cybernetics_cooldowns`);

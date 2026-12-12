@@ -4,7 +4,7 @@ import { McpGatewayError, mcpGatewayErrorCodes } from "./codes.ts";
 import { encryptUpstreamSecret, maskSecretValue } from "./crypto.ts";
 import { gatewayCaseKey, PROJECT_SERVER_DELETED, PROJECT_SERVER_UPSERTED } from "./events.ts";
 import { assertProjectGatewayAdmin } from "./project-capabilities.ts";
-import { normalizeSlug, validateAuthHeaderName } from "./rules.ts";
+import { normalizeSlug, normalizeTargetObjectTypes, validateAuthHeaderName } from "./rules.ts";
 import type { ProjectServerRow } from "./schema.ts";
 import type {
   CreateProjectMcpServerInput,
@@ -30,6 +30,8 @@ export function toProjectMcpServer(row: ProjectServerRow): ProjectMcpServerShape
     authHeaderName: row.authHeaderName,
     hasSecret: row.secretCipher !== "",
     secretMask: row.secretMask,
+    mutability: row.mutability,
+    targetObjectTypes: [...row.targetObjectTypes],
     enabled: row.enabled,
     createdById: row.createdById,
     createdAt: row.createdAt.toISOString(),
@@ -81,6 +83,8 @@ export async function createProjectMcpServer(
   if (!headerCheck.ok) {
     throw new McpGatewayError(400, mcpGatewayErrorCodes.invalidRequest, headerCheck.reason);
   }
+  const mutability = input.mutability ?? "reversible_write";
+  const targetObjectTypes = normalizeTargetObjectTypes(input.targetObjectTypes);
   const enabled = input.enabled ?? true;
   const now = ctx.now();
 
@@ -106,6 +110,8 @@ export async function createProjectMcpServer(
         authHeaderName: headerCheck.headerName,
         secretCipher: hasSecret ? encryptUpstreamSecret(rawSecret, ctx.cipherKey) : "",
         secretMask: hasSecret ? maskSecretValue(rawSecret) : "",
+        mutability,
+        targetObjectTypes,
         enabled,
         createdById: caller.id,
         createdAt: now,
@@ -133,6 +139,8 @@ export async function createProjectMcpServer(
         slug: row.slug,
         transport: "http",
         hasSecret: row.secretCipher !== "",
+        mutability: row.mutability,
+        targetObjectTypes: [...row.targetObjectTypes],
         enabled: row.enabled,
         actorId: caller.id,
         caseKey: gatewayCaseKey(projectId),
@@ -166,6 +174,11 @@ export async function updateProjectMcpServer(
     const title = patch.title === undefined ? current.title : patch.title.trim();
     const description =
       patch.description === undefined ? current.description : patch.description.trim();
+    const mutability = patch.mutability ?? current.mutability;
+    const targetObjectTypes =
+      patch.targetObjectTypes === undefined
+        ? [...current.targetObjectTypes]
+        : normalizeTargetObjectTypes(patch.targetObjectTypes);
     const enabled = patch.enabled ?? current.enabled;
     const url = patch.url !== undefined ? checkUpstreamUrlOrThrow(ctx, patch.url) : current.url;
 
@@ -199,6 +212,8 @@ export async function updateProjectMcpServer(
       authHeaderName === current.authHeaderName &&
       secretCipher === current.secretCipher &&
       secretMask === current.secretMask &&
+      mutability === current.mutability &&
+      JSON.stringify(targetObjectTypes) === JSON.stringify(current.targetObjectTypes) &&
       enabled === current.enabled;
     if (same) return { row: current, changed: false };
 
@@ -217,7 +232,18 @@ export async function updateProjectMcpServer(
       saved = await ctx.deps.repo.projects.updateServer(
         tx,
         serverId,
-        { slug, title, description, url, authHeaderName, secretCipher, secretMask, enabled },
+        {
+          slug,
+          title,
+          description,
+          url,
+          authHeaderName,
+          secretCipher,
+          secretMask,
+          mutability,
+          targetObjectTypes,
+          enabled,
+        },
         ctx.now(),
       );
     } catch (err: unknown) {
@@ -242,6 +268,8 @@ export async function updateProjectMcpServer(
         slug: saved.slug,
         transport: "http",
         hasSecret: saved.secretCipher !== "",
+        mutability: saved.mutability,
+        targetObjectTypes: [...saved.targetObjectTypes],
         enabled: saved.enabled,
         actorId: caller.id,
         caseKey: gatewayCaseKey(projectId),

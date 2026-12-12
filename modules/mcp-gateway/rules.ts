@@ -1,3 +1,4 @@
+import type { OntologyObjectType, OntologyToolMutability } from "@nexus/ontology";
 import {
   builtinCredentialInspection,
   mergeInspectionHits,
@@ -195,12 +196,21 @@ export function inspectSkillFields(
   return { blocked, hits: mergeInspectionHits(collected) };
 }
 
+export function normalizeTargetObjectTypes(
+  raw: readonly OntologyObjectType[] | undefined,
+): OntologyObjectType[] {
+  if (raw === undefined || raw.length === 0) return [];
+  return [...new Set(raw)];
+}
+
 export interface MergeableSkillInput {
   readonly id: string;
   readonly slug: string;
   readonly title: string;
   readonly description: string;
   readonly contentMarkdown: string;
+  readonly mutability?: OntologyToolMutability | undefined;
+  readonly targetObjectTypes?: readonly OntologyObjectType[] | undefined;
   readonly enabled: boolean;
 }
 
@@ -210,6 +220,8 @@ export interface EffectiveSkillItem {
   readonly title: string;
   readonly description: string;
   readonly contentMarkdown: string;
+  readonly mutability: OntologyToolMutability;
+  readonly targetObjectTypes: readonly OntologyObjectType[];
   readonly sourceScope: "global" | "project";
   readonly overridesGlobal: boolean;
 }
@@ -227,10 +239,17 @@ export interface MergeableServerInput {
   readonly command: string;
   readonly args: readonly string[];
   readonly envNames: readonly string[];
+  readonly mutability?: OntologyToolMutability | undefined;
+  readonly targetObjectTypes?: readonly OntologyObjectType[] | undefined;
   readonly enabled: boolean;
 }
 
-export interface EffectiveServerInternal extends Omit<MergeableServerInput, "enabled"> {
+export interface EffectiveServerInternal extends Omit<
+  MergeableServerInput,
+  "enabled" | "mutability" | "targetObjectTypes"
+> {
+  readonly mutability: OntologyToolMutability;
+  readonly targetObjectTypes: readonly OntologyObjectType[];
   readonly sourceScope: "global" | "project";
   readonly overridesGlobal: boolean;
 }
@@ -250,6 +269,8 @@ export function mergeEffectiveSkills(
       title: g.title,
       description: g.description,
       contentMarkdown: g.contentMarkdown,
+      mutability: g.mutability ?? "read_only",
+      targetObjectTypes: normalizeTargetObjectTypes(g.targetObjectTypes),
       sourceScope: "global",
       overridesGlobal: false,
     });
@@ -264,6 +285,8 @@ export function mergeEffectiveSkills(
       title: p.title,
       description: p.description,
       contentMarkdown: p.contentMarkdown,
+      mutability: p.mutability ?? "read_only",
+      targetObjectTypes: normalizeTargetObjectTypes(p.targetObjectTypes),
       sourceScope: "project",
       overridesGlobal,
     });
@@ -293,6 +316,8 @@ export function mergeEffectiveServers(
       command: g.command,
       args: [...g.args],
       envNames: [...g.envNames],
+      mutability: g.mutability ?? "reversible_write",
+      targetObjectTypes: normalizeTargetObjectTypes(g.targetObjectTypes),
       sourceScope: "global",
       overridesGlobal: false,
     });
@@ -314,6 +339,8 @@ export function mergeEffectiveServers(
       command: p.command,
       args: [...p.args],
       envNames: [...p.envNames],
+      mutability: p.mutability ?? "reversible_write",
+      targetObjectTypes: normalizeTargetObjectTypes(p.targetObjectTypes),
       sourceScope: "project",
       overridesGlobal,
     });

@@ -145,6 +145,19 @@ export { createCyberneticsRepo } from "./repo.ts";
 export type { CyberneticsRepo, ListEvaluationsFilter, UpdateRulePatch } from "./repo.ts";
 export { createCyberneticsApprovalsRepo } from "./repo-approvals.ts";
 export type { CyberneticsApprovalsRepo } from "./repo-approvals.ts";
+export { createCyberneticsGuardrailRepo } from "./repo-guardrail.ts";
+export type { CyberneticsGuardrailRepo } from "./repo-guardrail.ts";
+export {
+  DEFAULT_MCP_TOOL_GRANT_TTL_SECONDS,
+  MAX_MCP_TOOL_GRANT_TTL_SECONDS,
+  MIN_MCP_TOOL_GRANT_TTL_SECONDS,
+  parseGuardrailRuleConfig,
+} from "./guardrail.ts";
+export type {
+  ParsedGuardrailRuleConfig,
+  ToolGuardrailDecision,
+  ToolGuardrailInput,
+} from "./guardrail.ts";
 export {
   cyberneticsApprovals,
   cyberneticsCooldowns,
@@ -182,6 +195,7 @@ export type {
 } from "./schemas.ts";
 export {
   BUILTIN_SEED_RULES,
+  RULE_ID_CRITICAL_MCP_GUARD,
   RULE_ID_GATEWAY_ROUTE_SWITCH,
   RULE_ID_KUMA_HOST_OFFLINE,
   RULE_ID_KUMA_SERVICE_DOWN,

@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { McpGatewayError, mcpGatewayErrorCodes } from "./codes.ts";
 import { gatewayCaseKey, PROJECT_SKILL_DELETED, PROJECT_SKILL_UPSERTED } from "./events.ts";
 import { assertProjectGatewayAdmin } from "./project-capabilities.ts";
-import { inspectSkillFields, normalizeSlug } from "./rules.ts";
+import { inspectSkillFields, normalizeSlug, normalizeTargetObjectTypes } from "./rules.ts";
 import type { ProjectSkillRow } from "./schema.ts";
 import type { CreateSkillInput, ProjectSkillShape, UpdateSkillInput } from "./schemas.ts";
 import type { Caller, McpGatewayContext } from "./shared.ts";
@@ -20,6 +20,8 @@ export function toProjectSkill(row: ProjectSkillRow): ProjectSkillShape {
     title: row.title,
     description: row.description,
     contentMarkdown: row.contentMarkdown,
+    mutability: row.mutability,
+    targetObjectTypes: [...row.targetObjectTypes],
     enabled: row.enabled,
     createdById: row.createdById,
     createdAt: row.createdAt.toISOString(),
@@ -63,6 +65,8 @@ export async function createProjectSkill(
   const title = input.title.trim();
   const description = (input.description ?? "").trim();
   const contentMarkdown = input.contentMarkdown;
+  const mutability = input.mutability ?? "read_only";
+  const targetObjectTypes = normalizeTargetObjectTypes(input.targetObjectTypes);
   const enabled = input.enabled ?? true;
   assertProjectSkillClean(ctx, projectId, { title, description, contentMarkdown });
 
@@ -85,6 +89,8 @@ export async function createProjectSkill(
         title,
         description,
         contentMarkdown,
+        mutability,
+        targetObjectTypes,
         enabled,
         createdById: caller.id,
         createdAt: now,
@@ -110,6 +116,8 @@ export async function createProjectSkill(
         projectId,
         skillId: row.id,
         slug: row.slug,
+        mutability: row.mutability,
+        targetObjectTypes: [...row.targetObjectTypes],
         enabled: row.enabled,
         actorId: caller.id,
         caseKey: gatewayCaseKey(projectId),
@@ -144,6 +152,11 @@ export async function updateProjectSkill(
     const description =
       patch.description === undefined ? current.description : patch.description.trim();
     const contentMarkdown = patch.contentMarkdown ?? current.contentMarkdown;
+    const mutability = patch.mutability ?? current.mutability;
+    const targetObjectTypes =
+      patch.targetObjectTypes === undefined
+        ? [...current.targetObjectTypes]
+        : normalizeTargetObjectTypes(patch.targetObjectTypes);
     const enabled = patch.enabled ?? current.enabled;
     assertProjectSkillClean(ctx, projectId, { title, description, contentMarkdown });
 
@@ -152,6 +165,8 @@ export async function updateProjectSkill(
       title === current.title &&
       description === current.description &&
       contentMarkdown === current.contentMarkdown &&
+      mutability === current.mutability &&
+      JSON.stringify(targetObjectTypes) === JSON.stringify(current.targetObjectTypes) &&
       enabled === current.enabled
     ) {
       return { row: current, changed: false };
@@ -171,7 +186,7 @@ export async function updateProjectSkill(
       saved = await ctx.deps.repo.projects.updateSkill(
         tx,
         skillId,
-        { slug, title, description, contentMarkdown, enabled },
+        { slug, title, description, contentMarkdown, mutability, targetObjectTypes, enabled },
         ctx.now(),
       );
     } catch (err: unknown) {
@@ -194,6 +209,8 @@ export async function updateProjectSkill(
         projectId,
         skillId: saved.id,
         slug: saved.slug,
+        mutability: saved.mutability,
+        targetObjectTypes: [...saved.targetObjectTypes],
         enabled: saved.enabled,
         actorId: caller.id,
         caseKey: gatewayCaseKey(projectId),

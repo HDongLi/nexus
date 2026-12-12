@@ -12,6 +12,13 @@ import { z } from "zod";
 
 export const TOPOLOGY_MAX_NODE_DEPTH = 4;
 export const TOPOLOGY_MAX_EDGE_HOPS = STALKER_DEFAULT_MAX_HOPS; // 3
+export const RESPONSE_SLA_SECONDS_MIN = 60;
+export const RESPONSE_SLA_SECONDS_MAX = 86_400;
+export const responseSlaSecondsSchema = z
+  .number()
+  .int()
+  .min(RESPONSE_SLA_SECONDS_MIN)
+  .max(RESPONSE_SLA_SECONDS_MAX);
 
 export const FUNCTIONAL_ROLES = [
   "executive",
@@ -123,6 +130,7 @@ export const functionalTopologyNodeSchema = z.strictObject({
   charterPrompt: z.string(),
   inheritedSkills: z.array(z.string()),
   hostProjectId: uuid.nullable(),
+  responseSlaSeconds: responseSlaSecondsSchema.nullable(),
   enabled: z.boolean(),
   sortOrder: z.number().int(),
   level: z.number().int().min(1).max(TOPOLOGY_MAX_NODE_DEPTH),
@@ -196,6 +204,7 @@ export const createTopologyNodeRequest = z.strictObject({
   charterPrompt: cleanMultilineText(4_000, "职责宪章摘要").optional(),
   inheritedSkills: inheritedSkillsInputSchema.optional(),
   hostProjectId: uuid.nullable().optional(),
+  responseSlaSeconds: responseSlaSecondsSchema.nullable().optional(),
   enabled: z.boolean().optional(),
   sortOrder: z.number().int().min(-10_000).max(10_000).optional(),
 });
@@ -209,6 +218,7 @@ export const updateTopologyNodeRequest = z
     charterPrompt: cleanMultilineText(4_000, "职责宪章摘要").optional(),
     inheritedSkills: inheritedSkillsInputSchema.optional(),
     hostProjectId: uuid.nullable().optional(),
+    responseSlaSeconds: responseSlaSecondsSchema.nullable().optional(),
     enabled: z.boolean().optional(),
     sortOrder: z.number().int().min(-10_000).max(10_000).optional(),
   })
@@ -317,6 +327,7 @@ export const topologyDispatchResultSchema = z.strictObject({
   direction: stalkerActorDirectionSchema,
   speechAct: stalkerMatrixStateSchema,
   hop: z.number().int().min(1).max(TOPOLOGY_MAX_EDGE_HOPS),
+  responseSlaSeconds: responseSlaSecondsSchema.nullable(),
   deadlineMinutes: z.number().int().min(1),
   deadlineAt: datetime,
   compiledText: z.string(),

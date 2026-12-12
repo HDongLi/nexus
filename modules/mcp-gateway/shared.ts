@@ -1,6 +1,7 @@
 import type { Db, Tx } from "@nexus/db";
 import type { EventLog, EventRecord } from "@nexus/event-log";
 import type { CurrentUser } from "@nexus/http-kit";
+import type { OntologyObjectType, OntologyToolMutability } from "@nexus/ontology";
 import { createRealTimers, type Timers } from "@nexus/timers";
 import { builtinCredentialInspection, type McpGatewayInspection } from "./credential-rules.ts";
 import { DEFAULT_DEV_SECRET_SEED, deriveGatewayCipherKey } from "./crypto.ts";
@@ -66,12 +67,50 @@ export interface OpenhandsGatewayCapabilities {
   readonly mcpServers: readonly OpenhandsGatewayMcpEntry[];
 }
 
+/** 控制芯核统一工具护栏窄回调端口（2026-12-12 T-0137，严守休谟法则：零 import @nexus/cybernetics）。 */
+export interface McpToolGuardrailInput {
+  readonly projectId: string;
+  readonly tokenId: string;
+  readonly tokenPrefix: string;
+  readonly serverId: string;
+  readonly serverSlug: string;
+  readonly sourceScope: "global" | "project";
+  readonly toolName: string;
+  readonly rawToolName: string;
+  readonly mutability: OntologyToolMutability;
+  readonly targetObjectTypes: readonly OntologyObjectType[];
+  readonly traceId?: string | undefined;
+}
+
+export type McpToolGuardrailDecision =
+  | {
+      readonly verdict: "allow";
+      readonly ruleId?: string | undefined;
+      readonly approvalId?: string | undefined;
+    }
+  | {
+      readonly verdict: "deny";
+      readonly ruleId: string;
+      readonly reason: string;
+    }
+  | {
+      readonly verdict: "require_approval";
+      readonly approvalId: string;
+      readonly ruleId: string;
+      readonly reason: string;
+    };
+
+export type McpToolGuardrailEvaluator = (
+  input: McpToolGuardrailInput,
+) => Promise<McpToolGuardrailDecision>;
+
 export interface McpGatewayDeps {
   readonly db: Db;
   readonly eventLog: Pick<EventLog, "emit"> & Partial<Pick<EventLog, "notify">>;
   readonly canEditProject: (caller: Caller, projectId: string) => Promise<boolean>;
   readonly isProjectAdmin: (projectId: string, userId: string) => Promise<boolean>;
   readonly listAdministeredProjectIds: (userId: string) => Promise<string[]>;
+  readonly evaluateToolGuardrail?: McpToolGuardrailEvaluator | undefined;
   readonly repo?: McpGatewayRepo | undefined;
   readonly inspect?: McpGatewayInspection | undefined;
   readonly secretKey?: string | undefined;
@@ -90,6 +129,7 @@ export interface ResolvedMcpGatewayDeps {
   readonly canEditProject: (caller: Caller, projectId: string) => Promise<boolean>;
   readonly isProjectAdmin: (projectId: string, userId: string) => Promise<boolean>;
   readonly listAdministeredProjectIds: (userId: string) => Promise<string[]>;
+  readonly evaluateToolGuardrail: McpToolGuardrailEvaluator | undefined;
   readonly repo: McpGatewayRepo;
   readonly inspect: McpGatewayInspection;
   readonly cipherKey: Buffer;
@@ -146,6 +186,7 @@ export function resolveMcpGatewayDeps(input: McpGatewayDeps): ResolvedMcpGateway
     canEditProject: input.canEditProject,
     isProjectAdmin: input.isProjectAdmin,
     listAdministeredProjectIds: input.listAdministeredProjectIds,
+    evaluateToolGuardrail: input.evaluateToolGuardrail,
     repo: input.repo ?? createMcpGatewayRepo(),
     inspect: input.inspect ?? builtinCredentialInspection,
     cipherKey: deriveGatewayCipherKey(input.secretKey),

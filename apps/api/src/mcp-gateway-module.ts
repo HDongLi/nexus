@@ -8,6 +8,7 @@ import {
   type McpGatewayModule,
   type McpGatewayRepo,
   type McpGatewayTuning,
+  type McpToolGuardrailEvaluator,
 } from "@nexus/mcp-gateway";
 import type { ProjectsModule } from "@nexus/projects";
 import type { Timers } from "@nexus/timers";
@@ -22,6 +23,7 @@ import type { McpGatewayRuntimeConfig } from "./config-mcp-gateway.ts";
 export interface McpGatewayOptions {
   repo?: McpGatewayRepo | undefined;
   inspect?: McpGatewayInspection | undefined;
+  evaluateToolGuardrail?: McpToolGuardrailEvaluator | undefined;
   secretKey?: string | undefined;
   allowLoopback?: boolean | undefined;
   tuning?: Partial<McpGatewayTuning> | undefined;
@@ -43,12 +45,14 @@ export function wireMcpGateway(
     projects: ProjectsModule;
     inspection: InspectionModule;
     eventLog: Pick<EventLog, "emit" | "notify">;
+    evaluateToolGuardrail?: McpToolGuardrailEvaluator | undefined;
   },
 ): McpGatewayModule {
   const clock = input.now === undefined ? {} : { now: input.now };
   const options = input.mcpGateway;
   const secretKey = options?.secretKey ?? input.mcpGatewayConfig?.secretKey;
   const allowLoopback = options?.allowLoopback ?? input.mcpGatewayConfig?.allowLoopback;
+  const evaluateToolGuardrail = options?.evaluateToolGuardrail ?? parts.evaluateToolGuardrail;
   return createMcpGatewayModule({
     db: input.db,
     eventLog: parts.eventLog,
@@ -57,6 +61,7 @@ export function wireMcpGateway(
     isProjectAdmin: (projectId, userId) => parts.projects.service.isProjectAdmin(projectId, userId),
     listAdministeredProjectIds: (userId) =>
       parts.projects.service.listAdministeredProjectIds(userId),
+    ...(evaluateToolGuardrail === undefined ? {} : { evaluateToolGuardrail }),
     ...(secretKey === undefined ? {} : { secretKey }),
     ...(allowLoopback === undefined ? {} : { allowLoopback }),
     ...(options?.repo === undefined ? {} : { repo: options.repo }),

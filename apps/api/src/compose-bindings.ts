@@ -15,6 +15,7 @@ import { identityContract, type FaceMode, type IdentityModule } from "@nexus/ide
 import { inspectionContract, type InspectionModule } from "@nexus/inspection";
 import { literatureContract, type LiteratureModule } from "@nexus/literature";
 import { mcpGatewayContract, type McpGatewayModule } from "@nexus/mcp-gateway";
+import { ontologyContract, type OntologyModule } from "@nexus/ontology-module";
 import { portalContract, type PortalModule } from "@nexus/portal";
 import { previewRelayContract, type PreviewRelayModule } from "@nexus/preview-relay";
 import { projectDocsContract, type ProjectDocsModule } from "@nexus/project-docs";
@@ -92,6 +93,7 @@ export interface MountAppModules {
   literature: LiteratureModule;
   mcpGateway: McpGatewayModule;
   cybernetics: CyberneticsModule;
+  ontology: OntologyModule;
   hall: HallModule;
   agentTopology: AgentTopologyModule;
   projectDocs: ProjectDocsModule;
@@ -178,6 +180,7 @@ export function mountComposedApp(
             { name: literatureContract.name, bindings: mods.literature.bindings },
             { name: mcpGatewayContract.name, bindings: mods.mcpGateway.bindings },
             { name: cyberneticsContract.name, bindings: mods.cybernetics.bindings },
+            { name: ontologyContract.name, bindings: mods.ontology.bindings },
             { name: agentTopologyContract.name, bindings: mods.agentTopology.bindings },
             { name: projectDocsContract.name, bindings: mods.projectDocs.bindings },
             { name: previewRelayContract.name, bindings: mods.previewRelay.bindings },

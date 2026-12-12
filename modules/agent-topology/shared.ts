@@ -211,6 +211,7 @@ export function toFunctionalNodeView(
     charterPrompt: row.charterPrompt,
     inheritedSkills: Array.isArray(row.inheritedSkills) ? [...row.inheritedSkills] : [],
     hostProjectId: row.hostProjectId,
+    responseSlaSeconds: row.responseSlaSeconds ?? null,
     enabled: row.enabled,
     sortOrder: row.sortOrder,
     level,

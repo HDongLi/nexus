@@ -52,7 +52,7 @@ export const cyberneticsRules = pgTable(
   (table) => [
     check(
       "cybernetics_rules_action_check",
-      sql`${table.actionKind} in ('alert_only', 'enqueue_project_diagnosis', 'upsert_ai_gateway_route')`,
+      sql`${table.actionKind} in ('alert_only', 'enqueue_project_diagnosis', 'upsert_ai_gateway_route', 'allow_critical_mcp_tool')`,
     ),
     check(
       "cybernetics_rules_gateway_approval_mandatory",
@@ -127,10 +127,19 @@ export const cyberneticsApprovals = pgTable(
       "cybernetics_approvals_status_check",
       sql`${table.status} in ('pending', 'executing', 'approved', 'rejected')`,
     ),
+    check(
+      "cybernetics_approvals_action_check",
+      sql`${table.actionKind} in ('alert_only', 'enqueue_project_diagnosis', 'upsert_ai_gateway_route', 'allow_critical_mcp_tool')`,
+    ),
     uniqueIndex("cybernetics_approvals_gateway_inflight_unique")
       .on(table.targetNode, table.capability)
       .where(
         sql`${table.status} in ('pending', 'executing') and ${table.actionKind} = 'upsert_ai_gateway_route' and ${table.capability} is not null`,
+      ),
+    uniqueIndex("cybernetics_approvals_mcp_tool_inflight_unique")
+      .on(table.projectId, table.capability)
+      .where(
+        sql`${table.status} in ('pending', 'executing') and ${table.actionKind} = 'allow_critical_mcp_tool' and ${table.projectId} is not null and ${table.capability} is not null`,
       ),
     index("cybernetics_approvals_status_created_idx").on(table.status, table.createdAt.desc()),
   ],
@@ -157,7 +166,7 @@ export const cyberneticsEvaluations = pgTable(
   (table) => [
     check(
       "cybernetics_evaluations_verdict_check",
-      sql`${table.verdict} in ('auto_executed', 'approval_created', 'alert_only', 'breaker_cooldown', 'breaker_hop_limit', 'breaker_in_flight', 'skipped_disabled')`,
+      sql`${table.verdict} in ('auto_executed', 'approval_created', 'alert_only', 'breaker_cooldown', 'breaker_hop_limit', 'breaker_in_flight', 'skipped_disabled', 'guardrail_allowed', 'guardrail_denied')`,
     ),
     index("cybernetics_evaluations_created_idx").on(table.createdAt.desc(), table.id.desc()),
     index("cybernetics_evaluations_project_verdict_idx")

@@ -21,6 +21,7 @@ import type {
 } from "@nexus/identity";
 import type { LiteratureModule } from "@nexus/literature";
 import type { McpGatewayModule } from "@nexus/mcp-gateway";
+import type { OntologyModule } from "@nexus/ontology-module";
 import type {
   EraseRepository,
   GitLimits,
@@ -70,6 +71,7 @@ import type { InspectionOptions as InspectionWiringOptions } from "./inspection-
 import type { LiteratureOptions as LiteratureWiringOptions } from "./literature-module.ts";
 import type { McpGatewayRuntimeConfig } from "./config-mcp-gateway.ts";
 import type { McpGatewayOptions as McpGatewayWiringOptions } from "./mcp-gateway-module.ts";
+import type { OntologyOptions as OntologyWiringOptions } from "./ontology-module.ts";
 import type { QueueOptions } from "./queue-module.ts";
 import type { ServersOptions } from "./servers-module.ts";
 import type { StalkerOptions as StalkerWiringOptions } from "./stalker-module.ts";
@@ -139,6 +141,8 @@ export type HallOptions = HallWiringOptions;
 export type McpGatewayOptions = McpGatewayWiringOptions;
 /** 全系统职能 Agent 组织拓扑模块可替换件（2026-12-11 T-0129）：形状和接线都在 agent-topology-module.ts。 */
 export type AgentTopologyOptions = AgentTopologyWiringOptions;
+/** 企业纯粹客观语义本体模块可替换件（2026-12-12 T-0137）：形状和接线都在 ontology-module.ts。 */
+export type OntologyOptions = OntologyWiringOptions;
 
 export interface ComposeInput {
   db: Db;
@@ -254,6 +258,8 @@ export interface ComposeInput {
   mcpGateway?: McpGatewayOptions | undefined;
   /** 全系统职能 Agent 组织拓扑可替换件（2026-12-11 T-0129）。 */
   agentTopology?: AgentTopologyOptions | undefined;
+  /** 企业纯粹客观语义本体可替换件（2026-12-12 T-0137）。 */
+  ontology?: OntologyOptions | undefined;
 }
 
 export interface Composed {
@@ -276,6 +282,7 @@ export interface Composed {
   literature: LiteratureModule;
   mcpGateway: McpGatewayModule;
   cybernetics: CyberneticsModule;
+  ontology: OntologyModule;
   hall: HallModule;
   agentTopology: AgentTopologyModule;
   projectDocs: ProjectDocsModule;

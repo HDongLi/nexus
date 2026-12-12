@@ -18,6 +18,7 @@
     "@nexus/db": "workspace:*",
     "@nexus/event-log": "workspace:*",
     "@nexus/http-kit": "workspace:*",
+    "@nexus/ontology": "workspace:*",
     "@nexus/projects": "workspace:*",
     "@nexus/timers": "workspace:*",
     "drizzle-orm": "^0.45.4",

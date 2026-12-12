@@ -1,6 +1,11 @@
 import { stalkerActorDirectionSchema, stalkerMatrixStateSchema } from "@nexus/stalker";
 import { z } from "zod";
-import { TOPOLOGY_MAX_EDGE_HOPS, functionalRoleSchema, topologyEdgeKindSchema } from "./schemas.ts";
+import {
+  TOPOLOGY_MAX_EDGE_HOPS,
+  functionalRoleSchema,
+  responseSlaSecondsSchema,
+  topologyEdgeKindSchema,
+} from "./schemas.ts";
 
 /**
  * 组织拓扑模块 6 类领域事件契约（2026-12-11 T-0129，设计 §4.2，source: "agent-topology"）。
@@ -35,6 +40,7 @@ export const nodeCreatedPayload = z.strictObject({
   functionalRole: functionalRoleSchema,
   domainCategory: z.string(),
   hostProjectId: uuid.nullable(),
+  responseSlaSeconds: responseSlaSecondsSchema.nullable(),
   enabled: z.boolean(),
   actorId: uuid,
 });
@@ -44,6 +50,9 @@ export const nodeUpdatedPayload = z.strictObject({
   nodeId: z.string().min(1),
   name: z.string().min(1),
   functionalRole: functionalRoleSchema,
+  domainCategory: z.string(),
+  hostProjectId: uuid.nullable(),
+  responseSlaSeconds: responseSlaSecondsSchema.nullable(),
   enabled: z.boolean(),
   actorId: uuid,
 });
@@ -87,6 +96,7 @@ export const taskDispatchedPayload = z.strictObject({
   direction: stalkerActorDirectionSchema,
   speechAct: stalkerMatrixStateSchema,
   hop: z.number().int().min(1).max(TOPOLOGY_MAX_EDGE_HOPS),
+  responseSlaSeconds: responseSlaSecondsSchema.nullable(),
   deadlineMinutes: z.number().int().min(1),
   deadlineAt: datetime,
   deduplicated: z.boolean(),

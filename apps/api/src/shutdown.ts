@@ -54,5 +54,6 @@ export async function shutdownApp(
   await composed.cybernetics?.service.shutdown();
   await composed.stalker?.service.shutdown();
   await composed.literature?.service.shutdown();
+  await composed.ontology?.service.shutdown();
   await database.close();
 }

@@ -68,6 +68,13 @@ describe("控制芯核 8 条路由、访问级别与顶层唯一安全方案锁�
       "version",
     ]);
 
+    expect(field(ruleItem, "actionKind").enum).toEqual([
+      "alert_only",
+      "enqueue_project_diagnosis",
+      "upsert_ai_gateway_route",
+      "allow_critical_mcp_tool",
+    ]);
+
     const ruleVersions = op("/api/v1/cybernetics/rules/{ruleId}/versions", "get");
     expect(keysOf(json(ruleVersions, "200"))).toEqual(["ruleId", "versions"]);
     expect(Object.keys(ruleVersions.responses).sort()).toEqual([
@@ -108,6 +115,8 @@ describe("控制芯核 8 条路由、访问级别与顶层唯一安全方案锁�
       "breaker_hop_limit",
       "breaker_in_flight",
       "skipped_disabled",
+      "guardrail_allowed",
+      "guardrail_denied",
     ]);
 
     const listApprovals = op("/api/v1/cybernetics/approvals", "get");
