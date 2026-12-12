@@ -15,8 +15,8 @@ import { buildOpenApiDocument } from "./contract.ts";
 type JsonSchema = ReturnType<typeof body>;
 
 /**
- * 纯粹文献馆、R223 外部事件入库与三层同心圆事项分类契约测试
- * （2026-12-10 T-0120，2026-12-11 T-0125 扩展至 13 条路由与 25 键案卷摘要）：
+ * 纯粹文献馆、R223 外部事件入库、相变双轨 5×5 矩阵、多业务域数组与十类 nx:// 本体对象契约测试
+ * （2026-12-10 T-0120，2026-12-11 T-0125，2026-12-12 T-0136 升级至 27 键摘要、10 类对象与 phaseMatrix）：
  * 核验 13 条路由（2 条 public Bearer 入库 + 6 条 user 分面/案卷/溯源/打标/分类校准 + 5 条 admin 令牌管理）、
  * 顶层唯一 cookieSession 安全方案锁、精确 Schema 键数及零散列/密钥字段泄漏。
  */
@@ -59,6 +59,9 @@ const EXPECTED_OBJECT_TYPES = [
   "feedback",
   "sandbox",
   "ai_route",
+  "mcp_server",
+  "skill",
+  "agent_role",
   "external",
 ];
 
@@ -90,7 +93,7 @@ describe("Literature 13 条路由、访问级别与顶层唯一安全方案锁�
     expect(Object.keys(doc.components?.securitySchemes ?? {})).toEqual(["cookieSession"]);
   });
 
-  it("R223 双路径请求 14 键（含可选 OCEL objects）与响应 5 键闭合；案卷摘要 25 键、查询 13 键、/why 13 键", () => {
+  it("R223 双路径请求 14 键（含 10 类本体 objects）与响应 5 键闭合；案卷摘要 27 键、查询 14 键、/why 15 键", () => {
     for (const [path] of PUBLIC_INGEST_OPS) {
       const ingestOp = op(path, "post");
       const reqBody = body(ingestOp);
@@ -125,25 +128,35 @@ describe("Literature 13 条路由、访问级别与顶层唯一安全方案锁�
 
     const listOp = op("/api/v1/literature/cases", "get");
     const queryParams = paramsOf(listOp);
-    expect(queryParams).toHaveLength(13);
+    expect(queryParams).toHaveLength(14);
     const flatParamTokens = queryParams.flatMap(([a, b]) => [a, b]);
     expect(flatParamTokens).toEqual(
-      expect.arrayContaining(["businessDomain", "intentGenre", "objectId", "objectType"]),
+      expect.arrayContaining([
+        "businessDomain",
+        "intentGenre",
+        "objectId",
+        "objectType",
+        "objectUri",
+      ]),
     );
 
     const caseSummary = field(json(listOp, "200"), "cases").items as JsonSchema;
     expect(caseSummary.additionalProperties).toBe(false);
-    expect(keysOf(caseSummary)).toHaveLength(25);
-    expect(requiredOf(caseSummary)).toHaveLength(25);
+    expect(keysOf(caseSummary)).toHaveLength(27);
+    expect(requiredOf(caseSummary)).toHaveLength(27);
+    expect(field(caseSummary, "originIntent").enum).toEqual(EXPECTED_INTENT_GENRES);
     expect(field(caseSummary, "intentGenre").enum).toEqual(EXPECTED_INTENT_GENRES);
+    expect(field(caseSummary, "businessDomains").type).toBe("array");
     const viewObj = field(caseSummary, "objects").items as JsonSchema;
-    expect(keysOf(viewObj)).toEqual(["createdAt", "label", "objectId", "objectType"]);
-    expect(requiredOf(viewObj)).toHaveLength(4);
+    expect(keysOf(viewObj)).toEqual(["createdAt", "label", "objectId", "objectType", "objectUri"]);
+    expect(requiredOf(viewObj)).toHaveLength(5);
 
     const whyRes = json(op("/api/v1/literature/cases/{caseId}/why", "get"), "200");
     expect(whyRes.additionalProperties).toBe(false);
-    expect(keysOf(whyRes)).toHaveLength(13);
-    expect(requiredOf(whyRes)).toHaveLength(13);
+    expect(keysOf(whyRes)).toHaveLength(15);
+    expect(requiredOf(whyRes)).toHaveLength(15);
+    expect(field(whyRes, "originIntent").enum).toEqual(EXPECTED_INTENT_GENRES);
+    expect(field(whyRes, "businessDomains").type).toBe("array");
     expect(keysOf(field(whyRes, "layers"))).toEqual(["decision", "judgment", "outcome", "signal"]);
 
     const tagOp = op("/api/v1/literature/cases/{caseId}/feedback", "put");
@@ -151,7 +164,7 @@ describe("Literature 13 条路由、访问级别与顶层唯一安全方案锁�
     expect(field(body(tagOp), "verdict").enum).toEqual(["valid", "false_positive"]);
   });
 
-  it("分面聚合 GET /facets 与两级管理员校准 PATCH .../taxonomy 契约严格闭合", () => {
+  it("分面聚合 GET /facets（含 10 类对象与 5×5 phaseMatrix）及 PATCH .../taxonomy 契约严格闭合", () => {
     const facetsOp = op("/api/v1/literature/facets", "get");
     expect(paramsOf(facetsOp)).toEqual([["projectId", "query", false]]);
     const facetsRes = json(facetsOp, "200");
@@ -161,11 +174,22 @@ describe("Literature 13 条路由、访问级别与顶层唯一安全方案锁�
       "byIntentGenre",
       "byObjectType",
       "byVerdict",
+      "phaseMatrix",
       "totalCases",
     ]);
     expect(keysOf(field(facetsRes, "byIntentGenre"))).toEqual([...EXPECTED_INTENT_GENRES].sort());
     expect(keysOf(field(facetsRes, "byVerdict"))).toEqual(["false_positive", "untagged", "valid"]);
     expect(keysOf(field(facetsRes, "byObjectType"))).toEqual([...EXPECTED_OBJECT_TYPES].sort());
+
+    const phaseMatrix = field(facetsRes, "phaseMatrix");
+    expect(phaseMatrix.additionalProperties).toBe(false);
+    expect(keysOf(phaseMatrix)).toEqual([
+      "counts5x5",
+      "escalatedCases",
+      "genres",
+      "probabilities5x5",
+    ]);
+    expect(requiredOf(phaseMatrix)).toHaveLength(4);
 
     const taxOp = op("/api/v1/literature/cases/{caseId}/taxonomy", "patch");
     const taxBody = body(taxOp);
@@ -180,7 +204,7 @@ describe("Literature 13 条路由、访问级别与顶层唯一安全方案锁�
       "422",
       "500",
     ]);
-    expect(keysOf(field(json(taxOp, "200"), "case"))).toHaveLength(25);
+    expect(keysOf(field(json(taxOp, "200"), "case"))).toHaveLength(27);
   });
 
   it("令牌列表、更新、分面与案卷查询/校准响应绝不暴露 secret 或 tokenHash", () => {

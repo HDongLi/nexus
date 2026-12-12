@@ -102,6 +102,7 @@ export function sanitizeIngestPayload(
       if (
         trimmedId === "" ||
         trimmedId.length > 160 ||
+        /\s/u.test(trimmedId) ||
         hasForbiddenControlChars(trimmedId) ||
         hasForbiddenControlChars(trimmedLabel)
       ) {

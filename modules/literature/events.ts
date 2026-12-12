@@ -9,6 +9,7 @@ import { LITERATURE_INTENT_GENRES } from "./taxonomy.ts";
 export const TELEMETRY_INGESTED = "literature.telemetry.ingested" as const;
 export const CASE_TAGGED = "literature.case.tagged" as const;
 export const CASE_TAXONOMY_UPDATED = "literature.case.taxonomy-updated" as const;
+export const CASE_PHASE_TRANSITIONED = "literature.case.phase-transitioned" as const;
 export const TOKEN_CREATED = "literature.token.created" as const;
 export const TOKEN_UPDATED = "literature.token.updated" as const;
 export const TOKEN_ROTATED = "literature.token.rotated" as const;
@@ -56,6 +57,18 @@ export const caseTaxonomyUpdatedPayload = z.strictObject({
   previousIntentGenre: intentGenre,
   actorId: id,
   redacted: z.boolean(),
+});
+
+export const casePhaseTransitionedPayload = z.strictObject({
+  entryId: z.number().int().min(1),
+  caseId: id,
+  caseKey: z.string().min(1),
+  projectId: id.nullable(),
+  originIntent: intentGenre,
+  fromGenre: intentGenre,
+  toGenre: intentGenre,
+  triggerEventType: z.string().min(1),
+  severity: z.enum(["info", "warn"]),
 });
 
 export const tokenCreatedPayload = z.strictObject({
@@ -122,6 +135,7 @@ export const payloadSchemas: Record<string, z.ZodType> = {
   [TELEMETRY_INGESTED]: telemetryIngestedPayload,
   [CASE_TAGGED]: caseTaggedPayload,
   [CASE_TAXONOMY_UPDATED]: caseTaxonomyUpdatedPayload,
+  [CASE_PHASE_TRANSITIONED]: casePhaseTransitionedPayload,
   [TOKEN_CREATED]: tokenCreatedPayload,
   [TOKEN_UPDATED]: tokenUpdatedPayload,
   [TOKEN_ROTATED]: tokenRotatedPayload,
@@ -132,6 +146,7 @@ export const literatureEventNames = [
   TELEMETRY_INGESTED,
   CASE_TAGGED,
   CASE_TAXONOMY_UPDATED,
+  CASE_PHASE_TRANSITIONED,
   TOKEN_CREATED,
   TOKEN_UPDATED,
   TOKEN_ROTATED,
@@ -141,3 +156,4 @@ export const literatureEventNames = [
 export type TelemetryIngestedPayload = z.output<typeof telemetryIngestedPayload>;
 export type CaseTaggedPayload = z.output<typeof caseTaggedPayload>;
 export type CaseTaxonomyUpdatedPayload = z.output<typeof caseTaxonomyUpdatedPayload>;
+export type CasePhaseTransitionedPayload = z.output<typeof casePhaseTransitionedPayload>;

@@ -90,6 +90,7 @@ const INTERNAL_PLATFORM_SOURCES: ReadonlySet<string> = new Set([
   "stalker",
   "literature",
   "agent-topology",
+  "mcp-gateway",
 ]);
 
 const INCIDENT_EVENT_TYPES: ReadonlySet<string> = new Set([
@@ -176,6 +177,7 @@ const CARRIER_EVENT_TYPES: ReadonlySet<string> = new Set([
   "cybernetics.evaluation.recorded",
   "literature.case.tagged",
   "literature.case.taxonomy-updated",
+  "literature.case.phase-transitioned",
   "sessions.session.started",
   "sessions.session.stopped",
   "sessions.session.archived",

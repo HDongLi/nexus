@@ -16,11 +16,11 @@ import {
 } from "drizzle-orm/pg-core";
 
 /**
- * 纯粹文献馆的六张持久化表（2026-12-10 T-0120，2026-12-11 T-0125 扩展三层分类与 OCEL 多锚点）：
+ * 纯粹文献馆的六张持久化表（2026-12-10 T-0120，2026-12-11 T-0125 三层分类，2026-12-12 T-0136 相变双轨、多业务域与 10 类 nx:// 对象）：
  * 1. literature_cursors：EventLog 升序游标断点；
  * 2. literature_source_tokens：按源签发的 nx_lit_ 256 位随机 Bearer 令牌散列与两级限频窗口；
- * 3. literature_cases：确定性关联键聚合的文献案卷（含业务职能域、变更意图题材与校准锁）；
- * 4. literature_case_objects：OCEL 2.0 七类多对多类型化锚点对象（ON DELETE CASCADE）；
+ * 3. literature_cases：确定性关联键聚合的文献案卷（含主/多业务职能域、首帧初始意图与当前意图双轨及校准锁）；
+ * 4. literature_case_objects：OCEL 2.0 × 企业本体十类多对多类型化锚点对象与规范 nx:// URI（ON DELETE CASCADE）；
  * 5. literature_entries：只追加、不可篡改的四层因果时间线条目；
  * 6. literature_case_feedbacks：人工现实反馈（valid / false_positive）打标留痕。
  *
@@ -89,6 +89,8 @@ export const literatureCases = pgTable(
     approvalId: uuid("approval_id"),
     traceId: text("trace_id"),
     businessDomain: text("business_domain").notNull().default(""),
+    businessDomains: jsonb("business_domains").$type<string[]>().default([]).notNull(),
+    originIntent: text("origin_intent").notNull().default("evolution"),
     intentGenre: text("intent_genre").notNull().default("evolution"),
     taxonomyOverridden: boolean("taxonomy_overridden").notNull().default(false),
     feedbackVerdict: text("feedback_verdict"),
@@ -112,9 +114,14 @@ export const literatureCases = pgTable(
       sql`char_length(${table.businessDomain}) <= 32`,
     ),
     check(
+      "literature_cases_origin_intent_check",
+      sql`${table.originIntent} in ('creation', 'evolution', 'remediation', 'incident', 'governance')`,
+    ),
+    check(
       "literature_cases_intent_genre_check",
       sql`${table.intentGenre} in ('creation', 'evolution', 'remediation', 'incident', 'governance')`,
     ),
+    index("literature_cases_domains_gin_idx").using("gin", table.businessDomains),
     index("literature_cases_project_activity_idx").on(table.projectId, desc(table.lastActivityAt)),
     index("literature_cases_verdict_activity_idx").on(
       table.feedbackVerdict,
@@ -148,6 +155,7 @@ export const literatureCaseObjects = pgTable(
       .references(() => literatureCases.id, { onDelete: "cascade" }),
     objectType: text("object_type").notNull(),
     objectId: text("object_id").notNull(),
+    objectUri: text("object_uri").notNull().default(""),
     label: text("label").notNull().default(""),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
   },
@@ -158,9 +166,10 @@ export const literatureCaseObjects = pgTable(
     }),
     check(
       "literature_case_objects_type_check",
-      sql`${table.objectType} in ('project', 'host', 'release', 'feedback', 'sandbox', 'ai_route', 'external')`,
+      sql`${table.objectType} in ('project', 'host', 'release', 'feedback', 'sandbox', 'ai_route', 'mcp_server', 'skill', 'agent_role', 'external')`,
     ),
     index("literature_case_objects_type_id_idx").on(table.objectType, table.objectId),
+    index("literature_case_objects_uri_idx").on(table.objectUri),
   ],
 );
 

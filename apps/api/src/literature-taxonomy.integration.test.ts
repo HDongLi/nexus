@@ -1,16 +1,20 @@
 import type { DatabaseHandle } from "@nexus/db";
+import type {
+  LiteratureCaseSummary,
+  LiteratureCaseWhyView,
+  LiteratureFacetsView,
+} from "@nexus/literature";
 import { sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { shutdownApp } from "./shutdown.ts";
 import { call, clock, createTestDatabase } from "./testing/kit.ts";
-import { seedProject, projectRoots } from "./testing/projects.ts";
+import { projectRoots, seedProject } from "./testing/projects.ts";
 import { clearWave3Tables, mountWave3Face, seedWave3Actors } from "./testing/wave3-stage.ts";
 
 /**
- * 文献馆三层同心圆事项分类体系集成测试（2026-12-11 T-0125，设计 §2–§4）：
- * 全链路核验门户业务域事务外只读继承、OCEL 2.0 七类多锚点挂接与跨卷反查、
- * 五大变更意图题材单调升格、两级管理员校准锁死防覆盖与 GET /api/v1/literature/facets 实时分面隔离。
+ * 文献馆三层分类、首帧初始意图双轨 5×5 相变矩阵、跨工程多业务域数组与 nx:// 本体 URI 穿透集成测试
+ * （2026-12-11 T-0125，2026-12-12 T-0136，设计 §4.1–§4.3）。
  */
 
 const TOKENS_URL = "/api/v1/literature/tokens";
@@ -35,10 +39,10 @@ beforeEach(async () => {
   await clearWave3Tables(database);
 });
 
-describe("文献馆三层同心圆事项分类、OCEL 多锚点跨卷反查、两级管理员校准与实时分面计数", () => {
-  it("打通门户业务域继承、R223 多锚点安检、题材单调升格、两级管理员校准防覆盖与分面隔离", async () => {
+describe("文献馆相变双轨、5×5 实证相变矩阵、多业务域数组与十类 nx:// 本体穿透", () => {
+  it("打通 originIntent 首帧锁定、相变 L2 审计防重、跨工程多业务域检索分面与 nx:// URI 精确穿透", async () => {
     const root = await roots.fresh();
-    const clk = clock(new Date("2026-12-11T09:00:00.000Z"));
+    const clk = clock(new Date("2026-12-12T09:00:00.000Z"));
     const mounted = await mountWave3Face(database.db, "all", root, { time: clk });
     const { app, eventLog } = mounted.composed;
 
@@ -72,7 +76,7 @@ describe("文献馆三层同心圆事项分类、OCEL 多锚点跨卷反查、�
       });
       expect(portalPut.status).toBe(200);
 
-      // 2) EventLog 消费器事务外继承门户业务域（含 source="projects" 的 UUID subject 兜底 -> creation）
+      // 2) EventLog 消费器事务外继承门户业务域（source="projects" UUID subject -> creation）
       await eventLog.emit({
         type: "projects.project.created",
         source: "projects",
@@ -137,6 +141,7 @@ describe("文献馆三层同心圆事项分类、OCEL 多锚点跨卷反查、�
       expect(tokList.tokens[0]?.usedToday).toBe(0);
 
       const releaseId = randomUUID();
+      const mcpServerId = randomUUID();
       const leakedGh = `ghp_${"B2c3D4e5F6g7H8i9J0k1L2m3N4o5"}`;
       clk.tick(1_000);
       const ctrCaseA = await call(app, INGEST_URL, {
@@ -153,6 +158,7 @@ describe("文献馆三层同心圆事项分类、OCEL 多锚点跨卷反查、�
           objects: [
             { objectType: "external", objectId: "CTR-2026-089", label: "年度销售主合同" },
             { objectType: "host", objectId: "edge-node-01", label: "边缘网关节点" },
+            { objectType: "mcp_server", objectId: mcpServerId, label: "contract-ledger-mcp" },
             { objectType: "external", objectId: "CTR-DIAG", label: `追踪票 ${leakedGh}` },
           ],
         },
@@ -160,7 +166,7 @@ describe("文献馆三层同心圆事项分类、OCEL 多锚点跨卷反查、�
       expect(ctrCaseA.status).toBe(201);
       const caseAId = (ctrCaseA.body as { caseId: string }).caseId;
 
-      // 常规演进途中发生 deploy.release.failed → 自动单调升格为 incident
+      // 常规演进途中发生 deploy.release.failed → 自动单调升格为 incident（originIntent 永锁 evolution）
       clk.tick(1_000);
       await eventLog.emit({
         type: "deploy.release.failed",
@@ -176,7 +182,7 @@ describe("文献馆三层同心圆事项分类、OCEL 多锚点跨卷反查、�
         occurredAt: clk.now().toISOString(),
       });
 
-      // 第二宗案卷共享同一外部锚点 CTR-2026-089，供跨卷反查验证
+      // 第二宗案卷共享同一外部锚点 CTR-2026-089，并由跨工程 rd-kernel（产品与研发）与拓扑岗位协同参与
       clk.tick(1_000);
       const ctrCaseB = await call(app, INGEST_URL, {
         method: "POST",
@@ -193,56 +199,75 @@ describe("文献馆三层同心圆事项分类、OCEL 多锚点跨卷反查、�
       expect(ctrCaseB.status).toBe(201);
       const caseBId = (ctrCaseB.body as { caseId: string }).caseId;
 
-      // 核验 Case A 自动继承 "销售与合同"、自动升格 "incident"、多锚点脱敏且零原凭据泄漏
+      clk.tick(1_000);
+      await eventLog.emit({
+        type: "agent-topology.task.dispatched",
+        source: "agent-topology",
+        payload: {
+          caseKey: "ctr:invoice:2026-089",
+          projectId: rdProj.id,
+          fromNodeId: "func:finance-auditor",
+          toNodeId: `project:${rdProj.id}`,
+          title: "跨工程派发发票核验子项",
+          summary: "财务审计岗协同研发内核核验",
+        },
+        occurredAt: clk.now().toISOString(),
+      });
+
       const detailA = await call(app, `${CASES_URL}/${caseAId}`, { cookie: bobCookie });
       expect(detailA.status).toBe(200);
-      const summaryA = (
-        detailA.body as {
-          case: {
-            businessDomain: string;
-            intentGenre: string;
-            taxonomyOverridden: boolean;
-            objects: Array<{ objectType: string; objectId: string; label: string }>;
-          };
-        }
-      ).case;
-      expect(summaryA.businessDomain).toBe("销售与合同");
-      expect(summaryA.intentGenre).toBe("incident");
-      expect(summaryA.taxonomyOverridden).toBe(false);
-      expect(summaryA.objects.map((o) => `${o.objectType}:${o.objectId}:${o.label}`)).toEqual(
+      const summaryA = (detailA.body as { case: LiteratureCaseSummary }).case;
+      expect(summaryA).toMatchObject({
+        businessDomain: "销售与合同",
+        businessDomains: ["销售与合同"],
+        originIntent: "evolution",
+        intentGenre: "incident",
+        taxonomyOverridden: false,
+      });
+      expect(summaryA.objects.map((o) => o.objectUri)).toEqual(
         expect.arrayContaining([
-          `project:${proj.id}:sales-hub`,
-          "host:edge-node-01:边缘网关节点",
-          `release:${releaseId}:9f8e7d6`,
-          "external:CTR-2026-089:年度销售主合同",
-          "external:CTR-DIAG:追踪票 [REDACTED:github-token]",
+          `nx://project/${proj.id}`,
+          "nx://host/edge-node-01",
+          `nx://release/${releaseId}`,
+          `nx://mcp_server/${mcpServerId}`,
+          "nx://external/CTR-2026-089",
+          "nx://external/CTR-DIAG",
         ]),
       );
       expect(JSON.stringify(detailA.body)).not.toContain(leakedGh);
 
-      // 核验 rd-kernel 意见案卷保持 "产品与研发" + "remediation" 不降级
-      const rdCases = (
-        (await call(app, `${CASES_URL}?projectId=${rdProj.id}`, { cookie: chiefCookie })).body as {
-          cases: Array<{ businessDomain: string; intentGenre: string }>;
-        }
-      ).cases;
-      expect(rdCases[0]).toMatchObject({
-        businessDomain: "产品与研发",
-        intentGenre: "remediation",
+      const detailB = await call(app, `${CASES_URL}/${caseBId}`, { cookie: bobCookie });
+      expect((detailB.body as { case: LiteratureCaseSummary }).case).toMatchObject({
+        businessDomain: "销售与合同",
+        businessDomains: ["销售与合同", "运营与通用"],
+        originIntent: "evolution",
+        intentGenre: "governance",
       });
 
-      // 5) 按 OCEL 锚点 objectType=external&objectId=CTR-2026-089 跨案卷反查精确命中 Case A 与 Case B
-      const byObject = await call(
+      const aliceCross = await call(
         app,
-        `${CASES_URL}?objectType=external&objectId=${encodeURIComponent("CTR-2026-089")}`,
+        `${CASES_URL}?businessDomain=${encodeURIComponent("运营与通用")}`,
+        { cookie: aliceCookie },
+      );
+      expect(
+        (aliceCross.body as { cases: LiteratureCaseSummary[] }).cases.map((c) => c.id),
+      ).toEqual([caseBId]);
+
+      // 5) 按规范 objectUri 一步穿透检索（非法 URI 回 400）
+      expect(
+        (await call(app, `${CASES_URL}?objectUri=http://not-ontology`, { cookie: bobCookie }))
+          .status,
+      ).toBe(400);
+      const byObjectUri = await call(
+        app,
+        `${CASES_URL}?objectUri=${encodeURIComponent("nx://external/CTR-2026-089")}`,
         { cookie: bobCookie },
       );
-      expect(byObject.status).toBe(200);
       expect(
-        (byObject.body as { cases: Array<{ id: string }> }).cases.map((c) => c.id).sort(),
+        (byObjectUri.body as { cases: LiteratureCaseSummary[] }).cases.map((c) => c.id).sort(),
       ).toEqual([caseAId, caseBId].sort());
 
-      // 6) 两级管理员原位分类校准权限门禁、幂等与锁死防覆盖
+      // 6) 两级管理员原位分类校准权限门禁、originIntent 绝不被覆写、主域置首与防自动覆盖
       for (const [ck, payload, expectedStatus] of [
         [aliceCookie, {}, 400],
         [eveCookie, { intentGenre: "governance" }, 404],
@@ -265,13 +290,14 @@ describe("文献馆三层同心圆事项分类、OCEL 多锚点跨卷反查、�
         body: { businessDomain: "  法务与合规  ", intentGenre: "governance" },
       });
       expect(alicePatch.status).toBe(200);
-      expect((alicePatch.body as { case: Record<string, unknown> }).case).toMatchObject({
+      expect((alicePatch.body as { case: LiteratureCaseSummary }).case).toMatchObject({
         businessDomain: "法务与合规",
+        businessDomains: ["法务与合规", "销售与合同"],
+        originIntent: "evolution",
         intentGenre: "governance",
         taxonomyOverridden: true,
       });
 
-      // 原值重复校准幂等：零新增审计事件
       const dupPatch = await call(app, `${CASES_URL}/${caseAId}/taxonomy`, {
         method: "PATCH",
         cookie: aliceCookie,
@@ -285,8 +311,15 @@ describe("文献馆三层同心圆事项分类、OCEL 多锚点跨卷反查、�
           )
         ).rows,
       ).toHaveLength(1);
+      expect(
+        (
+          await database.db.execute(
+            sql`select 1 from events where type = 'literature.case.phase-transitioned'`,
+          )
+        ).rows,
+      ).toHaveLength(2);
 
-      // 再次向同关联键推入 critical 掉线告警，校准结果锁死不被覆盖
+      // 锁死后再次推入 critical 掉线告警，校准结果与 originIntent 均保持不变
       clk.tick(1_000);
       await call(app, INGEST_URL, {
         method: "POST",
@@ -302,18 +335,25 @@ describe("文献馆三层同心圆事项分类、OCEL 多锚点跨卷反查、�
       });
 
       const whyA = await call(app, `${CASES_URL}/${caseAId}/why`, { cookie: aliceCookie });
-      expect(whyA.status).toBe(200);
-      const whyBody = whyA.body as {
-        businessDomain: string;
-        intentGenre: string;
-        taxonomyOverridden: boolean;
-        objects: unknown[];
-        layers: { decision: Array<{ eventType: string; title: string }> };
-      };
-      expect(whyBody.businessDomain).toBe("法务与合规");
-      expect(whyBody.intentGenre).toBe("governance");
-      expect(whyBody.taxonomyOverridden).toBe(true);
-      expect(whyBody.objects.length).toBeGreaterThanOrEqual(5);
+      const whyBody = whyA.body as LiteratureCaseWhyView;
+      expect(whyBody).toMatchObject({
+        businessDomain: "法务与合规",
+        businessDomains: ["法务与合规", "销售与合同"],
+        originIntent: "evolution",
+        intentGenre: "governance",
+        taxonomyOverridden: true,
+      });
+      expect(whyBody.objects.some((o) => o.objectUri === `nx://mcp_server/${mcpServerId}`)).toBe(
+        true,
+      );
+      expect(
+        whyBody.layers.judgment.filter((e) => e.eventType === "literature.case.phase-transitioned"),
+      ).toEqual([
+        expect.objectContaining({
+          title: "意图相变升格：演进 → 应急",
+          severity: "warn",
+        }),
+      ]);
       expect(
         whyBody.layers.decision.some(
           (e) =>
@@ -322,33 +362,27 @@ describe("文献馆三层同心圆事项分类、OCEL 多锚点跨卷反查、�
         ),
       ).toBe(true);
 
-      // 7) 实时分面聚合计数与两级可见范围隔离
+      // 7) 实时分面聚合计数、10 类对象与 5×5 phaseMatrix 两级可见范围隔离
       const aliceFacets = await call(app, FACETS_URL, { cookie: aliceCookie });
-      expect(aliceFacets.status).toBe(200);
-      const fBody = aliceFacets.body as {
-        totalCases: number;
-        byBusinessDomain: Array<{ businessDomain: string; count: number }>;
-        byIntentGenre: Record<string, number>;
-        byObjectType: Record<string, number>;
-      };
-      expect(fBody.byBusinessDomain.slice(0, 5).map((d) => d.businessDomain)).toEqual([
-        "产品与研发",
-        "销售与合同",
-        "生产与质量",
-        "财务与人力",
-        "运营与通用",
-      ]);
+      const fBody = aliceFacets.body as LiteratureFacetsView;
+      expect(fBody.totalCases).toBeGreaterThanOrEqual(3);
+      expect(fBody.phaseMatrix.counts5x5.flat().reduce((a, b) => a + b, 0)).toBe(fBody.totalCases);
       expect(fBody.byBusinessDomain.find((d) => d.businessDomain === "法务与合规")?.count).toBe(1);
       expect(
         fBody.byBusinessDomain.find((d) => d.businessDomain === "销售与合同")?.count,
-      ).toBeGreaterThanOrEqual(2);
-      expect(fBody.byIntentGenre.governance).toBeGreaterThanOrEqual(1);
-      expect(fBody.byObjectType.external).toBe(2);
+      ).toBeGreaterThanOrEqual(3);
+      expect(
+        fBody.byBusinessDomain.find((d) => d.businessDomain === "运营与通用")?.count,
+      ).toBeGreaterThanOrEqual(1);
+      expect(fBody.byObjectType).toMatchObject({ external: 2, mcp_server: 1, agent_role: 1 });
+      expect(fBody.phaseMatrix.escalatedCases).toBe(2);
+      expect(fBody.phaseMatrix.counts5x5[1]?.[4]).toBe(2);
+      expect(fBody.phaseMatrix.probabilities5x5[1]?.[4]).toBe(0.6667);
 
-      // 无权用户 eve 查询全量分面得 0，指定无权 projectId 回 404
-      const eveFacets = await call(app, FACETS_URL, { cookie: eveCookie });
-      expect(eveFacets.status).toBe(200);
-      expect((eveFacets.body as { totalCases: number }).totalCases).toBe(0);
+      const eveFacets = (await call(app, FACETS_URL, { cookie: eveCookie }))
+        .body as LiteratureFacetsView;
+      expect(eveFacets.totalCases).toBe(0);
+      expect(eveFacets.phaseMatrix.escalatedCases).toBe(0);
       expect(
         (await call(app, `${FACETS_URL}?projectId=${proj.id}`, { cookie: eveCookie })).status,
       ).toBe(404);

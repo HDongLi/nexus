@@ -1,10 +1,13 @@
 import type { Executor, Tx } from "@nexus/db";
 import { and, asc, desc, eq, sql, type SQL } from "drizzle-orm";
 import {
+  upsertCaseRowOnEntry,
+  type UpsertCaseForEntryInput,
+  type UpsertCaseOnEntryOutcome,
+} from "./repo-phase.ts";
+import {
   buildSearchCasesConditions,
   escapeLike,
-  intentGenreRankExpr,
-  severityRankExpr,
   type LiteratureProjectScope,
   type SearchLiteratureCasesFilter,
 } from "./repo-taxonomy.ts";
@@ -19,37 +22,20 @@ import {
   type NewLiteratureCaseFeedbackRow,
   type NewLiteratureEntryRow,
 } from "./schema.ts";
-import type { FeedbackVerdict, LiteratureSeverity } from "./schemas.ts";
-import { INTENT_GENRE_PRIORITY_RANK, type IntentGenre } from "./taxonomy.ts";
+import type { FeedbackVerdict } from "./schemas.ts";
 
-export type { LiteratureProjectScope, SearchLiteratureCasesFilter };
+export type {
+  LiteratureProjectScope,
+  SearchLiteratureCasesFilter,
+  UpsertCaseForEntryInput,
+  UpsertCaseOnEntryOutcome,
+};
 
 /**
  * 纯粹文献馆案卷、不可篡改条目与人工现实反馈打标 SQL 仓储
- * （2026-12-10 T-0120，2026-12-11 T-0125 编入三层分类单调升格与分面过滤）。
+ * （2026-12-10 T-0120，2026-12-11 T-0125 三层分类，2026-12-12 T-0136 相变与多域写入抽入 repo-phase.ts）。
  * literature_entries 仅提供只追加 insertEntry 与只读查询，永不提供更新或删除接口。
  */
-
-export interface UpsertCaseForEntryInput {
-  id: string;
-  caseKey: string;
-  title: string;
-  projectId: string | null;
-  hostNode: string | null;
-  primarySource: string;
-  latestKind: string;
-  severity: LiteratureSeverity;
-  highConfidenceDomain?: string | undefined;
-  fallbackDomain?: string | undefined;
-  intentGenreCandidate?: IntentGenre | null | undefined;
-  feedbackItemId?: string | null;
-  taskId?: string | null;
-  sandboxId?: string | null;
-  sessionId?: string | null;
-  approvalId?: string | null;
-  traceId?: string | null;
-  occurredAt: Date;
-}
 
 export interface LiteratureRepo {
   getCursor(ex: Executor, consumer: string): Promise<number>;
@@ -72,7 +58,7 @@ export interface LiteratureRepo {
     taskPrefix12: string,
   ): Promise<LiteratureCaseRow | undefined>;
   findCaseByTraceId(ex: Executor, traceId: string): Promise<LiteratureCaseRow | undefined>;
-  upsertCaseOnEntry(tx: Tx, input: UpsertCaseForEntryInput): Promise<LiteratureCaseRow>;
+  upsertCaseOnEntry(tx: Tx, input: UpsertCaseForEntryInput): Promise<UpsertCaseOnEntryOutcome>;
   updateCaseFeedback(
     tx: Tx,
     caseId: string,
@@ -181,68 +167,7 @@ export function createLiteratureRepo(): LiteratureRepo {
       return rows[0];
     },
 
-    async upsertCaseOnEntry(tx, input) {
-      const incomingRank = input.severity === "critical" ? 2 : input.severity === "warn" ? 1 : 0;
-      const highDomain = input.highConfidenceDomain ?? "";
-      const fallbackDomain = input.fallbackDomain ?? "";
-      const initialDomain = highDomain !== "" ? highDomain : fallbackDomain;
-      const genreCandidate = input.intentGenreCandidate ?? null;
-      const incomingGenreRank =
-        genreCandidate === null ? 0 : INTENT_GENRE_PRIORITY_RANK[genreCandidate];
-      const initialGenre: IntentGenre = genreCandidate ?? "evolution";
-
-      const rows = await tx
-        .insert(literatureCases)
-        .values({
-          id: input.id,
-          caseKey: input.caseKey,
-          title: input.title,
-          projectId: input.projectId,
-          hostNode: input.hostNode,
-          primarySource: input.primarySource,
-          latestKind: input.latestKind,
-          severity: input.severity,
-          entryCount: 1,
-          feedbackItemId: input.feedbackItemId ?? null,
-          taskId: input.taskId ?? null,
-          sandboxId: input.sandboxId ?? null,
-          sessionId: input.sessionId ?? null,
-          approvalId: input.approvalId ?? null,
-          traceId: input.traceId ?? null,
-          businessDomain: initialDomain,
-          intentGenre: initialGenre,
-          taxonomyOverridden: false,
-          openedAt: input.occurredAt,
-          lastActivityAt: input.occurredAt,
-        })
-        .onConflictDoUpdate({
-          target: literatureCases.caseKey,
-          set: {
-            projectId: sql`coalesce(${literatureCases.projectId}, ${input.projectId})`,
-            hostNode: sql`coalesce(${literatureCases.hostNode}, ${input.hostNode})`,
-            latestKind: input.latestKind,
-            severity: sql`case when ${severityRankExpr(literatureCases.severity)} >= ${incomingRank} then ${literatureCases.severity} else ${input.severity} end`,
-            entryCount: sql`${literatureCases.entryCount} + 1`,
-            feedbackItemId: sql`coalesce(${literatureCases.feedbackItemId}, ${input.feedbackItemId ?? null})`,
-            taskId: sql`coalesce(${literatureCases.taskId}, ${input.taskId ?? null})`,
-            sandboxId: sql`coalesce(${literatureCases.sandboxId}, ${input.sandboxId ?? null})`,
-            sessionId: sql`coalesce(${literatureCases.sessionId}, ${input.sessionId ?? null})`,
-            approvalId: sql`coalesce(${literatureCases.approvalId}, ${input.approvalId ?? null})`,
-            traceId: sql`coalesce(${literatureCases.traceId}, ${input.traceId ?? null})`,
-            businessDomain: sql`case when ${literatureCases.taxonomyOverridden} then ${literatureCases.businessDomain} when ${highDomain} <> '' then ${highDomain} when ${literatureCases.businessDomain} <> '' then ${literatureCases.businessDomain} else ${fallbackDomain} end`,
-            ...(genreCandidate === null
-              ? {}
-              : {
-                  intentGenre: sql`case when ${literatureCases.taxonomyOverridden} then ${literatureCases.intentGenre} when ${incomingGenreRank} > ${intentGenreRankExpr(literatureCases.intentGenre)} then ${genreCandidate} else ${literatureCases.intentGenre} end`,
-                }),
-            lastActivityAt: sql`greatest(${literatureCases.lastActivityAt}, ${input.occurredAt})`,
-          },
-        })
-        .returning();
-      const row = rows[0];
-      if (!row) throw new Error("literature_cases 写入后未读回记录");
-      return row;
-    },
+    upsertCaseOnEntry: (tx, input) => upsertCaseRowOnEntry(tx, input),
 
     async updateCaseFeedback(tx, caseId, input) {
       const rows = await tx

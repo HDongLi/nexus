@@ -4,6 +4,7 @@ import { TELEMETRY_INGESTED } from "./events.ts";
 import { sanitizeIngestPayload, type SanitizedIngestPayload } from "./ingest-sanitize.ts";
 import type { IngestLiteratureEventInput, IngestLiteratureEventResponse } from "./schemas.ts";
 import { ZERO_PROJECT_ID, type LiteratureContext } from "./shared.ts";
+import { emitPhaseTransitionIfEscalated } from "./taxonomy-admin.ts";
 import {
   classifyCaseIntentGenre,
   deriveCaseBusinessDomain,
@@ -184,7 +185,7 @@ export async function ingestExternalEvent(
         };
       }
 
-      const caseRow = await repo.upsertCaseOnEntry(tx, {
+      const { caseRow, previousIntentGenre } = await repo.upsertCaseOnEntry(tx, {
         id: randomUUID(),
         caseKey: correlationKey,
         title: safeTitle,
@@ -250,6 +251,17 @@ export async function ingestExternalEvent(
         },
         { subject: caseRow.id, traceId: input.traceId ?? traceId, occurredAt: occurredIso },
       );
+
+      await emitPhaseTransitionIfEscalated(ctx, tx, {
+        caseRow,
+        previousIntentGenre,
+        projectId: resolvedProjectId ?? caseRow.projectId,
+        hostNode: input.hostNode ?? caseRow.hostNode,
+        triggerEventType: input.kind,
+        traceId: input.traceId ?? traceId,
+        occurredDate,
+        occurredIso,
+      });
 
       return {
         deduplicated: false as const,

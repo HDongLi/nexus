@@ -288,6 +288,13 @@
       "when": 1797069088996,
       "tag": "0040_stalker_demo_and_subitems",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1797069089996,
+      "tag": "0041_literature_phase_and_domains",
+      "breakpoints": true
     }
   ]
 }

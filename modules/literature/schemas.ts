@@ -1,22 +1,39 @@
 import { z } from "zod";
-import type {
-  LiteratureCaseFeedbackRow,
-  LiteratureCaseRow,
-  LiteratureEntryRow,
-  LiteratureSourceTokenRow,
-} from "./schema.ts";
+import { normalizeBusinessDomains } from "./phase-matrix.ts";
+import type { LiteratureCaseRow, LiteratureEntryRow, LiteratureSourceTokenRow } from "./schema.ts";
 import {
+  feedbackVerdictFilterSchema,
+  feedbackVerdictSchema,
   hasControlChar,
   hasNul,
   ingestCaseObjectSchema,
+  literatureCaseFeedbackViewSchema,
+  tagLiteratureCaseFeedbackRequest,
   taxonomyCasesQueryFields,
   taxonomySummaryFields,
+  toLiteratureCaseFeedbackView,
+  type FeedbackVerdict,
+  type FeedbackVerdictFilter,
   type IntentGenre,
+  type LiteratureCaseFeedbackView,
   type LiteratureCaseObjectView,
+  type TagLiteratureCaseFeedbackInput,
 } from "./schemas-taxonomy.ts";
 import { usedTodayOf } from "./tokens.ts";
 
-export { hasControlChar, hasNul };
+export {
+  feedbackVerdictFilterSchema,
+  feedbackVerdictSchema,
+  hasControlChar,
+  hasNul,
+  literatureCaseFeedbackViewSchema,
+  tagLiteratureCaseFeedbackRequest,
+  toLiteratureCaseFeedbackView,
+  type FeedbackVerdict,
+  type FeedbackVerdictFilter,
+  type LiteratureCaseFeedbackView,
+  type TagLiteratureCaseFeedbackInput,
+};
 
 /**
  * 纯粹文献馆 HTTP 契约 Schema 与行转换纯函数（2026-12-10 T-0120，2026-12-11 T-0125 扩展三层分类）。
@@ -37,12 +54,6 @@ export type CausalLayer = z.output<typeof causalLayerSchema>;
 
 export const literatureSeveritySchema = z.enum(["info", "warn", "critical"]);
 export type LiteratureSeverity = z.output<typeof literatureSeveritySchema>;
-
-export const feedbackVerdictSchema = z.enum(["valid", "false_positive"]);
-export type FeedbackVerdict = z.output<typeof feedbackVerdictSchema>;
-
-export const feedbackVerdictFilterSchema = z.enum(["untagged", "valid", "false_positive"]);
-export type FeedbackVerdictFilter = z.output<typeof feedbackVerdictFilterSchema>;
 
 export const literatureSourceSchema = z
   .string()
@@ -144,16 +155,6 @@ export const literatureEntryViewSchema = z.strictObject({
 });
 export type LiteratureEntryView = z.output<typeof literatureEntryViewSchema>;
 
-export const literatureCaseFeedbackViewSchema = z.strictObject({
-  id: z.number().int().min(1),
-  caseId: uuid,
-  verdict: feedbackVerdictSchema,
-  note: z.string(),
-  actorId: uuid,
-  createdAt: datetime,
-});
-export type LiteratureCaseFeedbackView = z.output<typeof literatureCaseFeedbackViewSchema>;
-
 export const listLiteratureCasesQuery = z.strictObject({
   q: z
     .string()
@@ -204,16 +205,6 @@ export const getLiteratureCaseWhyResponse = z.strictObject({
 });
 export type LiteratureCaseWhyView = z.output<typeof getLiteratureCaseWhyResponse>;
 
-export const tagLiteratureCaseFeedbackRequest = z.strictObject({
-  verdict: feedbackVerdictSchema,
-  note: z
-    .string()
-    .refine((s) => !hasNul(s), "备注不能包含空字符")
-    .max(1000)
-    .optional(),
-});
-export type TagLiteratureCaseFeedbackInput = z.output<typeof tagLiteratureCaseFeedbackRequest>;
-
 export const tagLiteratureCaseFeedbackResponse = z.strictObject({
   case: literatureCaseSummarySchema,
   feedback: literatureCaseFeedbackViewSchema,
@@ -248,32 +239,36 @@ export const listLiteratureTokensQuery = z.strictObject({
   source: z.string().min(1).max(64).optional(),
 });
 
+const rateLimitPerMinuteField = z
+  .number()
+  .int()
+  .min(RATE_LIMIT_PER_MINUTE_MIN)
+  .max(RATE_LIMIT_PER_MINUTE_MAX)
+  .nullable()
+  .optional();
+
+const dailyLimitField = z
+  .number()
+  .int()
+  .min(DAILY_LIMIT_MIN)
+  .max(DAILY_LIMIT_MAX)
+  .nullable()
+  .optional();
+
 export const createLiteratureTokenRequest = z.strictObject({
   source: literatureSourceSchema,
   name: tokenNameSchema,
   defaultProjectId: uuid.nullable().optional(),
-  rateLimitPerMinute: z
-    .number()
-    .int()
-    .min(RATE_LIMIT_PER_MINUTE_MIN)
-    .max(RATE_LIMIT_PER_MINUTE_MAX)
-    .nullable()
-    .optional(),
-  dailyLimit: z.number().int().min(DAILY_LIMIT_MIN).max(DAILY_LIMIT_MAX).nullable().optional(),
+  rateLimitPerMinute: rateLimitPerMinuteField,
+  dailyLimit: dailyLimitField,
 });
 export type CreateLiteratureTokenInput = z.output<typeof createLiteratureTokenRequest>;
 
 export const updateLiteratureTokenRequest = z.strictObject({
   name: tokenNameSchema.optional(),
   defaultProjectId: uuid.nullable().optional(),
-  rateLimitPerMinute: z
-    .number()
-    .int()
-    .min(RATE_LIMIT_PER_MINUTE_MIN)
-    .max(RATE_LIMIT_PER_MINUTE_MAX)
-    .nullable()
-    .optional(),
-  dailyLimit: z.number().int().min(DAILY_LIMIT_MIN).max(DAILY_LIMIT_MAX).nullable().optional(),
+  rateLimitPerMinute: rateLimitPerMinuteField,
+  dailyLimit: dailyLimitField,
 });
 export type UpdateLiteratureTokenPatch = z.output<typeof updateLiteratureTokenRequest>;
 
@@ -313,6 +308,8 @@ export function toLiteratureCaseSummary(
     approvalId: row.approvalId,
     traceId: row.traceId,
     businessDomain: row.businessDomain,
+    businessDomains: normalizeBusinessDomains(row.businessDomains, row.businessDomain),
+    originIntent: row.originIntent as IntentGenre,
     intentGenre: row.intentGenre as IntentGenre,
     taxonomyOverridden: row.taxonomyOverridden,
     objects: [...objects],
@@ -344,19 +341,6 @@ export function toLiteratureEntryView(row: LiteratureEntryRow): LiteratureEntryV
     attributes: row.attributes ?? {},
     redacted: row.redacted,
     occurredAt: row.occurredAt.toISOString(),
-  };
-}
-
-export function toLiteratureCaseFeedbackView(
-  row: LiteratureCaseFeedbackRow,
-): LiteratureCaseFeedbackView {
-  return {
-    id: row.id,
-    caseId: row.caseId,
-    verdict: row.verdict as FeedbackVerdict,
-    note: row.note,
-    actorId: row.actorId,
-    createdAt: row.createdAt.toISOString(),
   };
 }
 

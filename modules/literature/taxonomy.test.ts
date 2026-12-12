@@ -1,12 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
+  CASE_PHASE_TRANSITIONED,
   CASE_TAXONOMY_UPDATED,
   LITERATURE_BUSINESS_DOMAIN_PRESETS,
+  LITERATURE_OBJECT_TYPES,
+  MAX_CASE_BUSINESS_DOMAINS,
   classifyCaseIntentGenre,
   classifyCausalLayer,
+  computeLiteraturePhaseMatrix,
   deriveCaseBusinessDomain,
   extractCaseObjectsFromEvent,
   extractCaseObjectsFromIngest,
+  mergeCalibratedBusinessDomains,
+  mergeCaseDomainsOnEntry,
   resolveEventProjectId,
   updateLiteratureCaseTaxonomyRequest,
   validateBusinessDomain,
@@ -14,14 +20,15 @@ import {
 } from "./index.ts";
 
 /**
- * 文献馆三层同心圆事项分类纯函数单元测试（2026-12-11 T-0125，设计 §3.1–§3.3）：
- * 仅经 ./index.ts 唯一出口表驱动核验业务职能域校验与三级推导、五大变更意图题材偏序升格、
- * OCEL 2.0 七类多锚点对象提取及请求 Schema 精细校验。
+ * 文献馆三层同心圆事项分类、5×5 实证相变矩阵与企业本体十类锚点纯函数单元测试
+ * （2026-12-11 T-0125，2026-12-12 T-0136 扩展相变双轨、多业务域数组与 mcp_server/skill/agent_role 提取）：
+ * 仅经 ./index.ts 唯一出口表驱动核验全部纯逻辑。
  */
 
 const PROJ_SALES = "60000000-0000-4000-8000-000000000001";
+const PROJ_FINANCE = "60000000-0000-4000-8000-000000000002";
 
-describe("三层同心圆纯函数核（业务职能域 × 五大变更意图题材 × OCEL 2.0 七类多锚点对象）", () => {
+describe("三层同心圆纯函数核（多业务职能域 × 5×5 相变矩阵 × 企业本体十类锚点对象）", () => {
   it("validateBusinessDomain 与 deriveCaseBusinessDomain 严格遵循控制字符红线、32 码点与三级推导", () => {
     expect(LITERATURE_BUSINESS_DOMAIN_PRESETS).toEqual([
       "产品与研发",
@@ -74,7 +81,7 @@ describe("三层同心圆纯函数核（业务职能域 × 五大变更意图题
     }
   });
 
-  it("classifyCaseIntentGenre 表驱动覆盖 7 级匹配顺位、单调升格偏序格与人工校准锁", () => {
+  it("classifyCaseIntentGenre 表驱动覆盖 7 级匹配顺位、单调升格偏序格、校准锁与 L2 相变因果层", () => {
     const rows: Array<
       [
         IntentGenre | null,
@@ -127,6 +134,7 @@ describe("三层同心圆纯函数核（业务职能域 × 五大变更意图题
       ],
       [null, false, "projects", "projects.project.created", {}, "creation", "creation"],
       ["creation", false, "stalker", "stalker.item.stepped", {}, null, "creation"],
+      ["evolution", false, "literature", CASE_PHASE_TRANSITIONED, {}, null, "evolution"],
       [
         "evolution",
         false,
@@ -165,9 +173,84 @@ describe("三层同心圆纯函数核（业务职能域 × 五大变更意图题
       true,
     );
     expect(classifyCausalLayer(CASE_TAXONOMY_UPDATED, "literature")).toBe("L3_decision");
+    expect(classifyCausalLayer(CASE_PHASE_TRANSITIONED, "literature")).toBe("L2_judgment");
   });
 
-  it("OCEL 2.0 七类多锚点对象提取与 projects UUID subject 兜底", () => {
+  it("computeLiteraturePhaseMatrix 与多业务域数组合并纯函数精确覆盖 5×5 行归一化、跨工程去重与 12 项上限", () => {
+    const emptyMat = computeLiteraturePhaseMatrix([]);
+    expect(emptyMat.genres).toEqual([
+      "creation",
+      "evolution",
+      "remediation",
+      "incident",
+      "governance",
+    ]);
+    expect(emptyMat.escalatedCases).toBe(0);
+    expect(emptyMat.probabilities5x5.flat().every((p) => p === 0)).toBe(true);
+
+    const mat = computeLiteraturePhaseMatrix([
+      { originIntent: "creation", intentGenre: "creation", count: 2 },
+      { originIntent: "creation", intentGenre: "incident", count: 1 },
+      { originIntent: "evolution", intentGenre: "evolution", count: 5 },
+      { originIntent: "evolution", intentGenre: "remediation", count: 2 },
+      { originIntent: "evolution", intentGenre: "incident", count: 1 },
+      { originIntent: "governance", intentGenre: "governance", count: 4 },
+    ]);
+    expect(mat.escalatedCases).toBe(4);
+    expect(mat.counts5x5[0]).toEqual([2, 0, 0, 1, 0]);
+    expect(mat.probabilities5x5[0]).toEqual([0.6667, 0, 0, 0.3333, 0]);
+    expect(mat.counts5x5[1]).toEqual([0, 5, 2, 1, 0]);
+    expect(mat.probabilities5x5[1]).toEqual([0, 0.625, 0.25, 0.125, 0]);
+    expect(mat.probabilities5x5[2]).toEqual([0, 0, 0, 0, 0]);
+
+    const crossMerged = mergeCaseDomainsOnEntry({
+      existingPrimary: "销售与合同",
+      existingDomains: ["销售与合同"],
+      existingProjectId: PROJ_SALES,
+      taxonomyOverridden: false,
+      incomingProjectId: PROJ_FINANCE,
+      highConfidenceDomain: "财务与人力",
+      fallbackDomain: "产品与研发",
+    });
+    expect(crossMerged).toEqual({
+      businessDomain: "销售与合同",
+      businessDomains: ["销售与合同", "财务与人力"],
+    });
+
+    const calibrated = mergeCalibratedBusinessDomains(
+      ["销售与合同", "财务与人力"],
+      "法务与合规",
+      "销售与合同",
+    );
+    expect(calibrated).toEqual({
+      businessDomain: "法务与合规",
+      businessDomains: ["法务与合规", "销售与合同", "财务与人力"],
+    });
+    expect(mergeCalibratedBusinessDomains(["销售与合同", "财务与人力"], "", "销售与合同")).toEqual({
+      businessDomain: "",
+      businessDomains: [],
+    });
+
+    const many = Array.from({ length: 16 }, (_, i) => `域-${String(i + 1)}`);
+    expect(mergeCalibratedBusinessDomains(many, "主域", "旧域").businessDomains).toHaveLength(
+      MAX_CASE_BUSINESS_DOMAINS,
+    );
+  });
+
+  it("企业本体十类多锚点对象提取覆盖既有 7 类与新增 mcp_server / skill / agent_role（零误标 host）", () => {
+    expect(LITERATURE_OBJECT_TYPES).toEqual([
+      "project",
+      "host",
+      "release",
+      "feedback",
+      "sandbox",
+      "ai_route",
+      "mcp_server",
+      "skill",
+      "agent_role",
+      "external",
+    ]);
+
     const projOnlyEvent = {
       source: "projects",
       type: "projects.project.created",
@@ -182,6 +265,9 @@ describe("三层同心圆纯函数核（业务职能域 × 五大变更意图题
     const releaseId = "70000000-0000-4000-8000-000000000001";
     const feedbackId = "70000000-0000-4000-8000-000000000002";
     const sandboxId = "70000000-0000-4000-8000-000000000003";
+    const mcpServerId = "70000000-0000-4000-8000-000000000004";
+    const skillId = "70000000-0000-4000-8000-000000000005";
+
     const multiObjects = extractCaseObjectsFromEvent({
       source: "cybernetics",
       type: "cybernetics.route.applied",
@@ -210,18 +296,55 @@ describe("三层同心圆纯函数核（业务职能域 × 五大变更意图题
       { objectType: "external", objectId: "CTR-2026-089", label: "年度销售主合同" },
     ]);
 
+    expect(
+      extractCaseObjectsFromEvent({
+        source: "mcp-gateway",
+        type: "mcp-gateway.project.server.upserted",
+        payload: { projectId: PROJ_SALES, serverId: mcpServerId, slug: "erp-ledger" },
+      }),
+    ).toEqual([
+      { objectType: "project", objectId: PROJ_SALES, label: "erp-ledger" },
+      { objectType: "mcp_server", objectId: mcpServerId, label: "erp-ledger" },
+    ]);
+
+    expect(
+      extractCaseObjectsFromEvent({
+        source: "mcp-gateway",
+        type: "mcp-gateway.catalog.skill.upserted",
+        payload: { skillId, slug: "contract-audit" },
+      }),
+    ).toEqual([{ objectType: "skill", objectId: skillId, label: "contract-audit" }]);
+
+    expect(
+      extractCaseObjectsFromEvent({
+        source: "agent-topology",
+        type: "agent-topology.task.dispatched",
+        payload: {
+          projectId: PROJ_SALES,
+          fromNodeId: "func:triage-lead",
+          toNodeId: `project:${PROJ_FINANCE}`,
+        },
+      }),
+    ).toEqual([
+      { objectType: "project", objectId: PROJ_SALES, label: "" },
+      { objectType: "agent_role", objectId: "func:triage-lead", label: "" },
+      { objectType: "project", objectId: PROJ_FINANCE, label: "" },
+    ]);
+
     const ingestObjs = extractCaseObjectsFromIngest({
       resolvedProjectId: PROJ_SALES,
       projectSlug: "sales-hub",
       hostNode: "edge-node-01",
       explicitObjects: [
         { objectType: "host", objectId: "edge-node-01", label: "边缘网关节点" },
+        { objectType: "agent_role", objectId: "func:contract-reviewer", label: "合同审阅岗" },
         { objectType: "external", objectId: "CTR-2026-089", label: "年度销售主合同" },
       ],
     });
     expect(ingestObjs).toEqual([
       { objectType: "project", objectId: PROJ_SALES, label: "sales-hub" },
       { objectType: "host", objectId: "edge-node-01", label: "边缘网关节点" },
+      { objectType: "agent_role", objectId: "func:contract-reviewer", label: "合同审阅岗" },
       { objectType: "external", objectId: "CTR-2026-089", label: "年度销售主合同" },
     ]);
   });

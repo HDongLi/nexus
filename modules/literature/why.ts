@@ -1,5 +1,6 @@
 import { LiteratureError, literatureErrorCodes } from "./codes.ts";
 import { CASE_TAGGED } from "./events.ts";
+import { normalizeBusinessDomains } from "./phase-matrix.ts";
 import type { LiteratureCaseRow, LiteratureEntryRow } from "./schema.ts";
 import type { IntentGenre, LiteratureCaseObjectView } from "./schemas-taxonomy.ts";
 import {
@@ -58,6 +59,8 @@ export function buildCaseWhyView(
     hostNode: caseRow.hostNode,
     severity: caseRow.severity as LiteratureSeverity,
     businessDomain: caseRow.businessDomain,
+    businessDomains: normalizeBusinessDomains(caseRow.businessDomains, caseRow.businessDomain),
+    originIntent: caseRow.originIntent as IntentGenre,
     intentGenre: caseRow.intentGenre as IntentGenre,
     taxonomyOverridden: caseRow.taxonomyOverridden,
     objects: [...objects],

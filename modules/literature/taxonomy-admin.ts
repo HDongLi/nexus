@@ -1,6 +1,10 @@
+import type { Tx } from "@nexus/db";
 import { LiteratureError, literatureErrorCodes } from "./codes.ts";
-import { CASE_TAXONOMY_UPDATED } from "./events.ts";
+import { CASE_PHASE_TRANSITIONED, CASE_TAXONOMY_UPDATED } from "./events.ts";
+import { mergeCalibratedBusinessDomains, normalizeBusinessDomains } from "./phase-matrix.ts";
+import { recordPhaseTransitionEntry } from "./repo-phase.ts";
 import type { LiteratureProjectScope } from "./repo-taxonomy.ts";
+import type { LiteratureCaseRow } from "./schema.ts";
 import type {
   IntentGenre,
   LiteratureFacetsView,
@@ -25,6 +29,59 @@ export async function getCaseFacets(
   projectId?: string,
 ): Promise<LiteratureFacetsView> {
   return ctx.deps.taxonomyRepo.countFacets(ctx.deps.db, { scope, projectId });
+}
+
+export async function emitPhaseTransitionIfEscalated(
+  ctx: LiteratureContext,
+  tx: Tx,
+  input: {
+    caseRow: LiteratureCaseRow;
+    previousIntentGenre: IntentGenre | null;
+    projectId: string | null;
+    hostNode: string | null;
+    triggerEventType: string;
+    traceId: string | undefined;
+    occurredDate: Date;
+    occurredIso: string;
+  },
+): Promise<boolean> {
+  const nextGenre = input.caseRow.intentGenre as IntentGenre;
+  if (input.previousIntentGenre === null || input.previousIntentGenre === nextGenre) {
+    return false;
+  }
+  const originIntent = input.caseRow.originIntent as IntentGenre;
+  const phaseEntry = await recordPhaseTransitionEntry(tx, {
+    caseId: input.caseRow.id,
+    projectId: input.projectId,
+    hostNode: input.hostNode,
+    originIntent,
+    fromGenre: input.previousIntentGenre,
+    toGenre: nextGenre,
+    triggerEventType: input.triggerEventType,
+    traceId: input.traceId ?? null,
+    occurredAt: input.occurredDate,
+  });
+  await ctx.emit(
+    tx,
+    CASE_PHASE_TRANSITIONED,
+    {
+      entryId: phaseEntry.id,
+      caseId: input.caseRow.id,
+      caseKey: input.caseRow.caseKey,
+      projectId: input.projectId,
+      originIntent,
+      fromGenre: input.previousIntentGenre,
+      toGenre: nextGenre,
+      triggerEventType: input.triggerEventType,
+      severity: nextGenre === "incident" ? "warn" : "info",
+    },
+    {
+      subject: input.caseRow.id,
+      ...(input.traceId === undefined ? {} : { traceId: input.traceId }),
+      occurredAt: input.occurredIso,
+    },
+  );
+  return true;
 }
 
 export async function calibrateCaseTaxonomy(
@@ -80,12 +137,23 @@ export async function calibrateCaseTaxonomy(
     }
   }
 
-  const nextBusinessDomain = normalizedDomain ?? caseRow.businessDomain;
+  const mergedDomains = mergeCalibratedBusinessDomains(
+    caseRow.businessDomains,
+    normalizedDomain,
+    caseRow.businessDomain,
+  );
+  const nextBusinessDomain = mergedDomains.businessDomain;
+  const nextBusinessDomains = mergedDomains.businessDomains;
+  const currentDomains = normalizeBusinessDomains(caseRow.businessDomains, caseRow.businessDomain);
+  const domainsUnchanged =
+    nextBusinessDomains.length === currentDomains.length &&
+    nextBusinessDomains.every((d, idx) => d === currentDomains[idx]);
   const nextIntentGenre: IntentGenre = input.intentGenre ?? (caseRow.intentGenre as IntentGenre);
 
   if (
     caseRow.taxonomyOverridden &&
     nextBusinessDomain === caseRow.businessDomain &&
+    domainsUnchanged &&
     nextIntentGenre === caseRow.intentGenre
   ) {
     const objectsByCase = await taxonomyRepo.listObjectsForCases(db, [caseRow.id]);
@@ -99,6 +167,7 @@ export async function calibrateCaseTaxonomy(
   const updated = await db.transaction(async (tx) => {
     const nextCase = await taxonomyRepo.updateCaseTaxonomy(tx, caseRow.id, {
       businessDomain: nextBusinessDomain,
+      businessDomains: nextBusinessDomains,
       intentGenre: nextIntentGenre,
       at: now,
     });

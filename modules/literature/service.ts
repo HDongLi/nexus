@@ -161,6 +161,7 @@ export function createLiteratureService(input: LiteratureDeps): LiteratureServic
         intentGenre: query.intentGenre,
         objectType: query.objectType,
         objectId: query.objectId,
+        objectUri: query.objectUri,
         ...(query.from === undefined ? {} : { from: new Date(query.from) }),
         ...(query.to === undefined ? {} : { to: new Date(query.to) }),
         ...(query.before === undefined ? {} : { before: new Date(query.before) }),

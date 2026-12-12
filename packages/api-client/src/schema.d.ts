@@ -2976,8 +2976,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 查询文献案卷多维分面实时聚合计数
-         * @description 按调用者可见工程范围实时统计总案卷数、企业五大业务职能域（固定价值链预设排前）、五大变更意图题材、现实反馈标签与 OCEL 七类锚点对象的去重案卷数。
+         * 查询文献案卷多维分面实时聚合计数与 5×5 实证意图相变矩阵
+         * @description 按调用者可见工程范围实时统计总案卷数、多业务职能域共归属计数（固定价值链预设排前）、五大变更意图题材、现实反馈标签、企业本体十类锚点对象的去重案卷数及 5×5 实证意图相变矩阵。
          */
         get: operations["getLiteratureFacets"];
         put?: never;
@@ -2996,8 +2996,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 多维检索文献案卷清单
-         * @description 按关键词、工程、来源、严重度、现实反馈标签与时间范围检索不可篡改文献案卷；严格按系统管理员与工程可编辑范围过滤。
+         * 多维检索文献案卷清单（支持多业务域共归属与 nx:// 本体 URI 穿透）
+         * @description 按关键词、工程、来源、严重度、主/多业务域、意图题材、规范 nx://<type>/<id> 对象 URI、现实反馈标签与时间范围检索不可篡改文献案卷；严格按系统管理员与工程可编辑范围过滤。
          */
         get: operations["listLiteratureCases"];
         put?: never;
@@ -27349,7 +27349,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 文献案卷三层分类与多锚点分面计数 */
+            /** @description 文献案卷三层分类、十类本体对象与 5×5 相变矩阵分面计数 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -27380,7 +27380,16 @@ export interface operations {
                             feedback: number;
                             sandbox: number;
                             ai_route: number;
+                            mcp_server: number;
+                            skill: number;
+                            agent_role: number;
                             external: number;
+                        };
+                        phaseMatrix: {
+                            genres: ("creation" | "evolution" | "remediation" | "incident" | "governance")[];
+                            counts5x5: number[][];
+                            probabilities5x5: number[][];
+                            escalatedCases: number;
                         };
                     };
                 };
@@ -27469,8 +27478,9 @@ export interface operations {
                 feedbackVerdict?: "untagged" | "valid" | "false_positive";
                 businessDomain?: string;
                 intentGenre?: "creation" | "evolution" | "remediation" | "incident" | "governance";
-                objectType?: "project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "external";
+                objectType?: "project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "mcp_server" | "skill" | "agent_role" | "external";
                 objectId?: string;
+                objectUri?: string;
                 from?: string;
                 to?: string;
                 before?: string;
@@ -27514,13 +27524,17 @@ export interface operations {
                             approvalId: string | null;
                             traceId: string | null;
                             businessDomain: string;
+                            businessDomains: string[];
+                            /** @enum {string} */
+                            originIntent: "creation" | "evolution" | "remediation" | "incident" | "governance";
                             /** @enum {string} */
                             intentGenre: "creation" | "evolution" | "remediation" | "incident" | "governance";
                             taxonomyOverridden: boolean;
                             objects: {
                                 /** @enum {string} */
-                                objectType: "project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "external";
+                                objectType: "project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "mcp_server" | "skill" | "agent_role" | "external";
                                 objectId: string;
+                                objectUri: string;
                                 label: string;
                                 /** Format: date-time */
                                 createdAt: string;
@@ -27658,13 +27672,17 @@ export interface operations {
                             approvalId: string | null;
                             traceId: string | null;
                             businessDomain: string;
+                            businessDomains: string[];
+                            /** @enum {string} */
+                            originIntent: "creation" | "evolution" | "remediation" | "incident" | "governance";
                             /** @enum {string} */
                             intentGenre: "creation" | "evolution" | "remediation" | "incident" | "governance";
                             taxonomyOverridden: boolean;
                             objects: {
                                 /** @enum {string} */
-                                objectType: "project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "external";
+                                objectType: "project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "mcp_server" | "skill" | "agent_role" | "external";
                                 objectId: string;
+                                objectUri: string;
                                 label: string;
                                 /** Format: date-time */
                                 createdAt: string;
@@ -27825,13 +27843,17 @@ export interface operations {
                         /** @enum {string} */
                         severity: "info" | "warn" | "critical";
                         businessDomain: string;
+                        businessDomains: string[];
+                        /** @enum {string} */
+                        originIntent: "creation" | "evolution" | "remediation" | "incident" | "governance";
                         /** @enum {string} */
                         intentGenre: "creation" | "evolution" | "remediation" | "incident" | "governance";
                         taxonomyOverridden: boolean;
                         objects: {
                             /** @enum {string} */
-                            objectType: "project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "external";
+                            objectType: "project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "mcp_server" | "skill" | "agent_role" | "external";
                             objectId: string;
+                            objectUri: string;
                             label: string;
                             /** Format: date-time */
                             createdAt: string;
@@ -28077,13 +28099,17 @@ export interface operations {
                             approvalId: string | null;
                             traceId: string | null;
                             businessDomain: string;
+                            businessDomains: string[];
+                            /** @enum {string} */
+                            originIntent: "creation" | "evolution" | "remediation" | "incident" | "governance";
                             /** @enum {string} */
                             intentGenre: "creation" | "evolution" | "remediation" | "incident" | "governance";
                             taxonomyOverridden: boolean;
                             objects: {
                                 /** @enum {string} */
-                                objectType: "project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "external";
+                                objectType: "project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "mcp_server" | "skill" | "agent_role" | "external";
                                 objectId: string;
+                                objectUri: string;
                                 label: string;
                                 /** Format: date-time */
                                 createdAt: string;
@@ -28276,13 +28302,17 @@ export interface operations {
                             approvalId: string | null;
                             traceId: string | null;
                             businessDomain: string;
+                            businessDomains: string[];
+                            /** @enum {string} */
+                            originIntent: "creation" | "evolution" | "remediation" | "incident" | "governance";
                             /** @enum {string} */
                             intentGenre: "creation" | "evolution" | "remediation" | "incident" | "governance";
                             taxonomyOverridden: boolean;
                             objects: {
                                 /** @enum {string} */
-                                objectType: "project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "external";
+                                objectType: "project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "mcp_server" | "skill" | "agent_role" | "external";
                                 objectId: string;
+                                objectUri: string;
                                 label: string;
                                 /** Format: date-time */
                                 createdAt: string;
@@ -29128,7 +29158,7 @@ export interface operations {
                     };
                     objects?: {
                         /** @enum {string} */
-                        objectType: "project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "external";
+                        objectType: "project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "mcp_server" | "skill" | "agent_role" | "external";
                         objectId: string;
                         label?: string;
                     }[];
@@ -29326,7 +29356,7 @@ export interface operations {
                     };
                     objects?: {
                         /** @enum {string} */
-                        objectType: "project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "external";
+                        objectType: "project" | "host" | "release" | "feedback" | "sandbox" | "ai_route" | "mcp_server" | "skill" | "agent_role" | "external";
                         objectId: string;
                         label?: string;
                     }[];

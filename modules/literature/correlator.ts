@@ -1,9 +1,10 @@
 import type { Tx } from "@nexus/db";
 import type { EventRecord } from "@nexus/event-log";
 import { randomUUID } from "node:crypto";
-import { CASE_TAXONOMY_UPDATED, TELEMETRY_INGESTED } from "./events.ts";
+import { CASE_PHASE_TRANSITIONED, CASE_TAXONOMY_UPDATED, TELEMETRY_INGESTED } from "./events.ts";
 import type { CausalLayer, LiteratureSeverity } from "./schemas.ts";
 import { ZERO_PROJECT_ID, type LiteratureContext } from "./shared.ts";
+import { emitPhaseTransitionIfEscalated } from "./taxonomy-admin.ts";
 import {
   INTENT_GENRE_LABELS,
   classifyCaseIntentGenre,
@@ -59,6 +60,7 @@ export function classifyCausalLayer(eventType: string, source: string): CausalLa
   }
 
   if (
+    eventType === CASE_PHASE_TRANSITIONED ||
     eventType === "cybernetics.evaluation.recorded" ||
     eventType === "cybernetics.rule.updated" ||
     eventType === "stalker.item.overdue"
@@ -193,12 +195,16 @@ export async function archiveEventInTx(
   tx: Tx,
   event: EventRecord,
   inheritedProjectDomain?: string,
-): Promise<void> {
-  // R223 首次入库已在 ingest.ts 单事务内直接写入 L1_signal 条目，跳过对应事件防重复
-  if (event.type === TELEMETRY_INGESTED) return;
+): Promise<{ phaseTransitioned: boolean }> {
+  // R223 首次入库与意图相变升格均已在原事务内直接写入对应因果条目，跳过自身事件防重复
+  if (event.type === TELEMETRY_INGESTED || event.type === CASE_PHASE_TRANSITIONED) {
+    return { phaseTransitioned: false };
+  }
 
   const { repo, taxonomyRepo, inspect } = ctx.deps;
-  if ((await repo.findEntryByEventId(tx, event.id)) !== undefined) return;
+  if ((await repo.findEntryByEventId(tx, event.id)) !== undefined) {
+    return { phaseTransitioned: false };
+  }
 
   const p = asObj(event.payload);
   const projectId = resolveEventProjectId(event);
@@ -297,7 +303,7 @@ export async function archiveEventInTx(
     payload: p,
   });
 
-  const caseRow = await repo.upsertCaseOnEntry(tx, {
+  const { caseRow, previousIntentGenre } = await repo.upsertCaseOnEntry(tx, {
     id: randomUUID(),
     caseKey,
     title: safeTitle,
@@ -354,4 +360,16 @@ export async function archiveEventInTx(
     redacted,
     occurredAt: occurredDate,
   });
+
+  const phaseTransitioned = await emitPhaseTransitionIfEscalated(ctx, tx, {
+    caseRow,
+    previousIntentGenre,
+    projectId: projectId ?? caseRow.projectId,
+    hostNode: hostNode ?? caseRow.hostNode,
+    triggerEventType: event.type,
+    traceId: event.traceId,
+    occurredDate,
+    occurredIso: event.occurredAt,
+  });
+  return { phaseTransitioned };
 }

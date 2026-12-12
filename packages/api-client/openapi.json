@@ -60071,8 +60071,8 @@
     "/api/v1/literature/facets": {
       "get": {
         "operationId": "getLiteratureFacets",
-        "summary": "查询文献案卷多维分面实时聚合计数",
-        "description": "按调用者可见工程范围实时统计总案卷数、企业五大业务职能域（固定价值链预设排前）、五大变更意图题材、现实反馈标签与 OCEL 七类锚点对象的去重案卷数。",
+        "summary": "查询文献案卷多维分面实时聚合计数与 5×5 实证意图相变矩阵",
+        "description": "按调用者可见工程范围实时统计总案卷数、多业务职能域共归属计数（固定价值链预设排前）、五大变更意图题材、现实反馈标签、企业本体十类锚点对象的去重案卷数及 5×5 实证意图相变矩阵。",
         "tags": [
           "literature"
         ],
@@ -60089,7 +60089,7 @@
         ],
         "responses": {
           "200": {
-            "description": "文献案卷三层分类与多锚点分面计数",
+            "description": "文献案卷三层分类、十类本体对象与 5×5 相变矩阵分面计数",
             "content": {
               "application/json": {
                 "schema": {
@@ -60202,6 +60202,18 @@
                           "type": "integer",
                           "minimum": 0
                         },
+                        "mcp_server": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "skill": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "agent_role": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
                         "external": {
                           "type": "integer",
                           "minimum": 0
@@ -60214,7 +60226,60 @@
                         "feedback",
                         "sandbox",
                         "ai_route",
+                        "mcp_server",
+                        "skill",
+                        "agent_role",
                         "external"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "phaseMatrix": {
+                      "type": "object",
+                      "properties": {
+                        "genres": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "creation",
+                              "evolution",
+                              "remediation",
+                              "incident",
+                              "governance"
+                            ]
+                          }
+                        },
+                        "counts5x5": {
+                          "type": "array",
+                          "items": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          }
+                        },
+                        "probabilities5x5": {
+                          "type": "array",
+                          "items": {
+                            "type": "array",
+                            "items": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            }
+                          }
+                        },
+                        "escalatedCases": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "genres",
+                        "counts5x5",
+                        "probabilities5x5",
+                        "escalatedCases"
                       ],
                       "additionalProperties": false
                     }
@@ -60224,7 +60289,8 @@
                     "byBusinessDomain",
                     "byIntentGenre",
                     "byVerdict",
-                    "byObjectType"
+                    "byObjectType",
+                    "phaseMatrix"
                   ],
                   "additionalProperties": false
                 }
@@ -60407,8 +60473,8 @@
     "/api/v1/literature/cases": {
       "get": {
         "operationId": "listLiteratureCases",
-        "summary": "多维检索文献案卷清单",
-        "description": "按关键词、工程、来源、严重度、现实反馈标签与时间范围检索不可篡改文献案卷；严格按系统管理员与工程可编辑范围过滤。",
+        "summary": "多维检索文献案卷清单（支持多业务域共归属与 nx:// 本体 URI 穿透）",
+        "description": "按关键词、工程、来源、严重度、主/多业务域、意图题材、规范 nx://<type>/<id> 对象 URI、现实反馈标签与时间范围检索不可篡改文献案卷；严格按系统管理员与工程可编辑范围过滤。",
         "tags": [
           "literature"
         ],
@@ -60501,6 +60567,9 @@
                 "feedback",
                 "sandbox",
                 "ai_route",
+                "mcp_server",
+                "skill",
+                "agent_role",
                 "external"
               ]
             },
@@ -60515,6 +60584,14 @@
             },
             "required": false,
             "name": "objectId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "objectUri",
             "in": "query"
           },
           {
@@ -60653,6 +60730,23 @@
                           "businessDomain": {
                             "type": "string"
                           },
+                          "businessDomains": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "maxItems": 12
+                          },
+                          "originIntent": {
+                            "type": "string",
+                            "enum": [
+                              "creation",
+                              "evolution",
+                              "remediation",
+                              "incident",
+                              "governance"
+                            ]
+                          },
                           "intentGenre": {
                             "type": "string",
                             "enum": [
@@ -60680,10 +60774,16 @@
                                     "feedback",
                                     "sandbox",
                                     "ai_route",
+                                    "mcp_server",
+                                    "skill",
+                                    "agent_role",
                                     "external"
                                   ]
                                 },
                                 "objectId": {
+                                  "type": "string"
+                                },
+                                "objectUri": {
                                   "type": "string"
                                 },
                                 "label": {
@@ -60697,6 +60797,7 @@
                               "required": [
                                 "objectType",
                                 "objectId",
+                                "objectUri",
                                 "label",
                                 "createdAt"
                               ],
@@ -60760,6 +60861,8 @@
                           "approvalId",
                           "traceId",
                           "businessDomain",
+                          "businessDomains",
+                          "originIntent",
                           "intentGenre",
                           "taxonomyOverridden",
                           "objects",
@@ -61074,6 +61177,23 @@
                         "businessDomain": {
                           "type": "string"
                         },
+                        "businessDomains": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "maxItems": 12
+                        },
+                        "originIntent": {
+                          "type": "string",
+                          "enum": [
+                            "creation",
+                            "evolution",
+                            "remediation",
+                            "incident",
+                            "governance"
+                          ]
+                        },
                         "intentGenre": {
                           "type": "string",
                           "enum": [
@@ -61101,10 +61221,16 @@
                                   "feedback",
                                   "sandbox",
                                   "ai_route",
+                                  "mcp_server",
+                                  "skill",
+                                  "agent_role",
                                   "external"
                                 ]
                               },
                               "objectId": {
+                                "type": "string"
+                              },
+                              "objectUri": {
                                 "type": "string"
                               },
                               "label": {
@@ -61118,6 +61244,7 @@
                             "required": [
                               "objectType",
                               "objectId",
+                              "objectUri",
                               "label",
                               "createdAt"
                             ],
@@ -61181,6 +61308,8 @@
                         "approvalId",
                         "traceId",
                         "businessDomain",
+                        "businessDomains",
+                        "originIntent",
                         "intentGenre",
                         "taxonomyOverridden",
                         "objects",
@@ -61596,6 +61725,23 @@
                     "businessDomain": {
                       "type": "string"
                     },
+                    "businessDomains": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "maxItems": 12
+                    },
+                    "originIntent": {
+                      "type": "string",
+                      "enum": [
+                        "creation",
+                        "evolution",
+                        "remediation",
+                        "incident",
+                        "governance"
+                      ]
+                    },
                     "intentGenre": {
                       "type": "string",
                       "enum": [
@@ -61623,10 +61769,16 @@
                               "feedback",
                               "sandbox",
                               "ai_route",
+                              "mcp_server",
+                              "skill",
+                              "agent_role",
                               "external"
                             ]
                           },
                           "objectId": {
+                            "type": "string"
+                          },
+                          "objectUri": {
                             "type": "string"
                           },
                           "label": {
@@ -61640,6 +61792,7 @@
                         "required": [
                           "objectType",
                           "objectId",
+                          "objectUri",
                           "label",
                           "createdAt"
                         ],
@@ -62144,6 +62297,8 @@
                     "hostNode",
                     "severity",
                     "businessDomain",
+                    "businessDomains",
+                    "originIntent",
                     "intentGenre",
                     "taxonomyOverridden",
                     "objects",
@@ -62471,6 +62626,23 @@
                         "businessDomain": {
                           "type": "string"
                         },
+                        "businessDomains": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "maxItems": 12
+                        },
+                        "originIntent": {
+                          "type": "string",
+                          "enum": [
+                            "creation",
+                            "evolution",
+                            "remediation",
+                            "incident",
+                            "governance"
+                          ]
+                        },
                         "intentGenre": {
                           "type": "string",
                           "enum": [
@@ -62498,10 +62670,16 @@
                                   "feedback",
                                   "sandbox",
                                   "ai_route",
+                                  "mcp_server",
+                                  "skill",
+                                  "agent_role",
                                   "external"
                                 ]
                               },
                               "objectId": {
+                                "type": "string"
+                              },
+                              "objectUri": {
                                 "type": "string"
                               },
                               "label": {
@@ -62515,6 +62693,7 @@
                             "required": [
                               "objectType",
                               "objectId",
+                              "objectUri",
                               "label",
                               "createdAt"
                             ],
@@ -62578,6 +62757,8 @@
                         "approvalId",
                         "traceId",
                         "businessDomain",
+                        "businessDomains",
+                        "originIntent",
                         "intentGenre",
                         "taxonomyOverridden",
                         "objects",
@@ -63037,6 +63218,23 @@
                         "businessDomain": {
                           "type": "string"
                         },
+                        "businessDomains": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "maxItems": 12
+                        },
+                        "originIntent": {
+                          "type": "string",
+                          "enum": [
+                            "creation",
+                            "evolution",
+                            "remediation",
+                            "incident",
+                            "governance"
+                          ]
+                        },
                         "intentGenre": {
                           "type": "string",
                           "enum": [
@@ -63064,10 +63262,16 @@
                                   "feedback",
                                   "sandbox",
                                   "ai_route",
+                                  "mcp_server",
+                                  "skill",
+                                  "agent_role",
                                   "external"
                                 ]
                               },
                               "objectId": {
+                                "type": "string"
+                              },
+                              "objectUri": {
                                 "type": "string"
                               },
                               "label": {
@@ -63081,6 +63285,7 @@
                             "required": [
                               "objectType",
                               "objectId",
+                              "objectUri",
                               "label",
                               "createdAt"
                             ],
@@ -63144,6 +63349,8 @@
                         "approvalId",
                         "traceId",
                         "businessDomain",
+                        "businessDomains",
+                        "originIntent",
                         "intentGenre",
                         "taxonomyOverridden",
                         "objects",
@@ -65199,6 +65406,9 @@
                             "feedback",
                             "sandbox",
                             "ai_route",
+                            "mcp_server",
+                            "skill",
+                            "agent_role",
                             "external"
                           ]
                         },
@@ -65681,6 +65891,9 @@
                             "feedback",
                             "sandbox",
                             "ai_route",
+                            "mcp_server",
+                            "skill",
+                            "agent_role",
                             "external"
                           ]
                         },

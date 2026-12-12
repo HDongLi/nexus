@@ -1,5 +1,8 @@
 import type { Executor, Tx } from "@nexus/db";
+import { formatOntologyUri } from "@nexus/ontology";
 import { and, asc, eq, gte, inArray, isNull, lt, lte, or, sql, type SQL } from "drizzle-orm";
+import { emptyLiteraturePhaseMatrix } from "./phase-matrix.ts";
+import { countPhaseAndDomainFacets } from "./repo-phase.ts";
 import {
   literatureCaseObjects,
   literatureCases,
@@ -8,7 +11,6 @@ import {
 } from "./schema.ts";
 import {
   toLiteratureCaseObjectView,
-  type BusinessDomainFacetItem,
   type CaseObjectType,
   type IntentGenre,
   type IntentGenreFacets,
@@ -28,8 +30,8 @@ import {
 } from "./taxonomy.ts";
 
 /**
- * 文献馆三层分类、OCEL 2.0 多锚点对象与实时分面计数 SQL 仓储
- * （2026-12-11 T-0125，铁律 4、设计 §3.2 & §4.3）。
+ * 文献馆三层分类、OCEL × 企业本体十类锚点对象与实时分面计数 SQL 仓储
+ * （2026-12-11 T-0125，2026-12-12 T-0136 扩展多业务域数组、nx:// 对象穿透与 5×5 相变矩阵，铁律 4）。
  */
 
 export type LiteratureProjectScope =
@@ -47,24 +49,15 @@ export interface SearchLiteratureCasesFilter {
   intentGenre?: IntentGenre | undefined;
   objectType?: CaseObjectType | undefined;
   objectId?: string | undefined;
+  objectUri?: string | undefined;
   from?: Date | undefined;
   to?: Date | undefined;
   before?: Date | undefined;
   limit: number;
 }
 
-const PRESET_DOMAIN_SET: ReadonlySet<string> = new Set(LITERATURE_BUSINESS_DOMAIN_PRESETS);
-
 export function escapeLike(raw: string): string {
   return raw.replaceAll("\\", "\\\\").replaceAll("%", "\\%").replaceAll("_", "\\_");
-}
-
-export function severityRankExpr(col: SQL | typeof literatureCases.severity) {
-  return sql`case ${col} when 'critical' then 2 when 'warn' then 1 else 0 end`;
-}
-
-export function intentGenreRankExpr(col: SQL | typeof literatureCases.intentGenre) {
-  return sql`case ${col} when 'incident' then 5 when 'governance' then 4 when 'remediation' then 3 when 'evolution' then 2 when 'creation' then 1 else 0 end`;
 }
 
 export function buildCaseScopeConditions(scope: LiteratureProjectScope, projectId?: string): SQL[] {
@@ -94,12 +87,25 @@ export function buildSearchCasesConditions(filter: SearchLiteratureCasesFilter):
   if (domainFilter !== undefined && domainFilter !== "") {
     conds.push(
       domainFilter === UNCLASSIFIED_BUSINESS_DOMAIN_FILTER
-        ? eq(literatureCases.businessDomain, "")
-        : eq(literatureCases.businessDomain, domainFilter),
+        ? and(
+            eq(literatureCases.businessDomain, ""),
+            sql`jsonb_array_length(${literatureCases.businessDomains}) = 0`,
+          )!
+        : or(
+            eq(literatureCases.businessDomain, domainFilter),
+            sql`${literatureCases.businessDomains} @> jsonb_build_array(${domainFilter}::text)`,
+          )!,
     );
   }
   if (filter.intentGenre !== undefined) {
     conds.push(eq(literatureCases.intentGenre, filter.intentGenre));
+  }
+
+  const trimmedObjectUri = filter.objectUri?.trim();
+  if (trimmedObjectUri !== undefined && trimmedObjectUri !== "") {
+    conds.push(
+      sql`exists (select 1 from ${literatureCaseObjects} o where o.case_id = ${literatureCases.id} and o.object_uri = ${trimmedObjectUri})`,
+    );
   }
 
   const trimmedObjectId = filter.objectId?.trim();
@@ -139,12 +145,28 @@ export function buildSearchCasesConditions(filter: SearchLiteratureCasesFilter):
         sql`${literatureCases.caseKey} ilike ${pat} escape '\\'`,
         sql`coalesce(${literatureCases.hostNode}, '') ilike ${pat} escape '\\'`,
         sql`${literatureCases.businessDomain} ilike ${pat} escape '\\'`,
+        sql`${literatureCases.businessDomains}::text ilike ${pat} escape '\\'`,
         sql`exists (select 1 from ${literatureEntries} e where e.case_id = ${literatureCases.id} and (e.title ilike ${pat} escape '\\' or e.summary ilike ${pat} escape '\\' or e.event_type ilike ${pat} escape '\\'))`,
-        sql`exists (select 1 from ${literatureCaseObjects} o where o.case_id = ${literatureCases.id} and (o.object_id ilike ${pat} escape '\\' or o.label ilike ${pat} escape '\\'))`,
+        sql`exists (select 1 from ${literatureCaseObjects} o where o.case_id = ${literatureCases.id} and (o.object_id ilike ${pat} escape '\\' or o.object_uri ilike ${pat} escape '\\' or o.label ilike ${pat} escape '\\'))`,
       )!,
     );
   }
   return conds;
+}
+
+function emptyObjectTypeFacets(): ObjectTypeFacets {
+  return {
+    project: 0,
+    host: 0,
+    release: 0,
+    feedback: 0,
+    sandbox: 0,
+    ai_route: 0,
+    mcp_server: 0,
+    skill: 0,
+    agent_role: 0,
+    external: 0,
+  };
 }
 
 function emptyFacets(): LiteratureFacetsView {
@@ -159,15 +181,8 @@ function emptyFacets(): LiteratureFacetsView {
     ],
     byIntentGenre: { creation: 0, evolution: 0, remediation: 0, incident: 0, governance: 0 },
     byVerdict: { untagged: 0, valid: 0, false_positive: 0 },
-    byObjectType: {
-      project: 0,
-      host: 0,
-      release: 0,
-      feedback: 0,
-      sandbox: 0,
-      ai_route: 0,
-      external: 0,
-    },
+    byObjectType: emptyObjectTypeFacets(),
+    phaseMatrix: emptyLiteraturePhaseMatrix(),
   };
 }
 
@@ -185,7 +200,12 @@ export interface LiteratureTaxonomyRepo {
   updateCaseTaxonomy(
     tx: Tx,
     caseId: string,
-    input: { businessDomain: string; intentGenre: IntentGenre; at: Date },
+    input: {
+      businessDomain: string;
+      businessDomains: readonly string[];
+      intentGenre: IntentGenre;
+      at: Date;
+    },
   ): Promise<LiteratureCaseRow | undefined>;
   countFacets(
     ex: Executor,
@@ -205,6 +225,7 @@ export function createLiteratureTaxonomyRepo(): LiteratureTaxonomyRepo {
             caseId,
             objectType: item.objectType,
             objectId: item.objectId,
+            objectUri: formatOntologyUri(item.objectType, item.objectId),
             label: item.label,
             createdAt,
           })),
@@ -216,6 +237,7 @@ export function createLiteratureTaxonomyRepo(): LiteratureTaxonomyRepo {
             literatureCaseObjects.objectId,
           ],
           set: {
+            objectUri: sql`excluded.object_uri`,
             label: sql`case when ${literatureCaseObjects.label} = '' and excluded.label <> '' then excluded.label else ${literatureCaseObjects.label} end`,
           },
         });
@@ -243,10 +265,12 @@ export function createLiteratureTaxonomyRepo(): LiteratureTaxonomyRepo {
     },
 
     async updateCaseTaxonomy(tx, caseId, input) {
+      // 2026-12-12 T-0136：人工校准仅更新主/多业务域与当前 intentGenre 并置校准锁，永远不覆写 originIntent
       const rows = await tx
         .update(literatureCases)
         .set({
           businessDomain: input.businessDomain,
+          businessDomains: [...input.businessDomains],
           intentGenre: input.intentGenre,
           taxonomyOverridden: true,
           lastActivityAt: sql`greatest(${literatureCases.lastActivityAt}, ${input.at})`,
@@ -263,15 +287,8 @@ export function createLiteratureTaxonomyRepo(): LiteratureTaxonomyRepo {
       const scopeConds = buildCaseScopeConditions(filter.scope, filter.projectId);
       const whereClause = scopeConds.length > 0 ? and(...scopeConds) : undefined;
 
-      const [domainRows, genreRows, verdictRows, objectRows] = await Promise.all([
-        ex
-          .select({
-            businessDomain: literatureCases.businessDomain,
-            count: sql<number>`count(*)::int`,
-          })
-          .from(literatureCases)
-          .where(whereClause)
-          .groupBy(literatureCases.businessDomain),
+      const [phaseAndDomain, genreRows, verdictRows, objectRows] = await Promise.all([
+        countPhaseAndDomainFacets(ex, whereClause),
         ex
           .select({
             intentGenre: literatureCases.intentGenre,
@@ -299,33 +316,6 @@ export function createLiteratureTaxonomyRepo(): LiteratureTaxonomyRepo {
           .groupBy(literatureCaseObjects.objectType),
       ]);
 
-      const domainCounts = new Map<string, number>();
-      let totalCases = 0;
-      for (const r of domainRows) {
-        const c = Number(r.count);
-        domainCounts.set(r.businessDomain, c);
-        totalCases += c;
-      }
-
-      const customDomains: BusinessDomainFacetItem[] = [];
-      for (const [domain, count] of domainCounts.entries()) {
-        if (domain !== "" && !PRESET_DOMAIN_SET.has(domain) && count > 0) {
-          customDomains.push({ businessDomain: domain, count });
-        }
-      }
-      customDomains.sort(
-        (a, b) => b.count - a.count || a.businessDomain.localeCompare(b.businessDomain, "zh-CN"),
-      );
-
-      const byBusinessDomain: BusinessDomainFacetItem[] = [
-        ...LITERATURE_BUSINESS_DOMAIN_PRESETS.map((businessDomain) => ({
-          businessDomain,
-          count: domainCounts.get(businessDomain) ?? 0,
-        })),
-        ...customDomains,
-        { businessDomain: "", count: domainCounts.get("") ?? 0 },
-      ];
-
       const byIntentGenre: IntentGenreFacets = {
         creation: 0,
         evolution: 0,
@@ -346,15 +336,7 @@ export function createLiteratureTaxonomyRepo(): LiteratureTaxonomyRepo {
         }
       }
 
-      const byObjectType: ObjectTypeFacets = {
-        project: 0,
-        host: 0,
-        release: 0,
-        feedback: 0,
-        sandbox: 0,
-        ai_route: 0,
-        external: 0,
-      };
+      const byObjectType = emptyObjectTypeFacets();
       for (const r of objectRows) {
         if (isCaseObjectType(r.objectType)) {
           byObjectType[r.objectType] = Number(r.count);
@@ -362,11 +344,12 @@ export function createLiteratureTaxonomyRepo(): LiteratureTaxonomyRepo {
       }
 
       return {
-        totalCases,
-        byBusinessDomain,
+        totalCases: phaseAndDomain.totalCases,
+        byBusinessDomain: phaseAndDomain.byBusinessDomain,
         byIntentGenre,
         byVerdict,
         byObjectType,
+        phaseMatrix: phaseAndDomain.phaseMatrix,
       };
     },
   };

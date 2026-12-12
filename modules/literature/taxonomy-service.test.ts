@@ -3,6 +3,7 @@ import { createEventLog, type EventLog } from "@nexus/event-log";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+  CASE_PHASE_TRANSITIONED,
   CASE_TAXONOMY_UPDATED,
   LITERATURE_BUSINESS_DOMAIN_PRESETS,
   UNCLASSIFIED_BUSINESS_DOMAIN_FILTER,
@@ -12,9 +13,10 @@ import {
 } from "./index.ts";
 
 /**
- * 文献馆三层分类服务与内存 PGlite 持久化单元测试（2026-12-11 T-0125，设计 §3.2–§3.4 & §4.3）：
- * 仅经 ./index.ts 唯一出口验证门户业务域事务外继承、R223 objects 凭据安检与退配额、
- * 多锚点空 label 富化、两级管理员校准锁防自动覆盖及实时分面聚合隔离。
+ * 文献馆三层分类、首帧 origin_intent 双轨相变、多业务域数组与十类 nx:// 对象 PGlite 服务测试
+ * （2026-12-11 T-0125，2026-12-12 T-0136）：
+ * 仅经 ./index.ts 唯一出口验证相变审计条目落库与防重、多业务域共归属检索与分面、
+ * 5×5 实证意图相变矩阵及 nx://<type>/<id> 精确穿透。
  */
 
 const OPENAI_KEY_RE = /\bsk-[A-Za-z0-9_-]{16,}\b/g;
@@ -58,6 +60,8 @@ const OUTSIDER: LiteratureCaller = {
 };
 const PROJ_SALES = "60000000-0000-4000-8000-000000000001";
 const PROJ_RD = "60000000-0000-4000-8000-000000000002";
+const MCP_SERVER_ID = "70000000-0000-4000-8000-000000000011";
+const SKILL_ID = "70000000-0000-4000-8000-000000000012";
 
 beforeAll(async () => {
   dbHandle = await createDatabase({});
@@ -69,10 +73,13 @@ afterAll(async () => {
   await dbHandle.close();
 });
 
-describe("PGlite 全链路归卷、R223 objects 凭据安检、两级管理员校准防覆盖与分面隔离", () => {
-  it("门户业务域继承、多锚点空 label 富化、422 退配额、题材升格、校准锁死与分面计数精确闭合", async () => {
-    const portalDomains = new Map<string, string>([[PROJ_SALES, "销售与合同"]]);
-    let nowMs = Date.parse("2026-12-11T10:00:00.000Z");
+describe("PGlite 相变双轨、多业务域共归属、十类 nx:// 本体穿透与 5×5 相变矩阵", () => {
+  it("完整验证 originIntent 首帧锁定、L2 相变留痕防重、跨工程多业务域合并、nx:// 穿透与 phaseMatrix", async () => {
+    const portalDomains = new Map<string, string>([
+      [PROJ_SALES, "销售与合同"],
+      [PROJ_RD, "产品与研发"],
+    ]);
+    let nowMs = Date.parse("2026-12-12T10:00:00.000Z");
     const mod = createLiteratureModule({
       db: dbHandle.db,
       eventLog,
@@ -82,14 +89,15 @@ describe("PGlite 全链路归卷、R223 objects 凭据安检、两级管理员�
       listEditableProjectIds: async (c) => (c.id === OUTSIDER.id ? [] : [PROJ_SALES, PROJ_RD]),
       isProjectAdmin: async (pid, uid) => pid === PROJ_SALES && uid === PROJ_ADMIN.id,
       projectExists: async (pid) => pid === PROJ_SALES || pid === PROJ_RD,
-      resolveProjectIdBySlug: async (slug) => (slug === "sales-hub" ? PROJ_SALES : undefined),
+      resolveProjectIdBySlug: async (slug) =>
+        slug === "sales-hub" ? PROJ_SALES : slug === "rd-kernel" ? PROJ_RD : undefined,
       resolveProjectBusinessDomain: async (pid) => portalDomains.get(pid),
       now: () => new Date(nowMs),
     });
 
     const tok = await mod.service.createToken(
       ADMIN.id,
-      { source: "contract-probe", name: "合同探针", dailyLimit: 5 },
+      { source: "contract-probe", name: "合同探针", dailyLimit: 8 },
       "t-tok",
     );
     const auth = (await mod.service.authenticateToken(`Bearer ${tok.secret}`))!;
@@ -109,7 +117,7 @@ describe("PGlite 全链路归卷、R223 objects 凭据安检、两级管理员�
     ).rejects.toMatchObject({ status: 422, code: "literature_text_blocked" });
     expect((await mod.service.listTokens("contract-probe"))[0]?.usedToday).toBe(0);
 
-    // 2) R223 门户业务域继承（销售与合同）+ objects 凭据自动脱敏 + 二次事件补齐空 label 并升格题材
+    // 2) 首帧建卷：originIntent = "evolution", businessDomain = "销售与合同", businessDomains = ["销售与合同"]
     const secretKey = `sk-${"Z9y8X7w6V5u4T3s2R1q0P9o8"}`;
     const first = await mod.service.ingest(
       auth,
@@ -130,6 +138,7 @@ describe("PGlite 全链路归卷、R223 objects 凭据安检、两级管理员�
     expect(first.status).toBe(201);
     expect(first.body.redacted).toBe(true);
 
+    // 3) 跨工程协同事件（rd-kernel -> 产品与研发）+ warn 升格为 remediation + 新增十类本体对象
     nowMs += 1_000;
     await mod.service.ingest(
       auth,
@@ -138,27 +147,84 @@ describe("PGlite 全链路归卷、R223 objects 凭据安检、两级管理员�
         kind: "contract.sync.warn",
         severity: "warn",
         correlationKey: "case:ctr:2026-089",
-        projectSlug: "sales-hub",
+        projectSlug: "rd-kernel",
         title: "合同附件延迟告警",
-        objects: [{ objectType: "external", objectId: "CTR-2026-089", label: "年度销售主合同" }],
+        objects: [
+          { objectType: "external", objectId: "CTR-2026-089", label: "年度销售主合同" },
+          { objectType: "agent_role", objectId: "func:contract-audit", label: "合同审查岗" },
+        ],
       },
       "t-2",
     );
 
+    nowMs += 1_000;
+    await eventLog.emit({
+      type: "mcp-gateway.project.server.upserted",
+      source: "mcp-gateway",
+      payload: {
+        caseKey: "case:ctr:2026-089",
+        projectId: PROJ_SALES,
+        serverId: MCP_SERVER_ID,
+        slug: "contract-mcp",
+        transport: "http",
+        hasSecret: false,
+        enabled: true,
+        actorId: ADMIN.id,
+        title: "挂载合同 MCP 服务",
+        summary: "",
+        severity: "info",
+      },
+      occurredAt: new Date(nowMs).toISOString(),
+    });
+    await eventLog.emit({
+      type: "mcp-gateway.project.skill.upserted",
+      source: "mcp-gateway",
+      payload: {
+        caseKey: "case:ctr:2026-089",
+        projectId: PROJ_RD,
+        skillId: SKILL_ID,
+        slug: "clause-checker",
+        enabled: true,
+        actorId: ADMIN.id,
+        title: "挂载条款校验技能",
+        summary: "",
+        severity: "info",
+      },
+      occurredAt: new Date(nowMs).toISOString(),
+    });
+
     const beforeCal = (await mod.service.getCase(EDITOR, first.body.caseId))!.case;
     expect(beforeCal).toMatchObject({
       businessDomain: "销售与合同",
+      businessDomains: ["销售与合同", "产品与研发"],
+      originIntent: "evolution",
       intentGenre: "remediation",
       taxonomyOverridden: false,
     });
-    expect(beforeCal.objects.map((o) => `${o.objectType}:${o.objectId}:${o.label}`)).toEqual(
+    expect(beforeCal.objects.map((o) => o.objectUri)).toEqual(
       expect.arrayContaining([
-        "external:CTR-2026-089:年度销售主合同",
-        "external:CTR-NOTE:凭据 [REDACTED:openai-key]",
+        `nx://project/${PROJ_SALES}`,
+        `nx://project/${PROJ_RD}`,
+        "nx://host/edge-node-01",
+        "nx://external/CTR-2026-089",
+        "nx://agent_role/func:contract-audit",
+        `nx://mcp_server/${MCP_SERVER_ID}`,
+        `nx://skill/${SKILL_ID}`,
       ]),
     );
 
-    // 3) 两级管理员校准权限、原值幂等与防自动覆盖锁
+    // 4) 按 objectUri 与跨工程多业务域检索均精确命中同一案卷
+    const byUri = await mod.service.listCases(EDITOR, {
+      objectUri: `nx://mcp_server/${MCP_SERVER_ID}`,
+    });
+    expect(byUri.cases.map((c) => c.id)).toEqual([first.body.caseId]);
+
+    const bySecondaryDomain = await mod.service.listCases(EDITOR, {
+      businessDomain: "产品与研发",
+    });
+    expect(bySecondaryDomain.cases.map((c) => c.id)).toContain(first.body.caseId);
+
+    // 5) 两级管理员校准权限、保留 originIntent 首帧锁、主域置首合并与防自动覆盖
     for (const [caller, patch, status] of [
       [OUTSIDER, { intentGenre: "governance" as const }, 404],
       [EDITOR, { intentGenre: "governance" as const }, 403],
@@ -179,11 +245,12 @@ describe("PGlite 全链路归卷、R223 objects 凭据安检、两级管理员�
     );
     expect(calibrated.case).toMatchObject({
       businessDomain: "法务与合规",
+      businessDomains: ["法务与合规", "销售与合同", "产品与研发"],
+      originIntent: "evolution",
       intentGenre: "governance",
       taxonomyOverridden: true,
     });
 
-    // 原值重发幂等：零重复审计事件
     await mod.service.updateTaxonomy(
       PROJ_ADMIN,
       first.body.caseId,
@@ -191,7 +258,6 @@ describe("PGlite 全链路归卷、R223 objects 凭据安检、两级管理员�
       "t-cal-dup",
     );
 
-    // 再次推入 critical 应急事件，分类保持锁定不被冲掉
     nowMs += 1_000;
     await mod.service.ingest(
       auth,
@@ -208,13 +274,32 @@ describe("PGlite 全链路归卷、R223 objects 凭据安检、两级管理员�
 
     const whyView = (await mod.service.getCaseWhy(PROJ_ADMIN, first.body.caseId))!;
     expect(whyView.businessDomain).toBe("法务与合规");
+    expect(whyView.businessDomains).toEqual(["法务与合规", "销售与合同", "产品与研发"]);
+    expect(whyView.originIntent).toBe("evolution");
     expect(whyView.intentGenre).toBe("governance");
     expect(whyView.taxonomyOverridden).toBe(true);
+
+    // 验证 L2_judgment 相变条目唯一不重且携带完整属性
+    const phaseEntries = whyView.layers.judgment.filter(
+      (e) => e.eventType === CASE_PHASE_TRANSITIONED,
+    );
+    expect(phaseEntries).toHaveLength(1);
+    expect(phaseEntries[0]).toMatchObject({
+      title: "意图相变升格：演进 → 纠偏",
+      severity: "info",
+      attributes: {
+        originIntent: "evolution",
+        fromGenre: "evolution",
+        toGenre: "remediation",
+        triggerEventType: "contract.sync.warn",
+      },
+    });
+
     const calEntries = whyView.layers.decision.filter((e) => e.eventType === CASE_TAXONOMY_UPDATED);
     expect(calEntries).toHaveLength(1);
     expect(calEntries[0]?.title).toBe("人工分类校准：法务与合规 · 治理");
 
-    // 4) 补一条未归域孤立载体事件（仅 ADMIN 可见）并核验分面与检索
+    // 6) 补一条未归域孤立载体事件（仅 ADMIN 可见）并核验分面、10 键对象与 5×5 phaseMatrix
     await eventLog.emit({
       type: "stalker.item.stepped",
       source: "stalker",
@@ -233,16 +318,35 @@ describe("PGlite 全链路归卷、R223 objects 凭据安检、两级管理员�
     expect(adminFacets.byBusinessDomain.find((x) => x.businessDomain === "法务与合规")?.count).toBe(
       1,
     );
+    expect(adminFacets.byBusinessDomain.find((x) => x.businessDomain === "销售与合同")?.count).toBe(
+      1,
+    );
+    expect(adminFacets.byBusinessDomain.find((x) => x.businessDomain === "产品与研发")?.count).toBe(
+      1,
+    );
+    expect(adminFacets.totalCases).toBe(3);
     expect(adminFacets.byBusinessDomain.at(-1)?.businessDomain).toBe("");
-    expect(adminFacets.byBusinessDomain.at(-1)?.count).toBeGreaterThanOrEqual(1);
-    expect(adminFacets.byObjectType.external).toBe(1);
+    expect(adminFacets.byBusinessDomain.at(-1)?.count).toBe(2);
+    expect(adminFacets.byObjectType).toMatchObject({
+      mcp_server: 1,
+      skill: 1,
+      agent_role: 1,
+      external: 1,
+    });
+    // Case 0 (token.created): creation->creation; Case 1: evolution->governance; Case 2: evolution->evolution
+    expect(adminFacets.phaseMatrix.escalatedCases).toBe(1);
+    expect(adminFacets.phaseMatrix.counts5x5[0]).toEqual([1, 0, 0, 0, 0]);
+    expect(adminFacets.phaseMatrix.counts5x5[1]).toEqual([0, 1, 0, 0, 1]);
+    expect(adminFacets.phaseMatrix.probabilities5x5[1]).toEqual([0, 0.5, 0, 0, 0.5]);
 
     const outsiderFacets = await mod.service.getFacets(OUTSIDER, {});
     expect(outsiderFacets.totalCases).toBe(0);
+    expect(outsiderFacets.phaseMatrix.escalatedCases).toBe(0);
 
     const unclassifiedList = await mod.service.listCases(ADMIN, {
       businessDomain: UNCLASSIFIED_BUSINESS_DOMAIN_FILTER,
     });
+    expect(unclassifiedList.cases).toHaveLength(2);
     expect(unclassifiedList.cases.map((c) => c.caseKey)).toContain("global:unclassified:1");
   });
 });
