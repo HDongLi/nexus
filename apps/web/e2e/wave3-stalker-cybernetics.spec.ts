@@ -75,6 +75,7 @@ test.describe.serial("Wave 3 待我接球、文献馆与控制芯核端到端闭
       const cleanUser = watchForMistakes(userPage);
       const userReqs = recordRequests(userPage);
       await signIn(userPage, viewer);
+      await userPage.goto("/dev");
 
       await expect(mainNav(userPage).getByRole("link", { name: /^待我接球/ })).toBeVisible();
       await expect(

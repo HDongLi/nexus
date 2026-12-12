@@ -75,13 +75,11 @@ test.describe("新一代开发工作台（/dev，E2E-1 & E2E-2）", () => {
     });
     expect([200, 201]).toContain(madeBox.status());
 
-    // 1. 根路由保持「系统状态」，侧栏「开发」组首位为「工作台」。
-    await expect(page.getByRole("heading", { level: 1, name: "系统状态" })).toBeVisible();
-    const devLinks = mainNav(page)
-      .locator("div")
-      .filter({ has: page.getByText("开发", { exact: true }) })
-      .getByRole("link");
-    await expect(devLinks.first()).toHaveText("工作台");
+    // 1. 默认登录后根路由落门户 /apps；导航至 /dev 切换「nexus · 开发者」壳层且主导航首位为「工作台」。
+    await expect(page).toHaveURL(/\/apps$/);
+    await page.goto("/dev");
+    await expect(page.locator("aside")).toContainText("nexus · 开发者");
+    await expect(mainNav(page).getByRole("link").first()).toHaveText("工作台");
 
     // 2. 登出后直访 /dev?project=<alpha.id>&channel=build，登录回跳保留深链参数。
     await page.request.post("/api/v1/auth/logout");
@@ -239,7 +237,8 @@ test.describe("新一代开发工作台（/dev，E2E-1 & E2E-2）", () => {
     const cleanMember = watchForMistakes(memberPage);
     const memberSent = recordRequests(memberPage);
     await signIn(memberPage, { username, password });
-    await mainNav(memberPage).getByRole("link", { name: "工作台", exact: true }).click();
+    await memberPage.goto("/dev");
+    await expect(mainNav(memberPage).getByRole("link").first()).toHaveText("工作台");
     await expect(focusHeader(memberPage)).toContainText(proj.displayName, { timeout: 15_000 });
     expect(memberSent.some((req) => req.url.includes("/api/v1/feedback/counts"))).toBe(false);
     cleanMember();

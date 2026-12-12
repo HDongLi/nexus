@@ -54,23 +54,28 @@ test.describe("跨面协同桥端到端（Prod ⇄ Dev 双独立实例）", () =
       await expect(anonPage.getByRole("link", { name: "前往登录页" })).toBeVisible();
       await assertNarrow430x932(anonPage, false);
 
-      // ---- 2. Prod 同名冲突账号点「前往研发工作台」：403 bridge_account_conflict 在侧栏内常显提示 ----
+      // ---- 2. Prod 同名冲突账号点「开发者工作台」：空白新标签自动关闭，403 bridge_account_conflict 在侧栏常显提示 ----
       const conflictPage = await openCleanPage();
       await signInAt(conflictPage, prodWebOrigin, "conflict_local");
       await expect(conflictPage).toHaveURL(`${prodWebOrigin}/apps`);
       await expect(
-        conflictPage.locator("aside").getByRole("button", { name: "前往研发工作台" }),
+        conflictPage.locator("aside").getByRole("button", { name: "开发者工作台", exact: true }),
       ).toBeVisible({ timeout: 15_000 });
 
       await conflictPage.getByRole("button", { name: /conflict_local/ }).click();
       const accountMenu = conflictPage.getByRole("menu", { name: "账号菜单" });
-      await expect(accountMenu.getByRole("menuitem", { name: "前往研发工作台" })).toBeVisible();
-      await accountMenu.getByRole("menuitem", { name: "前往研发工作台" }).click();
+      await expect(accountMenu.getByRole("menuitem", { name: "开发者工作台" })).toBeVisible();
+      const conflictPopupPromise = conflictPage.context().waitForEvent("page");
+      await accountMenu.getByRole("menuitem", { name: "开发者工作台" }).click();
+      const conflictPopup = await conflictPopupPromise;
+      await expect.poll(() => conflictPopup.isClosed(), { timeout: 15_000 }).toBe(true);
+      expect(conflictPage.context().pages()).toEqual([conflictPage]);
 
       const sidebarAlert = conflictPage.locator("aside").getByRole("alert");
       await expect(sidebarAlert).toContainText("同名账号冲突，已拒绝免密跳转", {
         timeout: 15_000,
       });
+      await expect(sidebarAlert).toContainText("请求号 ");
       expect(new URL(conflictPage.url()).origin).toBe(prodWebOrigin);
       await assertNarrow430x932(conflictPage, true);
 
@@ -138,7 +143,7 @@ test.describe("跨面协同桥端到端（Prod ⇄ Dev 双独立实例）", () =
       await assertNarrow430x932(devAdminPage, true);
       await teamDrawer.getByRole("button", { name: "关闭", exact: true }).last().click();
 
-      // ---- 4. alice 在 Prod 提跨面意见，再点侧栏「前往研发工作台」验证首帧 #ticket 剥离、免密进 /dev 与重放拒绝 ----
+      // ---- 4. alice 在 Prod 提跨面意见，再点侧栏「开发者工作台」新开标签页验证首帧 #ticket 剥离、免密进 /dev 与重放拒绝 ----
       const alicePage = await openCleanPage();
       await signInAt(alicePage, prodWebOrigin, aliceUsername);
 
@@ -151,45 +156,57 @@ test.describe("跨面协同桥端到端（Prod ⇄ Dev 双独立实例）", () =
       await expect(alicePage.getByText("意见已提交")).toBeVisible({ timeout: 15_000 });
 
       let issuedRedirectUrl = "";
-      await alicePage.route(`${prodWebOrigin}/api/v1/bridge/sso-tickets`, async (route) => {
-        const res = await route.fetch();
-        expect(res.status()).toBe(201);
-        issuedRedirectUrl = ((await res.json()) as { redirectUrl: string }).redirectUrl;
-        await route.fulfill({ response: res });
-      });
+      await alicePage
+        .context()
+        .route(`${prodWebOrigin}/api/v1/bridge/sso-tickets`, async (route) => {
+          const res = await route.fetch();
+          expect(res.status()).toBe(201);
+          issuedRedirectUrl = ((await res.json()) as { redirectUrl: string }).redirectUrl;
+          await route.fulfill({ response: res });
+        });
       let heldExchange: Route | undefined;
-      await alicePage.route(`${devWebOrigin}/api/v1/bridge/sso-exchange`, (route) => {
+      await alicePage.context().route(`${devWebOrigin}/api/v1/bridge/sso-exchange`, (route) => {
         heldExchange = route;
       });
-      await alicePage.locator("aside").getByRole("button", { name: "前往研发工作台" }).click();
+      const devTabPromise = alicePage.context().waitForEvent("page");
+      await alicePage
+        .locator("aside")
+        .getByRole("button", { name: "开发者工作台", exact: true })
+        .click();
+      const devTab = await devTabPromise;
+      const cleanDevTab = watchForMistakes(devTab);
 
-      // 等待落地页首帧触发 sso-exchange，此时请求尚挂起：验证 #ticket 已被 replaceState 同步擦除且侧栏隐藏！
+      // 等待新开标签页首帧触发 sso-exchange，此时请求尚挂起：验证 opener 已切断、#ticket 已被 replaceState 同步擦除且侧栏隐藏！
       await expect.poll(() => heldExchange !== undefined, { timeout: 15_000 }).toBe(true);
       expect(issuedRedirectUrl).toContain(`${devWebOrigin}/bridge/login#ticket=nx_sso_`);
-      const locationDuringExchange = await alicePage.evaluate(() => ({
+      const locationDuringExchange = await devTab.evaluate(() => ({
         origin: window.location.origin,
         pathname: window.location.pathname,
         hash: window.location.hash,
         search: window.location.search,
+        hasOpener: window.opener !== null,
       }));
       expect(locationDuringExchange).toEqual({
         origin: devWebOrigin,
         pathname: "/bridge/login",
         hash: "",
         search: "",
+        hasOpener: false,
       });
-      await expect(alicePage.locator("aside")).toHaveCount(0);
+      await expect(devTab.locator("aside")).toHaveCount(0);
       await expect(
-        alicePage.getByRole("heading", { level: 1, name: "正在进入研发工作台" }),
+        devTab.getByRole("heading", { level: 1, name: "正在进入研发工作台" }),
       ).toBeVisible();
 
-      await alicePage.unroute(`${devWebOrigin}/api/v1/bridge/sso-exchange`);
+      await alicePage.context().unroute(`${devWebOrigin}/api/v1/bridge/sso-exchange`);
       await heldExchange?.continue();
 
-      await expect(alicePage).toHaveURL(`${devWebOrigin}/dev`, { timeout: 15_000 });
-      const devFocusHeader = alicePage.getByRole("region", { name: "选中工程抬头" });
+      await expect(devTab).toHaveURL(`${devWebOrigin}/dev`, { timeout: 15_000 });
+      await expect(devTab.locator("aside")).toContainText("nexus · 开发者");
+      const devFocusHeader = devTab.getByRole("region", { name: "选中工程抬头" });
       await expect(devFocusHeader).toContainText(DEV_PROJECT_TITLE, { timeout: 15_000 });
       await expect(devFocusHeader.getByText("协作者", { exact: true })).toBeVisible();
+      cleanDevTab();
 
       // 重放同一张一次性票据：首帧同样擦除 hash，接口回 401 bridge_ticket_invalid 并展示语义化恢复卡片。
       const replayPage = await openCleanPage();

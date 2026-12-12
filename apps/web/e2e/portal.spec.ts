@@ -17,9 +17,8 @@ import {
   mainNav,
   mockFaceAndSignIn,
   openSignedInContext,
-  perspectiveGroup,
   prodRowOf,
-  switchToPortalPerspective,
+  workspaceLaunchersRegion,
 } from "./portal-e2e-kit.ts";
 import { recordRequests } from "./servers-kit.ts";
 import { signIn } from "./sign-in.ts";
@@ -53,10 +52,16 @@ test.describe("应用大厅（/apps）与生产管理台（/prod）", () => {
     const alpha = await createAndDeployPortalProject(page, alphaSlug, alphaTitle, tag);
     await ensureProject(page, `portal-beta-${tag}`, betaTitle);
 
-    // 2. 管理员切入「应用门户」视角并进入 /prod：核对快捷导航、备份运维、零组告警与未部署状态。
-    await switchToPortalPerspective(page);
-    await expect(mainNav(page).getByRole("link", { name: "应用大厅", exact: true })).toBeVisible();
-    await mainNav(page).getByRole("link", { name: "生产管理台", exact: true }).click();
+    // 2. 管理员默认落门户 /apps（主导航严格仅 2 项，工作区入口提供「服务器控制台」_blank 跳板），再进入 /prod 控制台。
+    await expect(page).toHaveURL(/\/apps$/);
+    await expect(mainNav(page).getByRole("link")).toHaveText(["应用大厅", "我的意见"]);
+    const prodLauncher = workspaceLaunchersRegion(page).getByRole("link", {
+      name: "服务器控制台",
+      exact: true,
+    });
+    await expect(prodLauncher).toHaveAttribute("href", "/prod");
+    await expect(prodLauncher).toHaveAttribute("target", "_blank");
+    await page.goto("/prod");
     await expect(page.getByRole("heading", { level: 1, name: "生产管理台" })).toBeVisible({
       timeout: 15_000,
     });
@@ -119,7 +124,10 @@ test.describe("应用大厅（/apps）与生产管理台（/prod）", () => {
     await checkNarrowFit(page);
 
     // 6. 管理员进 /apps：核对紧凑卡片（主打开壳内 ?open=，外链为次要图标）、nx_as_user=1 预览与 forbidden=1。
-    await page.getByRole("link", { name: "应用大厅", exact: true }).first().click();
+    await expect(
+      workspaceLaunchersRegion(page).getByRole("link", { name: "应用门户", exact: true }),
+    ).toHaveAttribute("href", "/apps");
+    await page.goto("/apps");
     const adminCard = appCardOf(page, alphaTitle);
     await expect(adminCard).toBeVisible({ timeout: 15_000 });
     await expect(adminCard).toContainText(customDesc);
@@ -186,9 +194,10 @@ test.describe("应用大厅（/apps）与生产管理台（/prod）", () => {
     } = await openSignedInContext(browser, baseURL, user);
     try {
       const sent = recordRequests(userPage);
-      await switchToPortalPerspective(userPage);
+      await expect(userPage).toHaveURL(/\/apps$/, { timeout: 15_000 });
+      await expect(mainNav(userPage).getByRole("link")).toHaveText(["应用大厅", "我的意见"]);
       await expect(
-        mainNav(userPage).getByRole("link", { name: "生产管理台", exact: true }),
+        workspaceLaunchersRegion(userPage).getByRole("link", { name: "服务器控制台" }),
       ).toHaveCount(0);
 
       const userCard = appCardOf(userPage, alphaTitle);
@@ -222,7 +231,7 @@ test.describe("应用大厅（/apps）与生产管理台（/prod）", () => {
     cleanAdmin();
   });
 
-  test("faceMode=prod：根路径 / 自动重定向到 /apps，隐藏视角切换器，按角色直接展示门户菜单（AP-12）", async ({
+  test("faceMode=prod：根路径 / 自动重定向到 /apps，门户侧栏严格 2 项零管理污染，进入 /prod 切换服务器控制台侧栏（AP-12）", async ({
     browser,
     page,
     baseURL,
@@ -231,23 +240,35 @@ test.describe("应用大厅（/apps）与生产管理台（/prod）", () => {
     await mockFaceAndSignIn(page, "prod", ACCOUNTS.main);
     await page.goto("/");
     await expect(page).toHaveURL(/\/apps$/, { timeout: 15_000 });
-    await expect(perspectiveGroup(page)).toHaveCount(0);
+    await expect(page.getByRole("group", { name: "导航视角" })).toHaveCount(0);
 
+    // 门户壳层（/apps）：即使系统管理员登录，主导航亦严格仅 2 项，管理控制台通过下方「工作区入口」_blank 打开。
+    await expect(mainNav(page).getByRole("link")).toHaveText(["应用大厅", "我的意见"]);
+    await expect(
+      workspaceLaunchersRegion(page).getByRole("link", { name: "服务器控制台", exact: true }),
+    ).toHaveAttribute("target", "_blank");
+
+    // 切换至 /prod（nexus · 服务器控制台）：呈现 7 项 prod 管理菜单并隐藏全部研发与门户项。
+    await page.goto("/prod");
+    await expect(page.locator("aside")).toContainText("nexus · 服务器控制台");
     const adminNav = mainNav(page);
-    for (const label of [
-      "应用大厅",
-      "我的意见",
-      "生产管理台",
-      "人员",
-      "用户组",
-      "数据地图",
-      "设置",
-    ]) {
+    for (const label of ["生产管理台", "人员", "用户组", "数据地图", "设置"]) {
       await expect(adminNav.getByRole("link", { name: label, exact: true })).toBeVisible();
     }
     await expect(adminNav.getByRole("link", { name: /^意见/ })).toBeVisible();
     await expect(adminNav.getByRole("link", { name: /^AI 网关/ })).toBeVisible();
-    for (const hidden of ["系统状态", "工作台", "工程", "会话", "服务器", "回执"]) {
+    for (const hidden of [
+      "应用大厅",
+      "我的意见",
+      "系统状态",
+      "工作台",
+      "控制芯核",
+      "组织拓扑",
+      "工程",
+      "会话",
+      "服务器",
+      "回执",
+    ]) {
       await expect(adminNav.getByRole("link", { name: hidden, exact: true })).toHaveCount(0);
     }
 
@@ -257,9 +278,8 @@ test.describe("应用大厅（/apps）与生产管理台（/prod）", () => {
       const cleanUser = watchForMistakes(userPage);
       await mockFaceAndSignIn(userPage, "prod", ACCOUNTS.other);
       const userNav = mainNav(userPage);
-      await expect(userNav.getByRole("link", { name: "应用大厅", exact: true })).toBeVisible();
-      await expect(userNav.getByRole("link", { name: "我的意见", exact: true })).toBeVisible();
-      await expect(userNav.getByText("管理", { exact: true })).toHaveCount(0);
+      await expect(userNav.getByRole("link")).toHaveText(["应用大厅", "我的意见"]);
+      await expect(workspaceLaunchersRegion(userPage)).toHaveCount(0);
       await expect(userPage.getByRole("button", { name: "新建我的工程" })).toHaveCount(0);
       cleanUser();
     } finally {

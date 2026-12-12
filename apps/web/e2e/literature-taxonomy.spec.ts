@@ -28,6 +28,7 @@ test.describe("Wave 5A 文献馆三层同心圆事项分类与 OCEL 多锚点档
     const tag = `${stamp}-${String(test.info().retry)}`;
     const seeded = await seedTaxonomyScenario(page, tag);
 
+    await page.goto("/dev");
     await mainNav(page).getByRole("link", { name: "文献馆", exact: true }).click();
     await expect(page.getByRole("heading", { level: 1, name: "文献馆" })).toBeVisible({
       timeout: 15_000,
@@ -155,6 +156,7 @@ test.describe("Wave 5A 文献馆三层同心圆事项分类与 OCEL 多锚点档
       const collabPage = await collabCtx.newPage();
       const cleanCollab = watchForMistakes(collabPage);
       await signIn(collabPage, seeded.collabUser);
+      await collabPage.goto("/dev");
       await mainNav(collabPage).getByRole("link", { name: "文献馆", exact: true }).click();
       await expect(
         collabPage
@@ -178,7 +180,15 @@ test.describe("Wave 5A 文献馆三层同心圆事项分类与 OCEL 多锚点档
       const pAdminPage = await pAdminCtx.newPage();
       const cleanPAdmin = watchForMistakes(pAdminPage);
       await signIn(pAdminPage, seeded.projAdminUser);
+      await pAdminPage.goto("/dev");
       await mainNav(pAdminPage).getByRole("link", { name: "文献馆", exact: true }).click();
+      await pAdminPage
+        .getByRole("list", { name: "文献案卷清单" })
+        .locator("li")
+        .filter({ hasText: seeded.salesCaseTitle })
+        .locator("button")
+        .first()
+        .click();
 
       const pAdminDetail = pAdminPage.getByRole("region", { name: "案卷详情" });
       const calibrator = pAdminDetail.getByRole("region", { name: "案卷分类校准" });

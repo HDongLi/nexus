@@ -14,9 +14,13 @@ const credentials = (account: Account) => ({
 const userButton = (page: Page) =>
   page.getByRole("button", { name: new RegExp(ACCOUNTS.main.username) });
 
-test("登录成功：回到首页，看到健康状态和启动信息，侧栏显示当前用户", async ({ page }) => {
+test("登录成功：回到首页，进入系统状态页看到健康状态和启动信息，侧栏显示当前用户", async ({
+  page,
+}) => {
   const clean = watchForMistakes(page);
   await signIn(page);
+  await expect(page).toHaveURL(/\/apps$/);
+  await page.goto("/system");
 
   await expect(page).toHaveTitle("系统状态 · nexus");
   const health = page.getByRole("region", { name: "健康状态" });

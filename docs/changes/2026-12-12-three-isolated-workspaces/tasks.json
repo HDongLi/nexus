@@ -85,7 +85,10 @@
       "apps/web/e2e/inspection.spec.ts",
       "apps/web/e2e/sessions.spec.ts",
       "apps/web/e2e/servers-kit.ts",
-      "apps/web/e2e/three-isolated-workspaces*.ts"
+      "apps/web/e2e/three-isolated-workspaces*.ts",
+      "apps/web/src/routes/projects/index.tsx",
+      "apps/web/src/routes/projects/$projectId.tsx",
+      "docs/changes/2026-12-12-three-isolated-workspaces/tasks.json"
     ],
     "acceptance": [
       "严格按 design.md §5.1 清单完成全部 26 个受影响 E2E 测试与辅助文件的无遗漏对齐：① sign-in.ts 等待登录落定 /apps 或 /dev；login.spec.ts、password.spec.ts、prod-auth.spec.ts、feedback.spec.ts、shell.spec.ts 对齐默认门户落地页 /apps；session.spec.ts 与 system.spec.ts 显式导航 /system 验证「系统状态」；② portal-e2e-kit.ts、portal.spec.ts、portal-reset.spec.ts、my-feedback.spec.ts、two-tier-admin.spec.ts 彻底移除旧 [应用门户 | 研发中枢] 切换器操作，对齐门户 2 项主导航（含 ?open= 舞台态侧栏动态切换 '应用列表' 一键退回大厅）与独立控制台裁剪断言；③ cross-face-bridge.spec.ts 对齐 '开发者工作台' 新标签页同步手势换票（context.waitForEvent('page') 验证新开页首帧 #ticket 剥离与 /dev 免密落地，以及 403 冲突时自动关闭空白新标签并在原页常显 alert）；④ dev-workbench.spec.ts、wave3-stalker-cybernetics.spec.ts、wave3-steps.ts、literature-taxonomy.spec.ts、mcp-gateway.spec.ts、mcp-gateway-steps.ts、agent-topology.spec.ts、ai-gateway.spec.ts、assistants.spec.ts、inspection.spec.ts、sessions.spec.ts、servers-kit.ts 显式进入各自所属工作台或控制台壳层后再执行侧栏断言，不削弱任何原有业务与安全断言",

@@ -1,4 +1,4 @@
-import { Notice, PageBody, PageHeader, Panel, buttonClass } from "@nexus/ui-kit";
+import { Notice, PageBody, PageHeader, Panel, StatusBadge, buttonClass } from "@nexus/ui-kit";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
@@ -128,14 +128,18 @@ function ProjectDetailPage() {
         <PageHeader
           title={displayNameOf(detail.data.data.project)}
           actions={
-            <ProjectDetailActions
-              projectId={projectId}
-              canEdit={canEdit}
-              canManageTeam={canManageTeam}
-              isCollaboratorOnly={isCollaboratorOnly}
-              onOpenTeam={() => setTeamOpen(true)}
-              onEdit={() => setUpdateOpen(true)}
-            />
+            <>
+              {isCollaboratorOnly ? <StatusBadge tone="neutral">协作者</StatusBadge> : null}
+              <div className="hidden items-center gap-2 md:flex">
+                <ProjectDetailActions
+                  projectId={projectId}
+                  canEdit={canEdit}
+                  canManageTeam={canManageTeam}
+                  onOpenTeam={() => setTeamOpen(true)}
+                  onEdit={() => setUpdateOpen(true)}
+                />
+              </div>
+            </>
           }
         />
       ) : (
@@ -144,6 +148,16 @@ function ProjectDetailPage() {
       <PageBody>
         {detail.data?.ok ? (
           <>
+            {/* 2026-12-12 T-0132：< 768px 窄屏将四项工程动作折入正文首行，避免顶栏固定高度动作区撑破 430px 视口。 */}
+            <div className="flex flex-wrap items-center gap-2 md:hidden">
+              <ProjectDetailActions
+                projectId={projectId}
+                canEdit={canEdit}
+                canManageTeam={canManageTeam}
+                onOpenTeam={() => setTeamOpen(true)}
+                onEdit={() => setUpdateOpen(true)}
+              />
+            </div>
             <ProjectSummaryPanels project={detail.data.data.project} />
             <ClonePanel slug={detail.data.data.project.slug} />
             {isDevCapableFace ? (

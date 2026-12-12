@@ -71,6 +71,9 @@ test.describe("两级管理员与双面工程赋权（E1-S2 / E1-S3 / E1-S4）",
       await expect(
         mainNav(alicePage).getByRole("link", { name: "生产管理台", exact: true }),
       ).toHaveCount(0);
+      const aliceLaunchers = alicePage.getByRole("region", { name: "工作区入口" });
+      await expect(aliceLaunchers.getByRole("link", { name: "开发者控制台" })).toHaveCount(0);
+      await expect(aliceLaunchers.getByRole("link", { name: "服务器控制台" })).toHaveCount(0);
       const aliceReqsBefore = recordRequests(alicePage);
       await alicePage.goto("/prod");
       await expect(alicePage.getByText("需要管理员", { exact: true })).toBeVisible({
@@ -97,8 +100,11 @@ test.describe("两级管理员与双面工程赋权（E1-S2 / E1-S3 / E1-S4）",
         focusHeader(alicePage).getByRole("button", { name: "协作与权限" }),
       ).toBeVisible();
       await expect(
-        mainNav(alicePage).getByRole("link", { name: "生产管理台", exact: true }),
-      ).toHaveCount(0);
+        mainNav(alicePage).getByRole("link", { name: "能力网关", exact: true }),
+      ).toBeVisible();
+      await expect(
+        aliceLaunchers.getByRole("link", { name: "开发者控制台", exact: true }),
+      ).toHaveAttribute("href", "/projects");
 
       const listedByAlice = await alicePage.request.get("/api/v1/projects");
       const alphaId =
@@ -169,17 +175,23 @@ test.describe("两级管理员与双面工程赋权（E1-S2 / E1-S3 / E1-S4）",
       await expect(davePage.getByText("还没有可用的应用")).toBeVisible({ timeout: 15_000 });
       expect((await davePage.request.get(`/api/auth/check?app=${alphaSlug}`)).status()).toBe(403);
 
-      await alicePage
-        .getByRole("group", { name: "导航视角" })
-        .getByRole("button", { name: "应用门户", exact: true })
-        .click();
-      await expect(alicePage).toHaveURL(/\/apps$/, { timeout: 15_000 });
+      await alicePage.goto("/apps");
+      await expect(mainNav(alicePage).getByRole("link")).toHaveText(["应用大厅", "我的意见"]);
       await expect(
-        mainNav(alicePage).getByRole("link", { name: "生产管理台", exact: true }),
-      ).toBeVisible();
+        aliceLaunchers.getByRole("link", { name: "开发者控制台", exact: true }),
+      ).toHaveAttribute("href", "/projects");
+      await expect(
+        aliceLaunchers.getByRole("link", { name: "服务器控制台", exact: true }),
+      ).toHaveAttribute("href", "/prod");
 
       const aliceProdReqs = recordRequests(alicePage);
-      await mainNav(alicePage).getByRole("link", { name: "生产管理台", exact: true }).click();
+      await alicePage.goto("/prod");
+      await expect(mainNav(alicePage).getByRole("link")).toHaveText([
+        "组织拓扑",
+        "生产管理台",
+        "工程",
+        "服务器",
+      ]);
       const alphaProdRow = prodRowOf(alicePage, alphaTitle);
       await expect(alphaProdRow).toBeVisible({ timeout: 15_000 });
       await expect(prodRowOf(alicePage, chiefOnlyTitle)).toHaveCount(0);

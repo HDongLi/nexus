@@ -142,6 +142,7 @@ test.describe.serial("Wave 5C 组织拓扑编排与受控派单闭环（T-0130�
       });
       expect(portalRes.status()).toBe(200);
 
+      await page.goto("/system");
       await mainNav(page).getByRole("link", { name: "组织拓扑", exact: true }).click();
       await expect(page.getByRole("heading", { level: 1, name: "组织拓扑" })).toBeVisible();
       const summaryRegion = page.getByRole("region", { name: "组织拓扑汇总指标" });
@@ -211,7 +212,7 @@ test.describe.serial("Wave 5C 组织拓扑编排与受控派单闭环（T-0130�
       await expect(summaryRegion).toContainText("L3/4");
       await drawer.getByRole("button", { name: "关闭", exact: true }).last().click();
 
-      await paPage.reload();
+      await paPage.goto("/projects");
       await expect(
         mainNav(paPage).getByRole("link", { name: "组织拓扑", exact: true }),
       ).toBeVisible();

@@ -7,7 +7,10 @@ export async function signIn(page: Page, account: Credentials = ACCOUNTS.main): 
   await fillLoginForm(page, account);
   await page.getByRole("button", { name: "登录", exact: true }).click();
   // The first load after the servers come up is the slowest: the page server is still compiling.
-  await page.waitForURL((url) => url.pathname === "/", { timeout: 15_000 });
+  // 2026-12-12 T-0132: `/` deterministically redirects to `/apps` (all/prod) or `/dev` (dev).
+  await page.waitForURL((url) => url.pathname === "/apps" || url.pathname === "/dev", {
+    timeout: 15_000,
+  });
   await page.getByRole("button", { name: new RegExp(account.username) }).waitFor();
 }
 

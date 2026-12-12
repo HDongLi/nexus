@@ -68,6 +68,7 @@ test.describe.serial("设置页的安检一栏", () => {
   test("进页面：闸开着、模型层没开；取失败和空记录都如实说", async ({ page }) => {
     const clean = watchForMistakes(page);
     await signIn(page);
+    await page.goto("/system");
     await page.getByRole("link", { name: "设置", exact: true }).click();
     await expect(page.getByRole("heading", { level: 1, name: "设置" })).toBeVisible();
     const line = statusLine(page);

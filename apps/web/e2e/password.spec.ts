@@ -89,7 +89,7 @@ test("旧口令不对：错误贴着那个字段常显，对话框不关", async
     "true",
   );
   await expect(dialog).toBeVisible();
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/apps$/);
   clean();
 });
 
@@ -125,7 +125,7 @@ test("改密成功：对话框关掉，提示常显，当前页面不用重新�
   const toast = page.getByRole("status").filter({ hasText: "口令已更新" });
   await expect(toast).toContainText("其它设备上的登录已失效");
   // 没有重新登录：还在首页，侧栏还是这个人，接口也还认这个会话。
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/apps$/);
   await expect(userButton(page)).toBeVisible();
   const me = await page.request.get("/api/v1/auth/me");
   expect(me.status()).toBe(200);
@@ -150,7 +150,7 @@ test("改密成功：对话框关掉，提示常显，当前页面不用重新�
   // 新口令可以。
   await fillLoginForm(page, { username: ACCOUNT.username, password: ACCOUNT.nextPassword });
   await page.getByRole("button", { name: "登录", exact: true }).click();
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/apps$/, { timeout: 15_000 });
   await expect(userButton(page)).toBeVisible();
   clean();
 });

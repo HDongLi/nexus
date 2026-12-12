@@ -5,9 +5,13 @@ import { expect, test } from "@playwright/test";
 import { signIn } from "./sign-in.ts";
 import { watchForMistakes } from "./watch.ts";
 
-test("登录后，首页把后端的健康状态显示出来", async ({ page }) => {
+test("登录后根路径重定向落 /apps，访问 /system 把后端的健康状态显示出来", async ({ page }) => {
   const clean = watchForMistakes(page);
   await signIn(page);
+  await expect(page).toHaveURL(/\/apps$/);
+  await page.goto("/");
+  await expect(page).toHaveURL(/\/apps$/);
+  await page.goto("/system");
 
   const cells = page.getByRole("region", { name: "健康状态" }).locator("dd");
   await expect(cells.nth(0)).toHaveText("正常", { timeout: 15_000 });
@@ -32,6 +36,7 @@ test("接口出错时，页面把原因和请求号显示在卡里，别的卡�
     }),
   );
   await signIn(page);
+  await page.goto("/system");
 
   const alert = page.getByRole("region", { name: "启动信息" }).getByRole("alert");
   await expect(alert).toContainText("服务器出了问题");

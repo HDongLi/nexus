@@ -99,7 +99,7 @@ test("抽屉里点主题和账号按钮抽屉不收；Esc 只收菜单；点导�
   await expect(userButton(page)).toBeFocused();
   await expect(sidebar(page)).toBeInViewport({ ratio: 1 });
 
-  await page.getByRole("link", { name: "系统状态" }).click();
+  await sidebar(page).getByRole("link", { name: "我的意见", exact: true }).click();
   await expect(backdrop(page)).toHaveCount(0);
   clean();
 });
@@ -186,7 +186,7 @@ test.describe("桌面宽度", () => {
     await userButton(page).click();
     await expect(page.getByRole("menu", { name: "账号菜单" })).toBeVisible();
 
-    await page.getByRole("heading", { level: 1, name: "系统状态" }).click();
+    await page.getByRole("heading", { level: 1, name: "应用大厅" }).click();
     await expect(page.getByRole("menu", { name: "账号菜单" })).toBeHidden();
 
     await userButton(page).click();

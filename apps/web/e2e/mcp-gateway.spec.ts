@@ -70,11 +70,9 @@ test.describe.serial("统一 Skill & MCP 安全网关（/mcp-gateway，T-0128）
           if (res.status() === 403) count403 += 1;
         });
 
-        const devLinks = mainNav(opened.page)
-          .locator("div")
-          .filter({ has: opened.page.getByText("开发", { exact: true }) })
-          .getByRole("link");
-        await expect(devLinks.first()).toHaveText("工作台");
+        await opened.page.goto("/dev");
+        await expect(opened.page.locator("aside")).toContainText("nexus · 开发者");
+        await expect(mainNav(opened.page).getByRole("link").first()).toHaveText("工作台");
         await expect(
           mainNav(opened.page).getByRole("link", { name: "能力网关", exact: true }),
         ).toHaveCount(0);
@@ -152,9 +150,11 @@ test.describe.serial("统一 Skill & MCP 安全网关（/mcp-gateway，T-0128）
         await bindPanel.getByRole("switch", { name: switchName }).click();
       }
       const effRegion = pPage.getByRole("region", { name: "最终生效能力预览" });
-      await expect(effRegion.locator("li").filter({ hasText: slugs.skillSlug })).toContainText(
-        "全局可信",
-      );
+      for (const boundSlug of [slugs.skillSlug, slugs.globalHttpSlug, slugs.globalStdioSlug]) {
+        await expect(effRegion.locator("li").filter({ hasText: boundSlug })).toContainText(
+          "全局可信",
+        );
+      }
 
       await pPage.getByRole("button", { name: "新建工程 Skill" }).click();
       const pSkillDlg = pPage.getByRole("dialog", { name: "新建工程专属 Skill" });

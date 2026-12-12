@@ -82,7 +82,9 @@ test.describe.serial("意见分拣页", () => {
     const started = Date.now();
     await expectBadge(page, WITHIN_60S);
     timed(testInfo, "提交 → 徽章出现", started);
-    if (testInfo.retry === 0) expect((await readCounts(page)).pending).toBe(1);
+    if (testInfo.retry === 0) {
+      expect((await readCounts(page)).pending).toBeGreaterThanOrEqual(1);
+    }
     const row = rowOf(page, ONE);
     await expect(row).toBeVisible({ timeout: WITHIN_60S });
     await expect(statusBadge(row, "待分拣")).toBeVisible();
@@ -94,10 +96,13 @@ test.describe.serial("意见分拣页", () => {
     await expect(row).toContainText("意见演示工程");
     await shot(page, "f01-pending-badge");
 
-    // 筛选走接口的查询串（规格 FB-31）：选「已驳回」后请求带着 status=rejected，清单如实说没有符合筛选的；清除筛选回到全集。
+    // 筛选走接口的查询串（规格 FB-31）：锁定本工程再选「已驳回」（与并行套件隔离），请求带着 projectId 与 status=rejected，清单如实说没有符合筛选的；清除筛选回到全集。
+    await page.getByLabel("工程", { exact: true }).selectOption({ label: "意见演示工程" });
     await page.getByLabel("状态", { exact: true }).selectOption("rejected");
     await expect(page.getByText("没有符合筛选的意见。")).toBeVisible({ timeout: 15_000 });
-    expect(asked.some((url) => url.includes("status=rejected"))).toBe(true);
+    expect(asked.some((url) => url.includes("status=rejected") && url.includes("projectId="))).toBe(
+      true,
+    );
     await page.getByRole("button", { name: "清除筛选" }).first().click();
     await expect(rowOf(page, ONE)).toBeVisible({ timeout: 15_000 });
 
@@ -267,8 +272,10 @@ test.describe.serial("意见分拣页", () => {
     await page.goto(feedbackUrl());
     await expect(page.getByText("需要管理员")).toBeVisible({ timeout: 15_000 });
     await page.getByRole("link", { name: "回首页" }).click();
-    await expect(page).toHaveURL(new RegExp(/\/$/));
-    const admin = asked.filter((url) => /\/api\/v1\/(feedback|users)/.test(url));
+    await expect(page).toHaveURL(/\/apps$/);
+    // 2026-12-12 T-0132：默认首页与「回首页」落门户 /apps，/apps 会正常读取当前用户自己的 /api/v1/feedback/mine（user 级）；
+    // 分拣管理接口（/api/v1/feedback、/api/v1/feedback/counts、/api/v1/feedback/<id>）与 /api/v1/users 必须一条不发。
+    const admin = asked.filter((url) => /\/api\/v1\/(feedback(?!\/mine(?:$|\?))|users)/.test(url));
     expect(admin).toEqual([]);
     clean();
   });

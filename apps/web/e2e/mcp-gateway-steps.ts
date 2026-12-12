@@ -22,11 +22,9 @@ export async function runSystemAdminCatalogFlow(
   tag: string,
   slugs: { skillSlug: string; globalHttpSlug: string; globalStdioSlug: string },
 ): Promise<SeededGatewayActors> {
-  const devLinks = mainNav(page)
-    .locator("div")
-    .filter({ has: page.getByText("开发", { exact: true }) })
-    .getByRole("link");
-  await expect(devLinks.first()).toHaveText("工作台");
+  await page.goto("/dev");
+  await expect(page.locator("aside")).toContainText("nexus · 开发者");
+  await expect(mainNav(page).getByRole("link").first()).toHaveText("工作台");
   await mainNav(page).getByRole("link", { name: "能力网关", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "能力网关" })).toBeVisible();
 

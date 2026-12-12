@@ -56,6 +56,8 @@ test.describe.serial("设置页的助手一栏", () => {
   }) => {
     const clean = watchForMistakes(page);
     await signIn(page);
+    await page.goto("/system");
+    await expect(settingsNav(page)).toBeVisible();
     await settingsNav(page).click();
     await expect(page.getByRole("heading", { level: 1, name: "设置" })).toBeVisible();
     await expect(

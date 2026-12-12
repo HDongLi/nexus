@@ -5,8 +5,8 @@ import { ACCOUNTS } from "./accounts.ts";
 import { fillLoginForm, signIn } from "./sign-in.ts";
 import { watchForMistakes } from "./watch.ts";
 
-/** The app's home: same origin as the page, path exactly "/". */
-const HOME = /^https?:\/\/[^/]+\/$/;
+/** The app's default portal home in `all` mode: same origin as the page, path "/apps". */
+const HOME = /^https?:\/\/[^/]+\/apps$/;
 
 const userButton = (page: Page) =>
   page.getByRole("button", { name: new RegExp(ACCOUNTS.main.username) });
@@ -44,8 +44,10 @@ test("没登录打开要去的页面：路径、参数、锚点都记着，登�
   // 登录着的人到了一个不存在的地方：告诉他，侧栏还在，走得出去。
   await expect(page.getByRole("heading", { name: "找不到这个页面" })).toBeVisible();
   await expect(userButton(page)).toBeVisible();
-  // 这不是任何一个页面：侧栏里没有哪一项显示成「当前所在」。
-  await expect(page.getByRole("link", { name: "系统状态" })).not.toHaveClass(/bg-fill-strong/);
+  // 这不是任何一个页面：404 落门户壳层，侧栏里没有哪一项显示成「当前所在」。
+  await expect(page.getByRole("link", { name: "应用大厅", exact: true })).not.toHaveClass(
+    /bg-fill-strong/,
+  );
   clean();
 });
 

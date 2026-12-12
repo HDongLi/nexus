@@ -10,6 +10,7 @@ export async function runLiteratureTokensFlow(
   projectId: string,
   tag: string,
 ): Promise<{ oldSecret: string; activeSecret: string }> {
+  await page.goto("/dev");
   await mainNav(page).getByRole("link", { name: "文献馆", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "文献馆" })).toBeVisible({
     timeout: 15_000,
@@ -79,12 +80,13 @@ export async function runCyberneticsFlow(page: Page, stamp: string, tag: string)
   expect(madeProv.status()).toBe(201);
   const providerId = ((await madeProv.json()) as { provider: { id: string } }).provider.id;
 
-  await mainNav(page)
-    .getByRole("link", { name: /^控制芯核/ })
-    .click();
+  await page.goto("/cybernetics");
   await expect(page.getByRole("heading", { level: 1, name: "控制芯核" })).toBeVisible({
     timeout: 15_000,
   });
+  await expect(mainNav(page).getByRole("link", { name: /^控制芯核/ })).toHaveClass(
+    /bg-fill-strong/,
+  );
 
   // 1. 版本化规则调整冷却秒数、递增版本号并查阅不可变版本历史。
   const rulesRegion = page.getByRole("region", { name: "版本化规则清单" });
@@ -188,7 +190,11 @@ export async function runLiteratureSearchWhyAndTagFlow(
   projectDisplayName: string,
   kumaTitle: string,
 ): Promise<void> {
+  await page.goto("/dev");
   await mainNav(page).getByRole("link", { name: "文献馆", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "文献馆" })).toBeVisible({
+    timeout: 15_000,
+  });
   const filterPanel = page.getByRole("region", { name: "案卷多维检索" });
   await filterPanel.getByLabel("关键词", { exact: true }).fill(projectDisplayName);
   await filterPanel.getByLabel("信号来源", { exact: true }).selectOption("kuma-bridge");

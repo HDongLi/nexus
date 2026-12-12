@@ -5,7 +5,7 @@ import { ACCOUNTS } from "./accounts.ts";
 import { fillLoginForm, signIn } from "./sign-in.ts";
 import { watchForMistakes } from "./watch.ts";
 
-const HOME = /^https?:\/\/[^/]+\/$/;
+const HOME = /^https?:\/\/[^/]+\/apps$/;
 const AT = "2026-12-06T08:00:00.000Z";
 const ID = {
   admin: "10000000-0000-4000-8000-000000000001",

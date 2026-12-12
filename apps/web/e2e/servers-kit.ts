@@ -164,15 +164,22 @@ const ADMIN_CONTROLS: readonly string[] = [
 ];
 
 /**
- * A non-administrator's servers page (spec RL-65, RL-06): it opens, the sidebar has the entry, and
- * there is no administrator control — no「登记服务器」in the header, not one administrator button or
- * switch inside a card — and not one administrator request was sent.
+ * A non-administrator's servers page (spec RL-65, RL-06, AP-12): it opens read-only while console
+ * `mainNav` hides management links (`minRole: "projectAdmin"`, 2026-12-12 T-0132), and there is no
+ * administrator control — no「登记服务器」in the header, not one administrator button or switch inside
+ * a card — and not one administrator request was sent.
  * 2026-11-30 (T-0053): the second wave gives every binding row a「发布」(and「回退」) button that anyone
- * who can see the project may use (spec RL-34), so "no button inside a card" no longer holds; what the
- * spec asks is no administrator control. The administrator requests check is unchanged.
+ * who can see the project may use (spec RL-34). The administrator requests check is unchanged.
  */
 export async function expectNoAdmin(page: Page, sent: readonly Sent[]): Promise<void> {
-  await expect(page.getByRole("link", { name: "服务器", exact: true })).toBeVisible();
+  const adminRes = await page.request.get("/api/v1/projects/administered");
+  const isProjectAdmin =
+    adminRes.status() === 200 &&
+    (((await adminRes.json()) as { projectIds?: string[] }).projectIds?.length ?? 0) > 0;
+  await expect(page.getByRole("link", { name: "服务器", exact: true })).toHaveCount(
+    isProjectAdmin ? 1 : 0,
+  );
+  await expect(page.getByRole("link", { name: "设置", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "登记服务器" })).toHaveCount(0);
   const cards = page.getByRole("list", { name: "服务器清单" });
   for (const name of ADMIN_CONTROLS)

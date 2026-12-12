@@ -103,12 +103,13 @@ function ProjectsPage() {
   const deleted = deletedNoticeOf(Route.useSearch());
 
   // 新建成了就把接口回的那条并进清单缓存的最前（接口按创建时间降序，新的在前）：
-  // 不再发一次清单请求，清单立刻有它，也不闪一下「正在取」。
+  // 2026-12-12 T-0132：CreateProjectDialog 内部已调 primeCreatedProjectInCache 预热同一缓存，按 id 去重防重复行。
   const onCreated = (project: Project): void => {
     setCreateOpen(false);
     queryClient.setQueryData<Outcome<ProjectList>>(["projects", "list"], (old) => {
       if (old === undefined || !old.ok) return { ok: true, data: { projects: [project] } };
-      return { ok: true, data: { projects: [project, ...old.data.projects] } };
+      const rest = old.data.projects.filter((item) => item.id !== project.id);
+      return { ok: true, data: { projects: [project, ...rest] } };
     });
   };
 

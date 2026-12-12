@@ -20,8 +20,8 @@ import {
   mainNav,
   mockFaceAndSignIn,
   openSignedInContext,
-  perspectiveGroup,
   prodRowOf,
+  workspaceLaunchersRegion,
 } from "./portal-e2e-kit.ts";
 import { recordRequests } from "./servers-kit.ts";
 import { signIn } from "./sign-in.ts";
@@ -30,25 +30,26 @@ import { watchForMistakes } from "./watch.ts";
 const stamp = Date.now().toString(36);
 
 test.describe("Wave 4 应用门户重置与三态双视角侧栏（T-0124）", () => {
-  test("三态双视角侧栏：dev 面剔除门户三项、all 面分段切换与共有路由保视角、prod 跨面新建工程与 1280×720 底栏不裁切", async ({
+  test("三界面物理隔离侧栏：dev 面落 /dev 仅 6 项、all 面落 /apps 仅 2 项 + 工作区入口、prod 跨面新建工程与 1280×720 底栏不裁切", async ({
     browser,
     page,
     baseURL,
   }) => {
     const cleanAdmin = watchForMistakes(page);
     await mockFaceAndSignIn(page, "dev", ACCOUNTS.main);
-    await expect(perspectiveGroup(page)).toHaveCount(0);
-    for (const portalOnly of ["应用大厅", "我的意见", "生产管理台"]) {
-      await expect(mainNav(page).getByRole("link", { name: portalOnly, exact: true })).toHaveCount(
-        0,
-      );
+    await expect(page.getByRole("group", { name: "导航视角" })).toHaveCount(0);
+    await expect(page.locator("aside")).toContainText("nexus · 开发者");
+    for (const nonWorkbench of ["应用大厅", "我的意见", "生产管理台", "人员", "设置"]) {
+      await expect(
+        mainNav(page).getByRole("link", { name: nonWorkbench, exact: true }),
+      ).toHaveCount(0);
     }
-    const devLinks = mainNav(page)
-      .locator("div")
-      .filter({ has: page.getByText("开发", { exact: true }) })
-      .getByRole("link");
-    await expect(devLinks.first()).toHaveText("工作台");
-    await expect(mainNav(page).getByRole("link", { name: /^控制芯核/ })).toBeVisible();
+    await expect(mainNav(page).getByRole("link", { name: /^控制芯核/ })).toHaveCount(0);
+    await expect(mainNav(page).getByRole("link")).toHaveCount(6);
+    await expect(mainNav(page).getByRole("link").first()).toHaveText("工作台");
+    await expect(
+      workspaceLaunchersRegion(page).getByRole("link", { name: "开发者控制台", exact: true }),
+    ).toHaveAttribute("href", "/cybernetics");
 
     const ctx = await browser.newContext(baseURL === undefined ? {} : { baseURL });
     const prodCtx = await browser.newContext(baseURL === undefined ? {} : { baseURL });
@@ -58,44 +59,34 @@ test.describe("Wave 4 应用门户重置与三态双视角侧栏（T-0124）", (
       await allPage.setViewportSize({ width: 1280, height: 720 });
       await signIn(allPage, ACCOUNTS.main);
 
-      const portalBtn = perspectiveGroup(allPage).getByRole("button", { name: "应用门户" });
-      const devBtn = perspectiveGroup(allPage).getByRole("button", { name: "研发中枢" });
-      await expect(devBtn).toHaveAttribute("aria-pressed", "true");
+      await expect(allPage).toHaveURL(/\/apps$/);
+      await expect(allPage.getByRole("group", { name: "导航视角" })).toHaveCount(0);
       expect(await allPage.evaluate(() => localStorage.getItem("nexus.nav.perspective"))).toBe(
-        "dev",
+        null,
       );
-      expect(await portalBtn.evaluate((el) => getComputedStyle(el).boxShadow)).toBe("none");
-      expect(await devBtn.evaluate((el) => getComputedStyle(el).boxShadow)).toBe("none");
+      await expect(mainNav(allPage).getByRole("link")).toHaveText(["应用大厅", "我的意见"]);
+      const wbLauncher = workspaceLaunchersRegion(allPage).getByRole("link", {
+        name: "开发者工作台",
+        exact: true,
+      });
+      await expect(wbLauncher).toHaveAttribute("target", "_blank");
+      expect(await wbLauncher.evaluate((el) => getComputedStyle(el).boxShadow)).toBe("none");
 
       const footerBox = await allPage
         .getByRole("button", { name: new RegExp(ACCOUNTS.main.username) })
         .boundingBox();
       expect((footerBox?.y ?? 999) + (footerBox?.height ?? 999)).toBeLessThanOrEqual(720);
 
-      await portalBtn.click();
-      await expect(allPage).toHaveURL(/\/apps$/, { timeout: 15_000 });
-      await expect(portalBtn).toHaveAttribute("aria-pressed", "true");
-      for (const item of [
-        "应用大厅",
-        "我的意见",
-        "生产管理台",
-        "人员",
-        "用户组",
-        "数据地图",
-        "设置",
-      ]) {
-        await expect(mainNav(allPage).getByRole("link", { name: item, exact: true })).toBeVisible();
-      }
-
-      await mainNav(allPage).getByRole("link", { name: "人员", exact: true }).click();
-      await expect(allPage).toHaveURL(/\/people$/, { timeout: 15_000 });
-      await expect(portalBtn).toHaveAttribute("aria-pressed", "true");
-      await allPage.reload();
-      await expect(portalBtn).toHaveAttribute("aria-pressed", "true");
-
-      await devBtn.click();
-      await expect(allPage).toHaveURL(/\/dev/, { timeout: 15_000 });
-      await expect(devBtn).toHaveAttribute("aria-pressed", "true");
+      // 进入 /people 切换至平台控制台（5+7 项两小节 + 底部跳板），1280×720 下底栏同样不被裁切。
+      await allPage.goto("/people");
+      await expect(allPage.locator("aside")).toContainText("nexus · 平台控制台");
+      await expect(mainNav(allPage).getByRole("link")).toHaveCount(12);
+      const consoleFooterBox = await allPage
+        .getByRole("button", { name: new RegExp(ACCOUNTS.main.username) })
+        .boundingBox();
+      expect((consoleFooterBox?.y ?? 999) + (consoleFooterBox?.height ?? 999)).toBeLessThanOrEqual(
+        720,
+      );
       cleanAll();
 
       // prod 面启用跨面桥时显示「新建我的工程」，点击调 POST /api/v1/bridge/sso-tickets (nextPath: "/dev")。
@@ -185,9 +176,8 @@ test.describe("Wave 4 应用门户重置与三态双视角侧栏（T-0124）", (
       await createDlg.getByRole("button", { name: "创建", exact: true }).click();
 
       await expect(userPage).toHaveURL(/\/dev\?project=[0-9a-f-]{36}$/, { timeout: 30_000 });
-      await expect(
-        perspectiveGroup(userPage).getByRole("button", { name: "研发中枢" }),
-      ).toHaveAttribute("aria-pressed", "true");
+      await expect(userPage.locator("aside")).toContainText("nexus · 开发者");
+      await expect(mainNav(userPage).getByRole("link").first()).toHaveText("工作台");
       await expect(userPage.getByRole("region", { name: "选中工程抬头" })).toContainText(
         selfTitle,
         { timeout: 15_000 },

@@ -88,7 +88,8 @@ test.describe.serial("会话页与总览", () => {
       testInfo.annotations.push({ type: "retry", description: "复用上一次留下的工程" });
     }
 
-    // 侧栏的「会话」进总览，总览里点工程进行话页。
+    // 切入开发者工作台壳层后，侧栏的「会话」进总览，总览里点工程进会话页。
+    await page.goto("/dev");
     await sessionsNav(page).click();
     await expect(page.getByRole("heading", { name: "会话", level: 1 })).toBeVisible();
     projectId = await openSessionsPage(page, displayName);

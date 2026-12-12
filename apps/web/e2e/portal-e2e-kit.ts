@@ -24,13 +24,8 @@ export const prodRowOf = (page: Page, needle: string): Locator =>
 export const appCardOf = (page: Page, needle: string): Locator =>
   page.getByRole("list", { name: "应用清单" }).locator("li").filter({ hasText: needle });
 export const mainNav = (page: Page): Locator => page.getByRole("navigation", { name: "主导航" });
-export const perspectiveGroup = (page: Page): Locator =>
-  page.getByRole("group", { name: "导航视角" });
-
-export async function switchToPortalPerspective(page: Page): Promise<void> {
-  await perspectiveGroup(page).getByRole("button", { name: "应用门户", exact: true }).click();
-  await expect(page).toHaveURL(/\/apps$/, { timeout: 15_000 });
-}
+export const workspaceLaunchersRegion = (page: Page): Locator =>
+  page.getByRole("region", { name: "工作区入口" });
 
 export async function checkNarrowFit(page: Page, height = 932): Promise<void> {
   await page.setViewportSize({ width: 430, height });
@@ -45,7 +40,7 @@ export async function checkNarrowFit(page: Page, height = 932): Promise<void> {
 
 export async function mockFaceAndSignIn(
   page: Page,
-  faceMode: "prod" | "dev",
+  faceMode: "prod" | "dev" | "all",
   account: Credentials,
 ): Promise<void> {
   await page.route("**/api/v1/auth/oidc/status", (route) =>
@@ -58,14 +53,14 @@ export async function mockFaceAndSignIn(
   await page.goto("/login");
   await fillLoginForm(page, account);
   await page.getByRole("button", { name: "登录", exact: true }).click();
-  if (faceMode === "prod") {
-    await expect(page).toHaveURL(/\/apps$/, { timeout: 15_000 });
-    await expect(page.getByRole("heading", { level: 1, name: "应用大厅" })).toBeVisible({
+  if (faceMode === "dev") {
+    await expect(page).toHaveURL(/\/dev(\?|$)/, { timeout: 15_000 });
+    await expect(page.getByRole("heading", { level: 1, name: "开发工作台" })).toBeVisible({
       timeout: 15_000,
     });
   } else {
-    await expect(page).toHaveURL(/\/$/, { timeout: 15_000 });
-    await expect(page.getByRole("heading", { level: 1, name: "系统状态" })).toBeVisible({
+    await expect(page).toHaveURL(/\/apps$/, { timeout: 15_000 });
+    await expect(page.getByRole("heading", { level: 1, name: "应用大厅" })).toBeVisible({
       timeout: 15_000,
     });
   }
@@ -225,12 +220,16 @@ export async function assertStageNarrowToggleAndKeepAlive(
   const toggle = toolbar.getByRole("button", { name: "展开导航" });
   await toggle.click();
   await expect(mainNav(sPage)).toBeInViewport({ ratio: 1 });
+  await expect(mainNav(sPage).getByRole("link", { name: "应用列表", exact: true })).toBeVisible();
   await sPage.keyboard.press("Escape");
   await expect(toggle).toBeFocused();
   await sPage.setViewportSize({ width: 1280, height: 800 });
 
-  await mainNav(sPage).getByRole("link", { name: "应用大厅", exact: true }).click();
+  const backToHall = mainNav(sPage).getByRole("link", { name: "应用列表", exact: true });
+  await expect(backToHall).toHaveClass(/bg-fill-strong/);
+  await backToHall.click();
   await expect(sPage).toHaveURL(/\/apps$/, { timeout: 15_000 });
+  await expect(mainNav(sPage).getByRole("link", { name: "应用大厅", exact: true })).toBeVisible();
 }
 
 export async function assertProdBridgeCreateProjectJump(

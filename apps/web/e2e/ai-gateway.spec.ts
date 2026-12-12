@@ -81,6 +81,7 @@ test.describe.serial("AI 网关管理页与真实中继闭环", () => {
   test("建供应商、检测并拉取模型自动回填、设为默认并验证禁删与接入指引零路径", async ({ page }) => {
     const clean = watchForMistakes(page);
     await signIn(page);
+    await page.goto("/system");
 
     const navLink = page.getByRole("link", { name: /^AI 网关/ });
     await expect(navLink).toBeVisible({ timeout: 15_000 });
