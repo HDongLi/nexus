@@ -274,6 +274,13 @@
       "when": 1796997515526,
       "tag": "0038_agent_org_topology",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1797069087996,
+      "tag": "0039_enterprise_ontology",
+      "breakpoints": true
     }
   ]
 }

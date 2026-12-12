@@ -1,0 +1,28 @@
+{
+  "name": "@nexus/ontology-module",
+  "version": "0.0.0",
+  "private": true,
+  "description": "企业纯粹客观语义本体（Is）：基于 @nexus/ontology 规范 URI 与 EventLog 升序游标的延续体账本、O2O 关系图与只读图查询",
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
+  },
+  "dependencies": {
+    "@nexus/db": "workspace:*",
+    "@nexus/event-log": "workspace:*",
+    "@nexus/http-kit": "workspace:*",
+    "@nexus/ontology": "workspace:*",
+    "@nexus/timers": "workspace:*",
+    "drizzle-orm": "^0.45.4",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "vitest": "5.1.1"
+  }
+}
