@@ -1,6 +1,6 @@
-import { Button, PageBody, PageHeader, Panel, buttonClass } from "@nexus/ui-kit";
-import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
-import { Eye, EyeOff, MessageSquarePlus, Plus, RefreshCw, SlidersHorizontal } from "lucide-react";
+import { Button, PageBody, PageHeader, Panel } from "@nexus/ui-kit";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { Eye, EyeOff, MessageSquarePlus, Plus, RefreshCw } from "lucide-react";
 import { useMemo, useState } from "react";
 import { PortalAppCard } from "../components/portal/portal-app-card.tsx";
 import {
@@ -17,7 +17,6 @@ import {
 import { PortalStageFallback, PortalStageView } from "../components/portal/portal-stage-view.tsx";
 import { CreateProjectDialog } from "../components/projects/create-project-dialog.tsx";
 import { useFaceMode } from "../lib/face-mode.ts";
-import { writeStoredPerspective } from "../lib/nav-perspective.ts";
 import {
   appsSearchFrom,
   collectPortalCategoryTabs,
@@ -126,12 +125,6 @@ function AppsPortalPage() {
           {model.asUserPreview ? <EyeOff /> : <Eye />}
           {previewLabel}
         </Button>
-      ) : null}
-      {canOpenProd ? (
-        <Link to="/prod" className={buttonClass({ variant: "secondary", size: "sm" })}>
-          <SlidersHorizontal />
-          生产管理台
-        </Link>
       ) : null}
     </>
   );
@@ -253,7 +246,6 @@ function AppsPortalPage() {
           onClose={() => setCreateOpen(false)}
           onCreated={(project) => {
             setCreateOpen(false);
-            writeStoredPerspective("dev");
             void navigate({ to: "/dev", search: { project: project.id } });
           }}
           onSessionExpired={() => {

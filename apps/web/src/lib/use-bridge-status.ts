@@ -5,6 +5,10 @@ import {
   canJumpToDevWorkbench,
   explainBridgeFailure,
   indexSyncedUsersById,
+  openBlankBridgeTab,
+  sanitizeBridgeTarget,
+  settleBlankBridgeTab,
+  type BridgeSsoTicketResult,
   type BridgeStatus,
   type BridgeSyncedUser,
   type BridgeSyncedUsersList,
@@ -79,35 +83,71 @@ export function useBridgeSyncedUsers() {
   };
 }
 
+export interface JumpToDevOptions {
+  /** 为真时在点击同步帧先开空白新标签页，签票后导航或失败自动关窗（2026-12-12 T-0131 设计 §3）。 */
+  readonly newTab?: boolean;
+}
+
 /**
- * `Prod` 面发起「前往研发工作台」单点换票动作（`POST /api/v1/bridge/sso-tickets`）：
- * 成功则顶层跳转至 `Dev` `/bridge/login#ticket=...`，失败则在侧栏内保留 `failureOf` 常显错误提示（零原生弹窗）。
+ * `Prod` 面发起跨面单点换票动作（`POST /api/v1/bridge/sso-tickets`，2026-12-12 T-0131 设计 §3）：
+ * - 默认同页跳转（供 `/apps` 页头「新建我的工程」）；
+ * - `{ newTab: true }` 在点击事件同步帧内先调 `openBlankBridgeTab(window)` 防浏览器拦截，
+ *   签票成功 `popup.location.replace`，签票失败立即 `popup.close()` 并在侧栏 `<aside>` 常显带 `requestId` 的 `Notice`。
  */
 export function useJumpToDevWorkbench() {
   const bridge = useBridgeStatus();
   const expire = useExpireSession();
   const inFlight = useRef(false);
   const [jumping, setJumping] = useState(false);
+  const [activeTargetPath, setActiveTargetPath] = useState<string | null>(null);
   const [failure, setFailure] = useState<Explanation | null>(null);
   const busy = useDelayedFlag(jumping);
 
   const jumpToDev = useCallback(
-    async (nextPath: string = BRIDGE_DEFAULT_TARGET): Promise<void> => {
+    async (nextPath: string = BRIDGE_DEFAULT_TARGET, options?: JumpToDevOptions): Promise<void> => {
       if (inFlight.current || !bridge.canJumpToDev) return;
+      const safeNext = sanitizeBridgeTarget(nextPath);
+      const useNewTab = options?.newTab === true;
+      const popup = useNewTab ? openBlankBridgeTab(window) : null;
       inFlight.current = true;
       setJumping(true);
+      setActiveTargetPath(safeNext);
       setFailure(null);
-      const result = await callApi(() =>
-        api.POST("/api/v1/bridge/sso-tickets", { body: { nextPath } }),
-      );
+
+      let result: Outcome<BridgeSsoTicketResult>;
+      try {
+        result = await callApi(() =>
+          api.POST("/api/v1/bridge/sso-tickets", { body: { nextPath: safeNext } }),
+        );
+      } catch {
+        inFlight.current = false;
+        setJumping(false);
+        setActiveTargetPath(null);
+        if (useNewTab) settleBlankBridgeTab(window, popup, { ok: false });
+        return;
+      }
+
       inFlight.current = false;
       setJumping(false);
+      setActiveTargetPath(null);
+
       if (!result.ok) {
+        if (useNewTab) {
+          settleBlankBridgeTab(window, popup, { ok: false });
+        }
         if (result.failure.code === "auth_required") {
           expire();
           return;
         }
         setFailure(explainBridgeFailure(result.failure, result.details));
+        return;
+      }
+
+      if (useNewTab) {
+        settleBlankBridgeTab(window, popup, {
+          ok: true,
+          redirectUrl: result.data.redirectUrl,
+        });
         return;
       }
       window.location.assign(result.data.redirectUrl);
@@ -120,6 +160,7 @@ export function useJumpToDevWorkbench() {
     canJumpToDev: bridge.canJumpToDev,
     jumping,
     busy,
+    activeTargetPath,
     failure,
     clearFailure: () => setFailure(null),
     jumpToDev,

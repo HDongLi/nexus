@@ -1,8 +1,6 @@
 import {
-  Notice,
   SidebarBrand,
   SidebarFooter,
-  SidebarItem,
   SidebarLabel,
   SidebarNav,
   ThemeToggle,
@@ -10,62 +8,22 @@ import {
   sidebarItemClass,
   type ToastItem,
 } from "@nexus/ui-kit";
-import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
-import { ArrowUpRight } from "lucide-react";
+import { Link, useRouterState } from "@tanstack/react-router";
 import { useFaceMode } from "../lib/face-mode.ts";
-import { useNavPerspective, type NavPerspective } from "../lib/nav-perspective.ts";
 import { useCurrentUser } from "../lib/session.ts";
 import { useAdministeredProjects } from "../lib/use-administered-projects.ts";
 import { useJumpToDevWorkbench } from "../lib/use-bridge-status.ts";
+import {
+  isPortalStageOpen,
+  resolveConsoleRole,
+  resolveCrossWorkspaceLaunchers,
+  resolveWorkspaceBrand,
+  resolveWorkspaceShell,
+} from "../lib/workspace-shell.ts";
 import { AccountMenu } from "./account-menu.tsx";
 import { BrandMark } from "./brand-mark.tsx";
-import { DEV_NAV_GROUPS, PORTAL_NAV_GROUPS, type NavItem } from "./sidebar-nav-groups.ts";
-
-const PERSPECTIVE_OPTIONS: ReadonlyArray<{ value: NavPerspective; label: string }> = [
-  { value: "portal", label: "应用门户" },
-  { value: "dev", label: "研发中枢" },
-];
-
-/**
- * 双视角分段切换器（2026-12-11 T-0124 设计 §3.3）：
- * 置于品牌栏下方、`<nav aria-label="主导航">` 外上方，避免污染主导航链接查询与窄屏抽屉自动收起；
- * 激活态使用细边框与卡片底色，严守 ADR-0004「按钮没有阴影」。
- */
-function SidebarPerspectiveSwitcher({
-  active,
-  onSelect,
-}: {
-  active: NavPerspective;
-  onSelect: (next: NavPerspective) => void;
-}) {
-  return (
-    <div
-      role="group"
-      aria-label="导航视角"
-      className="mx-2 mb-1 grid shrink-0 grid-cols-2 gap-1 rounded-control bg-fill p-1"
-    >
-      {PERSPECTIVE_OPTIONS.map((option) => {
-        const selected = active === option.value;
-        return (
-          <button
-            key={option.value}
-            type="button"
-            aria-pressed={selected}
-            onClick={() => onSelect(option.value)}
-            className={cn(
-              "flex h-8 items-center justify-center rounded-control px-2 text-ui outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50",
-              selected
-                ? "border border-border bg-card font-medium text-foreground"
-                : "border border-transparent text-ink-2 hover:text-foreground",
-            )}
-          >
-            {option.label}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
+import { resolveSidebarNavSections, type NavItem } from "./sidebar-nav-groups.ts";
+import { SidebarWorkspaceLaunchers } from "./sidebar-workspace-launchers.tsx";
 
 /** 导航里的一项：当 `to === "/apps"` 时显式传空 search，点击即可退出 `?open=` 沉浸舞台回到大厅网格。 */
 function SidebarLink({
@@ -76,10 +34,11 @@ function SidebarLink({
   badge: Badge,
   pathname,
 }: NavItem & { pathname: string }) {
-  const active = exact ? pathname === to : pathname.startsWith(to);
+  const cleanPath = pathname === "/" ? "/" : pathname.replace(/\/+$/, "");
+  const active = exact ? cleanPath === to : cleanPath === to || cleanPath.startsWith(`${to}/`);
   const content = (
     <>
-      <Icon />
+      <Icon aria-hidden="true" />
       {label}
       {Badge !== undefined ? <Badge /> : null}
     </>
@@ -98,82 +57,79 @@ function SidebarLink({
   );
 }
 
-/** 整个应用共用的侧栏：品牌与主题、双视角切换（all 模式）、主导航树、跨面跳转与账号菜单。 */
+/**
+ * 三界面物理隔离侧栏（AP-12；2026-12-12 T-0131 设计 §1.3、§2.1–§2.4）：
+ * 按 `(faceMode, pathname)` 无状态切换「应用门户」「开发者工作台」「平台/服务器控制台」三套独立壳层，
+ * 按需懒挂载轮询角标（门户 0 角标、工作台 0 管理角标、非授权角色 0 越权请求），并提供 `_blank` 跨区新标签跳板。
+ */
 export function AppSidebar({ onNotice }: { onNotice: (toast: Omit<ToastItem, "id">) => void }) {
-  const navigate = useNavigate();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const openParam = useRouterState({
+    select: (state) => {
+      const raw = (state.location.search as Record<string, unknown>).open;
+      return typeof raw === "string" ? raw : "";
+    },
+  });
   const currentUser = useCurrentUser();
   const administered = useAdministeredProjects();
   const faceMode = useFaceMode();
   const bridgeJump = useJumpToDevWorkbench();
-  const { perspective, showSwitcher, selectPerspective } = useNavPerspective(faceMode, pathname);
 
   const isAdmin = currentUser.data?.isAdmin ?? false;
-  const canSeeProjectAdmin = isAdmin || administered.hasAnyAdministeredProject;
-  const groups = perspective === "portal" ? PORTAL_NAV_GROUPS : DEV_NAV_GROUPS;
-
-  const handleSelectPerspective = (next: NavPerspective): void => {
-    selectPerspective(next);
-    if (next === "portal") {
-      void navigate({ to: "/apps", search: {} });
-    } else {
-      void navigate({ to: "/dev" });
-    }
-  };
+  const role = resolveConsoleRole(isAdmin, administered.hasAnyAdministeredProject);
+  const shell = resolveWorkspaceShell(faceMode, pathname);
+  const brand = resolveWorkspaceBrand(shell, faceMode);
+  const portalStageOpen = isPortalStageOpen(pathname, openParam);
+  const sections = resolveSidebarNavSections({ shell, faceMode, role, portalStageOpen });
+  const launcherGroups = resolveCrossWorkspaceLaunchers({
+    shell,
+    faceMode,
+    role,
+    canJumpToDev: bridgeJump.canJumpToDev,
+  });
 
   return (
     <>
-      <SidebarBrand>
+      <SidebarBrand className="gap-2 px-3">
         <BrandMark />
-        <span className="text-body font-semibold tracking-tight">nexus</span>
-        <ThemeToggle className="ml-auto" />
+        <span
+          className={cn(
+            "min-w-0 truncate font-semibold tracking-tight",
+            shell === "portal" ? "text-body" : "text-ui",
+          )}
+        >
+          {brand}
+        </span>
+        <ThemeToggle className="ml-auto shrink-0" />
       </SidebarBrand>
-      {showSwitcher ? (
-        <SidebarPerspectiveSwitcher active={perspective} onSelect={handleSelectPerspective} />
-      ) : null}
+
       <SidebarNav label="主导航">
-        {groups.map((group) => {
-          const visible = group.items.filter((item) =>
-            item.projectAdminAllowed === true ? canSeeProjectAdmin : !item.adminOnly || isAdmin,
-          );
-          if (visible.length === 0) return null;
-          return (
-            <div key={group.label} className="space-y-0.5">
-              <SidebarLabel>{group.label}</SidebarLabel>
-              {visible.map((item) => (
-                <SidebarLink key={item.to} {...item} pathname={pathname} />
-              ))}
-            </div>
-          );
-        })}
+        {sections.map((section, idx) => (
+          <div key={section.label ?? `flat-${idx}`} className="space-y-0.5">
+            {section.label !== null ? <SidebarLabel>{section.label}</SidebarLabel> : null}
+            {section.items.map((item) => (
+              <SidebarLink key={item.to} {...item} pathname={pathname} />
+            ))}
+          </div>
+        ))}
       </SidebarNav>
-      <SidebarFooter className="flex-col items-stretch gap-2">
-        {bridgeJump.canJumpToDev ? (
-          <SidebarItem
-            disabled={bridgeJump.jumping}
-            aria-busy={bridgeJump.jumping}
-            onClick={() => void bridgeJump.jumpToDev()}
-          >
-            <ArrowUpRight />
-            {bridgeJump.busy ? "正在前往工作台…" : "前往研发工作台"}
-          </SidebarItem>
-        ) : null}
-        {bridgeJump.failure !== null ? (
-          <Notice
-            tone="error"
-            title={bridgeJump.failure.title}
-            requestId={bridgeJump.failure.requestId}
-            className="break-words"
-          >
-            {bridgeJump.failure.detail}
-          </Notice>
-        ) : null}
+
+      <SidebarWorkspaceLaunchers
+        groups={launcherGroups}
+        bridgeJumping={bridgeJump.jumping}
+        bridgeBusy={bridgeJump.busy}
+        activeTargetPath={bridgeJump.activeTargetPath}
+        bridgeFailure={bridgeJump.failure}
+        onBridgeJump={(targetPath) => void bridgeJump.jumpToDev(targetPath, { newTab: true })}
+      />
+
+      <SidebarFooter>
         {currentUser.data !== undefined ? (
           <AccountMenu
             user={currentUser.data}
             onNotice={onNotice}
             canJumpToDev={bridgeJump.canJumpToDev}
-            onJumpToDev={() => void bridgeJump.jumpToDev()}
+            onJumpToDev={() => void bridgeJump.jumpToDev("/dev", { newTab: true })}
           />
         ) : null}
       </SidebarFooter>

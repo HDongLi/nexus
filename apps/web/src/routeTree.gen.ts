@@ -27,6 +27,7 @@ import { Route as ProdRouteImport } from './routes/prod'
 import { Route as ReceiptsRouteImport } from './routes/receipts'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as StalkerRouteImport } from './routes/stalker'
+import { Route as SystemRouteImport } from './routes/system'
 import { Route as BridgeLoginRouteImport } from './routes/bridge.login'
 import { Route as GroupsIndexRouteImport } from './routes/groups/index'
 import { Route as GroupsGroupIdRouteImport } from './routes/groups/$groupId'
@@ -129,6 +130,11 @@ const StalkerRoute = StalkerRouteImport.update({
   path: '/stalker',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SystemRoute = SystemRouteImport.update({
+  id: '/system',
+  path: '/system',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const BridgeLoginRoute = BridgeLoginRouteImport.update({
   id: '/bridge/login',
   path: '/bridge/login',
@@ -204,6 +210,7 @@ export interface FileRoutesByFullPath {
   '/receipts': typeof ReceiptsRoute
   '/settings': typeof SettingsRoute
   '/stalker': typeof StalkerRoute
+  '/system': typeof SystemRoute
   '/bridge/login': typeof BridgeLoginRoute
   '/groups/$groupId': typeof GroupsGroupIdRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
@@ -235,6 +242,7 @@ export interface FileRoutesByTo {
   '/receipts': typeof ReceiptsRoute
   '/settings': typeof SettingsRoute
   '/stalker': typeof StalkerRoute
+  '/system': typeof SystemRoute
   '/bridge/login': typeof BridgeLoginRoute
   '/groups/$groupId': typeof GroupsGroupIdRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
@@ -267,6 +275,7 @@ export interface FileRoutesById {
   '/receipts': typeof ReceiptsRoute
   '/settings': typeof SettingsRoute
   '/stalker': typeof StalkerRoute
+  '/system': typeof SystemRoute
   '/bridge/login': typeof BridgeLoginRoute
   '/groups/$groupId': typeof GroupsGroupIdRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
@@ -300,6 +309,7 @@ export interface FileRouteTypes {
     | '/receipts'
     | '/settings'
     | '/stalker'
+    | '/system'
     | '/bridge/login'
     | '/groups/$groupId'
     | '/projects/$projectId'
@@ -331,6 +341,7 @@ export interface FileRouteTypes {
     | '/receipts'
     | '/settings'
     | '/stalker'
+    | '/system'
     | '/bridge/login'
     | '/groups/$groupId'
     | '/projects/$projectId'
@@ -362,6 +373,7 @@ export interface FileRouteTypes {
     | '/receipts'
     | '/settings'
     | '/stalker'
+    | '/system'
     | '/bridge/login'
     | '/groups/$groupId'
     | '/projects/$projectId'
@@ -394,6 +406,7 @@ export interface RootRouteChildren {
   ReceiptsRoute: typeof ReceiptsRoute
   SettingsRoute: typeof SettingsRoute
   StalkerRoute: typeof StalkerRoute
+  SystemRoute: typeof SystemRoute
   BridgeLoginRoute: typeof BridgeLoginRoute
   GroupsGroupIdRoute: typeof GroupsGroupIdRoute
   ProjectsProjectIdRoute: typeof ProjectsProjectIdRoute
@@ -535,6 +548,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof StalkerRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/system': {
+      id: '/system'
+      path: '/system'
+      fullPath: '/system'
+      preLoaderRoute: typeof SystemRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/bridge/login': {
       id: '/bridge/login'
       path: '/bridge/login'
@@ -634,6 +654,7 @@ const rootRouteChildren: RootRouteChildren = {
   ReceiptsRoute: ReceiptsRoute,
   SettingsRoute: SettingsRoute,
   StalkerRoute: StalkerRoute,
+  SystemRoute: SystemRoute,
   BridgeLoginRoute: BridgeLoginRoute,
   GroupsGroupIdRoute: GroupsGroupIdRoute,
   ProjectsProjectIdRoute: ProjectsProjectIdRoute,

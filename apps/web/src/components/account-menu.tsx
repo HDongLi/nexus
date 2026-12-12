@@ -24,7 +24,7 @@ export function avatarLetter(name: string): string {
   return letters.length > 1 && last !== undefined && isIdeograph(last) ? last : first.toUpperCase();
 }
 
-/** 侧栏底部的当前用户：点开是（启用跨面桥的 Prod 面）「前往研发工作台」、「改密」、「访问令牌」、「退出登录」。 */
+/** 侧栏底部的当前用户：点开是（启用跨面桥的 Prod 面）「开发者工作台」、「改密」、「访问令牌」、「退出登录」。 */
 export function AccountMenu({
   user,
   onNotice,
@@ -108,8 +108,8 @@ export function AccountMenu({
       >
         {/* 不写菜单抬头：按钮上已经是这个人和他的标记，抬头只会把同样的话再说一遍。 */}
         {canJumpToDev === true ? (
-          <MenuItem icon={<ArrowUpRight />} onSelect={() => onJumpToDev?.()}>
-            前往研发工作台
+          <MenuItem icon={<ArrowUpRight aria-hidden="true" />} onSelect={() => onJumpToDev?.()}>
+            开发者工作台
           </MenuItem>
         ) : null}
         <MenuItem icon={<KeyRound />} onSelect={() => setPasswordOpen(true)}>

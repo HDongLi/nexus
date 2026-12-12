@@ -16,7 +16,8 @@ type BridgeSyncedUsersOk = NonNullable<
 >["content"]["application/json"];
 
 /**
- * 跨面协同桥契约类型、单点换票地址片段解析与错误文案翻译（2026-12-10 T-0118，设计 2B §4..§7.2）。
+ * 跨面协同桥契约类型、同步手势开新标签协议、单点换票地址片段解析与错误翻译
+ * （2026-12-10 T-0118；2026-12-12 T-0131 增补同步手势开窗与异常关窗协议，设计 §3）。
  * 所有接口结构均源自生成的 @nexus/api-client，页面不手写接口路径与响应形状。
  */
 export type BridgeStatus = NonNullable<BridgeStatusOk>;
@@ -29,7 +30,7 @@ export const BRIDGE_DEFAULT_TARGET = "/dev";
 export const BRIDGE_TICKET_MIN_LENGTH = 20;
 export const BRIDGE_TICKET_MAX_LENGTH = 200;
 
-/** 仅当生产节点已启用跨面桥且配置了目标研发工作台 Origin 时，才渲染「前往研发工作台」入口。 */
+/** 仅当生产节点已启用跨面桥且配置了目标研发工作台 Origin 时，才渲染跨面开发入口。 */
 export function canJumpToDevWorkbench(status: BridgeStatus | undefined): boolean {
   return (
     status !== undefined &&
@@ -57,6 +58,66 @@ export function sanitizeBridgeTarget(value: unknown): string {
     return BRIDGE_DEFAULT_TARGET;
   }
   return checked;
+}
+
+export interface BridgePopupHandle {
+  opener: unknown;
+  readonly closed: boolean;
+  readonly location: {
+    replace: (url: string) => void;
+  };
+  close: () => void;
+}
+
+export interface BridgeWindowHost {
+  open: (url?: string, target?: string) => BridgePopupHandle | null;
+  readonly location: {
+    assign: (url: string) => void;
+  };
+}
+
+export type BlankBridgeTabSettlement =
+  | { readonly ok: true; readonly redirectUrl: string }
+  | { readonly ok: false };
+
+/**
+ * 点击同步帧内（`await POST /api/v1/bridge/sso-tickets` 之前）立即打开空白新标签页并切断 `opener` 引用（设计 §3）：
+ * 切勿在 `window.open` 第三参数传 `"noopener"`（规范要求返回 `null` 导致后续无法导航），改为拿回句柄后立即置 `opener = null`。
+ */
+export function openBlankBridgeTab(win: Pick<BridgeWindowHost, "open">): BridgePopupHandle | null {
+  const popup = win.open("about:blank", "_blank");
+  if (popup !== null) {
+    popup.opener = null;
+  }
+  return popup;
+}
+
+/**
+ * 单点换票异步返回后处置预先打开的空白新标签页（设计 §3 第 3–4 步）：
+ * - 签票成功：对存活的空白新标签执行 `location.replace`（无历史残留）；若 `popup === null` 降级当前页 `location.assign`；
+ * - 签票失败：立即调用 `popup.close()` 关闭空白占位标签页，绝不残留空白孤儿页。
+ */
+export function settleBlankBridgeTab(
+  win: Pick<BridgeWindowHost, "location">,
+  popup: BridgePopupHandle | null,
+  settlement: BlankBridgeTabSettlement,
+): "popup_replaced" | "fallback_assigned" | "popup_closed" | "noop" {
+  if (settlement.ok) {
+    if (popup === null) {
+      win.location.assign(settlement.redirectUrl);
+      return "fallback_assigned";
+    }
+    if (!popup.closed) {
+      popup.location.replace(settlement.redirectUrl);
+      return "popup_replaced";
+    }
+    return "noop";
+  }
+  if (popup !== null && !popup.closed) {
+    popup.close();
+    return "popup_closed";
+  }
+  return "noop";
 }
 
 export interface BridgeHashPayload {
@@ -126,39 +187,59 @@ export function collectFeedbackSourceNodes(
   return [...set].sort();
 }
 
-/** 跨面协同桥与跨面托管意见的语义化错误翻译（解耦于 lib/failure.ts，守住单文件 ≤ 300 行红线）。 */
+function withRequestId(base: { title: string; detail: string }, rawReqId: string): Explanation {
+  const trimmed = rawReqId.trim();
+  return trimmed !== "" && trimmed !== "unknown" ? { ...base, requestId: trimmed } : base;
+}
+
+/** 跨面协同桥与跨面托管意见的语义化错误翻译（签票失败保留 requestId 供管理员对日志，设计 §3）。 */
 export function explainBridgeFailure(
   failure: ApiFailure,
   details: FailureDetails = {},
 ): Explanation {
   switch (failure.code) {
     case "bridge_not_configured":
-      return {
-        title: "跨面跳转尚未启用",
-        detail: "当前生产节点未配置研发工作台连接，请联系系统管理员。",
-      };
+      return withRequestId(
+        {
+          title: "跨面跳转尚未启用",
+          detail: "当前生产节点未配置研发工作台连接，请联系系统管理员。",
+        },
+        failure.requestId,
+      );
     case "bridge_account_conflict":
-      return {
-        title: "同名账号冲突，已拒绝免密跳转",
-        detail:
-          "目标研发工作台存在同名本机或异源节点账号。为保护账号安全拒绝跨面换票，请直接使用研发面凭据登录或联系系统管理员。",
-      };
+      return withRequestId(
+        {
+          title: "同名账号冲突，已拒绝免密跳转",
+          detail:
+            "目标研发工作台存在同名本机或异源节点账号。为保护账号安全拒绝跨面换票，请直接使用研发面凭据登录或联系系统管理员。",
+        },
+        failure.requestId,
+      );
     case "bridge_user_disabled":
-      return {
-        title: "账号已停用",
-        detail: "当前账号在生产节点或研发工作台已被停用，请联系系统管理员恢复。",
-      };
+      return withRequestId(
+        {
+          title: "账号已停用",
+          detail: "当前账号在生产节点或研发工作台已被停用，请联系系统管理员恢复。",
+        },
+        failure.requestId,
+      );
     case "bridge_tickets_busy":
-      return {
-        title: "换票请求过多",
-        detail: "研发工作台当前在途单点票据已达上限，请稍后再试。",
-      };
+      return withRequestId(
+        {
+          title: "换票请求过多",
+          detail: "研发工作台当前在途单点票据已达上限，请稍后再试。",
+        },
+        failure.requestId,
+      );
     case "bridge_peer_unreachable":
-      return {
-        title: "连不上研发工作台",
-        detail: "当前无法连接研发工作台签发单点票据，请稍后再试；若持续失败请带请求号联系管理员。",
-        requestId: failure.requestId,
-      };
+      return withRequestId(
+        {
+          title: "连不上研发工作台",
+          detail:
+            "当前无法连接研发工作台签发单点票据，请稍后再试；若持续失败请带请求号联系管理员。",
+        },
+        failure.requestId,
+      );
     case "bridge_ticket_invalid":
       return {
         title: "单点登录票据已失效",
