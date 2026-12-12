@@ -267,6 +267,13 @@
       "when": 1796995579497,
       "tag": "0037_skill_mcp_gateway",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1796997515526,
+      "tag": "0038_agent_org_topology",
+      "breakpoints": true
     }
   ]
 }

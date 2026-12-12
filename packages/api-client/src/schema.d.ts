@@ -3621,6 +3621,170 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent-topology": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 读取全系统职能组织拓扑全图与汇总统计
+         * @description 系统管理员读取全部跨工程职能节点、实时物化的在册工程叶子节点、有效管辖/协同连线及四层限深与零常驻进程统计。
+         */
+        get: operations["getAgentTopology"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent-topology/dispatch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 受 @nexus/stalker 8×8 言行矩阵与 hop<=3 管辖的组织拓扑派单
+         * @description 校验节点存活启用、hop <= 3 硬熔断、直接拓扑连线与方向切片及 @nexus/stalker 言行合法性，合并目标节点继承规约后入队并联动 Stalker 与 Literature。
+         */
+        post: operations["dispatchAgentTopologyTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent-topology/edges": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 新增纵向管辖继承边或横向平级协同边
+         * @description 在排他锁事务内校验自环禁令、工程叶子禁作管辖源、双工程禁私连协同、纵横互斥、DAG 零环路与最大层级深度 level <= 4。
+         */
+        post: operations["createAgentTopologyEdge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent-topology/edges/{edgeId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * 删除指定组织拓扑连线
+         * @description 移除指定的管辖继承边或横向协同边；不存在回 404。
+         */
+        delete: operations["deleteAgentTopologyEdge"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent-topology/projects/{projectId}/lineage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查询指定工程的自顶向下继承规约血缘与横向协同节点
+         * @description 两级管理员共享读口：系统管理员或本工程管理员回 200；具备本工程编辑权但非工程管理员回 403；工程不存在或无关用户统一回 404。
+         */
+        get: operations["getProjectAgentTopologyLineage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent-topology/nodes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 新建跨工程职能 Agent 拓扑节点
+         * @description 创建五类跨工程职能节点（func:<uuid>），职责宪章摘要经 inspection 凭据安检；重名回 409，凭据阻断或宿主工程不存在回 422。
+         */
+        post: operations["createAgentTopologyNode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent-topology/nodes/{nodeId}/lineage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查询通用拓扑节点的自顶向下继承规约血缘
+         * @description 当 nodeId 为 project:<projectId> 时复用工程两级管理员门禁；当 nodeId 为 func:<uuid> 时仅系统管理员可读（非系统管理员回 403，不存在回 404）。
+         */
+        get: operations["getNodeAgentTopologyLineage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent-topology/nodes/{nodeId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * 删除跨工程职能节点并同事务清理关联连线
+         * @description 删除指定职能节点并同事务级联移除其全部入边与出边；针对自动物化的 project:* 节点回 400 topology_project_node_immutable。
+         */
+        delete: operations["deleteAgentTopologyNode"];
+        options?: never;
+        head?: never;
+        /**
+         * 更新跨工程职能节点属性或启停状态
+         * @description 至少提供 1 个修改字段；原值重发幂等零写零事件回 200；针对自动物化的 project:* 节点回 400 topology_project_node_immutable。
+         */
+        patch: operations["updateAgentTopologyNode"];
+        trace?: never;
+    };
     "/api/v1/projects/{projectId}/docs/entries": {
         parameters: {
             query?: never;
@@ -32733,6 +32897,1440 @@ export interface operations {
                             createdAt: string;
                             /** Format: date-time */
                             updatedAt: string;
+                        };
+                    };
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有登录，或登录已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 找不到 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 和现有状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 失败 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
+    getAgentTopology: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 组织拓扑全图与统计快照 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        nodes: ({
+                            nodeId: string;
+                            /** @enum {string} */
+                            kind: "functional";
+                            name: string;
+                            /** @enum {string} */
+                            functionalRole: "executive" | "domain_lead" | "triage" | "security_reviewer" | "ops_inspector";
+                            /** @enum {string} */
+                            swimlane: "top_global" | "mid_domain";
+                            domainCategory: string;
+                            charterPrompt: string;
+                            inheritedSkills: string[];
+                            /** Format: uuid */
+                            hostProjectId: string | null;
+                            enabled: boolean;
+                            sortOrder: number;
+                            level: number;
+                            /** Format: uuid */
+                            createdById: string | null;
+                            /** Format: date-time */
+                            createdAt: string;
+                            /** Format: date-time */
+                            updatedAt: string;
+                        } | {
+                            nodeId: string;
+                            /** @enum {string} */
+                            kind: "project";
+                            /** Format: uuid */
+                            projectId: string;
+                            slug: string;
+                            name: string;
+                            avatar: string;
+                            /** @enum {string} */
+                            swimlane: "bottom_project";
+                            domainCategory: string;
+                            /** @enum {boolean} */
+                            enabled: true;
+                            level: number;
+                            openQueueCount: number;
+                            activeStalkerCount: number;
+                            pendingBallCount: number;
+                            overdueCount: number;
+                            /** Format: date-time */
+                            createdAt: string;
+                            /** Format: date-time */
+                            updatedAt: string;
+                        })[];
+                        edges: {
+                            /** Format: uuid */
+                            id: string;
+                            fromNodeId: string;
+                            toNodeId: string;
+                            /** @enum {string} */
+                            edgeKind: "supervises" | "collaborates";
+                            label: string;
+                            /** Format: uuid */
+                            createdById: string | null;
+                            /** Format: date-time */
+                            createdAt: string;
+                        }[];
+                        summary: {
+                            functionalNodeCount: number;
+                            enabledFunctionalNodeCount: number;
+                            projectNodeCount: number;
+                            supervisesEdgeCount: number;
+                            collaboratesEdgeCount: number;
+                            currentMaxNodeDepth: number;
+                            /** @enum {number} */
+                            maxAllowedNodeDepth: 4;
+                            /** @enum {number} */
+                            maxAllowedEdgeHops: 3;
+                            /** @enum {number} */
+                            residentProcessCount: 0;
+                        };
+                    };
+                };
+            };
+            /** @description 没有登录，或登录已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
+    dispatchAgentTopologyTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    fromNodeId: string;
+                    toNodeId: string;
+                    /** @enum {string} */
+                    speechAct: "opinion" | "query" | "request" | "directive" | "pledge" | "report" | "declare" | "expired";
+                    goalSummary: string;
+                    hop?: number;
+                    deadlineMinutes?: number;
+                    /** @enum {string} */
+                    priority?: "low" | "normal" | "high";
+                    dedupeKey?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 判重键幂等命中既有在途任务 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        dispatch: {
+                            /** Format: uuid */
+                            dispatchId: string;
+                            /** Format: uuid */
+                            taskId: string;
+                            caseKey: string;
+                            /** Format: uuid */
+                            projectId: string;
+                            fromNodeId: string;
+                            toNodeId: string;
+                            /** Format: uuid */
+                            edgeId: string;
+                            /** @enum {string} */
+                            edgeKind: "supervises" | "collaborates";
+                            /** @enum {string} */
+                            direction: "up" | "peer" | "down";
+                            /** @enum {string} */
+                            speechAct: "opinion" | "query" | "request" | "directive" | "pledge" | "report" | "declare" | "expired";
+                            hop: number;
+                            deadlineMinutes: number;
+                            /** Format: date-time */
+                            deadlineAt: string;
+                            compiledText: string;
+                            effectiveSkills: string[];
+                            deduplicated: boolean;
+                        };
+                        inspection?: {
+                            hits: {
+                                type: string;
+                                count: number;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description 受控拓扑任务已新建入队 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        dispatch: {
+                            /** Format: uuid */
+                            dispatchId: string;
+                            /** Format: uuid */
+                            taskId: string;
+                            caseKey: string;
+                            /** Format: uuid */
+                            projectId: string;
+                            fromNodeId: string;
+                            toNodeId: string;
+                            /** Format: uuid */
+                            edgeId: string;
+                            /** @enum {string} */
+                            edgeKind: "supervises" | "collaborates";
+                            /** @enum {string} */
+                            direction: "up" | "peer" | "down";
+                            /** @enum {string} */
+                            speechAct: "opinion" | "query" | "request" | "directive" | "pledge" | "report" | "declare" | "expired";
+                            hop: number;
+                            deadlineMinutes: number;
+                            /** Format: date-time */
+                            deadlineAt: string;
+                            compiledText: string;
+                            effectiveSkills: string[];
+                            deduplicated: boolean;
+                        };
+                        inspection?: {
+                            hits: {
+                                type: string;
+                                count: number;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有登录，或登录已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 找不到 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 和现有状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 失败 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
+    createAgentTopologyEdge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    fromNodeId: string;
+                    toNodeId: string;
+                    /** @enum {string} */
+                    edgeKind: "supervises" | "collaborates";
+                    label?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 拓扑连线已创建 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        edge: {
+                            /** Format: uuid */
+                            id: string;
+                            fromNodeId: string;
+                            toNodeId: string;
+                            /** @enum {string} */
+                            edgeKind: "supervises" | "collaborates";
+                            label: string;
+                            /** Format: uuid */
+                            createdById: string | null;
+                            /** Format: date-time */
+                            createdAt: string;
+                        };
+                    };
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有登录，或登录已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 找不到 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 和现有状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
+    deleteAgentTopologyEdge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                edgeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 拓扑连线已删除 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        ok: true;
+                    };
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有登录，或登录已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 找不到 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
+    getProjectAgentTopologyLineage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 工程有效继承规约血缘与横向协同节点 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        lineage: {
+                            nodeId: string;
+                            /** @enum {string} */
+                            kind: "functional" | "project";
+                            name: string;
+                            /** @enum {string|null} */
+                            functionalRole: "executive" | "domain_lead" | "triage" | "security_reviewer" | "ops_inspector" | null;
+                            domainCategory: string;
+                            level: number;
+                            enabled: boolean;
+                            ancestors: {
+                                nodeId: string;
+                                name: string;
+                                /** @enum {string} */
+                                functionalRole: "executive" | "domain_lead" | "triage" | "security_reviewer" | "ops_inspector";
+                                domainCategory: string;
+                                level: number;
+                                distance: number;
+                                charterPrompt: string;
+                                inheritedSkills: string[];
+                            }[];
+                            peerCollaborators: {
+                                nodeId: string;
+                                /** @enum {string} */
+                                kind: "functional" | "project";
+                                name: string;
+                                /** @enum {string|null} */
+                                functionalRole: "executive" | "domain_lead" | "triage" | "security_reviewer" | "ops_inspector" | null;
+                                domainCategory: string;
+                                /** Format: uuid */
+                                edgeId: string;
+                                label: string;
+                            }[];
+                            effectiveSkills: string[];
+                            compiledCharter: string;
+                        };
+                    };
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有登录，或登录已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 找不到 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
+    createAgentTopologyNode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                    /** @enum {string} */
+                    functionalRole: "executive" | "domain_lead" | "triage" | "security_reviewer" | "ops_inspector";
+                    domainCategory?: string;
+                    charterPrompt?: string;
+                    inheritedSkills?: string[];
+                    /** Format: uuid */
+                    hostProjectId?: string | null;
+                    enabled?: boolean;
+                    sortOrder?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description 跨工程职能节点已创建 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        node: {
+                            nodeId: string;
+                            /** @enum {string} */
+                            kind: "functional";
+                            name: string;
+                            /** @enum {string} */
+                            functionalRole: "executive" | "domain_lead" | "triage" | "security_reviewer" | "ops_inspector";
+                            /** @enum {string} */
+                            swimlane: "top_global" | "mid_domain";
+                            domainCategory: string;
+                            charterPrompt: string;
+                            inheritedSkills: string[];
+                            /** Format: uuid */
+                            hostProjectId: string | null;
+                            enabled: boolean;
+                            sortOrder: number;
+                            level: number;
+                            /** Format: uuid */
+                            createdById: string | null;
+                            /** Format: date-time */
+                            createdAt: string;
+                            /** Format: date-time */
+                            updatedAt: string;
+                        };
+                        inspection?: {
+                            hits: {
+                                type: string;
+                                count: number;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有登录，或登录已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 和现有状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 失败 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
+    getNodeAgentTopologyLineage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                nodeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 节点有效继承规约血缘与横向协同节点 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        lineage: {
+                            nodeId: string;
+                            /** @enum {string} */
+                            kind: "functional" | "project";
+                            name: string;
+                            /** @enum {string|null} */
+                            functionalRole: "executive" | "domain_lead" | "triage" | "security_reviewer" | "ops_inspector" | null;
+                            domainCategory: string;
+                            level: number;
+                            enabled: boolean;
+                            ancestors: {
+                                nodeId: string;
+                                name: string;
+                                /** @enum {string} */
+                                functionalRole: "executive" | "domain_lead" | "triage" | "security_reviewer" | "ops_inspector";
+                                domainCategory: string;
+                                level: number;
+                                distance: number;
+                                charterPrompt: string;
+                                inheritedSkills: string[];
+                            }[];
+                            peerCollaborators: {
+                                nodeId: string;
+                                /** @enum {string} */
+                                kind: "functional" | "project";
+                                name: string;
+                                /** @enum {string|null} */
+                                functionalRole: "executive" | "domain_lead" | "triage" | "security_reviewer" | "ops_inspector" | null;
+                                domainCategory: string;
+                                /** Format: uuid */
+                                edgeId: string;
+                                label: string;
+                            }[];
+                            effectiveSkills: string[];
+                            compiledCharter: string;
+                        };
+                    };
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有登录，或登录已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 找不到 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
+    deleteAgentTopologyNode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                nodeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 跨工程职能节点及关联连线已删除 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        ok: true;
+                        removedEdgeCount: number;
+                    };
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有登录，或登录已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 没有权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 找不到 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            requestId: string;
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
+    updateAgentTopologyNode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                nodeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name?: string;
+                    /** @enum {string} */
+                    functionalRole?: "executive" | "domain_lead" | "triage" | "security_reviewer" | "ops_inspector";
+                    domainCategory?: string;
+                    charterPrompt?: string;
+                    inheritedSkills?: string[];
+                    /** Format: uuid */
+                    hostProjectId?: string | null;
+                    enabled?: boolean;
+                    sortOrder?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description 跨工程职能节点已更新 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        node: {
+                            nodeId: string;
+                            /** @enum {string} */
+                            kind: "functional";
+                            name: string;
+                            /** @enum {string} */
+                            functionalRole: "executive" | "domain_lead" | "triage" | "security_reviewer" | "ops_inspector";
+                            /** @enum {string} */
+                            swimlane: "top_global" | "mid_domain";
+                            domainCategory: string;
+                            charterPrompt: string;
+                            inheritedSkills: string[];
+                            /** Format: uuid */
+                            hostProjectId: string | null;
+                            enabled: boolean;
+                            sortOrder: number;
+                            level: number;
+                            /** Format: uuid */
+                            createdById: string | null;
+                            /** Format: date-time */
+                            createdAt: string;
+                            /** Format: date-time */
+                            updatedAt: string;
+                        };
+                        inspection?: {
+                            hits: {
+                                type: string;
+                                count: number;
+                            }[];
                         };
                     };
                 };

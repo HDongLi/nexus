@@ -1,3 +1,4 @@
+import { agentTopologyContract } from "@nexus/agent-topology";
 import { aiGatewayContract, aiGatewayRelayContract } from "@nexus/ai-gateway";
 import { appTasksContract, appTasksSubmitContract } from "@nexus/app-tasks";
 import { backupContract } from "@nexus/backup";
@@ -58,6 +59,7 @@ export function contractSources(): ContractSource[] {
     mcpGatewayContract,
     mcpGatewayRpcContract,
     cyberneticsContract,
+    agentTopologyContract,
     projectDocsContract,
     previewRelayContract,
     dataJobsContract,

@@ -1,6 +1,7 @@
 // compose-types.ts（2026-12-03，T-0091 并入主干时从 compose.ts 拆出）：组合根的入参、产出和各模块可替换件的类型。
 // 这里只有类型，没有接线——接线在 compose.ts 的 composeApp。拆出来的原因：工程文档模块接进来之后 compose.ts 过了 400 行（铁律 8）。
 // compose.ts 把这里的东西原样转出，引用方不用改。
+import type { AgentTopologyModule } from "@nexus/agent-topology";
 import type { AiGatewayLimits, AiGatewayModule } from "@nexus/ai-gateway";
 import type { AppTasksModule } from "@nexus/app-tasks";
 import type { BackupModule } from "@nexus/backup";
@@ -45,6 +46,7 @@ import type { PreviewRelayModule } from "@nexus/preview-relay";
 import type { ProjectDocsModule } from "@nexus/project-docs";
 import type { DataJobsModule } from "@nexus/data-jobs";
 import type { Logger } from "pino";
+import type { AgentTopologyOptions as AgentTopologyWiringOptions } from "./agent-topology-module.ts";
 import type { AiGatewayOptions as AiGatewayWiringOptions } from "./ai-gateway-module.ts";
 import type { AppTasksOptions as AppTasksWiringOptions } from "./app-tasks-module.ts";
 import type { createApp } from "./app.ts";
@@ -135,6 +137,8 @@ export type CyberneticsOptions = CyberneticsWiringOptions;
 export type HallOptions = HallWiringOptions;
 /** 统一 Skill & MCP 反向代理安全网关可替换件（2026-12-11 T-0127）：形状和接线都在 mcp-gateway-module.ts。 */
 export type McpGatewayOptions = McpGatewayWiringOptions;
+/** 全系统职能 Agent 组织拓扑模块可替换件（2026-12-11 T-0129）：形状和接线都在 agent-topology-module.ts。 */
+export type AgentTopologyOptions = AgentTopologyWiringOptions;
 
 export interface ComposeInput {
   db: Db;
@@ -248,6 +252,8 @@ export interface ComposeInput {
   mcpGatewayConfig?: McpGatewayRuntimeConfig | undefined;
   /** 统一 Skill & MCP 反向代理安全网关可替换件（2026-12-11 T-0127）。 */
   mcpGateway?: McpGatewayOptions | undefined;
+  /** 全系统职能 Agent 组织拓扑可替换件（2026-12-11 T-0129）。 */
+  agentTopology?: AgentTopologyOptions | undefined;
 }
 
 export interface Composed {
@@ -271,6 +277,7 @@ export interface Composed {
   mcpGateway: McpGatewayModule;
   cybernetics: CyberneticsModule;
   hall: HallModule;
+  agentTopology: AgentTopologyModule;
   projectDocs: ProjectDocsModule;
   previewRelay: PreviewRelayModule;
   dataJobs: DataJobsModule;

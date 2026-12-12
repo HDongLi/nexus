@@ -1,3 +1,4 @@
+import { agentTopologyContract, type AgentTopologyModule } from "@nexus/agent-topology";
 import { aiGatewayContract, type AiGatewayModule } from "@nexus/ai-gateway";
 import { appTasksContract, type AppTasksModule } from "@nexus/app-tasks";
 import { backupContract, type BackupModule } from "@nexus/backup";
@@ -92,6 +93,7 @@ export interface MountAppModules {
   mcpGateway: McpGatewayModule;
   cybernetics: CyberneticsModule;
   hall: HallModule;
+  agentTopology: AgentTopologyModule;
   projectDocs: ProjectDocsModule;
   previewRelay: PreviewRelayModule;
   dataJobs: DataJobsModule;
@@ -176,6 +178,7 @@ export function mountComposedApp(
             { name: literatureContract.name, bindings: mods.literature.bindings },
             { name: mcpGatewayContract.name, bindings: mods.mcpGateway.bindings },
             { name: cyberneticsContract.name, bindings: mods.cybernetics.bindings },
+            { name: agentTopologyContract.name, bindings: mods.agentTopology.bindings },
             { name: projectDocsContract.name, bindings: mods.projectDocs.bindings },
             { name: previewRelayContract.name, bindings: mods.previewRelay.bindings },
           ]),

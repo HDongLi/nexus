@@ -21,6 +21,7 @@ import { createSystemModule, createSystemRepo } from "@nexus/system";
 import { randomUUID } from "node:crypto";
 import type { DataJobsModule } from "@nexus/data-jobs";
 import type { DeployModule } from "@nexus/deploy";
+import { wireAgentTopology } from "./agent-topology-module.ts";
 import { wireAiGateway } from "./ai-gateway-module.ts";
 import { wireAppTasks } from "./app-tasks-module.ts";
 import { wireBatchDispatch } from "./batch-dispatch-module.ts";
@@ -50,6 +51,7 @@ import type { Composed, ComposeInput } from "./compose-types.ts";
 // 可替换件、入参、产出三样 2026-12-03（T-0091 并入主干时）挪去 compose-types.ts：工程文档模块接进来之后这个文件过了 400 行（铁律 8）。
 // 这里原样转出，引用方（main.ts、testing/ 下的夹具、各集成测试）不用改。
 export type {
+  AgentTopologyOptions,
   AiGatewayOptions,
   AppTasksOptions,
   BackupOptions,
@@ -348,6 +350,10 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
 
   // 门户模块（2026-12-06 W2-P2-BE，设计 P2「模块边界」）：纯只读接线工程、发布、服务器与事件日志，无后台定时器。
   const portal = wirePortal(input, { projects, deploy: built, servers, eventLog });
+  const agentTopology = wireAgentTopology(
+    { ...input, fallbackInspect: input.sessions?.inspect },
+    { isProdFace, projects, portal, queue, stalker, inspection, eventLog },
+  );
 
   // 路由装填与部署面过滤在 compose-bindings.ts（2026-12-07 拆出，守住 compose.ts ≤ 400 行）。
   const mods = {
@@ -369,6 +375,7 @@ export async function composeApp(input: ComposeInput): Promise<Composed> {
     mcpGateway,
     cybernetics,
     hall,
+    agentTopology,
     projectDocs,
     previewRelay,
     dataJobs: jobs,
