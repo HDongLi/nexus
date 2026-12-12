@@ -51,7 +51,7 @@ beforeAll(async () => {
   dbHandle = await createDatabase({});
   await runMigrations(dbHandle, MIGRATIONS_DIR);
   eventLog = createEventLog({ db: dbHandle.db });
-}, 30_000);
+});
 
 afterAll(async () => {
   await dbHandle.close();

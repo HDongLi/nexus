@@ -208,7 +208,7 @@ describe("控制芯核 MCP 工具统一护栏规则配置与裁决闭环（T-013
         await h.mod.service.shutdown();
       }
     });
-  }, 30_000);
+  });
 
   it("并发撞上 mcp_tool_inflight 部分唯一索引时零 25P02 报错并复用既有待确认单", async () => {
     await withDb(async (dbHandle) => {
@@ -241,5 +241,5 @@ describe("控制芯核 MCP 工具统一护栏规则配置与裁决闭环（T-013
         await h.mod.service.shutdown();
       }
     });
-  }, 30_000);
+  });
 });

@@ -198,7 +198,7 @@ describe("内置种子规则、不可变版本链与网关强制确认铁律", (
         await h.mod.service.shutdown();
       }
     });
-  }, 30_000);
+  });
 });
 
 describe("三道防循环硬熔断与两阶段原子 CAS 路由切换确认", () => {
@@ -336,7 +336,7 @@ describe("三道防循环硬熔断与两阶段原子 CAS 路由切换确认", ()
         await h.mod.service.shutdown();
       }
     });
-  }, 30_000);
+  });
 
   it("事务内真实撞上部分唯一索引不触发 25P02 且正常记 breaker_in_flight 推进游标；阶段 2 抛未预期异常安全退回 pending 不卡死 executing", async () => {
     await withTestDb(async (dbHandle) => {
@@ -395,5 +395,5 @@ describe("三道防循环硬熔断与两阶段原子 CAS 路由切换确认", ()
         await h.mod.service.shutdown();
       }
     });
-  }, 30_000);
+  });
 });

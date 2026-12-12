@@ -235,5 +235,5 @@ describe("agent-topology 持久化 responseSlaSeconds 并经派单写入 EventLo
     } finally {
       await dbHandle.close();
     }
-  }, 30_000);
+  });
 });
