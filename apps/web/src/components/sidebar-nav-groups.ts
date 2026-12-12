@@ -1,5 +1,6 @@
 import {
   Activity,
+  Blocks,
   BookOpen,
   Cpu,
   Database,
@@ -34,7 +35,7 @@ export interface NavItem {
   exact: boolean;
   /** 仅系统管理员可见；非管理员不挂载该项及其右侧轮询徽章，确保零越权请求。 */
   adminOnly?: boolean;
-  /** 系统管理员与有管辖工程的工程管理员均可见（`/prod` 工程级生产治理）。 */
+  /** 系统管理员与有管辖工程的工程管理员均可见（跨视角通用：`/prod` 与 `/mcp-gateway`）。 */
   projectAdminAllowed?: boolean;
   /** 项右侧的计数/健康徽章，仅在该项通过权限过滤实际渲染时挂载。 */
   badge?: ComponentType;
@@ -108,6 +109,13 @@ export const DEV_NAV_GROUPS: readonly NavGroup[] = [
       { to: "/literature", label: "文献馆", icon: BookOpen, exact: false },
       { to: "/projects", label: "工程", icon: FolderGit2, exact: false },
       { to: "/sessions", label: "会话", icon: MessagesSquare, exact: false },
+      {
+        to: "/mcp-gateway",
+        label: "能力网关",
+        icon: Blocks,
+        exact: false,
+        projectAdminAllowed: true,
+      },
       { to: "/servers", label: "服务器", icon: Server, exact: false },
       { to: "/receipts", label: "回执", icon: MailCheck, exact: false, badge: ReceiptNavBadge },
     ],

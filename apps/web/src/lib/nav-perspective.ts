@@ -20,6 +20,7 @@ const DEV_ROUTE_PREFIXES: readonly string[] = [
   "/cybernetics",
   "/projects",
   "/sessions",
+  "/mcp-gateway",
   "/servers",
   "/receipts",
 ];

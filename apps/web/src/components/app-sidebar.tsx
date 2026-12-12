@@ -109,8 +109,7 @@ export function AppSidebar({ onNotice }: { onNotice: (toast: Omit<ToastItem, "id
   const { perspective, showSwitcher, selectPerspective } = useNavPerspective(faceMode, pathname);
 
   const isAdmin = currentUser.data?.isAdmin ?? false;
-  const canSeeProd =
-    isAdmin || (perspective === "portal" && administered.hasAnyAdministeredProject);
+  const canSeeProjectAdmin = isAdmin || administered.hasAnyAdministeredProject;
   const groups = perspective === "portal" ? PORTAL_NAV_GROUPS : DEV_NAV_GROUPS;
 
   const handleSelectPerspective = (next: NavPerspective): void => {
@@ -135,7 +134,7 @@ export function AppSidebar({ onNotice }: { onNotice: (toast: Omit<ToastItem, "id
       <SidebarNav label="主导航">
         {groups.map((group) => {
           const visible = group.items.filter((item) =>
-            item.projectAdminAllowed === true ? canSeeProd : !item.adminOnly || isAdmin,
+            item.projectAdminAllowed === true ? canSeeProjectAdmin : !item.adminOnly || isAdmin,
           );
           if (visible.length === 0) return null;
           return (

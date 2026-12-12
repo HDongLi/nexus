@@ -149,6 +149,8 @@ export default defineConfig({
         // 缺省本来就在数据目录下，写明是为了 project-docs-kit.ts 往里直接放文件时有据可依。
         PROJECT_DOCS_ROOT: join(dataDir, "project-docs"),
         NEXUS_OPENHANDS_SERVER_URL: `http://127.0.0.1:${String(openhandsPort)}`,
+        // 能力网关端到端测试显式开启回环（127.0.0.1 / ::1 / localhost）真实测试上游支持，仍永久阻断 169.254.169.254 与私网段（2026-12-11 T-0128）。
+        NEXUS_MCP_GATEWAY_ALLOW_LOOPBACK: "1",
       },
     },
     {
