@@ -67,7 +67,6 @@ test.describe("两级管理员与双面工程赋权（E1-S2 / E1-S3 / E1-S4）",
       alicePage.on("response", (res) => {
         if (res.status() === 403 && res.url().includes("/api/v1/")) alice403s.push(res.url());
       });
-
       await expect(
         mainNav(alicePage).getByRole("link", { name: "生产管理台", exact: true }),
       ).toHaveCount(0);
@@ -106,11 +105,10 @@ test.describe("两级管理员与双面工程赋权（E1-S2 / E1-S3 / E1-S4）",
         aliceLaunchers.getByRole("link", { name: "开发者控制台", exact: true }),
       ).toHaveAttribute("href", "/projects");
 
-      const listedByAlice = await alicePage.request.get("/api/v1/projects");
-      const alphaId =
-        (
-          (await listedByAlice.json()) as { projects: Array<{ id: string; slug: string }> }
-        ).projects.find((item) => item.slug === alphaSlug)?.id ?? "";
+      const listed = (await (await alicePage.request.get("/api/v1/projects")).json()) as {
+        projects: Array<{ id: string; slug: string }>;
+      };
+      const alphaId = listed.projects.find((item) => item.slug === alphaSlug)?.id ?? "";
       expect(alphaId).not.toBe("");
 
       // ---- 2. E1-S3：赋权前 carol 访问被拦；alice 在 Dev 抽屉赋权后 carol 可研发协同且仅见只读徽标 ----
@@ -186,12 +184,8 @@ test.describe("两级管理员与双面工程赋权（E1-S2 / E1-S3 / E1-S4）",
 
       const aliceProdReqs = recordRequests(alicePage);
       await alicePage.goto("/prod");
-      await expect(mainNav(alicePage).getByRole("link")).toHaveText([
-        "组织拓扑",
-        "生产管理台",
-        "工程",
-        "服务器",
-      ]);
+      const expectedAdminNav = ["组织拓扑", "企业本体", "生产管理台", "工程", "服务器"];
+      await expect(mainNav(alicePage).getByRole("link")).toHaveText(expectedAdminNav);
       const alphaProdRow = prodRowOf(alicePage, alphaTitle);
       await expect(alphaProdRow).toBeVisible({ timeout: 15_000 });
       await expect(prodRowOf(alicePage, chiefOnlyTitle)).toHaveCount(0);
@@ -276,9 +270,8 @@ test.describe("两级管理员与双面工程赋权（E1-S2 / E1-S3 / E1-S4）",
       const daveAuth = await davePage.request.get(`/api/auth/check?app=${alphaSlug}`);
       expect(daveAuth.status()).toBe(200);
       expect(daveAuth.headers()["x-nexus-role"]).toBe("user");
-      expect((await davePage.request.get(`/api/v1/projects/${alphaId}/sessions`)).status()).toBe(
-        404,
-      );
+      const daveSessions = await davePage.request.get(`/api/v1/projects/${alphaId}/sessions`);
+      expect(daveSessions.status()).toBe(404);
 
       // ---- 4. E1-S4：系统管理员经 8 秒两步确认 ConfirmButton 将工程管理员移交给 bob（禁清空最后 1 人） ----
       await transferProjectAdminViaDrawer(page, alphaId, alphaTitle, alice, bob);

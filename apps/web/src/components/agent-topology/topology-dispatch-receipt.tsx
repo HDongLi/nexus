@@ -1,6 +1,6 @@
 import { InlineCode, StatusBadge, buttonClass } from "@nexus/ui-kit";
 import { Link } from "@tanstack/react-router";
-import type { TopologyDispatchResult } from "../../lib/agent-topology.ts";
+import { formatResponseSlaSeconds, type TopologyDispatchResult } from "../../lib/agent-topology.ts";
 import { STALKER_STATE_LABELS, stalkerDirectionLabel } from "../../lib/stalker.ts";
 import { formatLocalTime } from "../../lib/time.ts";
 
@@ -37,6 +37,11 @@ export function TopologyDispatchReceipt({
           因果案卷：<InlineCode>{receipt.caseKey}</InlineCode>
         </p>
         <p className="font-mono text-ink-3">约定死线：{formatLocalTime(receipt.deadlineAt)}</p>
+        {receipt.responseSlaSeconds !== null ? (
+          <p className="text-ink-2">
+            继承岗位接球 SLA：{formatResponseSlaSeconds(receipt.responseSlaSeconds)}
+          </p>
+        ) : null}
       </div>
 
       <div className="flex flex-wrap items-center gap-2 pt-1">

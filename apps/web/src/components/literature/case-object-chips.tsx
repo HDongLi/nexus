@@ -1,3 +1,5 @@
+import { Link } from "@tanstack/react-router";
+import { ArrowUpRight } from "lucide-react";
 import {
   formatCaseObjectChipText,
   type LiteratureCaseObject,
@@ -16,9 +18,9 @@ export interface CaseObjectChipsProps {
 const COMPACT_LIMIT = 4;
 
 /**
- * OCEL 2.0 七类多锚点对象标签组（2026-12-12 T-0126，设计 §5.1，吸收审查提示）：
- * - `compact` 态用于左侧整卡 `<button>` 内部，严格只渲染纯展示 `<span>` 徽标（最多前 4 枚 + `+N` 折叠，零嵌套 `<button>`）；
- * - `interactive` 态用于右侧详情面板，渲染可点击 `<button>` 芯片支持按 `objectType + objectId` 跨案卷反查。
+ * OCEL 2.0 × 企业本体十类多锚点对象标签组（2026-12-12 T-0126 / T-0138，设计 §5.1 & §6.2）：
+ * - `compact` 态用于左侧整卡 `<button>` 内部，严格只渲染纯展示 `<span>` 徽标（最多前 4 枚 + `+N` 折叠，零嵌套 `<button>`/`<a>`）；
+ * - `interactive` 态用于右侧详情面板，提供跨案卷反查按钮及可点击跳往 `/ontology?uri=nx://...` 的规范 URI 穿透链接。
  */
 export function CaseObjectChips({
   objects,
@@ -53,23 +55,36 @@ export function CaseObjectChips({
   }
 
   return (
-    <div role="group" aria-label="关联锚点对象" className="flex flex-wrap items-center gap-1.5">
+    <div role="group" aria-label="关联锚点对象" className="flex flex-wrap items-center gap-2">
       {objects.map((obj) => {
         const selected = activeObjectType === obj.objectType && activeObjectId === obj.objectId;
         return (
-          <button
+          <div
             key={`${obj.objectType}:${obj.objectId}`}
-            type="button"
-            aria-pressed={selected}
-            onClick={() => onSelectObject?.(obj)}
-            className={
-              selected
-                ? "inline-flex max-w-full items-center rounded-control border border-primary bg-brand-soft px-2.5 py-1 text-caption font-medium text-primary break-all outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-                : "inline-flex max-w-full items-center rounded-control border border-border bg-card px-2.5 py-1 text-caption text-ink-2 transition-colors hover:bg-fill hover:text-foreground break-all outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-            }
+            className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-control border border-border bg-fill p-1"
           >
-            {formatCaseObjectChipText(obj, projectNames, "full")}
-          </button>
+            <button
+              type="button"
+              aria-pressed={selected}
+              onClick={() => onSelectObject?.(obj)}
+              className={
+                selected
+                  ? "inline-flex max-w-full items-center rounded-control border border-primary bg-brand-soft px-2 py-0.5 text-caption font-medium text-primary break-all outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                  : "inline-flex max-w-full items-center rounded-control border border-transparent bg-card px-2 py-0.5 text-caption text-ink-2 transition-colors hover:bg-fill hover:text-foreground break-all outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+              }
+            >
+              {formatCaseObjectChipText(obj, projectNames, "full")}
+            </button>
+            <Link
+              to="/ontology"
+              search={{ uri: obj.objectUri }}
+              title={`在企业本体中漫游 ${obj.objectUri}`}
+              className="inline-flex max-w-full items-center gap-0.5 rounded-control px-1.5 py-0.5 font-mono text-caption text-primary transition-colors hover:bg-brand-soft break-all outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+            >
+              <span>{obj.objectUri}</span>
+              <ArrowUpRight className="size-3 shrink-0" />
+            </Link>
+          </div>
         );
       })}
     </div>

@@ -12,14 +12,17 @@ import { KeyRound, RefreshCw } from "lucide-react";
 import { CaseDetailPanel } from "../components/literature/case-detail-panel.tsx";
 import { CaseFilterBar } from "../components/literature/case-filter-bar.tsx";
 import { CaseObjectChips } from "../components/literature/case-object-chips.tsx";
+import { PhaseMatrixPanel } from "../components/literature/phase-matrix-panel.tsx";
 import { TaxonomyFacetsBar } from "../components/literature/taxonomy-facets-bar.tsx";
 import { LiteratureTokensDrawer } from "../components/literature/tokens-drawer.tsx";
 import { faceModeQuery, useFaceMode } from "../lib/face-mode.ts";
 import {
   feedbackVerdictBadgeOf,
   formatBusinessDomainLabel,
+  formatIntentPhaseTransition,
   intentGenreBadgeOf,
   parseLiteratureSearch,
+  resolveCaseBusinessDomains,
   severityBadgeOf,
   type LiteratureSearch,
 } from "../lib/literature.ts";
@@ -72,6 +75,11 @@ function LiteraturePage() {
       />
 
       <PageBody wide>
+        <PhaseMatrixPanel
+          phaseMatrix={model.facets?.phaseMatrix}
+          totalCases={model.facets?.totalCases ?? 0}
+        />
+
         <TaxonomyFacetsBar
           facets={model.facets}
           filter={model.filter}
@@ -118,6 +126,11 @@ function LiteraturePage() {
                   const active = item.id === model.activeCaseId;
                   const sev = severityBadgeOf(item.severity);
                   const genre = intentGenreBadgeOf(item.intentGenre);
+                  const phaseTransition = formatIntentPhaseTransition(
+                    item.originIntent,
+                    item.intentGenre,
+                  );
+                  const domains = resolveCaseBusinessDomains(item);
                   const verdict = feedbackVerdictBadgeOf(item.feedbackVerdict);
                   const projectName =
                     item.projectId !== null ? model.projectNames.get(item.projectId) : undefined;
@@ -136,10 +149,21 @@ function LiteraturePage() {
                       >
                         <div className="flex flex-wrap items-center gap-1.5">
                           <StatusBadge tone={sev.tone}>{sev.label}</StatusBadge>
-                          <StatusBadge tone="neutral">
-                            {formatBusinessDomainLabel(item.businessDomain)}
-                          </StatusBadge>
+                          {domains.length > 0 ? (
+                            domains.map((dom) => (
+                              <StatusBadge key={dom} tone="neutral">
+                                {dom}
+                              </StatusBadge>
+                            ))
+                          ) : (
+                            <StatusBadge tone="neutral">
+                              {formatBusinessDomainLabel(item.businessDomain)}
+                            </StatusBadge>
+                          )}
                           <StatusBadge tone={genre.tone}>{genre.label}</StatusBadge>
+                          {phaseTransition !== null ? (
+                            <StatusBadge tone="warn">相变：{phaseTransition}</StatusBadge>
+                          ) : null}
                           {item.taxonomyOverridden ? (
                             <StatusBadge tone="ok">人工已校准</StatusBadge>
                           ) : null}

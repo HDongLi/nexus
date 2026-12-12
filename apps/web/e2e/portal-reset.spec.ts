@@ -77,10 +77,10 @@ test.describe("Wave 4 应用门户重置与三态双视角侧栏（T-0124）", (
         .boundingBox();
       expect((footerBox?.y ?? 999) + (footerBox?.height ?? 999)).toBeLessThanOrEqual(720);
 
-      // 进入 /people 切换至平台控制台（5+7 项两小节 + 底部跳板），1280×720 下底栏同样不被裁切。
+      // 进入 /people 切换至平台控制台（6+7 项两小节 + 底部跳板），1280×720 下底栏同样不被裁切。
       await allPage.goto("/people");
       await expect(allPage.locator("aside")).toContainText("nexus · 平台控制台");
-      await expect(mainNav(allPage).getByRole("link")).toHaveCount(12);
+      await expect(mainNav(allPage).getByRole("link")).toHaveCount(13);
       const consoleFooterBox = await allPage
         .getByRole("button", { name: new RegExp(ACCOUNTS.main.username) })
         .boundingBox();

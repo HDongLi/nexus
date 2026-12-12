@@ -1,9 +1,9 @@
 import {
   Button,
-  Dialog,
   InlineCode,
   Notice,
   Panel,
+  SelectInput,
   StatusBadge,
   Switch,
   TextInput,
@@ -11,14 +11,21 @@ import {
 import { History, SlidersHorizontal } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
+  buildGuardrailRuleModePatch,
+  extractGuardrailRuleMode,
+  guardrailModeLabelOf,
+  type GuardrailRuleMode,
+  type PatchCyberneticsRuleBody,
+} from "../../lib/cybernetics-guardrail.ts";
+import {
   cyberneticsActionLabel,
   parseCooldownSecondsInput,
-  summarizeRuleVersionSnapshot,
   type CyberneticsRule,
   type CyberneticsRuleVersion,
 } from "../../lib/cybernetics.ts";
 import type { Explanation } from "../../lib/failure.ts";
 import { formatLocalTime } from "../../lib/time.ts";
+import { RuleVersionsDialog } from "./rule-versions-dialog.tsx";
 
 export interface RulesPanelProps {
   rules: readonly CyberneticsRule[] | undefined;
@@ -27,7 +34,7 @@ export interface RulesPanelProps {
   failure: Explanation | null;
   onPatchRule: (
     ruleId: string,
-    body: { enabled?: boolean; cooldownSeconds?: number },
+    body: PatchCyberneticsRuleBody,
   ) => Promise<{ ok: true; rule: CyberneticsRule } | { ok: false; failure: Explanation }>;
   versionRuleId: string | null;
   onOpenVersions: (ruleId: string) => void;
@@ -51,6 +58,9 @@ function RuleRow({
   const [rowFailure, setRowFailure] = useState<Explanation | null>(null);
   const [saving, setSaving] = useState(false);
 
+  const isMcpGuardrail = rule.actionKind === "allow_critical_mcp_tool";
+  const guardrailMode = isMcpGuardrail ? extractGuardrailRuleMode(rule) : null;
+
   useEffect(() => {
     setCooldownDraft(String(rule.cooldownSeconds));
   }, [rule.cooldownSeconds, rule.version]);
@@ -60,6 +70,15 @@ function RuleRow({
     setSaving(true);
     setRowFailure(null);
     const res = await onPatchRule(rule.id, { enabled: nextEnabled });
+    setSaving(false);
+    if (!res.ok) setRowFailure(res.failure);
+  };
+
+  const handleModeChange = async (nextMode: GuardrailRuleMode): Promise<void> => {
+    if (saving || guardrailMode === nextMode) return;
+    setSaving(true);
+    setRowFailure(null);
+    const res = await onPatchRule(rule.id, buildGuardrailRuleModePatch(rule, nextMode));
     setSaving(false);
     if (!res.ok) setRowFailure(res.failure);
   };
@@ -97,6 +116,10 @@ function RuleRow({
             </StatusBadge>
             {rule.approvalLocked ? (
               <StatusBadge tone="warn">强制人工两步确认</StatusBadge>
+            ) : guardrailMode !== null ? (
+              <StatusBadge tone={guardrailMode === "deny" ? "fail" : "warn"}>
+                护栏模式：{guardrailModeLabelOf(guardrailMode)}
+              </StatusBadge>
             ) : (
               <StatusBadge tone="neutral">
                 {rule.requireApproval ? "需人工确认" : "免审批自动响应"}
@@ -132,30 +155,46 @@ function RuleRow({
           onCheckedChange={(checked) => void handleToggle(checked)}
         />
 
-        <div className="flex flex-wrap items-end gap-2">
-          <div className="w-40">
-            <TextInput
-              label="冷却秒数"
-              inputMode="numeric"
-              autoComplete="off"
-              disabled={saving}
-              value={cooldownDraft}
-              onChange={(e) => {
-                setCooldownDraft(e.target.value);
-                setFieldError(undefined);
-              }}
-              error={fieldError}
-            />
+        <div className="flex flex-wrap items-end gap-3">
+          {guardrailMode !== null ? (
+            <div className="w-52">
+              <SelectInput
+                label="护栏处置模式"
+                value={guardrailMode}
+                disabled={saving}
+                onChange={(e) => void handleModeChange(e.target.value as GuardrailRuleMode)}
+              >
+                <option value="require_approval">需人工确认（待确认单）</option>
+                <option value="deny">代码硬阻断（直接拦截）</option>
+              </SelectInput>
+            </div>
+          ) : null}
+
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="w-40">
+              <TextInput
+                label="冷却秒数"
+                inputMode="numeric"
+                autoComplete="off"
+                disabled={saving}
+                value={cooldownDraft}
+                onChange={(e) => {
+                  setCooldownDraft(e.target.value);
+                  setFieldError(undefined);
+                }}
+                error={fieldError}
+              />
+            </div>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={saving || !cooldownDirty}
+              aria-busy={saving}
+              onClick={() => void handleSaveCooldown()}
+            >
+              {saving ? "保存中…" : "保存冷却"}
+            </Button>
           </div>
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={saving || !cooldownDirty}
-            aria-busy={saving}
-            onClick={() => void handleSaveCooldown()}
-          >
-            {saving ? "保存中…" : "保存冷却"}
-          </Button>
         </div>
       </div>
 
@@ -169,7 +208,7 @@ function RuleRow({
 }
 
 /**
- * 控制芯核第二区：版本化规则清单与不可变版本历史抽屉（2026-12-11 T-0122，设计 3B §4.1 & §5.2）。
+ * 控制芯核第二区：版本化规则清单与不可变版本历史抽屉（2026-12-11 T-0122，2026-12-12 T-0138 增补护栏模式切换）。
  */
 export function RulesPanel({
   rules,
@@ -225,54 +264,13 @@ export function RulesPanel({
       </Panel>
 
       {versionRuleId !== null ? (
-        <Dialog
-          title={`规则版本历史 · ${versionRuleId}`}
-          description="每次修改启停或冷却秒数均递增版本号并固化不可变快照，供案卷 /why L2 溯源"
+        <RuleVersionsDialog
+          ruleId={versionRuleId}
+          versions={ruleVersions}
+          pending={versionsPending}
+          failure={versionsFailure}
           onClose={onCloseVersions}
-          className="my-0 mr-0 ml-auto max-h-dvh max-w-lg p-2 sm:p-4"
-          footer={
-            <Button variant="secondary" onClick={onCloseVersions}>
-              关闭
-            </Button>
-          }
-        >
-          <div className="space-y-3">
-            {versionsFailure !== null ? (
-              <Notice
-                tone="error"
-                title={versionsFailure.title}
-                requestId={versionsFailure.requestId}
-              >
-                {versionsFailure.detail}
-              </Notice>
-            ) : null}
-
-            {versionsPending && ruleVersions.length === 0 ? (
-              <p className="text-ink-2">正在加载规则版本历史……</p>
-            ) : null}
-
-            {ruleVersions.length > 0 ? (
-              <ol aria-label="规则版本快照清单" className="space-y-2.5">
-                {ruleVersions.map((ver) => (
-                  <li
-                    key={ver.version}
-                    className="space-y-1 rounded-card border border-border bg-card p-3.5"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <StatusBadge tone="neutral">v{String(ver.version)}</StatusBadge>
-                      <time dateTime={ver.createdAt} className="font-mono text-caption text-ink-3">
-                        {formatLocalTime(ver.createdAt)}
-                      </time>
-                    </div>
-                    <p className="break-words text-ink-2">
-                      {summarizeRuleVersionSnapshot(ver.snapshot)}
-                    </p>
-                  </li>
-                ))}
-              </ol>
-            ) : null}
-          </div>
-        </Dialog>
+        />
       ) : null}
     </>
   );

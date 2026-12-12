@@ -22,6 +22,7 @@ type CasesListOk = NonNullable<
 >["content"]["application/json"];
 
 export type LiteratureFacets = FacetsOk;
+export type LiteraturePhaseMatrix = LiteratureFacets["phaseMatrix"];
 export type LiteratureDomainFacetBucket = LiteratureFacets["byBusinessDomain"][number];
 export type LiteratureIntentGenre = CasesListOk["cases"][number]["intentGenre"];
 export type LiteratureCaseObject = CasesListOk["cases"][number]["objects"][number];
@@ -67,6 +68,9 @@ export const LITERATURE_OBJECT_TYPE_OPTIONS: ReadonlyArray<{
   { value: "feedback", label: "意见单" },
   { value: "sandbox", label: "沙盒" },
   { value: "ai_route", label: "AI 路由" },
+  { value: "mcp_server", label: "MCP 服务器" },
+  { value: "skill", label: "技能" },
+  { value: "agent_role", label: "智能体岗位" },
   { value: "external", label: "外部标识" },
 ];
 
@@ -94,6 +98,36 @@ export function validateBusinessDomainInput(
 export function formatBusinessDomainLabel(domain: string): string {
   const trimmed = domain.trim();
   return trimmed === "" ? "未归域" : trimmed;
+}
+
+/** 提取案卷去重后的多业务域标签数组（兼容单列与 Wave 7 多业务域共归属数组）。 */
+export function resolveCaseBusinessDomains(item: {
+  businessDomain: string;
+  businessDomains?: readonly string[] | undefined;
+}): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of item.businessDomains ?? []) {
+    const clean = raw.trim();
+    if (clean !== "" && !seen.has(clean)) {
+      seen.add(clean);
+      out.push(clean);
+    }
+  }
+  const primary = item.businessDomain.trim();
+  if (primary !== "" && !seen.has(primary)) {
+    out.unshift(primary);
+  }
+  return out;
+}
+
+/** 当立项初态与当前意图题材发生相变时返回可读演化轨迹文案，未相变返回 null。 */
+export function formatIntentPhaseTransition(
+  originIntent: LiteratureIntentGenre,
+  intentGenre: LiteratureIntentGenre,
+): string | null {
+  if (originIntent === intentGenre) return null;
+  return `${intentGenreBadgeOf(originIntent).label} → ${intentGenreBadgeOf(intentGenre).label}`;
 }
 
 export function intentGenreBadgeOf(genre: LiteratureIntentGenre): {

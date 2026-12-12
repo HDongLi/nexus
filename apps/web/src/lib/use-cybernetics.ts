@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, callApi, type Outcome } from "./api.ts";
+import type { PatchCyberneticsRuleBody } from "./cybernetics-guardrail.ts";
 import {
   CYBERNETICS_POLL_MS,
   type BridgeGatewayNodeSnapshot,
@@ -13,6 +14,7 @@ import {
 } from "./cybernetics.ts";
 import { faceModeQuery } from "./face-mode.ts";
 import type { Explanation } from "./failure.ts";
+import { displayNameOf } from "./projects.ts";
 import { useCurrentUser, useExpireSession } from "./session.ts";
 import { useEndpoint, useOutcome } from "./use-endpoint.ts";
 import { explainWave3Failure, outcomeFailureOf } from "./wave3-failure.ts";
@@ -71,6 +73,8 @@ export function useCyberneticsPage() {
     api.GET("/api/v1/cybernetics/rules"),
   );
 
+  const projectsQuery = useEndpoint(["projects", "list"], () => api.GET("/api/v1/projects"));
+
   const evaluationsQuery = useEndpoint(
     ["cybernetics", "evaluations", verdictFilter],
     () =>
@@ -116,6 +120,13 @@ export function useCyberneticsPage() {
   const evaluations: readonly CyberneticsEvaluation[] | undefined = evaluationsSticky?.evaluations;
   const ruleVersions: readonly CyberneticsRuleVersion[] =
     versionsQuery.data?.ok === true ? versionsQuery.data.data.versions : [];
+  const projectNames = useMemo(() => {
+    const map = new Map<string, string>();
+    if (projectsQuery.data?.ok === true) {
+      for (const proj of projectsQuery.data.data.projects) map.set(proj.id, displayNameOf(proj));
+    }
+    return map;
+  }, [projectsQuery.data]);
 
   const createProposal = useCallback(
     async (
@@ -179,7 +190,7 @@ export function useCyberneticsPage() {
   const patchRule = useCallback(
     async (
       ruleId: string,
-      body: { enabled?: boolean; cooldownSeconds?: number },
+      body: PatchCyberneticsRuleBody,
     ): Promise<{ ok: true; rule: CyberneticsRule } | { ok: false; failure: Explanation }> => {
       const res = await callApi(() =>
         api.PATCH("/api/v1/cybernetics/rules/{ruleId}", {
@@ -209,6 +220,7 @@ export function useCyberneticsPage() {
     setProposalOpen,
     approvals,
     pendingCount,
+    projectNames,
     approvalsPending: approvalsQuery.isPending && approvalsSticky === undefined,
     approvalsFailure: outcomeFailureOf(approvalsQuery.data),
     gatewayNodes,

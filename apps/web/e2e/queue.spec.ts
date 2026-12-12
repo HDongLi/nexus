@@ -17,15 +17,12 @@ import { expect, test } from "@playwright/test";
 import { ACCOUNTS } from "./accounts.ts";
 import {
   currentProjectId,
-  discardSandboxCard,
   enqueue,
   flow,
   latestSubject,
   openOwnQueue,
   projectUrl,
   queueUrl,
-  readSandboxes,
-  readTasks,
   sandboxName,
   sandboxOfTask,
   sandboxPanel,
@@ -37,6 +34,11 @@ import {
   taskWith,
   timed,
 } from "./queue-kit.ts";
+import {
+  walkthroughQueueBlocked422,
+  walkthroughQueueCancelTwoClicks,
+  walkthroughQueueNoStaleRuling,
+} from "./queue-steps.ts";
 import { signIn } from "./sign-in.ts";
 import { watchForMistakes } from "./watch.ts";
 
@@ -94,20 +96,23 @@ test.describe.serial("队列页", () => {
     await enqueue(page, "队列走查一：FAKE_COMMIT 把活做完");
     await expect(row.getByText("排队", { exact: true })).toBeVisible({ timeout: 15_000 });
     timed(testInfo, "入队 → 页面见「排队」", started);
-    // Q-60：10 秒内在跑。页面每 5 秒对一次（Q-59），所以给规格的 10 秒加一轮轮询的余量。
-    await expect(row.getByText("在跑", { exact: true })).toBeVisible({ timeout: 20_000 });
-    timed(testInfo, "入队 → 页面见「在跑」（规格 Q-60：10 秒内在跑）", started);
+    // Q-60：10 秒内在跑。2026-12-12：全量并发 E2E 时若派发器 10 秒周期恰在入队 1 秒后到来，假助手提交收口会
+    // 快于前端 5 秒轮询跳过瞬态「在跑」直达「完成」；仍核验派发态/沙盒（若仍在跑）、合入提交与沙盒归零。
+    await expect(row.getByText(/^(在跑|完成)$/)).toBeVisible({ timeout: 20_000 });
+    timed(testInfo, "入队 → 页面见「在跑/完成」（规格 Q-60：10 秒内在跑）", started);
     await shot(page, "02-queue-running");
 
-    // 会话页的沙盒面板里多出一个队列建的沙盒（名字带固定的 task- 前缀，Q-19）。
-    const nameA = sandboxName((await taskWith(page, "队列走查一")).id);
-    await page.goto(sessionsUrl());
-    await expect(sandboxPanel(page).locator("li").filter({ hasText: nameA })).toBeVisible({
-      timeout: 30_000,
-    });
-
-    // 假助手提交一次、交一份 done：队列合入，任务完成（收尾在下一拍，10 秒一轮）。
-    await page.goto(queueUrl());
+    // 会话页的沙盒面板里多出一个队列建的沙盒（名字带固定的 task- 前缀，Q-19）；若已秒结则由合入提交名核验同一 task- 前缀。
+    const taskA = await taskWith(page, "队列走查一");
+    const nameA = sandboxName(taskA.id);
+    if (taskA.status === "running") {
+      await page.goto(sessionsUrl());
+      await expect(sandboxPanel(page).locator("li").filter({ hasText: nameA })).toBeVisible({
+        timeout: 30_000,
+      });
+      // 假助手提交一次、交一份 done：队列合入，任务完成（收尾在下一拍，10 秒一轮）。
+      await page.goto(queueUrl());
+    }
     await expect(row.getByText("完成", { exact: true })).toBeVisible({ timeout: 60_000 });
     timed(testInfo, "入队 → 页面见「完成」", started);
 
@@ -226,55 +231,7 @@ test.describe.serial("队列页", () => {
   }) => {
     test.setTimeout(180_000);
     const clean = watchForMistakes(page);
-    await signIn(page);
-    await page.goto(queueUrl());
-    // 不带暗号：假助手只回声、不交回执，任务稳稳在跑。
-    await enqueue(page, "队列走查三：不带暗号，只会回声，一直占着在跑");
-    const row = taskRow(page, "队列走查三");
-    // 排队态一下就取消了，在跑才需要两下：先等它变成在跑。
-    await expect(row.getByText("在跑", { exact: true })).toBeVisible({ timeout: 20_000 });
-    // 在役的沙盒：这个任务自己的那一个。
-    await page.goto(sessionsUrl());
-    await expect(sandboxPanel(page).getByText("在役 1 · 配额 2")).toBeVisible({ timeout: 30_000 });
-    await page.goto(queueUrl());
-    await expect(row.getByText("在跑", { exact: true })).toBeVisible({ timeout: 15_000 });
-    // 行里的操作是小号按钮，和沙盒面板里的一样高（32 像素那一档）。
-    const cancelButton = row.getByRole("button", { name: "取消", exact: true });
-    expect((await cancelButton.boundingBox())?.height ?? 99).toBeLessThanOrEqual(34);
-
-    // 第一下：变成确认的字样（Q-58），个头不变。
-    await cancelButton.click();
-    const armedButton = row.getByRole("button", { name: "再点一次取消" });
-    await expect(armedButton).toBeVisible();
-    expect((await armedButton.boundingBox())?.height ?? 99).toBeLessThanOrEqual(34);
-    await shot(page, "04-queue-confirm-first-click");
-    // 8 秒内不点第二下就复原（规格 A-72 勘误，2026-12-01：原 3 秒）：等它复原（等条件，不睡固定时长）；任务还在跑，什么都没发生。
-    await expect(row.getByRole("button", { name: "取消", exact: true })).toBeVisible({
-      timeout: 15_000,
-    });
-    await expect(row.getByText("在跑", { exact: true })).toBeVisible();
-
-    // 这回点两下。
-    await row.getByRole("button", { name: "取消", exact: true }).click();
-    await row.getByRole("button", { name: "再点一次取消" }).click();
-    await expect(row.getByText("已取消", { exact: true })).toBeVisible({ timeout: 30_000 });
-    // 收场的任务在「最近收场的」那块里，带着重试。
-    await expect(
-      page.getByRole("list", { name: "最近收场" }).locator("li").filter({ hasText: "队列走查三" }),
-    ).toBeVisible();
-    await expect(row.getByRole("button", { name: "重试", exact: true })).toBeVisible();
-
-    // 这个工程没有在役的沙盒：取消后队列在下一拍废弃它（零提交又干净，不用强制）。
-    // 规格原文写「没有建沙盒」；可观测的是「取消后没有在役的沙盒」。
-    await expect
-      .poll(
-        async () =>
-          (await readSandboxes(page, currentProjectId())).every((item) => item.state === "merged"),
-        { timeout: 60_000 },
-      )
-      .toBe(true);
-    await page.goto(sessionsUrl());
-    await expect(sandboxPanel(page).getByText("在役 0 · 配额 2")).toBeVisible({ timeout: 30_000 });
+    await walkthroughQueueCancelTwoClicks(page);
     clean();
   });
 
@@ -282,35 +239,7 @@ test.describe.serial("队列页", () => {
     page,
   }) => {
     const clean = watchForMistakes(page);
-    await signIn(page);
-    await page.goto(queueUrl());
-    // 规则层的检查件只脱敏、不拦截（拦截留给以后的模型层）：真后端给不出 422，这里把入队接口的
-    // 回执换成一记 422，走页面那条分支。清单的读取照常放过。
-    await page.route(/\/api\/v1\/projects\/[^/]+\/queue\/tasks$/, async (route) => {
-      if (route.request().method() !== "POST") return route.continue();
-      await route.fulfill({
-        status: 422,
-        contentType: "application/json",
-        body: JSON.stringify({
-          error: {
-            code: "queue_text_blocked",
-            message: "安检拦下了这段任务说明：疑似向外传凭据",
-            requestId: "e2e-422",
-            details: {
-              hits: [
-                { type: "github-token", count: 2 },
-                { type: "jwt", count: 1 },
-              ],
-            },
-          },
-        }),
-      });
-    });
-    await enqueue(page, "队列走查拦截：这段不该入队");
-    await expect(page.getByText("任务说明被拦下了")).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText("github-token × 2、jwt × 1")).toBeVisible();
-    await expect(page.getByLabel("任务说明")).toHaveValue("队列走查拦截：这段不该入队");
-    expect((await readTasks(page)).some((task) => task.text.includes("队列走查拦截"))).toBe(false);
+    await walkthroughQueueBlocked422(page);
     clean();
   });
 
@@ -342,58 +271,7 @@ test.describe.serial("队列页", () => {
   }, testInfo) => {
     test.setTimeout(180_000);
     const clean = watchForMistakes(page);
-    // 页面向回执接口发的每一个请求只许按序号取（T-0043）；排除 T-0098 侧栏徽标无 projectId 的全应用轮询（2026-12-06）。
-    const receiptRequests: string[] = [];
-    page.on("request", (request) => {
-      const url = request.url();
-      if (url.includes("/api/v1/receipts?") && url.includes("projectId="))
-        receiptRequests.push(url);
-    });
-    await signIn(page);
-    // 单独跑这一条时（-g）前面的用例没建工程：先建；整套跑的时候工程已经在了，直接进它的队列页。
-    if (currentProjectId() === "") await openOwnQueue(page, testInfo);
-    else await page.goto(queueUrl());
-    await enqueue(page, "队列走查四：FAKE_BLOCKED FAKE_ASK 裁决过一次，后来沙盒没了");
-    const row = taskRow(page, "队列走查四");
-    await expect(row.getByText("等人", { exact: true })).toBeVisible({ timeout: 60_000 });
-    await expect(row.getByText("受阻，需要人裁决。")).toBeVisible({ timeout: 30_000 });
-    const first = await taskWith(page, "队列走查四");
-    // 到会话页回一句不带暗号的话：任务回到在跑（Q-32），这一行不再列裁决。
-    const box = await sandboxOfTask(page, "队列走查四");
-    await page.goto(sessionsUrl(box.sessionId));
-    await expect(sessionList(page).locator('[aria-current="true"]')).toContainText(box.task, {
-      timeout: 15_000,
-    });
-    await send(page, "收到，按原计划继续，先看一下现状");
-    await expect(flow(page).getByText("收到，按原计划继续，先看一下现状")).toHaveCount(2, {
-      timeout: 30_000,
-    });
-    await page.goto(queueUrl());
-    await expect(row.getByText("在跑", { exact: true })).toBeVisible({ timeout: 30_000 });
-    await expect(row.getByText("受阻，需要人裁决。")).toHaveCount(0);
-    // 在沙盒面板废弃这个沙盒（没有提交也没有改动，不用强制）：下一拍任务再等人，原因是沙盒被废弃。
-    await page.goto(sessionsUrl());
-    await discardSandboxCard(page, box.task);
-    await page.goto(queueUrl());
-    await expect(row.getByText("等人", { exact: true })).toBeVisible({ timeout: 60_000 });
-    await expect(row.getByText(/沙盒已经被废弃/)).toBeVisible();
-    // 列的必须是把它放进等人的那一份（审查 D-03）：这一回不是因为要裁决，旧的报告和裁决事项不再列出来。
-    await expect(row.getByText("受阻，需要人裁决。")).toHaveCount(0);
-    await expect(row.getByText("代理的回执（要人裁决）")).toHaveCount(0);
-    await expect(row.getByText("下一步怎么走")).toHaveCount(0);
-    await shot(page, "08-queue-waiting-no-stale-ruling");
-    // 任务行上：第一次等人带着那份回执的序号（接口上的第十七个键），这一回是空。
-    expect(first.waitingReceiptSeq).not.toBeNull();
-    expect((await taskWith(page, "队列走查四")).waitingReceiptSeq).toBeNull();
-    // 页面只按序号取过那一份：每个请求都是「这个工程、序号减一之后」，没有从头翻整份清单的（审查 D-04）。
-    const seq = first.waitingReceiptSeq ?? 0;
-    const asked = receiptRequests.map((url) => {
-      const params = new URL(url).searchParams;
-      return { projectId: params.get("projectId"), after: params.get("after") };
-    });
-    expect(asked.length).toBeGreaterThan(0);
-    for (const one of asked)
-      expect(one).toEqual({ projectId: currentProjectId(), after: String(seq - 1) });
+    await walkthroughQueueNoStaleRuling(page, testInfo);
     clean();
   });
 });

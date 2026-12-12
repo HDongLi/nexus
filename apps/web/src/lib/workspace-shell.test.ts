@@ -45,6 +45,7 @@ const CONSOLE_PATHS = [
   "/prod",
   "/cybernetics",
   "/agent-topology",
+  "/ontology",
   "/projects",
   "/projects/",
   `/projects/${ID}`,
@@ -204,14 +205,14 @@ describe("三套侧栏主导航裁剪、分组 ≤ 7 上限与零管理/零角�
       }));
 
     expect(pick("all", "systemAdmin")).toEqual([
-      { label: "智能治理", items: ["控制芯核", "组织拓扑", "意见", "AI 网关", "设置"] },
+      { label: "智能治理", items: ["控制芯核", "组织拓扑", "企业本体", "意见", "AI 网关", "设置"] },
       {
         label: "资源与身份",
         items: ["生产管理台", "工程", "服务器", "人员", "用户组", "数据地图", "系统状态"],
       },
     ]);
     expect(pick("all", "projectAdmin")).toEqual([
-      { label: "智能治理", items: ["组织拓扑"] },
+      { label: "智能治理", items: ["组织拓扑", "企业本体"] },
       { label: "资源与身份", items: ["生产管理台", "工程", "服务器"] },
     ]);
     expect(pick("prod", "systemAdmin")).toEqual([
@@ -220,11 +221,11 @@ describe("三套侧栏主导航裁剪、分组 ≤ 7 上限与零管理/零角�
     ]);
     expect(pick("prod", "projectAdmin")).toEqual([{ label: null, items: ["生产管理台"] }]);
     expect(pick("dev", "systemAdmin")).toEqual([
-      { label: "智能治理", items: ["控制芯核", "组织拓扑", "意见", "AI 网关", "设置"] },
+      { label: "智能治理", items: ["控制芯核", "组织拓扑", "企业本体", "意见", "AI 网关", "设置"] },
       { label: "资源与身份", items: ["工程", "服务器", "人员", "用户组", "数据地图", "系统状态"] },
     ]);
     expect(pick("dev", "projectAdmin")).toEqual([
-      { label: "智能治理", items: ["组织拓扑"] },
+      { label: "智能治理", items: ["组织拓扑", "企业本体"] },
       { label: "资源与身份", items: ["工程", "服务器"] },
     ]);
     for (const faceMode of ALL_FACES) expect(pick(faceMode, "regular")).toEqual([]);

@@ -22,6 +22,7 @@ import { Route as LiteratureRouteImport } from './routes/literature'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as McpGatewayRouteImport } from './routes/mcp-gateway'
 import { Route as MyFeedbackRouteImport } from './routes/my-feedback'
+import { Route as OntologyRouteImport } from './routes/ontology'
 import { Route as PeopleRouteImport } from './routes/people'
 import { Route as ProdRouteImport } from './routes/prod'
 import { Route as ReceiptsRouteImport } from './routes/receipts'
@@ -103,6 +104,11 @@ const McpGatewayRoute = McpGatewayRouteImport.update({
 const MyFeedbackRoute = MyFeedbackRouteImport.update({
   id: '/my-feedback',
   path: '/my-feedback',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OntologyRoute = OntologyRouteImport.update({
+  id: '/ontology',
+  path: '/ontology',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PeopleRoute = PeopleRouteImport.update({
@@ -205,6 +211,7 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/mcp-gateway': typeof McpGatewayRoute
   '/my-feedback': typeof MyFeedbackRoute
+  '/ontology': typeof OntologyRoute
   '/people': typeof PeopleRoute
   '/prod': typeof ProdRoute
   '/receipts': typeof ReceiptsRoute
@@ -237,6 +244,7 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/mcp-gateway': typeof McpGatewayRoute
   '/my-feedback': typeof MyFeedbackRoute
+  '/ontology': typeof OntologyRoute
   '/people': typeof PeopleRoute
   '/prod': typeof ProdRoute
   '/receipts': typeof ReceiptsRoute
@@ -270,6 +278,7 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/mcp-gateway': typeof McpGatewayRoute
   '/my-feedback': typeof MyFeedbackRoute
+  '/ontology': typeof OntologyRoute
   '/people': typeof PeopleRoute
   '/prod': typeof ProdRoute
   '/receipts': typeof ReceiptsRoute
@@ -304,6 +313,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/mcp-gateway'
     | '/my-feedback'
+    | '/ontology'
     | '/people'
     | '/prod'
     | '/receipts'
@@ -336,6 +346,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/mcp-gateway'
     | '/my-feedback'
+    | '/ontology'
     | '/people'
     | '/prod'
     | '/receipts'
@@ -368,6 +379,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/mcp-gateway'
     | '/my-feedback'
+    | '/ontology'
     | '/people'
     | '/prod'
     | '/receipts'
@@ -401,6 +413,7 @@ export interface RootRouteChildren {
   LoginRoute: typeof LoginRoute
   McpGatewayRoute: typeof McpGatewayRoute
   MyFeedbackRoute: typeof MyFeedbackRoute
+  OntologyRoute: typeof OntologyRoute
   PeopleRoute: typeof PeopleRoute
   ProdRoute: typeof ProdRoute
   ReceiptsRoute: typeof ReceiptsRoute
@@ -511,6 +524,13 @@ declare module '@tanstack/react-router' {
       path: '/my-feedback'
       fullPath: '/my-feedback'
       preLoaderRoute: typeof MyFeedbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/ontology': {
+      id: '/ontology'
+      path: '/ontology'
+      fullPath: '/ontology'
+      preLoaderRoute: typeof OntologyRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/people': {
@@ -649,6 +669,7 @@ const rootRouteChildren: RootRouteChildren = {
   LoginRoute: LoginRoute,
   McpGatewayRoute: McpGatewayRoute,
   MyFeedbackRoute: MyFeedbackRoute,
+  OntologyRoute: OntologyRoute,
   PeopleRoute: PeopleRoute,
   ProdRoute: ProdRoute,
   ReceiptsRoute: ReceiptsRoute,

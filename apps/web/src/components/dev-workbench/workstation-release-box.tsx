@@ -145,7 +145,7 @@ export function WorkstationReleaseBox({
         size="sm"
         confirmLabel="确认发布"
         confirmTitle="把默认分支最新提交发布到绑定服务器；健康检查不过时自动回切上一版"
-        disabled={!activeBinding.enabled || disabled || submitting}
+        disabled={!activeBinding.enabled || disabled || submitting || preflightLoading}
         holdArm={armed && preflightLoading}
         onArm={() => {
           setArmed(true);

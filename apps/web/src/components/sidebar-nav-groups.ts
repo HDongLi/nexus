@@ -19,6 +19,7 @@ import {
   SlidersHorizontal,
   Users,
   UsersRound,
+  Waypoints,
   type LucideIcon,
 } from "lucide-react";
 import type { ComponentType } from "react";
@@ -120,6 +121,14 @@ export const CONSOLE_NAV_GROUPS: readonly {
         to: "/agent-topology",
         label: "组织拓扑",
         icon: Network,
+        exact: false,
+        faces: ["all", "dev"],
+        minRole: "projectAdmin",
+      },
+      {
+        to: "/ontology",
+        label: "企业本体",
+        icon: Waypoints,
         exact: false,
         faces: ["all", "dev"],
         minRole: "projectAdmin",

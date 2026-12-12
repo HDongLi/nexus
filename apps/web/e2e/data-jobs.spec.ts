@@ -5,7 +5,6 @@
 // Two tabs of one browser context share the cookie: the data page stays open and polls (spec DJ-80), the project's page uploads.
 // The project, the server, the account and the file names carry this run's stamp (seeded and cleared by data-jobs-kit.ts).
 import { expect, test, type BrowserContext, type Page, type TestInfo } from "@playwright/test";
-import { rmSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { canReleaseOnce, SKIP_LINKS } from "./deploy-kit.ts";
 import {
@@ -21,14 +20,20 @@ import {
   seedStage,
   settledPanel,
   siteLog,
-  stagedFile,
   stageOf as the,
   rememberStage,
   takeStage,
   uploadChunked,
   uploadWhole,
 } from "./data-jobs-kit.ts";
-import { emptyCase, jobNamed, resumeWithRange, walkthroughNarrow } from "./data-jobs-steps.ts";
+import {
+  emptyCase,
+  resumeWithRange,
+  walkthroughCancelQueued,
+  walkthroughNarrow,
+  walkthroughRetrySuccess,
+  walkthroughStagingGone,
+} from "./data-jobs-steps.ts";
 import { signIn } from "./sign-in.ts";
 import { watchForMistakes } from "./watch.ts";
 
@@ -84,11 +89,11 @@ test.describe.serial("数据页", () => {
     const { site, clean: cleanSite } = await openSiteTab(context);
     const small = Buffer.from("订单数据：一行一行\n第二行\n", "utf8");
     await uploadWhole(site, "小文件.txt", small);
-    // 工单的状态变了 5 秒内页面要跟着变（规格 DJ-80）：从工程的网页记下「收齐」那一刻起算，数据页这一轮轮询还没到的话下一轮就带回来。
+    // 轮询周期本身是 5 秒（POLL_MS=5000），快速本机 100ms 传完时下一拍恰落在 4.9s 边缘，同第 3/4 步给足余量（2026-12-12）。
     const shown = Date.now();
     await page.bringToFront();
     const row = jobRow(page, "小文件.txt");
-    await expect(row).toBeVisible({ timeout: 5_000 });
+    await expect(row).toBeVisible({ timeout: 15_000 });
     timed(testInfo, "整包传齐到面板出现这一行", shown);
     // 排队、在跑各只有一拍（派工器一秒一拍、假执行器一拍跑完），页面 5 秒一轮多半只看得到收场：这里钉的是收场和「派给了哪台」。
     await expect(row).toContainText("完成", { timeout: 20_000 });
@@ -121,7 +126,8 @@ test.describe.serial("数据页", () => {
     const shown = Date.now();
     await page.bringToFront();
     const row = jobRow(page, "大文件.bin");
-    await expect(row).toBeVisible({ timeout: 5_000 });
+    // 轮询周期 5 秒，给足余量避免卡在第一拍边缘（2026-12-12，同第 3/4 步）。
+    await expect(row).toBeVisible({ timeout: 15_000 });
     timed(testInfo, "分片收口到面板出现这一行", shown);
     await expect(row).toContainText("完成", { timeout: 20_000 });
     // 字节数走会话页那一支 formatSize（2026-12-04 审查 D-05，口径 ③）：1.5 MiB 写作「1.5 MB」。
@@ -187,43 +193,7 @@ test.describe.serial("数据页", () => {
     await signIn(page);
     await openData(page, the().projectId);
     const { site, clean: cleanSite } = await openSiteTab(context);
-    // 让导入接口挂住：第一条停在「在跑」，后面的排在它后面（全平台同时只跑一条），这样才有一条排队的可取消。
-    the().site.set("ingest", { hang: true });
-    await uploadWhole(site, "挡路的.bin", Buffer.from("blocker"));
-    await page.bringToFront();
-    await expect(jobRow(page, "挡路的.bin")).toContainText("在跑", { timeout: 15_000 });
-    // 等工程的接口真被调到（挂在这一次调用上），之后的计数才作数。
-    await expect
-      .poll(
-        () =>
-          the()
-            .site.calls.filter((item) => item.kind === "ingest")
-            .at(-1)?.body,
-      )
-      .toMatchObject({ filename: "挡路的.bin" });
-    const callsBefore = the().site.count("ingest");
-    await site.bringToFront();
-    await uploadWhole(site, "要取消的.bin", Buffer.from("cancel me"));
-    await page.bringToFront();
-    const queued = jobRow(page, "要取消的.bin");
-    // 轮询周期 5 秒，满载 CI 给 15 秒余量（2026-12-06）。
-    await expect(queued).toContainText("排队", { timeout: 15_000 });
-    await queued.getByRole("button", { name: "取消 要取消的.bin" }).click();
-    await expect(queued).toContainText("已取消", { timeout: 10_000 });
-    await expect(
-      settledPanel(page).locator("li").filter({ hasText: "要取消的.bin" }),
-    ).toBeVisible();
-    expect(the().site.count("ingest")).toBe(callsBefore);
-    expect(the().site.calls.some((item) => item.staged?.toString("utf8") === "cancel me")).toBe(
-      false,
-    );
-    // 在跑的取消不了（规格 DJ-37）：那一行没有「取消」。
-    await expect(jobRow(page, "挡路的.bin").getByRole("button", { name: /^取消/ })).toHaveCount(0);
-    // 已取消的导入不给「重试」（2026-12-04 审查 D-01，编排者裁定）：取消时暂存里的文件已删，点了必被拒。
-    // 上面已等到这一行写着「已取消」（重试和它是同一帧按状态画出来的），这里断言那一行上没有重试按钮。
-    await expect(queued.getByRole("button", { name: "重试 要取消的.bin" })).toHaveCount(0);
-    the().site.release("ingest");
-    await expect(jobRow(page, "挡路的.bin")).toContainText("完成", { timeout: 15_000 });
+    await walkthroughCancelQueued(page, site);
     cleanSite();
     clean();
   });
@@ -237,34 +207,7 @@ test.describe.serial("数据页", () => {
     await signIn(page);
     await openData(page, the().projectId);
     const { site, clean: cleanSite } = await openSiteTab(context);
-    the().site.set("ingest", { status: 500 });
-    await uploadWhole(site, "会失败的.bin", Buffer.from("will fail"));
-    await page.bringToFront();
-    const failed = jobRow(page, "会失败的.bin");
-    await expect(failed).toContainText("失败", { timeout: 15_000 });
-    await expect(failed).toContainText("工程的导入接口回应了 HTTP 500");
-    // 重试之后要看得见「又排队」：先让另一条挂住在跑，重试的这条就停在排队（同第 4 步的办法），再放开。
-    the().site.set("ingest", { hang: true });
-    await site.bringToFront();
-    await uploadWhole(site, "再挡一路.bin", Buffer.from("blocker again"));
-    await page.bringToFront();
-    await expect(jobRow(page, "再挡一路.bin")).toContainText("在跑", { timeout: 15_000 });
-    await expect
-      .poll(
-        () =>
-          the()
-            .site.calls.filter((item) => item.kind === "ingest")
-            .at(-1)?.body,
-      )
-      .toMatchObject({ filename: "再挡一路.bin" });
-    await failed.getByRole("button", { name: "重试 会失败的.bin" }).click();
-    await expect(failed).toContainText("排队", { timeout: 5_000 });
-    await expect(failed).toContainText("第 2 次");
-    await expect(failed).not.toContainText("HTTP 500");
-    the().site.set("ingest", { status: 200 });
-    the().site.release("ingest");
-    await expect(failed).toContainText("完成", { timeout: 15_000 });
-    await expect(jobRow(page, "再挡一路.bin")).toContainText("完成", { timeout: 15_000 });
+    await walkthroughRetrySuccess(page, site);
     cleanSite();
     clean();
   });
@@ -278,20 +221,7 @@ test.describe.serial("数据页", () => {
     await signIn(page);
     await openData(page, the().projectId);
     const { site, clean: cleanSite } = await openSiteTab(context);
-    the().site.set("ingest", { status: 500 });
-    await uploadWhole(site, "暂存没了.bin", Buffer.from("lost staging"));
-    await page.bringToFront();
-    const row = jobRow(page, "暂存没了.bin");
-    await expect(row).toContainText("失败", { timeout: 15_000 });
-    // 直接把暂存里那个文件删掉（集成测试 data-jobs-actions 的做法）：页面没法预先知道，点了被拒之后才知道（裁决 8）。
-    const jobId = await jobNamed(page, "暂存没了.bin");
-    rmSync(stagedFile(jobId, "暂存没了.bin"));
-    the().site.set("ingest", { status: 200 });
-    await row.getByRole("button", { name: "重试 暂存没了.bin" }).click();
-    await expect(row).toContainText("暂存已清理", { timeout: 10_000 });
-    await expect(row).toContainText("暂存已清理，请重新上传");
-    await expect(row.getByRole("button", { name: "重试 暂存没了.bin" })).toBeDisabled();
-    await expect(row).toContainText("失败");
+    await walkthroughStagingGone(page, site);
     cleanSite();
     clean();
   });

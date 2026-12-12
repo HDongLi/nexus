@@ -16,6 +16,8 @@ export type CatalogResponse = NonNullable<
 >["content"]["application/json"];
 export type GlobalSkill = CatalogResponse["skills"][number];
 export type GlobalMcpServer = CatalogResponse["servers"][number];
+export type McpToolMutability = GlobalMcpServer["mutability"];
+export type McpTargetObjectType = GlobalMcpServer["targetObjectTypes"][number];
 
 export type ProjectCapabilities = NonNullable<
   paths["/api/v1/mcp-gateway/projects/{projectId}"]["get"]["responses"][200]
@@ -141,6 +143,8 @@ export function parseSkillDraft(draft: {
   description: string;
   contentMarkdown: string;
   enabled: boolean;
+  mutability?: McpToolMutability | undefined;
+  targetObjectTypes?: readonly McpTargetObjectType[] | undefined;
 }): { ok: true; value: CreateSkillBody } | { ok: false; message: string } {
   const slugCheck = validateGatewaySlug(draft.slug);
   if (!slugCheck.ok) return slugCheck;
@@ -163,6 +167,10 @@ export function parseSkillDraft(draft: {
       description,
       contentMarkdown: draft.contentMarkdown,
       enabled: draft.enabled,
+      ...(draft.mutability === undefined ? {} : { mutability: draft.mutability }),
+      ...(draft.targetObjectTypes === undefined
+        ? {}
+        : { targetObjectTypes: [...new Set(draft.targetObjectTypes)] }),
     },
   };
 }

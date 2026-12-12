@@ -2,6 +2,7 @@ import { InlineCode, StatusBadge, cn } from "@nexus/ui-kit";
 import {
   FUNCTIONAL_ROLE_LABELS,
   formatNodeRelationSummary,
+  formatResponseSlaSeconds,
   type NodeRelationCounts,
   type ProjectTopologyNode,
   type TopologyNode,
@@ -88,6 +89,11 @@ export function TopologyNodeCard({
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-caption text-ink-3">
           {node.domainCategory.trim() !== "" ? <span>业务域：{node.domainCategory}</span> : null}
           <span>能力标签 {String(node.inheritedSkills.length)} 项</span>
+          {node.responseSlaSeconds !== null ? (
+            <StatusBadge tone="neutral">
+              接球 SLA {formatResponseSlaSeconds(node.responseSlaSeconds)}
+            </StatusBadge>
+          ) : null}
         </div>
 
         <div className="border-t border-border pt-2 text-caption text-ink-3">{relationSummary}</div>

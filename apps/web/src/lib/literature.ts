@@ -6,6 +6,7 @@ import {
   type LiteratureIntentGenre,
   type LiteratureObjectType,
 } from "./literature-taxonomy.ts";
+import { parseOntologyUriClient } from "./ontology.ts";
 
 /**
  * 「文献馆」（不可篡改案卷检索、三层分面分类、轨迹时间线、/why 四层因果溯源与现实反馈打标）纯逻辑
@@ -43,6 +44,7 @@ export interface LiteratureSearch {
   intentGenre?: LiteratureIntentGenre;
   objectType?: LiteratureObjectType;
   objectId?: string;
+  objectUri?: string;
 }
 
 export function parseLiteratureSearch(raw: Record<string, unknown>): LiteratureSearch {
@@ -59,6 +61,8 @@ export function parseLiteratureSearch(raw: Record<string, unknown>): LiteratureS
     typeof raw.objectId === "string" && raw.objectId.trim() !== ""
       ? raw.objectId.trim()
       : undefined;
+  const uriRaw = typeof raw.objectUri === "string" ? raw.objectUri.trim() : "";
+  const objectUri = parseOntologyUriClient(uriRaw) !== null ? uriRaw : undefined;
   return {
     ...(q === undefined ? {} : { q }),
     ...(tab === undefined ? {} : { tab }),
@@ -66,6 +70,7 @@ export function parseLiteratureSearch(raw: Record<string, unknown>): LiteratureS
     ...(intentGenre === undefined ? {} : { intentGenre }),
     ...(objectType === undefined ? {} : { objectType }),
     ...(objectId === undefined ? {} : { objectId }),
+    ...(objectUri === undefined ? {} : { objectUri }),
   };
 }
 
@@ -79,6 +84,7 @@ export interface LiteratureCasesQueryInput {
   intentGenre?: "" | LiteratureIntentGenre | undefined;
   objectType?: "" | LiteratureObjectType | undefined;
   objectId?: string | undefined;
+  objectUri?: string | undefined;
 }
 
 export interface LiteratureFilter extends LiteratureCasesQueryInput {
@@ -87,6 +93,7 @@ export interface LiteratureFilter extends LiteratureCasesQueryInput {
   objectType: "" | LiteratureObjectType;
   objectId: string;
   objectLabel: string;
+  objectUri: string;
 }
 
 export const EMPTY_LITERATURE_FILTER: LiteratureFilter = {
@@ -100,6 +107,7 @@ export const EMPTY_LITERATURE_FILTER: LiteratureFilter = {
   objectType: "",
   objectId: "",
   objectLabel: "",
+  objectUri: "",
 };
 
 export function mergeLiteratureSearchIntoFilter(
@@ -113,6 +121,7 @@ export function mergeLiteratureSearchIntoFilter(
     ...(search.intentGenre === undefined ? {} : { intentGenre: search.intentGenre }),
     ...(search.objectType === undefined ? {} : { objectType: search.objectType }),
     ...(search.objectId === undefined ? {} : { objectId: search.objectId }),
+    ...(search.objectUri === undefined ? {} : { objectUri: search.objectUri }),
   };
 }
 
@@ -126,7 +135,8 @@ export function hasActiveLiteratureFilter(filter: LiteratureCasesQueryInput): bo
     (filter.businessDomain ?? "") !== "" ||
     (filter.intentGenre ?? "") !== "" ||
     (filter.objectType ?? "") !== "" ||
-    (filter.objectId ?? "").trim() !== ""
+    (filter.objectId ?? "").trim() !== "" ||
+    (filter.objectUri ?? "").trim() !== ""
   );
 }
 
@@ -136,6 +146,7 @@ export function buildLiteratureCasesQuery(filter: LiteratureCasesQueryInput): Ca
   const intentGenre = filter.intentGenre ?? "";
   const objectType = filter.objectType ?? "";
   const objectId = (filter.objectId ?? "").trim();
+  const objectUri = (filter.objectUri ?? "").trim();
   return {
     limit: 50,
     ...(q === "" ? {} : { q }),
@@ -147,6 +158,7 @@ export function buildLiteratureCasesQuery(filter: LiteratureCasesQueryInput): Ca
     ...(intentGenre === "" ? {} : { intentGenre }),
     ...(objectType === "" ? {} : { objectType }),
     ...(objectId === "" ? {} : { objectId }),
+    ...(objectUri === "" ? {} : { objectUri }),
   };
 }
 
@@ -163,6 +175,7 @@ export function literatureCasesKey(filter: LiteratureCasesQueryInput): string[] 
     filter.intentGenre ?? "",
     filter.objectType ?? "",
     (filter.objectId ?? "").trim(),
+    (filter.objectUri ?? "").trim(),
   ];
 }
 
@@ -238,5 +251,7 @@ export const LITERATURE_SOURCE_OPTIONS: ReadonlyArray<{ value: string; label: st
   { value: "projects", label: "projects（工程与仓库）" },
   { value: "face-bridge", label: "face-bridge（跨面桥）" },
   { value: "ai-gateway", label: "ai-gateway（AI 网关）" },
+  { value: "mcp-gateway", label: "mcp-gateway（能力网关）" },
+  { value: "agent-topology", label: "agent-topology（组织拓扑）" },
   { value: "literature", label: "literature（人工标注）" },
 ];

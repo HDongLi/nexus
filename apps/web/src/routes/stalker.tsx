@@ -61,6 +61,7 @@ function StalkerPage() {
       <PageBody wide>
         <MarkovSummaryBar
           metrics={model.metrics}
+          breachCounts={model.breachCounts}
           pending={model.metricsPending}
           failure={model.metricsFailure}
         />
@@ -160,8 +161,13 @@ function StalkerPage() {
         <StalkerStepsDrawer
           item={model.detailItem}
           steps={model.detailSteps}
+          parent={model.detailParent}
+          subitems={model.detailSubitems}
           pending={model.detailPending}
           failure={model.detailFailure}
+          onSelectItem={model.openDrawer}
+          onCreateSubitem={model.createSubitem}
+          onSettleSubitem={model.settleSubitem}
           onClose={model.closeDrawer}
         />
       ) : null}

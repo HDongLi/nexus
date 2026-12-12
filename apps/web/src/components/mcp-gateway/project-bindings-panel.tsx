@@ -8,6 +8,7 @@ import {
   type ProjectCapabilities,
   type SetProjectBindingsBody,
 } from "../../lib/mcp-gateway.ts";
+import { MutabilityMetaBadges } from "./mutability-fields.tsx";
 
 /**
  * 区块一 · 工程勾选全局可信能力挂载与最终生效能力预览（2026-12-11 T-0128，设计 §7.1.2–§7.2；严守单文件 ≤ 300 行）。
@@ -176,6 +177,7 @@ export function ProjectBindingsPanel({
                         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                           <span className="font-medium text-foreground">{item.title}</span>
                           <InlineCode>{item.slug}</InlineCode>
+                          <MutabilityMetaBadges mutability={item.mutability} />
                         </div>
                         <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>
                       </li>
@@ -204,6 +206,7 @@ export function ProjectBindingsPanel({
                           <StatusBadge tone="neutral">
                             {srv.transport === "stdio" ? "受控 stdio" : "HTTP"}
                           </StatusBadge>
+                          <MutabilityMetaBadges mutability={srv.mutability} />
                         </div>
                         <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>
                       </li>

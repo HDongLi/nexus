@@ -2,32 +2,59 @@ import { Button, Dialog, InlineCode, Notice, StatusBadge } from "@nexus/ui-kit";
 import type { Explanation } from "../../lib/failure.ts";
 import {
   formatExpectedNext,
+  stalkerBallKindBadgeOf,
+  stalkerBreachKindBadgeOf,
   stalkerDirectionLabel,
+  stalkerExecutionStageBadgeOf,
   stalkerStateLabel,
   stalkerStateTone,
+  type CreateStalkerSubitemBody,
   type StalkerItem,
   type StalkerStep,
 } from "../../lib/stalker.ts";
 import { formatLocalTime } from "../../lib/time.ts";
+import { StalkerSubitemPanel } from "./stalker-subitem-panel.tsx";
 
 export interface StalkerStepsDrawerProps {
   item: StalkerItem | undefined;
   steps: readonly StalkerStep[];
+  parent: StalkerItem | null;
+  subitems: readonly StalkerItem[];
   pending: boolean;
   failure: Explanation | null;
+  onSelectItem: (itemId: string) => void;
+  onCreateSubitem: (
+    parentItemId: string,
+    body: CreateStalkerSubitemBody,
+  ) => Promise<
+    { ok: true; item: StalkerItem; parent: StalkerItem } | { ok: false; failure: Explanation }
+  >;
+  onSettleSubitem: (
+    subitem: StalkerItem,
+  ) => Promise<{ ok: true } | { ok: false; failure: Explanation }>;
   onClose: () => void;
 }
 
 /**
- * 事项五元组守卫状态与完整言行步轨迹右侧抽屉（2026-12-11 T-0122，设计 3A §3.4 & 3B §5.2）。
+ * 事项五元组守卫状态、父子嵌套事务树与完整言行步轨迹右侧抽屉
+ * （2026-12-11 T-0122，2026-12-12 T-0138 接入角色/执行阶段/违约二分与子单树）。
  */
 export function StalkerStepsDrawer({
   item,
   steps,
+  parent,
+  subitems,
   pending,
   failure,
+  onSelectItem,
+  onCreateSubitem,
+  onSettleSubitem,
   onClose,
 }: StalkerStepsDrawerProps) {
+  const roleBadge = item !== undefined ? stalkerBallKindBadgeOf(item.ballKind) : null;
+  const stageBadge = item !== undefined ? stalkerExecutionStageBadgeOf(item.executionStage) : null;
+  const breachBadge = item !== undefined ? stalkerBreachKindBadgeOf(item.breachKind) : null;
+
   return (
     <Dialog
       title={item !== undefined ? `言行步轨迹 · ${item.title}` : "言行步轨迹"}
@@ -54,28 +81,48 @@ export function StalkerStepsDrawer({
         ) : null}
 
         {item !== undefined ? (
-          <div className="space-y-2 rounded-control border border-border bg-fill p-3.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <StatusBadge tone={stalkerStateTone(item)}>
-                当前：{stalkerStateLabel(item.matrixState)}
-              </StatusBadge>
-              <span className="font-mono text-caption text-ink-3">
-                k={String(item.queryStreak)}/2 · h={String(item.hopCount)}/{String(item.maxHops)}
-              </span>
+          <>
+            <div className="space-y-2 rounded-control border border-border bg-fill p-3.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <StatusBadge tone={stalkerStateTone(item)}>
+                  当前：{stalkerStateLabel(item.matrixState)}
+                </StatusBadge>
+                {roleBadge !== null ? (
+                  <StatusBadge tone={roleBadge.tone}>责任角色：{roleBadge.label}</StatusBadge>
+                ) : null}
+                {stageBadge !== null ? (
+                  <StatusBadge tone={stageBadge.tone}>执行阶段：{stageBadge.label}</StatusBadge>
+                ) : null}
+                {breachBadge !== null ? (
+                  <StatusBadge tone={breachBadge.tone}>{breachBadge.label}</StatusBadge>
+                ) : null}
+                <span className="font-mono text-caption text-ink-3">
+                  k={String(item.queryStreak)}/2 · h={String(item.hopCount)}/{String(item.maxHops)}
+                </span>
+              </div>
+              <p className="text-ink-2">
+                当前球权：{item.ballLabel}；法定下句：{formatExpectedNext(item.expectedNext)}
+              </p>
+              {item.breachedAt !== null ? (
+                <p className="font-mono text-caption text-destructive">
+                  违约时间锁死：{formatLocalTime(item.breachedAt)}
+                </p>
+              ) : item.deadlineAt !== null ? (
+                <p className="font-mono text-caption text-ink-3">
+                  当前死线：{formatLocalTime(item.deadlineAt)}
+                </p>
+              ) : null}
             </div>
-            <p className="text-ink-2">
-              当前球权：{item.ballLabel}；法定下句：{formatExpectedNext(item.expectedNext)}
-            </p>
-            {item.breachedAt !== null ? (
-              <p className="font-mono text-caption text-destructive">
-                违约时间锁死：{formatLocalTime(item.breachedAt)}
-              </p>
-            ) : item.deadlineAt !== null ? (
-              <p className="font-mono text-caption text-ink-3">
-                当前死线：{formatLocalTime(item.deadlineAt)}
-              </p>
-            ) : null}
-          </div>
+
+            <StalkerSubitemPanel
+              item={item}
+              parent={parent}
+              subitems={subitems}
+              onSelectItem={onSelectItem}
+              onCreateSubitem={onCreateSubitem}
+              onSettleSubitem={onSettleSubitem}
+            />
+          </>
         ) : null}
 
         {steps.length > 0 ? (

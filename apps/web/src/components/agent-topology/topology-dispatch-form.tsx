@@ -5,7 +5,9 @@ import {
   EDGE_KIND_LABELS,
   FUNCTIONAL_ROLE_LABELS,
   formatAllowedSpeechActs,
+  formatResponseSlaSeconds,
   resolveDispatchLink,
+  resolveInheritedDispatchSla,
   type DispatchTopologyTaskInput,
   type TopologyDispatchResult,
   type TopologyEdge,
@@ -76,7 +78,7 @@ export function TopologyDispatchForm({
   });
   const [speechAct, setSpeechAct] = useState<StalkerMatrixState>("directive");
   const [hopText, setHopText] = useState("1");
-  const [deadlineText, setDeadlineText] = useState("30");
+  const [deadlineText, setDeadlineText] = useState("");
   const [priority, setPriority] =
     useState<NonNullable<DispatchTopologyTaskInput["priority"]>>("normal");
   const [goalSummary, setGoalSummary] = useState("");
@@ -88,6 +90,10 @@ export function TopologyDispatchForm({
   const link = useMemo(
     () => resolveDispatchLink(edges, fromNodeId, toNodeId),
     [edges, fromNodeId, toNodeId],
+  );
+  const inheritedSla = useMemo(
+    () => resolveInheritedDispatchSla(nodes, edges, toNodeId),
+    [nodes, edges, toNodeId],
   );
 
   useEffect(() => {
@@ -108,11 +114,12 @@ export function TopologyDispatchForm({
     setGoalError(undefined);
     const parsedHop = Number(hopText.trim());
     const hop = Number.isInteger(parsedHop) && parsedHop >= 1 && parsedHop <= 20 ? parsedHop : 1;
-    const parsedDeadline = Number(deadlineText.trim());
+    const rawDeadline = deadlineText.trim();
+    const parsedDeadline = rawDeadline === "" ? Number.NaN : Number(rawDeadline);
     const deadlineMinutes =
       Number.isInteger(parsedDeadline) && parsedDeadline >= 1 && parsedDeadline <= 10_080
         ? parsedDeadline
-        : 30;
+        : undefined;
 
     setSubmitting(true);
     const res = await onDispatch({
@@ -120,7 +127,7 @@ export function TopologyDispatchForm({
       toNodeId,
       speechAct,
       hop,
-      deadlineMinutes,
+      ...(deadlineMinutes === undefined ? {} : { deadlineMinutes }),
       priority,
       goalSummary: trimmedGoal,
     });
@@ -224,6 +231,7 @@ export function TopologyDispatchForm({
             type="number"
             min={1}
             max={10080}
+            placeholder="留空继承 SLA"
             value={deadlineText}
             disabled={submitting}
             onChange={(e) => setDeadlineText(e.target.value)}
@@ -243,6 +251,17 @@ export function TopologyDispatchForm({
             ))}
           </SelectInput>
         </div>
+
+        {deadlineText.trim() === "" && toNodeId !== "" ? (
+          <p
+            role="status"
+            className="rounded-control border border-border bg-fill px-3 py-2 text-caption text-ink-2"
+          >
+            {inheritedSla !== null
+              ? `未填显式死线：将自动继承${inheritedSla.inheritedFromSupervisor ? `直属督导岗位「${inheritedSla.sourceName}」` : `目标岗位「${inheritedSla.sourceName}」`}客观接球 SLA（${formatResponseSlaSeconds(inheritedSla.seconds)}）。`
+              : "未填显式死线：目标岗位及直属督导上级未配置接球 SLA，将采用默认 30 分钟死线。"}
+          </p>
+        ) : null}
 
         <TextArea
           label="事项执行目标"

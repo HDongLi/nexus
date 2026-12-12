@@ -213,6 +213,19 @@ export function TopologyNodeForm({
         ))}
       </SelectInput>
 
+      <TextInput
+        label="岗位接球时限（秒，可选）"
+        type="number"
+        min={60}
+        max={86400}
+        value={draft.responseSlaSecondsText}
+        disabled={busy}
+        placeholder="留空表示不设；范围 60..86400 秒"
+        hint="纯客观岗位接球响应时限，派单未填显式死线时自动折算为 Stalker 初始死线。"
+        error={fieldErrors.responseSlaSeconds}
+        onChange={(e) => setDraft((prev) => ({ ...prev, responseSlaSecondsText: e.target.value }))}
+      />
+
       <Switch
         label="启用该职能节点"
         hint="停用后暂停其自身及经由它的上游分支向下传导规约与受控派单"

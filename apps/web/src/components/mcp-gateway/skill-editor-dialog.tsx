@@ -1,10 +1,16 @@
 import { Button, Dialog, Notice, Switch, TextArea, TextInput } from "@nexus/ui-kit";
 import { useState, type FormEvent } from "react";
 import type { Explanation } from "../../lib/failure.ts";
-import { parseSkillDraft, type CreateSkillBody } from "../../lib/mcp-gateway.ts";
+import {
+  parseSkillDraft,
+  type CreateSkillBody,
+  type McpTargetObjectType,
+  type McpToolMutability,
+} from "../../lib/mcp-gateway.ts";
+import { MutabilityAndTargetFields } from "./mutability-fields.tsx";
 
 /**
- * 全局与工程共用 SKILL.md 新建/编辑模态框（2026-12-11 T-0128，设计 §7.1.2–§7.2；严守单文件 ≤ 300 行）：
+ * 全局与工程共用 SKILL.md 新建/编辑模态框（2026-12-11 T-0128，2026-12-12 T-0138 增补客观可变性与实体标签；严守单文件 ≤ 300 行）：
  * 提交命中 422 凭据安检时在框内常显 Notice（含命中类型与 requestId），完整保留用户已输入草稿。
  */
 
@@ -13,6 +19,8 @@ export interface SkillInitialValues {
   title: string;
   description: string;
   contentMarkdown: string;
+  mutability: McpToolMutability;
+  targetObjectTypes: readonly McpTargetObjectType[];
   enabled: boolean;
 }
 
@@ -33,13 +41,27 @@ export function SkillEditorDialog({
   const [title, setTitle] = useState(initial?.title ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
   const [contentMarkdown, setContentMarkdown] = useState(initial?.contentMarkdown ?? "");
+  const [mutability, setMutability] = useState<McpToolMutability>(
+    initial?.mutability ?? "read_only",
+  );
+  const [targetObjectTypes, setTargetObjectTypes] = useState<McpTargetObjectType[]>(() => [
+    ...(initial?.targetObjectTypes ?? []),
+  ]);
   const [enabled, setEnabled] = useState(initial?.enabled ?? true);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<Explanation | null>(null);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
-    const parsed = parseSkillDraft({ slug, title, description, contentMarkdown, enabled });
+    const parsed = parseSkillDraft({
+      slug,
+      title,
+      description,
+      contentMarkdown,
+      mutability,
+      targetObjectTypes,
+      enabled,
+    });
     if (!parsed.ok) {
       setFailure({ title: "表单内容未通过校验", detail: parsed.message });
       return;
@@ -103,6 +125,14 @@ export function SkillEditorDialog({
           className="font-mono text-caption"
           value={contentMarkdown}
           onChange={(e) => setContentMarkdown(e.target.value)}
+          disabled={saving}
+        />
+
+        <MutabilityAndTargetFields
+          mutability={mutability}
+          onMutabilityChange={setMutability}
+          targetObjectTypes={targetObjectTypes}
+          onTargetObjectTypesChange={setTargetObjectTypes}
           disabled={saving}
         />
 

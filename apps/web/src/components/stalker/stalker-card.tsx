@@ -5,6 +5,9 @@ import {
   formatDeadlineSummary,
   formatExpectedNext,
   resolveStalkerDeepLinks,
+  stalkerBallKindBadgeOf,
+  stalkerBreachKindBadgeOf,
+  stalkerExecutionStageBadgeOf,
   stalkerSourceLabel,
   stalkerStateLabel,
   stalkerStateTone,
@@ -75,6 +78,9 @@ export function StalkerCard({
 }: StalkerCardProps) {
   const stateTone = stalkerStateTone(item);
   const statusBadge = stalkerStatusBadgeOf(item.status);
+  const roleBadge = stalkerBallKindBadgeOf(item.ballKind);
+  const stageBadge = stalkerExecutionStageBadgeOf(item.executionStage);
+  const breachBadge = stalkerBreachKindBadgeOf(item.breachKind);
   const deadline = formatDeadlineSummary(item);
   const links = resolveStalkerDeepLinks(item, isSystemAdmin);
 
@@ -90,6 +96,12 @@ export function StalkerCard({
               言行步：{stalkerStateLabel(item.matrixState)}
             </StatusBadge>
             <StatusBadge tone={statusBadge.tone}>{statusBadge.label}</StatusBadge>
+            <StatusBadge tone={roleBadge.tone}>责任角色：{roleBadge.label}</StatusBadge>
+            <StatusBadge tone={stageBadge.tone}>执行阶段：{stageBadge.label}</StatusBadge>
+            {breachBadge !== null ? (
+              <StatusBadge tone={breachBadge.tone}>{breachBadge.label}</StatusBadge>
+            ) : null}
+            {item.parentItemId !== null ? <StatusBadge tone="neutral">派生子单</StatusBadge> : null}
             <span className="text-caption text-ink-3">{stalkerSourceLabel(item.sourceKind)}</span>
             {projectName !== undefined ? (
               <span className="text-caption font-medium text-ink-2">{projectName}</span>

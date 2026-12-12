@@ -11,6 +11,7 @@ import type {
   UpdateSkillBody,
 } from "../../lib/mcp-gateway.ts";
 import { formatLocalTime } from "../../lib/time.ts";
+import { MutabilityMetaBadges } from "./mutability-fields.tsx";
 import { ServerEditorDialog, type ServerDraftPayload } from "./server-editor-dialog.tsx";
 import { SkillEditorDialog } from "./skill-editor-dialog.tsx";
 
@@ -49,56 +50,46 @@ export function GlobalCatalogPanel({
   const [actionFailure, setActionFailure] = useState<Explanation | null>(null);
 
   const saveServer = async (payload: ServerDraftPayload): Promise<Explanation | null> => {
-    if (serverModal?.mode === "edit") {
-      const body: UpdateGlobalServerBody =
-        payload.transport === "http"
-          ? {
-              slug: payload.slug,
-              title: payload.title,
-              description: payload.description,
-              transport: "http",
-              url: payload.url ?? "",
-              authHeaderName: payload.authHeaderName ?? "",
-              ...(payload.secretValue !== undefined ? { secretValue: payload.secretValue } : {}),
-              enabled: payload.enabled,
-            }
-          : {
-              slug: payload.slug,
-              title: payload.title,
-              description: payload.description,
-              transport: "stdio",
-              command: payload.command ?? "",
-              args: payload.args ?? [],
-              envNames: payload.envNames ?? [],
-              enabled: payload.enabled,
-            };
-      return onUpdateServer(serverModal.item.id, body);
-    }
-
-    const createBody: CreateGlobalServerBody =
+    const common = {
+      slug: payload.slug,
+      title: payload.title,
+      description: payload.description,
+      mutability: payload.mutability,
+      targetObjectTypes: payload.targetObjectTypes,
+      enabled: payload.enabled,
+    };
+    const proto =
       payload.transport === "http"
         ? {
-            slug: payload.slug,
-            title: payload.title,
-            description: payload.description,
-            transport: "http",
+            transport: "http" as const,
             url: payload.url ?? "",
             authHeaderName: payload.authHeaderName ?? "",
-            ...(typeof payload.secretValue === "string" && payload.secretValue !== ""
-              ? { secretValue: payload.secretValue }
-              : {}),
-            enabled: payload.enabled,
           }
         : {
-            slug: payload.slug,
-            title: payload.title,
-            description: payload.description,
-            transport: "stdio",
+            transport: "stdio" as const,
             command: payload.command ?? "",
             args: payload.args ?? [],
             envNames: payload.envNames ?? [],
-            enabled: payload.enabled,
           };
+    if (serverModal?.mode === "edit") {
+      const body: UpdateGlobalServerBody = {
+        ...common,
+        ...proto,
+        ...(payload.transport === "http" && payload.secretValue !== undefined
+          ? { secretValue: payload.secretValue }
+          : {}),
+      };
+      return onUpdateServer(serverModal.item.id, body);
+    }
+    const createBody: CreateGlobalServerBody = {
+      ...common,
+      ...proto,
+      ...(payload.transport === "http" &&
+      typeof payload.secretValue === "string" &&
+      payload.secretValue !== ""
+        ? { secretValue: payload.secretValue }
+        : {}),
+    };
     return onCreateServer(createBody);
   };
 
@@ -140,6 +131,10 @@ export function GlobalCatalogPanel({
                     <StatusBadge tone={skill.enabled ? "ok" : "neutral"}>
                       {skill.enabled ? "已启用" : "已停用"}
                     </StatusBadge>
+                    <MutabilityMetaBadges
+                      mutability={skill.mutability}
+                      targetObjectTypes={skill.targetObjectTypes}
+                    />
                   </div>
                   {skill.description !== "" ? (
                     <p className="text-ink-2">{skill.description}</p>
@@ -215,6 +210,10 @@ export function GlobalCatalogPanel({
                         <StatusBadge tone="neutral">无代持密钥</StatusBadge>
                       )
                     ) : null}
+                    <MutabilityMetaBadges
+                      mutability={srv.mutability}
+                      targetObjectTypes={srv.targetObjectTypes}
+                    />
                   </div>
                   <p className="break-all font-mono text-caption text-ink-2">
                     {srv.transport === "http"

@@ -77,6 +77,7 @@ export function useLiteraturePage(initialSearch: LiteratureSearch) {
     initialSearch.intentGenre,
     initialSearch.objectType,
     initialSearch.objectId,
+    initialSearch.objectUri,
   ]);
 
   const casesQuery = useEndpoint(literatureCasesKey(filter), () =>
@@ -245,9 +246,10 @@ export function useLiteraturePage(initialSearch: LiteratureSearch) {
         objectType: obj.objectType,
         objectId: obj.objectId,
         objectLabel: obj.label,
+        objectUri: "",
       })),
     clearObjectAnchor: () =>
-      setFilter((prev) => ({ ...prev, objectType: "", objectId: "", objectLabel: "" })),
+      setFilter((p) => ({ ...p, objectType: "", objectId: "", objectLabel: "", objectUri: "" })),
     resetFilter: () => setFilter(EMPTY_LITERATURE_FILTER),
     facets,
     projects,

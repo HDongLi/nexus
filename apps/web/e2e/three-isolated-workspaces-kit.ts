@@ -226,7 +226,7 @@ export async function assertSystemAdminPortalBlankLaunchers(portalPage: Page): P
     await expect(mainNav(sysConsole.tab)).toContainText("资源与身份");
     const sections = mainNav(sysConsole.tab).locator(":scope > div");
     await expect(sections).toHaveCount(2);
-    await expect(sections.nth(0).getByRole("link")).toHaveCount(5);
+    await expect(sections.nth(0).getByRole("link")).toHaveCount(6);
     await expect(sections.nth(1).getByRole("link")).toHaveCount(7);
     await expect(
       launchersNav(sysConsole.tab).getByRole("link", { name: "开发者工作台", exact: true }),

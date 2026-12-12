@@ -34,7 +34,8 @@ export function TaxonomyFacetsBar({
 }: TaxonomyFacetsBarProps) {
   const domainChips = buildBusinessDomainFacetItems(facets, filter.businessDomain);
   const totalCases = facets?.totalCases ?? 0;
-  const hasAnchor = filter.objectId.trim() !== "";
+  const activeUri = filter.objectUri.trim();
+  const hasAnchor = filter.objectId.trim() !== "" || activeUri !== "";
 
   return (
     <Panel>
@@ -129,7 +130,8 @@ export function TaxonomyFacetsBar({
                 className="flex max-w-full flex-wrap items-center gap-2 rounded-control border border-primary bg-brand-soft px-3 py-1.5 text-caption"
               >
                 <span className="max-w-full break-all font-medium text-primary">
-                  当前锚点筛选：{formatActiveObjectAnchorSummary(filter)}
+                  当前锚点筛选：
+                  {activeUri !== "" ? activeUri : formatActiveObjectAnchorSummary(filter)}
                 </span>
                 <Button variant="secondary" size="sm" onClick={onClearObjectAnchor}>
                   清除锚点

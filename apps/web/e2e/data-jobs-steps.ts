@@ -1,8 +1,18 @@
 // The data jobs spec's longer passages (2026-12-04 T-0090), split off for the 400-line ceiling on data-jobs.spec.ts:
 // the interrupted-then-resumed download over raw HTTP, the narrow-window check, and the empty-state case.
+import { rmSync } from "node:fs";
 import { expect, type Page } from "@playwright/test";
 import { expectFitsHorizontally } from "./servers-kit.ts";
-import { jobRow, openData, openPanel, readJobs, settledPanel, stageOf } from "./data-jobs-kit.ts";
+import {
+  jobRow,
+  openData,
+  openPanel,
+  readJobs,
+  settledPanel,
+  stagedFile,
+  stageOf,
+  uploadWhole,
+} from "./data-jobs-kit.ts";
 
 /**
  * 「拖到一半断开再用 Range 接着取」（规格 DJ-31、DJ-81 第 3 步，设计 09「端到端」：小抄用原始 HTTP 演断和续）：
@@ -119,4 +129,88 @@ export async function jobNamed(page: Page, filename: string): Promise<string> {
   );
   if (found === undefined) throw new Error(`清单里没有「${filename}」`);
   return found.id;
+}
+
+/** 第 4 步：挂住前一条在跑后取消排队的工单，核验工程未被调用且在跑无取消、已取消无重试（2026-12-12 拆出守 ≤300 行）。 */
+export async function walkthroughCancelQueued(page: Page, site: Page): Promise<void> {
+  const the = stageOf;
+  the().site.set("ingest", { hang: true });
+  await uploadWhole(site, "挡路的.bin", Buffer.from("blocker"));
+  await page.bringToFront();
+  await expect(jobRow(page, "挡路的.bin")).toContainText("在跑", { timeout: 15_000 });
+  await expect
+    .poll(
+      () =>
+        the()
+          .site.calls.filter((item) => item.kind === "ingest")
+          .at(-1)?.body,
+    )
+    .toMatchObject({ filename: "挡路的.bin" });
+  const callsBefore = the().site.count("ingest");
+  await site.bringToFront();
+  await uploadWhole(site, "要取消的.bin", Buffer.from("cancel me"));
+  await page.bringToFront();
+  const queued = jobRow(page, "要取消的.bin");
+  await expect(queued).toContainText("排队", { timeout: 15_000 });
+  await queued.getByRole("button", { name: "取消 要取消的.bin" }).click();
+  await expect(queued).toContainText("已取消", { timeout: 10_000 });
+  await expect(settledPanel(page).locator("li").filter({ hasText: "要取消的.bin" })).toBeVisible();
+  expect(the().site.count("ingest")).toBe(callsBefore);
+  expect(the().site.calls.some((item) => item.staged?.toString("utf8") === "cancel me")).toBe(
+    false,
+  );
+  await expect(jobRow(page, "挡路的.bin").getByRole("button", { name: /^取消/ })).toHaveCount(0);
+  await expect(queued.getByRole("button", { name: "重试 要取消的.bin" })).toHaveCount(0);
+  the().site.release("ingest");
+  await expect(jobRow(page, "挡路的.bin")).toContainText("完成", { timeout: 15_000 });
+}
+
+/** 第 5 步：让工程导入接口回 500 见失败原因，再挡住通道点击重试验「又排队 → 完成」（2026-12-12 拆出守 ≤300 行）。 */
+export async function walkthroughRetrySuccess(page: Page, site: Page): Promise<void> {
+  const the = stageOf;
+  the().site.set("ingest", { status: 500 });
+  await uploadWhole(site, "会失败的.bin", Buffer.from("will fail"));
+  await page.bringToFront();
+  const failed = jobRow(page, "会失败的.bin");
+  await expect(failed).toContainText("失败", { timeout: 15_000 });
+  await expect(failed).toContainText("工程的导入接口回应了 HTTP 500");
+  the().site.set("ingest", { hang: true });
+  await site.bringToFront();
+  await uploadWhole(site, "再挡一路.bin", Buffer.from("blocker again"));
+  await page.bringToFront();
+  await expect(jobRow(page, "再挡一路.bin")).toContainText("在跑", { timeout: 15_000 });
+  await expect
+    .poll(
+      () =>
+        the()
+          .site.calls.filter((item) => item.kind === "ingest")
+          .at(-1)?.body,
+    )
+    .toMatchObject({ filename: "再挡一路.bin" });
+  await failed.getByRole("button", { name: "重试 会失败的.bin" }).click();
+  await expect(failed).toContainText("排队", { timeout: 5_000 });
+  await expect(failed).toContainText("第 2 次");
+  await expect(failed).not.toContainText("HTTP 500");
+  the().site.set("ingest", { status: 200 });
+  the().site.release("ingest");
+  await expect(failed).toContainText("完成", { timeout: 15_000 });
+  await expect(jobRow(page, "再挡一路.bin")).toContainText("完成", { timeout: 15_000 });
+}
+
+/** 第 5b 步：删掉暂存盘文件后点重试被拒，按钮禁用且常显提示（规格 DJ-78）。 */
+export async function walkthroughStagingGone(page: Page, site: Page): Promise<void> {
+  const the = stageOf;
+  the().site.set("ingest", { status: 500 });
+  await uploadWhole(site, "暂存没了.bin", Buffer.from("lost staging"));
+  await page.bringToFront();
+  const row = jobRow(page, "暂存没了.bin");
+  await expect(row).toContainText("失败", { timeout: 15_000 });
+  const jobId = await jobNamed(page, "暂存没了.bin");
+  rmSync(stagedFile(jobId, "暂存没了.bin"));
+  the().site.set("ingest", { status: 200 });
+  await row.getByRole("button", { name: "重试 暂存没了.bin" }).click();
+  await expect(row).toContainText("暂存已清理", { timeout: 10_000 });
+  await expect(row).toContainText("暂存已清理，请重新上传");
+  await expect(row.getByRole("button", { name: "重试 暂存没了.bin" })).toBeDisabled();
+  await expect(row).toContainText("失败");
 }

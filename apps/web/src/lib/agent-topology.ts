@@ -4,7 +4,9 @@ import type {
   TopologyDispatchDirection,
   TopologyEdge,
   TopologyEdgeKind,
+  TopologyNode,
 } from "./agent-topology-types.ts";
+import { formatOntologyDurationSeconds } from "./ontology.ts";
 import { STALKER_STATE_LABELS, type StalkerMatrixState } from "./stalker.ts";
 
 /**
@@ -158,4 +160,54 @@ export function resolveDispatchLink(
 
 export function formatAllowedSpeechActs(acts: readonly StalkerMatrixState[]): string {
   return acts.map((act) => `${STALKER_STATE_LABELS[act]} (${act})`).join("、");
+}
+
+export function formatResponseSlaSeconds(seconds: number): string {
+  return formatOntologyDurationSeconds(seconds);
+}
+
+export interface InheritedDispatchSla {
+  readonly seconds: number;
+  readonly sourceName: string;
+  readonly inheritedFromSupervisor: boolean;
+}
+
+/** 推导未填显式死线时派单自动继承的目标岗位（或直属启用态督导上级最严）客观接球 SLA（设计 §5.2 & §6.2）。 */
+export function resolveInheritedDispatchSla(
+  nodes: readonly TopologyNode[],
+  edges: readonly TopologyEdge[],
+  toNodeId: string,
+): InheritedDispatchSla | null {
+  if (toNodeId === "") return null;
+  const byId = new Map(nodes.map((n) => [n.nodeId, n]));
+  const target = byId.get(toNodeId);
+  if (target === undefined) return null;
+  if (target.kind === "functional" && target.responseSlaSeconds !== null) {
+    return {
+      seconds: target.responseSlaSeconds,
+      sourceName: target.name,
+      inheritedFromSupervisor: false,
+    };
+  }
+  let best: InheritedDispatchSla | null = null;
+  for (const edge of edges) {
+    if (edge.edgeKind !== "supervises" || edge.toNodeId !== toNodeId) continue;
+    const sup = byId.get(edge.fromNodeId);
+    if (
+      sup === undefined ||
+      sup.kind !== "functional" ||
+      !sup.enabled ||
+      sup.responseSlaSeconds === null
+    ) {
+      continue;
+    }
+    if (best === null || sup.responseSlaSeconds < best.seconds) {
+      best = {
+        seconds: sup.responseSlaSeconds,
+        sourceName: sup.name,
+        inheritedFromSupervisor: true,
+      };
+    }
+  }
+  return best;
 }

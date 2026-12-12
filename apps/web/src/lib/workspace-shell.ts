@@ -21,6 +21,7 @@ const CONSOLE_ROUTE_PREFIXES: readonly string[] = [
   "/prod",
   "/cybernetics",
   "/agent-topology",
+  "/ontology",
   "/projects",
   "/servers",
   "/feedback",

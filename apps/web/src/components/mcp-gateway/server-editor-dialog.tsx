@@ -1,7 +1,14 @@
 import { Button, Dialog, Notice, Switch, TextInput } from "@nexus/ui-kit";
 import { useState, type FormEvent } from "react";
 import type { Explanation } from "../../lib/failure.ts";
-import { splitEnvNamesList, splitLinesList, validateGatewaySlug } from "../../lib/mcp-gateway.ts";
+import {
+  splitEnvNamesList,
+  splitLinesList,
+  validateGatewaySlug,
+  type McpTargetObjectType,
+  type McpToolMutability,
+} from "../../lib/mcp-gateway.ts";
+import { MutabilityAndTargetFields } from "./mutability-fields.tsx";
 import {
   ServerHttpFields,
   ServerStdioFields,
@@ -26,6 +33,8 @@ export interface ServerInitialValues {
   command: string;
   args: readonly string[];
   envNames: readonly string[];
+  mutability: McpToolMutability;
+  targetObjectTypes: readonly McpTargetObjectType[];
   enabled: boolean;
 }
 
@@ -40,6 +49,8 @@ export interface ServerDraftPayload {
   command?: string;
   args?: string[];
   envNames?: string[];
+  mutability: McpToolMutability;
+  targetObjectTypes: McpTargetObjectType[];
   enabled: boolean;
 }
 
@@ -72,6 +83,12 @@ export function ServerEditorDialog({
   const [command, setCommand] = useState(initial?.command ?? "");
   const [argsText, setArgsText] = useState((initial?.args ?? []).join("\n"));
   const [envNamesText, setEnvNamesText] = useState((initial?.envNames ?? []).join(", "));
+  const [mutability, setMutability] = useState<McpToolMutability>(
+    initial?.mutability ?? "reversible_write",
+  );
+  const [targetObjectTypes, setTargetObjectTypes] = useState<McpTargetObjectType[]>(() => [
+    ...(initial?.targetObjectTypes ?? []),
+  ]);
   const [enabled, setEnabled] = useState(initial?.enabled ?? true);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<Explanation | null>(null);
@@ -115,6 +132,8 @@ export function ServerEditorDialog({
             url: url.trim(),
             authHeaderName: authHeaderName.trim(),
             ...secretField,
+            mutability,
+            targetObjectTypes,
             enabled,
           }
         : {
@@ -125,6 +144,8 @@ export function ServerEditorDialog({
             command: command.trim(),
             args: splitLinesList(argsText),
             envNames: splitEnvNamesList(envNamesText),
+            mutability,
+            targetObjectTypes,
             enabled,
           };
 
@@ -213,6 +234,14 @@ export function ServerEditorDialog({
             saving={saving}
           />
         )}
+
+        <MutabilityAndTargetFields
+          mutability={mutability}
+          onMutabilityChange={setMutability}
+          targetObjectTypes={targetObjectTypes}
+          onTargetObjectTypesChange={setTargetObjectTypes}
+          disabled={saving}
+        />
 
         <Switch
           label="启用此 MCP 服务"

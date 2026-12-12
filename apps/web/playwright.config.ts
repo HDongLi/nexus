@@ -99,9 +99,9 @@ export default defineConfig({
       name: "chromium",
       use: { browserName: "chromium" },
       // 安检、AI 网关、备份恢复与切换全平台默认 OpenHands 助手的走查均修改全平台状态，单独排在 chromium-platform 串行项目
-      // （设计 12「端到端」2026-12-03 T-0096；设计 P5 2026-12-07 W2-P5-FE；2026-12-10 T-0114）。
+      // （设计 12「端到端」2026-12-03 T-0096；设计 P5 2026-12-07 W2-P5-FE；2026-12-10 T-0114；2026-12-12 T-0138）。
       testIgnore:
-        /(inspection|ai-gateway|backup|assistants-openhands|dev-dual-channel|wave3-stalker-cybernetics)\.spec\.ts$/,
+        /(inspection|ai-gateway|backup|assistants-openhands|dev-dual-channel|wave3-stalker-cybernetics|enterprise-ontology-guardrail)\.spec\.ts$/,
     },
     {
       // dependencies 让它等前一个项目全跑完再跑，不和并行套件抢全平台状态；串行执行避免互相干扰。
@@ -110,7 +110,7 @@ export default defineConfig({
       use: { browserName: "chromium" },
       fullyParallel: false,
       testMatch:
-        /(inspection|ai-gateway|backup|assistants-openhands|dev-dual-channel|wave3-stalker-cybernetics)\.spec\.ts$/,
+        /(inspection|ai-gateway|backup|assistants-openhands|dev-dual-channel|wave3-stalker-cybernetics|enterprise-ontology-guardrail)\.spec\.ts$/,
       dependencies: ["chromium"],
     },
   ],

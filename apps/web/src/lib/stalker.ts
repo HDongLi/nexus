@@ -2,6 +2,8 @@ import type { paths } from "@nexus/api-client";
 import type { StatusTone } from "@nexus/ui-kit";
 import { formatLocalTime } from "./time.ts";
 
+export * from "./stalker-demo.ts";
+
 /**
  * 「待我接球」（Stalker 8×8 言行步矩阵雷达与吸收马尔可夫实证预测）纯逻辑与契约派生类型（2026-12-11 T-0122）。
  * 术语严格遵循 IEEE Std 1849 (XES) / OMG CMMN 裁决：顶层在途实例称「事项」，演化序列称「轨迹」，矩阵步进称「言行步」。
@@ -94,6 +96,7 @@ const SOURCE_LABELS: Readonly<Record<string, string>> = {
   queue_task: "队列任务",
   sandbox: "隔离沙盒",
   kuma_outage: "生产探针告警",
+  subitem: "并发派生子单",
 };
 
 export function stalkerSourceLabel(sourceKind: string): string {

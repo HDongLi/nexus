@@ -11,6 +11,7 @@ import type {
   UpdateSkillBody,
 } from "../../lib/mcp-gateway.ts";
 import { formatLocalTime } from "../../lib/time.ts";
+import { MutabilityMetaBadges } from "./mutability-fields.tsx";
 import { ServerEditorDialog, type ServerDraftPayload } from "./server-editor-dialog.tsx";
 import { SkillEditorDialog } from "./skill-editor-dialog.tsx";
 
@@ -56,29 +57,28 @@ export function ProjectCustomPanel({
   const [actionFailure, setActionFailure] = useState<Explanation | null>(null);
 
   const saveServer = async (payload: ServerDraftPayload): Promise<Explanation | null> => {
-    if (serverModal?.mode === "edit") {
-      return onUpdateServer(projectId, serverModal.item.id, {
-        slug: payload.slug,
-        title: payload.title,
-        description: payload.description,
-        transport: "http",
-        url: payload.url ?? "",
-        authHeaderName: payload.authHeaderName ?? "",
-        ...(payload.secretValue !== undefined ? { secretValue: payload.secretValue } : {}),
-        enabled: payload.enabled,
-      });
-    }
-    return onCreateServer(projectId, {
+    const common = {
       slug: payload.slug,
       title: payload.title,
       description: payload.description,
-      transport: "http",
+      transport: "http" as const,
       url: payload.url ?? "",
       authHeaderName: payload.authHeaderName ?? "",
+      mutability: payload.mutability,
+      targetObjectTypes: payload.targetObjectTypes,
+      enabled: payload.enabled,
+    };
+    if (serverModal?.mode === "edit") {
+      return onUpdateServer(projectId, serverModal.item.id, {
+        ...common,
+        ...(payload.secretValue !== undefined ? { secretValue: payload.secretValue } : {}),
+      });
+    }
+    return onCreateServer(projectId, {
+      ...common,
       ...(typeof payload.secretValue === "string" && payload.secretValue !== ""
         ? { secretValue: payload.secretValue }
         : {}),
-      enabled: payload.enabled,
     });
   };
 
@@ -118,6 +118,10 @@ export function ProjectCustomPanel({
                     <StatusBadge tone={skill.enabled ? "ok" : "neutral"}>
                       {skill.enabled ? "已启用" : "已停用"}
                     </StatusBadge>
+                    <MutabilityMetaBadges
+                      mutability={skill.mutability}
+                      targetObjectTypes={skill.targetObjectTypes}
+                    />
                   </div>
                   {skill.description !== "" ? (
                     <p className="text-ink-2">{skill.description}</p>
@@ -188,6 +192,10 @@ export function ProjectCustomPanel({
                     ) : (
                       <StatusBadge tone="neutral">无代持密钥</StatusBadge>
                     )}
+                    <MutabilityMetaBadges
+                      mutability={srv.mutability}
+                      targetObjectTypes={srv.targetObjectTypes}
+                    />
                   </div>
                   <p className="break-all font-mono text-caption text-ink-2">{srv.url}</p>
                   {srv.description !== "" ? <p className="text-ink-2">{srv.description}</p> : null}

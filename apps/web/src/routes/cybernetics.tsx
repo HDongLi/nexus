@@ -86,6 +86,7 @@ function CyberneticsAdminPage() {
 
         <ApprovalsPanel
           approvals={model.approvals}
+          projectNames={model.projectNames}
           pending={model.approvalsPending}
           failure={model.approvalsFailure}
           onDecide={model.decideApproval}

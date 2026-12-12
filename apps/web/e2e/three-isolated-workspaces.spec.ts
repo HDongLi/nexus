@@ -129,7 +129,7 @@ test.describe("前端三界面彻底分离与跨区新标签跳板专项验收�
     await expect(page).toHaveURL(/\/apps$/);
     await expect(mainNav(page).getByRole("link")).toHaveText(["应用大厅", "我的意见"]);
 
-    // 场景 ③：all 同源模式下从门户通过 _blank 打开工作台（6 项）、超管控制台（5+7 项）、服务器控制台与工程管理员控制台（4 项零 403）。
+    // 场景 ③：all 同源模式下从门户通过 _blank 打开工作台（6 项）、超管控制台（6+7 项）、服务器控制台与工程管理员控制台（5 项零 403）。
     await assertSystemAdminPortalBlankLaunchers(page);
 
     const projAdminUser = await createTestUser(page, `w6_pa_${tag}`, `工程管理员 ${tag}`);
@@ -148,6 +148,7 @@ test.describe("前端三界面彻底分离与跨区新标签跳板专项验收�
         await expectSidebarBrand(paConsole.tab, "nexus · 平台控制台");
         await expect(mainNav(paConsole.tab).getByRole("link")).toHaveText([
           "组织拓扑",
+          "企业本体",
           "生产管理台",
           "工程",
           "服务器",
@@ -177,7 +178,7 @@ test.describe("前端三界面彻底分离与跨区新标签跳板专项验收�
     await appCardOf(page, appTitle).getByRole("link", { name: "入口设置" }).click();
     await expect(page).toHaveURL(new RegExp(`/prod\\?project=${appProj.id}$`));
     await expectSidebarBrand(page, "nexus · 平台控制台");
-    await expect(mainNav(page).getByRole("link")).toHaveCount(12);
+    await expect(mainNav(page).getByRole("link")).toHaveCount(13);
     await page
       .getByRole("dialog", { name: `访问授权 · ${appTitle}` })
       .getByRole("button", { name: "取消", exact: true })

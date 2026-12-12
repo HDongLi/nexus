@@ -3,7 +3,9 @@ import { useEffect, useState } from "react";
 import {
   feedbackVerdictBadgeOf,
   formatBusinessDomainLabel,
+  formatIntentPhaseTransition,
   intentGenreBadgeOf,
+  resolveCaseBusinessDomains,
   severityBadgeOf,
   taxonomyOriginBadgeOf,
 } from "../../lib/literature.ts";
@@ -44,6 +46,8 @@ export function CaseDetailPanel({ model }: CaseDetailPanelProps) {
 
   const sev = severityBadgeOf(caseItem.severity);
   const genreBadge = intentGenreBadgeOf(caseItem.intentGenre);
+  const phaseTransition = formatIntentPhaseTransition(caseItem.originIntent, caseItem.intentGenre);
+  const domains = resolveCaseBusinessDomains(caseItem);
   const originBadge = taxonomyOriginBadgeOf(caseItem.taxonomyOverridden);
   const verdictBadge = feedbackVerdictBadgeOf(caseItem.feedbackVerdict);
   const projectName =
@@ -56,10 +60,21 @@ export function CaseDetailPanel({ model }: CaseDetailPanelProps) {
         <div className="space-y-2.5 border-b border-border pb-4">
           <div className="flex flex-wrap items-center gap-1.5">
             <StatusBadge tone={sev.tone}>{sev.label}</StatusBadge>
-            <StatusBadge tone="neutral">
-              {formatBusinessDomainLabel(caseItem.businessDomain)}
-            </StatusBadge>
+            {domains.length > 0 ? (
+              domains.map((dom) => (
+                <StatusBadge key={dom} tone="neutral">
+                  {dom}
+                </StatusBadge>
+              ))
+            ) : (
+              <StatusBadge tone="neutral">
+                {formatBusinessDomainLabel(caseItem.businessDomain)}
+              </StatusBadge>
+            )}
             <StatusBadge tone={genreBadge.tone}>{genreBadge.label}</StatusBadge>
+            {phaseTransition !== null ? (
+              <StatusBadge tone="warn">相变：{phaseTransition}</StatusBadge>
+            ) : null}
             <StatusBadge tone={originBadge.tone}>{originBadge.label}</StatusBadge>
             <StatusBadge tone={verdictBadge.tone}>{verdictBadge.label}</StatusBadge>
             <InlineCode className="max-w-full whitespace-normal break-all text-caption">

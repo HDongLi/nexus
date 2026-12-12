@@ -20,6 +20,7 @@ export interface TopologyNodeDraft {
   charterPrompt: string;
   skillsText: string;
   hostProjectId: string;
+  responseSlaSecondsText: string;
   enabled: boolean;
   sortOrderText: string;
 }
@@ -29,6 +30,7 @@ export interface TopologyNodeFieldErrors {
   domainCategory?: string;
   charterPrompt?: string;
   skillsText?: string;
+  responseSlaSeconds?: string;
   sortOrder?: string;
 }
 
@@ -39,6 +41,7 @@ export const EMPTY_TOPOLOGY_NODE_DRAFT: TopologyNodeDraft = {
   charterPrompt: "",
   skillsText: "",
   hostProjectId: "",
+  responseSlaSecondsText: "",
   enabled: true,
   sortOrderText: "0",
 };
@@ -51,6 +54,7 @@ export function draftFromFunctionalNode(node: FunctionalTopologyNode): TopologyN
     charterPrompt: node.charterPrompt,
     skillsText: node.inheritedSkills.join(", "),
     hostProjectId: node.hostProjectId ?? "",
+    responseSlaSecondsText: node.responseSlaSeconds === null ? "" : String(node.responseSlaSeconds),
     enabled: node.enabled,
     sortOrderText: String(node.sortOrder),
   };
@@ -113,6 +117,17 @@ export function parseTopologyNodeDraft(draft: TopologyNodeDraft): ParseTopologyN
     errors.skillsText = "每项能力标签最多 64 个字符且不能包含控制字符。";
   }
 
+  const slaRaw = draft.responseSlaSecondsText.trim();
+  let responseSlaSeconds: number | null = null;
+  if (slaRaw !== "") {
+    const parsedSla = /^\d+$/.test(slaRaw) ? Number(slaRaw) : Number.NaN;
+    if (!Number.isInteger(parsedSla) || parsedSla < 60 || parsedSla > 86_400) {
+      errors.responseSlaSeconds = "岗位接球时限须为 60 到 86400 之间的整数秒（留空表示不设）。";
+    } else {
+      responseSlaSeconds = parsedSla;
+    }
+  }
+
   const orderRaw = draft.sortOrderText.trim();
   const sortOrder = /^-?\d+$/.test(orderRaw) ? Number(orderRaw) : Number.NaN;
   if (!Number.isInteger(sortOrder) || sortOrder < -10_000 || sortOrder > 10_000) {
@@ -129,6 +144,7 @@ export function parseTopologyNodeDraft(draft: TopologyNodeDraft): ParseTopologyN
       charterPrompt,
       inheritedSkills: skills,
       hostProjectId: draft.hostProjectId === "" ? null : draft.hostProjectId,
+      responseSlaSeconds,
       enabled: draft.enabled,
       sortOrder,
     },

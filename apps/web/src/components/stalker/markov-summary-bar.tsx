@@ -1,20 +1,30 @@
 import { Notice, Panel, StatusBadge } from "@nexus/ui-kit";
 import { Activity } from "lucide-react";
 import type { Explanation } from "../../lib/failure.ts";
-import { summarizeMarkovMetrics, type StalkerMarkovMetrics } from "../../lib/stalker.ts";
+import {
+  summarizeMarkovMetrics,
+  type StalkerBreachCounts,
+  type StalkerMarkovMetrics,
+} from "../../lib/stalker.ts";
 
 export interface MarkovSummaryBarProps {
   metrics: StalkerMarkovMetrics | undefined;
+  breachCounts?: StalkerBreachCounts | undefined;
   pending: boolean;
   failure: Explanation | null;
 }
 
 /**
- * 吸收马尔可夫实证可预测性摘要栏（2026-12-11 T-0122，设计 3A §1.5 & 3B §5.2）。
+ * 吸收马尔可夫实证可预测性摘要栏（2026-12-11 T-0122，2026-12-12 T-0138 增补道义违约二分统计）。
  * 基于 6×6 基本矩阵 N = (I - Q)^(-1) 展示六瞬态期望剩余结案步数与按期办结率/超期违约率；
  * 样本不足或奇异矩阵时安全展示轨迹样本积累提示，绝不输出 NaN。
  */
-export function MarkovSummaryBar({ metrics, pending, failure }: MarkovSummaryBarProps) {
+export function MarkovSummaryBar({
+  metrics,
+  breachCounts,
+  pending,
+  failure,
+}: MarkovSummaryBarProps) {
   const summary = metrics === undefined ? null : summarizeMarkovMetrics(metrics);
 
   return (
@@ -23,11 +33,23 @@ export function MarkovSummaryBar({ metrics, pending, failure }: MarkovSummaryBar
       icon={<Activity />}
       aria-label="吸收马尔可夫实证可预测性基线"
       actions={
-        summary !== null ? (
-          <StatusBadge tone={summary.computable ? "ok" : "neutral"}>
-            {summary.computable ? `实证样本 ${String(summary.sampleSize)} 步` : "轨迹样本积累中"}
-          </StatusBadge>
-        ) : null
+        <div className="flex flex-wrap items-center gap-1.5">
+          {breachCounts !== undefined ? (
+            <>
+              <StatusBadge tone={breachCounts.unacceptedTimeoutCount > 0 ? "fail" : "neutral"}>
+                未接单超时 {String(breachCounts.unacceptedTimeoutCount)}
+              </StatusBadge>
+              <StatusBadge tone={breachCounts.pledgeBreachCount > 0 ? "fail" : "neutral"}>
+                承诺后违约 {String(breachCounts.pledgeBreachCount)}
+              </StatusBadge>
+            </>
+          ) : null}
+          {summary !== null ? (
+            <StatusBadge tone={summary.computable ? "ok" : "neutral"}>
+              {summary.computable ? `实证样本 ${String(summary.sampleSize)} 步` : "轨迹样本积累中"}
+            </StatusBadge>
+          ) : null}
+        </div>
       }
     >
       <div className="space-y-3">
