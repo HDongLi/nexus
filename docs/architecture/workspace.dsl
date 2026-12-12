@@ -1,4 +1,4 @@
-workspace "Nexus 平台架构 (v24)" "基于 nexus2 main (f4f4283) 已落地代码基线（前端三界面彻底物理分离 [应用门户 /apps · 开发者工作台 /dev · 平台/服务器控制台] × 后端 Prod+Dev 双物理底座，23 个业务模块 + 8 个基础包 + 2 个应用 [apps/web 30 路由 / apps/api 268 操作] + 四层正交治理模块 [stalker / literature / cybernetics 已落地 + hall 占位]）叠加 Wave 7 企业操作型本体四层深化蓝图（语义层 ontology + DEMO 交际层 + 过程相变史 + 动能道义护栏）构建" {
+workspace "Nexus 平台架构 (v25)" "基于 nexus2 main (ac74f30) 已落地代码基线（前端三界面彻底物理分离 [应用门户 /apps · 开发者工作台 /dev · 平台/服务器控制台] × 后端 Prod+Dev 双物理底座，23 个业务模块 + 8 个基础包 + 2 个应用 [apps/web 30 路由 / apps/api 268 操作] + 四层正交治理模块 [stalker / literature / cybernetics 已落地 + hall 占位]）叠加纯粹客观本体与控制芯核统一护栏定稿蓝图（纯粹客观事实本体 ontology [Is] + DEMO 交际球权与时钟 + 过程相变史 + 控制芯核 cybernetics 全站唯一护栏与闭环控制 [Ought]）构建" {
 
     !impliedRelationships false
 
@@ -43,7 +43,7 @@ workspace "Nexus 平台架构 (v24)" "基于 nexus2 main (f4f4283) 已落地代�
                 prod_db_storage = container "生产面关系库 & 热备/工单存储" "生产治理域持久化存储：独立关系库与 EventLog、0600 平台注册表快照、定时热备归档与工单暂存。" "PostgreSQL / PGlite / 0600 快照" "Database,Implemented,ProdFace"
             }
             group "自建功能域 · 开发面研发中枢 (dev · 全局唯一发版源)" {
-                dev_api_server = container "开发面 API 引擎 (apps/api · dev)" "研发与治理中枢：双通道 AI 会话、mcp-gateway（Skill/MCP 网关 + Wave 7 三档可变性硬拦截）、agent-topology（0 常驻拓扑 + Can/Must/Must-Not 道义护栏）、队列、安检、七步发布、预览中继，以及追溯 DEMO 事务树/文献馆相变史/控制芯核与规划 ontology 语义图谱。" "Node 24+ / Hono · NEXUS_FACE_MODE=dev" "Implemented,DevFace"
+                dev_api_server = container "开发面 API 引擎 (apps/api · dev)" "研发与治理中枢：双通道 AI 会话、mcp-gateway（能力目录、客观 mutability 标签登记与 JSON-RPC 传输管道）、agent-topology（0 常驻组织编制、角色指派与客观接球 SLA）、队列、安检、七步发布、预览中继，以及追溯 DEMO 事务树、文献馆相变史、控制芯核 cybernetics（全站唯一护栏与闭环控制）与规划 ontology 纯客观事实本体图谱。" "Node 24+ / Hono · NEXUS_FACE_MODE=dev" "Implemented,DevFace"
                 preview_runtime = container "服务端预览池 & OpenHands / AI 沙盒引擎" "单实例常驻 OpenHands Agent Server 与可插拔无头适配器：创建与 /resume 唤醒双路径自动挂载 mcp-gateway 工程生效 Skill 与 MCP 配置，并承载预览端口池。" "OpenHands Agent Server (常驻) + 预览端口池" "Implemented,DevFace"
                 dev_db_storage = container "开发面关系库 & Git 裸仓存储" "开发研发域持久化存储：独立数据库（含追溯 DEMO 事务树、文献馆多业务域与 5×5 相变史、芯核游标、AES-256-GCM 代持密钥、拓扑 DAG 及规划 ontology_objects/edges 图谱表）、工程 Git 裸仓与文档分片。" "PostgreSQL / PGlite / Git Bare" "Database,Implemented,DevFace"
             }
@@ -77,8 +77,8 @@ workspace "Nexus 平台架构 (v24)" "基于 nexus2 main (f4f4283) 已落地代�
                     mod_app_tasks = component "托管应用投递" "按工程签发 256 位 Bearer 令牌、零读体守卫、两级原子限频与直通任务队列入队。" "modules/app-tasks" "Implemented,DevFace"
                     mod_batch_dispatch = component "多工程批量派单" "面向已登录开发者的多工程通用批量派单、逐工程可见性过滤与异常隔离逐项回报。" "modules/batch-dispatch" "Implemented,DevFace"
                     mod_preview_relay = component "服务端预览中继" "7 条控制路由 + /preview/{slug}/* 同源 HTTP/WS 反代中继、端口池单飞监管与 30m 空闲回收。" "modules/preview-relay" "Implemented,DevFace"
-                    mod_mcp_gateway = component "统一 Skill & MCP 安全网关" "两级能力目录、AES-256-GCM 代持密钥、SSRF 防护、OpenHands 双路径挂载与 BYOA nxgw_ JSON-RPC 凭据安检网关；Wave 7 动能深化：工具显式标注三档可变性 mutability (read_only / reversible_write / critical_write) 与目标对象类型并执行代码级硬拦截。" "modules/mcp-gateway" "Implemented,DevFace"
-                    mod_agent_topology = component "全系统职能 Agent 组织拓扑" "0 常驻声明式组织拓扑（工程叶子自动物化、DAG 防环 level≤4、8×8 hop≤3 受控派单）；Wave 7 道义深化：配置 Can（工具白名单向下裁剪）/ Must（节点接球 SLA 时限直喂 Stalker 死线裁判）/ Must-Not（越权或高危写网关硬拦截或转芯核必审）三元组。" "modules/agent-topology" "Implemented,DevFace"
+                    mod_mcp_gateway = component "统一 Skill & MCP 安全网关" "两级能力目录、AES-256-GCM 代持密钥、SSRF 防护、OpenHands 双路径挂载与 BYOA nxgw_ JSON-RPC 安全传输执行管道（零自管策略引擎）；Wave 7 边界校准：仅登记工具纯客观物理特征标签 mutability (read_only / reversible_write / critical_write) 与 targetObjectTypes，转发 tools/call 前经组合根闭包向 modules/cybernetics 请求统一护栏裁决。" "modules/mcp-gateway" "Implemented,DevFace"
+                    mod_agent_topology = component "全系统职能 Agent 组织拓扑" "0 常驻声明式组织拓扑（工程叶子自动物化、DAG 防环 level≤4、8×8 hop≤3 受控派单）；Wave 7 边界校准：回归纯粹组织上下级编制、角色指派与岗位客观接球 SLA 时限声明（response_sla_seconds 直喂 Stalker 初始死线），零私设权限白名单或护栏拦截引擎。" "modules/agent-topology" "Implemented,DevFace"
                 }
                 group "Prod 生产服务模块 (服务线上门户、网关、热备与工单)" {
                     mod_portal = component "应用门户与生产台" "极简应用门户 (/apps) 与服务器生产管理台 (/prod) 模块：五大企业业务域分组 (category)、壳内全幅沉浸舞台 /apps?open=<id>（侧栏动态切换 ← 应用列表退回）、保活原位意见抽屉、待我回应提醒条与零组授权告警，配合三界面分离实现门户零管理菜单污染。" "modules/portal" "Implemented,ProdFace"
@@ -92,10 +92,10 @@ workspace "Nexus 平台架构 (v24)" "基于 nexus2 main (f4f4283) 已落地代�
                     mod_dr_extension = component "异地容灾与监控扩展" "零 SDK 云对象存储 COS Auth v5 手动容灾推云（严禁 registry）+ Uptime-Kuma 存活状态只读缓存；未配置零加载。" "modules/dr-extension" "Implemented,ProdFace"
                 }
                 group "正交治理与企业本体模块 (追溯 / 文献馆 / 控制芯核 已落地 · Wave 7 本体 ontology 规划深化 · hall 占位)" {
-                    mod_ontology = component "企业语义本体 (Ontology)" "Wave 7 语义本体与 O2O 图谱：订阅 EventLog 游标实时物化全站延续体对象节点表 ontology_objects（统一规范 URI nx://<type>/<id>、生命期属性与状态变迁）与对象间结构关系边表 ontology_edges（deployed_on / bound_to / governed_by / uses_route / exposes_tool），零跨模块 SQL 外键，支撑 O(1) 图谱遍历。" "modules/ontology" "Planned,DevFace"
-                    mod_stalker = component "在途任务追溯 (Stalker)" "唯一中心球权计分牌、「待我接球」三秒雷达与死线裁判（绝不当邮差）；Wave 7 DEMO 本体校准：ball_kind 纯化 4 类责任主体角色 × 独立 execution_stage 管道列，激活 parent_item_id 父子嵌套挂起/唤醒事务树（不耗父单 hop_count）与 breach_kind 道义违约二分。" "modules/stalker" "Implemented,DevFace"
-                    mod_literature = component "文献馆 (Literature)" "组织情景记忆馆（R223 入库、OCEL 多锚点、/facets 分面与校准打标）；Wave 7 过程相变深化：拆分锁定 origin_intent（立项初始意图永不覆写）+ intent_genre（最高秩演化阶段）计算 5×5 实证意图相变转移率，升级 business_domains[] 多业务域数组并与 nx://<type>/<id> 对象双向穿透（E2O×O2O）。" "modules/literature" "Implemented,DevFace"
-                    mod_cybernetics = component "控制芯核 (Cybernetics)" "去官僚化控制芯核：版本化规则与三道防循环硬熔断（30m 冷却/hop≤3/在途互斥），单服务掉线自动派沙盒、跨面 AI 路由审批下发；Wave 7 闭环深化：巡检 ontology 本体结构不变量与 literature 5×5 相变风险先验，承接 mcp-gateway 高危写 critical_write 强制人工必审。" "modules/cybernetics" "Implemented,DevFace"
+                    mod_ontology = component "企业语义本体 (Ontology)" "纯粹客观事实本体层（What Exists / Is）：订阅 EventLog 游标实时物化延续体状态表 ontology_objects（统一规范 URI nx://<type>/<id> 与客观生命期状态）及 O2O 依赖关系边表 ontology_edges（deployed_on / bound_to / governed_by / routes_via / exposes_tool / collaborates_with），零跨模块外键、绝不含任何权限/禁令/审批/拦截规则。" "modules/ontology" "Planned,DevFace"
+                    mod_stalker = component "在途任务追溯 (Stalker)" "DEMO 交际球权与时钟层（Who Holds the Ball · 只权威记账与吹哨，绝不当邮差）：ball_kind 纯化 4 类责任主体角色 × 独立 execution_stage 管道列剥离，激活 parent_item_id 父子并发挂起/唤醒事务树（不耗父单 hop_count）与 unaccepted_timeout vs pledge_breach 两类违约二分。" "modules/stalker" "Implemented,DevFace"
+                    mod_literature = component "文献馆 (Literature)" "历史过程与相变记忆层（What Happened）：R223 入库、OCEL 多锚点、/facets 分面与校准打标；拆分锁定 origin_intent（立项初始意图永不覆写）→ intent_genre（最高秩演化阶段）计算 5×5 实证意图相变转移矩阵，升级 business_domains[] 多业务域共归属并与 nx://<type>/<id> 对象 E2O×O2O 穿透。" "modules/literature" "Implemented,DevFace"
+                    mod_cybernetics = component "控制芯核 (Cybernetics)" "全系统唯一护栏、策略裁判与闭环纠偏芯核（Guardrails & Control / Ought）：三道防循环硬熔断、掉线自动派沙盒与跨面 AI 路由审批；综合 ontology 客观事实标签（工具 mutability、目标对象 URI）、调用方角色与 literature 5×5 相变风险，统一裁决 allow 放行 / deny 代码级物理硬拦截 / require_approval 挂入 cybernetics_approvals 待人工审批，并听取 stalker 超期吹哨闭环派单纠偏。" "modules/cybernetics" "Implemented,DevFace"
                     mod_hall = component "名人堂占位 (Hall)" "极简模块骨架占位：仅暴露 GET /api/v1/hall/status 无副作用占位状态，与语义本体、追溯、文献馆、控制芯核正交解耦。" "modules/hall" "Planned"
                 }
                 group "底层基础包 (packages/* · 零业务 · 8 已落地 + Wave 7 ontology 契约核规划深化)" {
@@ -106,35 +106,35 @@ workspace "Nexus 平台架构 (v24)" "基于 nexus2 main (f4f4283) 已落地代�
                     pkg_db = component "双驱动数据库" "进程内 PGlite 与真 PostgreSQL 双驱动接入、迁移执行与共享 Db 类型。" "packages/db" "Implemented"
                     pkg_timers = component "可测定时器" "unref 真定时器与测试拨表假实现，统一承载各模块后台循环与优雅启停。" "packages/timers" "Implemented"
                     pkg_stalker = component "追溯矩阵协议核" "8×8 守卫状态转移矩阵与吸收马尔可夫基本矩阵 N=(I-Q)⁻¹ 协议核；Wave 7 深化：纯化 4 类责任主体角色 × execution_stage 管道列、parent_item_id 嵌套挂起/唤醒与 unaccepted_timeout / pledge_breach 违约二分。" "packages/stalker" "Implemented"
-                    pkg_ontology = component "本体契约核" "Wave 7 规范实体 URI 与本体契约核：零依赖定义 nx://<type>/<id> URI 解析校验、延续体类型、O2O 结构谓词、工具动作三档可变性 mutability 与 Can/Must/Must-Not 道义护栏 Schema，供全栈单向共享。" "packages/ontology" "Planned"
+                    pkg_ontology = component "本体契约核" "纯粹客观事实本体契约核（Is）：零依赖定义 nx://<type>/<id> 规范资源身份解析校验、延续体对象类型、O2O 结构谓词，以及工具/动作纯客观物理特征标签（mutability: read_only | reversible_write | critical_write 与 targetObjectTypes）；绝不含任何权限、禁令、审批或拦截规则。" "packages/ontology" "Planned"
                     pkg_config = component "工程与架构闸" "全仓 tsconfig、lint/format 规则与 dependency-cruiser 单向依赖护栏。" "packages/config" "Implemented"
                 }
             }
 
-            // === O1: 企业操作型本体全景 (语义层 × DEMO 交际层 × 历史过程层 × 动能道义控制层) ===
-            o1_ontology_container = container "O1 企业操作型本体全景：语义对象图 × DEMO 事务树 × 过程相变史 × 动能道义护栏" "四层左→右正交闭环（紫虚线为 Wave 7 规划深化）：① 语义层 nx:// 延续体与 O2O 图谱 → ② DEMO 角色剥离、嵌套事务树与违约二分 → ③ 多业务域与 5×5 意图相变史 → ④ Can/Must/Must-Not 与三档可变性硬护栏" "Enterprise Operational Ontology (4-Layer)" "InternalView" {
-                group "列1 · 语义层（Semantic · 延续体与 O2O 图谱）" {
-                    o1_sem_event_log = component "EventLog 升序事件真相源" "全站业务写入、言行步进与机器遥测唯一追加写事件源：无锁升序游标同时驱动语义本体物化、DEMO 追溯总账、文献馆与控制芯核。" "modules/event-log · events 表同事务追加" "Database,Implemented"
-                    o1_sem_mod_ontology = component "企业语义本体与 O2O 图谱" "订阅 EventLog 游标实时物化延续体节点表 ontology_objects（统一 URI nx://<type>/<id> 与生命期状态）及 O2O 结构关系边表 ontology_edges（deployed_on / bound_to / governed_by / uses_route / exposes_tool），零跨模块外键支撑 O(1) 遍历。" "modules/ontology · ontology_objects & edges" "Database,Planned,DevFace"
-                    o1_sem_pkg_ontology = component "规范实体 URI 与本体契约核" "零依赖规范身份包：统一定义 nx://<type>/<id> URI 解析校验、延续体类型、动作三档可变性 mutability 与 Can/Must/Must-Not 道义护栏 Schema，供全栈单向共享。" "packages/ontology · nx:// URI · 可变性 · 道义" "Planned"
+            // === O1: 企业操作型本体与统一护栏全景 (客观事实本体 Is × DEMO 球权时钟 × 过程相变史 × 控制芯核统一护栏 Ought) ===
+            o1_ontology_container = container "O1 企业操作型本体与统一护栏全景：客观事实本体 (Is) × DEMO 事务树 × 过程相变史 × 控制芯核护栏 (Ought)" "休谟分界左→右正交闭环（紫虚线为 Wave 7 规划深化）：① 纯粹客观事实本体 (What Exists / Is) → ② DEMO 球权与时钟 (Who Holds the Ball) → ③ 历史过程与 5×5 相变 (What Happened) → ④ 控制芯核唯一护栏与闭环纠偏 (Guardrails & Control / Ought)" "Enterprise Operational Ontology (4-Layer)" "InternalView" {
+                group "列1 · 客观事实本体层（What Exists / Is）" {
+                    o1_sem_event_log = component "EventLog 升序事件真相源" "全站业务写入、言行步进与机器遥测唯一追加写事件源：无锁升序游标同时驱动客观事实本体物化、DEMO 追溯总账、文献馆与控制芯核。" "modules/event-log · events 表同事务追加" "Database,Implemented"
+                    o1_sem_mod_ontology = component "企业客观事实本体与 O2O 图谱" "只中立描述客观事实：订阅 EventLog 游标物化 ontology_objects 延续体状态表（nx://<type>/<id>）与 ontology_edges O2O 依赖关系图（deployed_on / bound_to / governed_by / routes_via / exposes_tool / collaborates_with），零跨模块外键、绝不含权限/禁令/审批规则。" "modules/ontology · ontology_objects & edges" "Database,Planned,DevFace"
+                    o1_sem_pkg_ontology = component "规范资源身份与客观特征契约核" "零依赖客观事实契约包：定义 nx://<type>/<id> 资源身份解析校验、O2O 结构谓词，以及工具/动作纯客观物理特征标签（mutability: read_only | reversible_write | critical_write 与 targetObjectTypes）；绝不含任何权限、禁令、审批或拦截规则。" "packages/ontology · nx:// URI · 客观 mutability" "Planned"
                 }
-                group "列2 · 交际层（Coordination · DEMO 角色与嵌套事务树）" {
-                    o1_coord_mod_stalker = component "DEMO 角色剥离与嵌套事务树" "ball_kind 纯化 4 类责任主体角色（system_admin / project_admin / agent_role / submitter + none）并剥离 execution_stage（idle / queued / in_sandbox / awaiting_child）；激活 parent_item_id 父子并发挂起/唤醒树（不耗父单 hop_count）。" "modules/stalker · 4 类角色 × execution_stage" "Database,Implemented,DevFace"
-                    o1_coord_pkg_stalker = component "8×8 矩阵核与道义违约二分" "保持 8×8 吸收马尔可夫数学核 N=(I-Q)⁻¹ 不变：超期违约态 Ex 经 breach_kind 精确区分 unaccepted_timeout（立约前未接单超时）与 pledge_breach（立约承诺后跳票违约）。" "packages/stalker · N=(I-Q)⁻¹ · breach_kind" "Implemented"
+                group "列2 · DEMO 球权与时钟层（Who Holds the Ball）" {
+                    o1_coord_mod_stalker = component "DEMO 角色剥离与嵌套事务树" "只权威记账与吹哨：ball_kind 纯化 4 类责任角色（system_admin / project_admin / agent_role / submitter + none）× execution_stage（idle / queued / in_sandbox / awaiting_child）管道列剥离，激活 parent_item_id 父子并发挂起/唤醒事务树（不耗父单 hop_count）。" "modules/stalker · 4 类角色 × execution_stage" "Database,Implemented,DevFace"
+                    o1_coord_pkg_stalker = component "8×8 矩阵核与两类违约二分" "保持 8×8 吸收马尔可夫数学核 N=(I-Q)⁻¹ 预测不变：超期违约态 Ex 经 breach_kind 精确二分 unaccepted_timeout（立约前未接单超时）与 pledge_breach（立约承诺后跳票违约），只记账吹哨。" "packages/stalker · N=(I-Q)⁻¹ · breach_kind" "Implemented"
                 }
-                group "列3 · 历史过程层（Episodic · 多业务域与意图相变史）" {
-                    o1_epi_literature_cases = component "多业务域与 E2O 情景案卷" "案卷升级为 business_domains[] 多业务域标签数组支持跨部门多职能域共归属；OCEL 对象锚点与 modules/ontology 的 nx://<type>/<id> 节点实现 E2O × O2O 双向穿透。" "modules/literature · business_domains[] × nx://" "Database,Implemented,DevFace"
-                    o1_epi_phase_matrix = component "双意图列与 5×5 意图相变矩阵" "拆分锁定立项初始意图 origin_intent（永不覆写）与当前最高秩演化阶段 intent_genre，记录每次升格相变并实时计算 5×5 实证意图相变转移率（如正常演进转化为事故的先验概率）。" "modules/literature · origin_intent → intent_genre" "Implemented,DevFace"
+                group "列3 · 历史过程与相变层（What Happened）" {
+                    o1_epi_literature_cases = component "多业务域与 E2O 情景案卷" "案卷升级为 business_domains[] 多业务域标签数组支持跨部门多职能域共归属；OCEL 对象锚点统一携带 nx://<type>/<id> 与 modules/ontology 实现 E2O × O2O 双向穿透。" "modules/literature · business_domains[] × nx://" "Database,Implemented,DevFace"
+                    o1_epi_phase_matrix = component "双意图列锁定与 5×5 相变矩阵" "拆分锁定立项初始意图 origin_intent（永不覆写）与当前最高秩演化阶段 intent_genre，记录每次升格相变并实时输出 5×5 实证意图相变转移矩阵，为控制芯核提供历史相变风险依据。" "modules/literature · origin_intent → intent_genre" "Implemented,DevFace"
                 }
-                group "列4 · 动能与道义控制层（Kinetic & Deontic · 物理护栏与闭环控制）" {
-                    o1_kin_agent_topology = component "道义三元组组织拓扑编排" "声明式拓扑节点配置道义三元组：① Can 节点级工具白名单向下裁剪；② Must 节点级接球响应 SLA 时限直喂 Stalker 死线裁判；③ Must-Not 越权与高危写禁令下发网关硬执行。" "modules/agent-topology · Can / Must / Must-Not" "Implemented,DevFace"
-                    o1_kin_mcp_gateway = component "三档可变性硬拦截安全网关" "工具显式标注三档动作可变性 mutability（read_only / reversible_write / critical_write）与目标对象类型；在 JSON-RPC 2.0 转发层执行物理代码级硬拦截或转交芯核必审（零 Prompt 侥幸）。" "modules/mcp-gateway · read_only / reversible / critical" "Implemented,DevFace"
-                    o1_kin_cybernetics = component "本体不变量巡检与必审控制芯核" "过三道防循环硬熔断闭环巡检 ontology 结构不变量与 literature 5×5 意图相变风险：常规异常免审自动派单，critical_write 高危写与跨面路由变更停靠人工必审闸。" "modules/cybernetics · 不变量 × 相变风险 → 派单/必审" "Implemented,DevFace"
+                group "列4 · 统一护栏与闭环控制层（Guardrails & Ought）" {
+                    o1_ctrl_agent_topology = component "纯粹组织编制与客观接球 SLA" "回归纯粹声明式组织上下级编制、角色指派、8×8 hop≤3 受控派单与岗位客观接球 SLA 时限声明（response_sla_seconds 直喂 Stalker 初始死线）；零私设权限白名单或护栏拦截引擎。" "modules/agent-topology · 上下级编制 · 角色 · 接球 SLA" "Implemented,DevFace"
+                    o1_ctrl_mcp_gateway = component "能力目录与 JSON-RPC 安全传输管道" "回归纯粹能力目录与 JSON-RPC 2.0 安全传输执行管道（零自管策略）：登记工具客观 mutability 事实标签与 targetObjectTypes，转发 tools/call 前向 modules/cybernetics 请求统一护栏裁决并按裁决放行或物理阻断。" "modules/mcp-gateway · 登记客观 mutability · 问询芯核" "Implemented,DevFace"
+                    o1_ctrl_cybernetics = component "全系统唯一护栏裁判与闭环控制芯核" "全平台唯一护栏与策略裁判（Ought）：综合 ontology 客观事实标签（工具 mutability、目标对象 URI）、调用方角色与 literature 5×5 相变风险，统一裁决 allow 放行 / deny 代码级物理硬拦截 / require_approval 挂入 cybernetics_approvals 待人工审批，并听取 stalker 超期吹哨执行闭环派单纠偏。" "modules/cybernetics · allow / deny / require_approval" "Implemented,DevFace"
                 }
             }
 
             // === D1: 追溯协议与 Stalker 球权/死线监控节点 (D1 / D1S) ===
-            d1_protocol_container = container "D1-1 七类信：智能体三维行为语法与 8×8 状态转移网" "DEMO 言语行为三维方向（↔ 平级 · ↑ 请示 · ↓ 指令）6 在途态 + 2 吸收终态与 8×8 守卫矩阵（保持 N=(I-Q)⁻¹ 不变）：支持 parent_item_id 父子嵌套挂起/唤醒与 breach_kind 道义违约二分" "3D Speech-Act 8x8 Guarded Matrix" "InternalView" {
+            d1_protocol_container = container "D1-1 七类信：智能体三维行为语法与 8×8 状态转移网" "DEMO 言语行为三维方向（↔ 平级 · ↑ 请示 · ↓ 指令）6 在途态 + 2 吸收终态与 8×8 守卫矩阵（保持 N=(I-Q)⁻¹ 不变）：支持 parent_item_id 父子嵌套挂起/唤醒与 breach_kind 两类违约二分" "3D Speech-Act 8x8 Guarded Matrix" "InternalView" {
                 group "列1 · 横向来源与问询域（↔ 平级 / 外部）" {
                     d1_state_opinion = component "意见 (Op · 横向诉求/观点)" "外部或平级输入诉求与观点；严禁 Op→Op 口水对喷；6 路合法出口：向来源提问 / 事实汇报 / 立约承诺 / 越权请示 / 拆解指令 / 权威宣告。" "A[Op,*] → Qu|Rp|Pl|Rq|Dr|Dc · 禁 Op→Op 对喷" "Implemented"
                     d1_state_query = component "提问 (Qu · 事实求证 / 子提问单)" "求证客观事实或澄清边界（反问守卫 k≤2，满 2 次强制升格请示）；Wave 7 支持父单立约后经 parent_item_id 派生并发子提问单（不耗父单 hop_count），吸收后自动唤醒父单。" "A[Qu,*] → Rp|Op|Qu(k≤2)|Rq · 支持 parent_item_id" "Implemented"
@@ -149,12 +149,12 @@ workspace "Nexus 平台架构 (v24)" "基于 nexus2 main (f4f4283) 已落地代�
                 }
                 group "列4 · 吸收终态与死线收敛（谱半径 ρ(Q)<1 零黑洞）" {
                     d1_state_declare = component "宣告 (Dc · 闭合吸收态)" "仅权威向下切片 A(↓) 与机械核验闸可触发（办结 / 接纳 / 驳回）；球权归零、本卷永久封存；若为 parent_item_id 子单进入吸收态则自动唤醒 awaiting_child 父单。" "A[Dc,*]=0 全零吸收行 · 子单吸收唤醒父单" "Implemented"
-                    d1_state_expired = component "超期违约 (Ex · 道义违约二分)" "保持 8×8 吸收马尔可夫数学核 N=(I-Q)⁻¹ 不变：dt≤0 触发 Ex 并经 breach_kind 道义违约二分——立约前未接单超时记 unaccepted_timeout，立约承诺后跳票记 pledge_breach。" "unaccepted_timeout vs pledge_breach · N=(I-Q)⁻¹" "Implemented"
+                    d1_state_expired = component "超期违约 (Ex · 两类违约二分)" "保持 8×8 吸收马尔可夫数学核 N=(I-Q)⁻¹ 不变：dt≤0 触发 Ex 并经 breach_kind 两类违约二分——立约前未接单超时记 unaccepted_timeout，立约承诺后跳票记 pledge_breach。" "unaccepted_timeout vs pledge_breach · N=(I-Q)⁻¹" "Implemented"
                 }
             }
             d1s_stalker_container = container "D1-2 Stalker 中心监控：A2A 分层、矩阵过闸与人类追溯视图" "架在 A2A 执行态之上的 DEMO 交际治理层：ball_kind 纯化 4 类责任角色 × execution_stage 管道列剥离，激活 parent_item_id 父子并发挂起/唤醒事务树与 unaccepted_timeout / pledge_breach 违约二分" "A2A Layering & Stalker Central Ledger" "InternalView" {
                 group "列1 · 多智能体与平台交互源（底层对齐 A2A 任务态）" {
-                    d1s_source_a2a_agents = component "研发沙盒与拓扑职能 Agent (A2A 执行态)" "常驻 OpenHands 沙盒、组织拓扑受控派单（含节点 Must SLA 时限）与协作 Agent：底层兼容 A2A 任务态，顶层行为投射为 DEMO 七类言语行为。" "A2A submitted/working/input-required/completed/failed" "Implemented,DevFace"
+                    d1s_source_a2a_agents = component "研发沙盒与拓扑职能 Agent (A2A 执行态)" "常驻 OpenHands 沙盒、组织拓扑受控派单（含岗位客观接球 SLA 时限）与协作 Agent：底层兼容 A2A 任务态，顶层行为投射为 DEMO 七类言语行为。" "A2A submitted/working/input-required/completed/failed" "Implemented,DevFace"
                     d1s_source_cross_platform = component "跨面意见、发版核验与数据工单" "跨 Prod/Dev 意见双向流转、合入预览发版与生产数据工单：真实业务动作自动投射为顶层七类言语行为并绑定 nx:// 目标对象。" "face-bridge · feedback · deploy · data-jobs" "Implemented"
                     d1s_source_kuma_subprojects = component "Kuma 遥测告警与独立业务子工程" "多机 Kuma 掉线/恢复遥测与引入追溯协议包的独立托管业务子工程：底层传输协议与顶层治理矩阵正交解耦。" "tools/kuma-bridge.ts · 任意托管业务子工程" "Implemented"
                 }
@@ -164,7 +164,7 @@ workspace "Nexus 平台架构 (v24)" "基于 nexus2 main (f4f4283) 已落地代�
                 }
                 group "列3 · modules/stalker（角色/管道剥离与嵌套事务总账）" {
                     d1s_mod_central_ledger = component "唯一记账方活任务计分牌 (不当邮差)" "全站唯一中心球权总账（只亮灯记账不当邮差）：消除人/管道范畴混淆，权威维护 4 类责任角色、execution_stage 管道状态与 parent_item_id 父子嵌套并发事务树。" "角色/管道双列分离 · parent_item_id 并发树" "Database,Implemented,DevFace"
-                    d1s_mod_deadline_referee = component "@nexus/timers 死线巡检与违约裁判" "接入拓扑 Must SLA 时限定时巡检活任务死线：dt≤0 同事务翻 expired，经 breach_kind 精确区分立约前未接单超时 (unaccepted_timeout) 与立约后跳票违约 (pledge_breach)。" "unaccepted_timeout vs pledge_breach 违约二分" "Implemented,DevFace"
+                    d1s_mod_deadline_referee = component "@nexus/timers 死线巡检与违约裁判" "接入拓扑客观接球 SLA 时限定时巡检活任务死线：dt≤0 同事务翻 expired，经 breach_kind 精确区分立约前未接单超时 (unaccepted_timeout) 与立约后跳票违约 (pledge_breach)。" "unaccepted_timeout vs pledge_breach 违约二分" "Implemented,DevFace"
                 }
                 group "列4 · 人类可追溯雷达与马尔可夫实证预测" {
                     d1s_out_human_radar = component "① 人接球：「待我接球」三秒可追溯雷达" "位于界面二 /dev 开发者工作台的追溯雷达：清晰分离责任球在哪个角色手 vs 沙盒管道执行阶段，直观展示 parent_item_id 父子挂起树与剩余死线。" "/dev 开发者工作台 /stalker · 角色/管道/子单树" "Implemented"
@@ -218,7 +218,7 @@ workspace "Nexus 平台架构 (v24)" "基于 nexus2 main (f4f4283) 已落地代�
                     s3_dev_acl_registry = component "Dev 工程编辑权与服务器组授权" "校验操作者范围（系统管理员管全局与服务器组 / 工程管理员仅可赋权自己的工程），维护工程编辑协作者清单与服务器绑定范围。" "identity + projects (project_members 协作者表)" "Implemented,DevFace"
                 }
                 group "研发与发版门禁拦截" {
-                    s3_dev_action_guard = component "研发操作门禁 (会话 / Git / 预览 / 发布)" "每次开 AI 会话沙盒、git receive-pack 推送、拉起预览、触发发布或读写工程能力网关前，强制核验工程权限与道义护栏。" "sessions / git / preview / deploy / mcp-gateway 闸" "Implemented,DevFace"
+                    s3_dev_action_guard = component "研发操作门禁 (会话 / Git / 预览 / 发布)" "每次开 AI 会话沙盒、git receive-pack 推送、拉起预览、触发发布或读写工程能力网关前，强制核验两级工程权限；MCP 工具调用统一交控制芯核护栏裁决。" "sessions / git / preview / deploy / mcp-gateway 闸" "Implemented,DevFace"
                     s3_protected_project = component "目标工程沙盒、Git 裸仓与发版" "仅对系统管理员、该工程管理员及其赋权的本工程编辑者放行读写；未获权者越界访问一律回 403/404 拒绝。" "Sandbox / Git Bare / Preview" "Database,Implemented,DevFace"
                 }
                 group "权限审计与文献馆" {
@@ -294,18 +294,18 @@ workspace "Nexus 平台架构 (v24)" "基于 nexus2 main (f4f4283) 已落地代�
                     s7_project_admin_release = component "工程管理员 (/dev 工作台待我接球预览发布)" "在界面二 /dev 开发者工作台『待我接球』接过沙盒修码提案，拉起实时预览、合入裸仓并触发七步发布；Kuma 恢复绿灯记时长自动宣告办结。" "/dev 工作台 /stalker → 预览合入 → 七步发布" "Implemented"
                 }
             }
-            s8_flow_container = container "E1-8 控制芯核去官僚化自动排障与跨面路由治理闭环" "典型行为 ⑧（全套唯一的控制芯核治理流）：常规故障过三道熔断自动派单执行（去官僚化）；修改 Prod ai-gateway 模型路由表（及 Wave 7 高危写动作）停靠平台控制台 /cybernetics 待确认单，批准后经 face-bridge 下发并归档" "Behavioral Event Flow" "InternalView" {
+            s8_flow_container = container "E1-8 控制芯核去官僚化自动排障与跨面路由治理闭环" "典型行为 ⑧（全套唯一的控制芯核与统一护栏治理流）：常规故障过三道熔断自动派单执行（去官僚化）；MCP 工具调用由芯核统一裁决（allow / deny 硬拦截 / require_approval），改 Prod ai-gateway 路由表与高危写停靠 /cybernetics 待确认单" "Behavioral Event Flow" "InternalView" {
                 group "全平台运行信号源 (Prod / Dev / Stalker)" {
                     s8_prod_signals = component "多机 Prod 信号 (Kuma 告警 / 网关健康)" "来自各台生产机的 Kuma 掉线告警、Prod ai-gateway 上游模型健康异动信号，以及经 face-bridge 跨面汇入的用户意见。" "kuma-bridge (R223) · ai-gateway · face-bridge" "Implemented,ProdFace"
-                    s8_dev_runtime_signals = component "Dev 信号 (Stalker 违约二分 / 安检 / 回执)" "来自开发面的 Stalker 死线超期违约二分吹哨事件、安全安检/网关硬拦截告警、发版探活失败及 OpenHands 沙盒 6 键回执。" "stalker.item.overdue · inspection · receipts" "Implemented,DevFace"
+                    s8_dev_runtime_signals = component "Dev 信号 (Stalker 违约二分 / 安检 / 回执)" "来自开发面的 Stalker 死线超期违约二分吹哨事件、mcp-gateway 工具调用护栏问询请求（携带客观 mutability 标签）、安全安检告警、发版探活失败及 OpenHands 沙盒 6 键回执。" "stalker.item.overdue · inspection · receipts" "Implemented,DevFace"
                 }
                 group "控制芯核感知、三道熔断与双轨分流" {
                     s8_eventlog_case_ledger = component "EventLog 游标 & 文献馆因果案卷" "全平台事件唯一真相源：文献馆按主机/工程/nx:// 多锚点自动归并案卷，提供 /why 全链溯源、5×5 相变风险与有效/误报反馈参考。" "listAfter 游标 · /why 溯源 & 5×5 相变先验" "Database,Implemented,DevFace"
-                    s8_rules_triage_engine = component "去官僚化规则引擎 & 三道防循环熔断" "先过指纹冷却窗、跳数上限与同卷在途单飞三道熔断：常规故障免审自动派单，改 Prod ai-gateway 路由表（及高危写）才停靠待确认单。" "指纹冷却窗 · 跳数 hop≤3 · 同卷在途单飞" "Implemented,DevFace"
+                    s8_rules_triage_engine = component "去官僚化规则引擎 & 三道防循环熔断" "全系统唯一护栏与分诊规则引擎：先过三道防循环熔断，常规故障免审自动派单；对工具调用综合客观 mutability 与相变风险统一裁决 allow / deny 硬拦截 / require_approval（与改 Prod 路由表同停靠 cybernetics_approvals）。" "指纹冷却窗 · 跳数 hop≤3 · 同卷在途单飞" "Implemented,DevFace"
                 }
                 group "界面三 · 平台控制台去官僚化双轨 (/cybernetics)" {
-                    s8_system_admin_governor = component "系统管理员 (平台控制台 /cybernetics)" "在独立平台控制台（不在门户或工作台轮询角标）配置规则与熔断阈值，日常零官僚审批打扰，仅对跨面路由变更与高危写必审单查 /why 确认放行。" "nexus · 平台控制台 · 智能治理 → 控制芯核" "Implemented,DevFace"
-                    s8_route_confirm_card = component "待确认单 (改 Prod 路由表 / 高危写必审)" "全套唯一需人工确认的芯核停靠单：当拟修改 Prod ai-gateway 模型路由表（及 Wave 7 critical_write 高危写必审）时停靠系统管理员。" "两阶段原子抢占 · 记真实确认人 actorId" "Implemented,DevFace"
+                    s8_system_admin_governor = component "系统管理员 (平台控制台 /cybernetics)" "在独立平台控制台（不在门户或工作台轮询角标）配置统一护栏规则与熔断阈值，日常零官僚审批打扰，仅对跨面路由变更与 require_approval 高危写待确认单查 /why 批准放行。" "nexus · 平台控制台 · 智能治理 → 控制芯核" "Implemented,DevFace"
+                    s8_route_confirm_card = component "待确认单 (改 Prod 路由表 / 高危写必审)" "全套唯一需人工确认的芯核停靠单（cybernetics_approvals）：当拟修改 Prod ai-gateway 模型路由表或芯核对 critical_write 工具裁决 require_approval 时停靠系统管理员审批。" "两阶段原子抢占 · 记真实确认人 actorId" "Implemented,DevFace"
                     s8_direct_auto_dispatch = component "常规故障免审直派 (队列 & OpenHands 沙盒)" "去官僚化自动快车道：服务掉线、超期催办与常规排障过三道熔断后直接自动派单入队列、唤醒常驻 OpenHands 沙盒执行。" "queue.enqueueInternal → Dev OpenHands 沙盒" "Implemented,DevFace"
                 }
                 group "face-bridge 跨面下发 Prod 与文献馆归档" {
@@ -417,7 +417,7 @@ workspace "Nexus 平台架构 (v24)" "基于 nexus2 main (f4f4283) 已落地代�
         mod_agent_topology -> mod_projects "自动物化在册工程叶子与两级管理员血缘门禁" "ProjectsPort" "SyncFlow"
         mod_agent_topology -> mod_portal "listAdminApps 聚合工程门户五大业务域 category" "PortalPort" "SyncFlow"
         mod_agent_topology -> mod_queue "在途任务计数与受控派单 enqueueInternal" "QueuePort" "SyncFlow"
-        mod_agent_topology -> mod_stalker "listItems 聚合在途追溯计数 & Must 节点接球 SLA 时限" "StalkerPort" "SyncFlow"
+        mod_agent_topology -> mod_stalker "listItems 聚合在途追溯计数 & 客观接球 SLA 死线声明" "StalkerPort" "SyncFlow"
         mod_agent_topology -> mod_inspection "职能节点宪章 charterPrompt 凭据同步安检" "inspect" "SyncFlow"
         mod_system -> mod_event_log "system.started 启动登记" "EventLog.emit" "EventFlow"
         mod_sessions -> mod_event_log "sessions.receipt.recorded / session.*" "EventLog.emit" "EventFlow"
@@ -446,38 +446,36 @@ workspace "Nexus 平台架构 (v24)" "基于 nexus2 main (f4f4283) 已落地代�
         mod_cybernetics -> mod_inspection "规则与排障指令凭据同步安检" "inspect" "SyncFlow"
         mod_cybernetics -> mod_face_bridge "批准确认单后经跨面桥 HMAC 签名下发目标 Prod" "CyberneticsGatewayPort" "SyncFlow"
         mod_cybernetics -> mod_ai_gateway "更新本机或跨面 Prod ai-gateway 模型路由表" "face-bridge → upsertRoute" "SyncFlow"
-        mod_cybernetics -> mod_event_log "游标订阅告警信号 & 记录熔断/派单/路由确认事件" "EventLog Cursor + emit" "EventFlow"
-        mod_ontology -> pkg_ontology "复用 nx://<type>/<id> URI 解析校验与 O2O 关系契约" "@nexus/ontology" "PlannedFlow"
-        mod_ontology -> mod_event_log "升序游标实时物化 ontology_objects & ontology_edges 图谱" "EventLog Cursor" "PlannedFlow"
-        mod_stalker -> pkg_ontology "规范主体角色、execution_stage 与 nx:// 关联对象 URI" "@nexus/ontology" "PlannedFlow"
-        mod_literature -> pkg_ontology "nx://<type>/<id> 规范锚点 URI 与双意图列相变 Schema" "@nexus/ontology" "PlannedFlow"
+        mod_cybernetics -> mod_event_log "游标订阅告警信号 & 记录熔断/派单/统一护栏裁决事件" "EventLog Cursor + emit" "EventFlow"
+        mod_ontology -> pkg_ontology "复用 nx://<type>/<id> URI 解析校验、O2O 谓词与客观特征契约" "@nexus/ontology" "PlannedFlow"
+        mod_ontology -> mod_event_log "升序游标实时物化 ontology_objects & ontology_edges 客观事实图谱" "EventLog Cursor" "PlannedFlow"
+        mod_stalker -> pkg_ontology "规范任务关联的 nx://<type>/<id> 目标对象身份 URI" "@nexus/ontology" "PlannedFlow"
+        mod_literature -> pkg_ontology "nx://<type>/<id> 规范对象锚点 URI 解析与校验" "@nexus/ontology" "PlannedFlow"
         mod_literature -> mod_ontology "E2O 案卷锚点与 nx:// 延续体对象 O2O 图谱双向穿透" "OntologyReadPort" "PlannedFlow"
-        mod_mcp_gateway -> pkg_ontology "工具三档可变性 mutability 与目标对象类型 Schema" "@nexus/ontology" "PlannedFlow"
-        mod_agent_topology -> pkg_ontology "Can / Must / Must-Not 道义三元组规约 Schema" "@nexus/ontology" "PlannedFlow"
-        mod_agent_topology -> mod_mcp_gateway "下发节点 Can 工具白名单裁剪与 Must-Not 硬拦截策略" "DeonticPolicyPort" "PlannedFlow"
-        mod_cybernetics -> pkg_ontology "本体不变量巡检与高危写动作必审契约 Schema" "@nexus/ontology" "PlannedFlow"
-        mod_cybernetics -> mod_ontology "只读巡检 ontology_objects/edges 本体结构不变量" "OntologyReadPort" "PlannedFlow"
-        mod_cybernetics -> mod_literature "读取 origin_intent→intent_genre 5×5 相变风险先验" "LiteratureReadPort" "PlannedFlow"
-        mod_cybernetics -> mod_mcp_gateway "critical_write 高危写动作人工必审闸门与放行回调" "CriticalWriteApprovalPort" "PlannedFlow"
+        mod_mcp_gateway -> pkg_ontology "登记工具纯客观物理特征标签 mutability 与 targetObjectTypes" "@nexus/ontology" "PlannedFlow"
+        mod_mcp_gateway -> mod_cybernetics "tools/call 转发前请求全站统一护栏裁决 (allow / deny / require_approval)" "组合根闭包 evaluateToolGuardrail" "PlannedFlow"
+        mod_cybernetics -> pkg_ontology "读取客观动作可变性 mutability 与 nx://<type>/<id> 事实标签类型" "@nexus/ontology" "PlannedFlow"
+        mod_cybernetics -> mod_ontology "只读查询 ontology 目标对象客观状态与 O2O 依赖事实上下文" "OntologyReadPort" "PlannedFlow"
+        mod_cybernetics -> mod_literature "读取 origin_intent→intent_genre 5×5 实证相变风险先验" "LiteratureReadPort" "PlannedFlow"
         mod_hall -> pkg_http_kit "极简模块骨架占位路由声明 (GET /hall/status)" "@nexus/http-kit" "PlannedFlow"
 
-        // O1 企业操作型本体四层协同与道义护栏关系
+        // O1 纯粹客观本体与控制芯核统一护栏四层协同关系
         o1_sem_event_log -> o1_sem_mod_ontology "游标物化延续体节点与 O2O 关系边" "listAfter → ontology_objects/edges" "PlannedFlow"
-        o1_sem_mod_ontology -> o1_sem_pkg_ontology "校验 nx://<type>/<id> 与 O2O 谓词" "@nexus/ontology" "PlannedFlow"
+        o1_sem_mod_ontology -> o1_sem_pkg_ontology "校验 nx://<type>/<id> 与 O2O 谓词" "@nexus/ontology (纯客观 Is)" "PlannedFlow"
         o1_sem_event_log -> o1_coord_mod_stalker "游标投射言行步进与球权记账" "EventLog Cursor" "EventFlow"
-        o1_coord_mod_stalker -> o1_sem_pkg_ontology "4 类主体角色与 nx:// 关联对象契约" "@nexus/ontology" "PlannedFlow"
+        o1_coord_mod_stalker -> o1_sem_pkg_ontology "关联目标 nx://<type>/<id> 身份契约" "@nexus/ontology" "PlannedFlow"
         o1_coord_mod_stalker -> o1_coord_pkg_stalker "父子挂起 awaiting_child & 违约二分" "parent_item_id · breach_kind" "SyncFlow"
         o1_sem_event_log -> o1_epi_literature_cases "全站事件与 R223 遥测升序归卷" "EventLog listAfter" "EventFlow"
         o1_epi_literature_cases -> o1_sem_mod_ontology "E2O × O2O 双向穿透 nx:// 对象图谱" "OntologyReadPort" "PlannedFlow"
         o1_coord_mod_stalker -> o1_epi_literature_cases "8×8 言行轨迹与违约二分样本入卷" "stalker.item.{stepped,overdue}" "EventFlow"
         o1_coord_pkg_stalker -> o1_epi_phase_matrix "N=(I-Q)⁻¹ 预测与违约率实证联动" "吸收马尔可夫 × 相变统计" "SyncFlow"
         o1_epi_literature_cases -> o1_epi_phase_matrix "锁定 origin_intent 追踪升格相变" "5×5 实证意图相变率" "PlannedFlow"
-        o1_kin_agent_topology -> o1_kin_mcp_gateway "下发 Can 白名单与 Must-Not 硬禁令" "DeonticPolicyPort (零 Prompt 侥幸)" "PlannedFlow"
-        o1_kin_mcp_gateway -> o1_kin_cybernetics "critical_write 高危写硬拦截转人工必审" "JSON-RPC 代码级拦截 → 必审单" "PlannedFlow"
-        o1_kin_agent_topology -> o1_coord_mod_stalker "Must 节点接球响应 SLA 直喂死线裁判" "拓扑 SLA → Stalker dt" "PlannedFlow"
-        o1_kin_mcp_gateway -> o1_epi_literature_cases "工具调用与硬拦截审计归入 E2O 案卷" "mcp-gateway.rpc.* → 文献馆" "EventFlow"
-        o1_kin_cybernetics -> o1_epi_phase_matrix "读取 5×5 实证意图相变风险先验" "LiteratureReadPort" "PlannedFlow"
-        o1_kin_cybernetics -> o1_sem_mod_ontology "只读巡检 ontology 本体结构不变量" "OntologyReadPort → 自动派单/必审" "PlannedFlow"
+        o1_coord_mod_stalker -> o1_ctrl_cybernetics "超期违约二分吹哨触发闭环派单纠偏" "stalker.item.overdue → 三道熔断派单" "EventFlow"
+        o1_ctrl_mcp_gateway -> o1_ctrl_cybernetics "tools/call 转发前问询统一护栏裁决" "组合根闭包 evaluateToolGuardrail" "PlannedFlow"
+        o1_ctrl_agent_topology -> o1_coord_mod_stalker "角色指派与客观接球 SLA 喂入死线" "response_sla_seconds → Stalker dt" "PlannedFlow"
+        o1_ctrl_mcp_gateway -> o1_epi_literature_cases "工具调用与护栏阻断审计归入案卷" "mcp-gateway.rpc.* → 文献馆" "EventFlow"
+        o1_ctrl_cybernetics -> o1_epi_phase_matrix "读取 5×5 实证意图相变风险先验" "LiteratureReadPort" "PlannedFlow"
+        o1_ctrl_cybernetics -> o1_sem_mod_ontology "综合 ontology 客观事实标签与对象状态裁决" "客观 mutability + nx:// URI → allow/deny/必审" "PlannedFlow"
 
         // D1-1 七类信三维行为语法与 8x8 状态转移矩阵关系
         d1_state_opinion -> d1_state_query "向来源提问澄清 (禁 Op→Op 对喷)" "A[Op,Qu]=1 · A[Op,Op]=0" "SyncFlow"
@@ -511,7 +509,7 @@ workspace "Nexus 平台架构 (v24)" "基于 nexus2 main (f4f4283) 已落地代�
         d1s_source_kuma_subprojects -> d1s_pkg_matrix_gate "Kuma 遥测与子工程接入协议核" "通用协议包复用" "SyncFlow"
         d1s_pkg_matrix_gate -> d1s_pkg_pure_derivation "剥离 4 类 ball_kind × execution_stage" "角色/管道分离 + 守卫通过" "SyncFlow"
         d1s_pkg_pure_derivation -> d1s_mod_central_ledger "更新角色球权与 parent_item_id 事务树" "awaiting_child 挂起/吸收唤醒" "SyncFlow"
-        d1s_mod_central_ledger -> d1s_mod_deadline_referee "在途活任务挂死线 dt (含拓扑 Must SLA)" "@nexus/timers 巡检" "SyncFlow"
+        d1s_mod_central_ledger -> d1s_mod_deadline_referee "在途活任务挂死线 dt (含拓扑接球 SLA)" "@nexus/timers 巡检" "SyncFlow"
         d1s_mod_central_ledger -> d1s_out_human_radar "球在人手：「待我接球」三秒看清" "只读雷达 · 不当邮差" "SyncFlow"
         d1s_mod_central_ledger -> d1s_out_cybernetics_dispatch "球在机器：发事件唤醒控制芯核" "EventLog 唤醒芯核" "EventFlow"
         d1s_mod_deadline_referee -> d1s_out_cybernetics_dispatch "dt≤0 二分 breach_kind 发 overdue 吹哨" "unaccepted_timeout | pledge_breach" "EventFlow"
@@ -725,7 +723,7 @@ workspace "Nexus 平台架构 (v24)" "基于 nexus2 main (f4f4283) 已落地代�
             autoLayout tb
         }
 
-        component o1_ontology_container "O1_EnterpriseOntology" "O1 企业操作型本体全景：语义对象图 × DEMO 事务树 × 过程相变史 × 动能道义护栏" {
+        component o1_ontology_container "O1_EnterpriseOntology" "O1 企业操作型本体与统一护栏全景：客观事实本体 (Is) × DEMO 事务树 × 过程相变史 × 控制芯核护栏 (Ought)" {
             include *
             autoLayout lr
         }
@@ -742,7 +740,7 @@ workspace "Nexus 平台架构 (v24)" "基于 nexus2 main (f4f4283) 已落地代�
             d1s_source_kuma_subprojects -> d1s_pkg_matrix_gate "Kuma 遥测与子工程接入协议核"
             d1s_pkg_matrix_gate -> d1s_pkg_pure_derivation "剥离 4 类 ball_kind × execution_stage"
             d1s_pkg_pure_derivation -> d1s_mod_central_ledger "更新角色球权与 parent_item_id 事务树"
-            d1s_mod_central_ledger -> d1s_mod_deadline_referee "在途活任务挂死线 dt (含拓扑 Must SLA)"
+            d1s_mod_central_ledger -> d1s_mod_deadline_referee "在途活任务挂死线 dt (含拓扑接球 SLA)"
             d1s_mod_central_ledger -> d1s_out_human_radar "球在人手：「待我接球」三秒看清"
             d1s_mod_central_ledger -> d1s_out_cybernetics_dispatch "球在机器：发事件唤醒控制芯核"
             d1s_mod_deadline_referee -> d1s_out_cybernetics_dispatch "dt≤0 二分 breach_kind 发 overdue 吹哨"
