@@ -5,7 +5,7 @@
 // overdue breach list, trajectory drawer & /dev /feedback deep links; Literature search, timeline, /why L1..L4
 // & valid/false_positive feedback tagging; Cybernetics rule versions, 3-breaker audit filter & ai-gateway route
 // switch confirmation order two-step ConfirmButton reject/approve; 430×932 narrow fit. Zero native dialogs.
-import { expect, test } from "@playwright/test";
+import { expect, request as apiRequest, test } from "@playwright/test";
 import { ACCOUNTS } from "./accounts.ts";
 import { recordRequests } from "./servers-kit.ts";
 import { signIn } from "./sign-in.ts";
@@ -112,11 +112,27 @@ test.describe.serial("Wave 3 待我接球、文献馆与控制芯核端到端闭
     const { closedTitle, overdueTitle } = await seedMarkovAndExpiringItems(page, project.id, tag);
     const blockedSb = await seedBlockedSandboxItem(page, project.id, `w3-sb-${stamp}`);
 
-    const madeFb = await page.request.post("/api/v1/feedback", {
-      data: { projectId: project.id, type: "bug", text: `导出报表字段对齐反馈 ${tag}` },
+    // 2026-12-12：由独立测试账号会话提交意见，避免整仓 L3 多 worker 并跑共享 ACCOUNTS.main 触发 FB-09 60s 限频。
+    const fbUser = await createTestUser(page, `w3_fb_${tag}`, `意见提交人 ${tag}`);
+    const grantFb = await page.request.put(`/api/v1/projects/${project.id}/collaborators`, {
+      data: { userIds: [fbUser.id] },
     });
-    expect(madeFb.status()).toBe(201);
-    const fbId = ((await madeFb.json()) as { item: { id: string } }).item.id;
+    expect(grantFb.status()).toBe(200);
+    const fbApi = await apiRequest.newContext({ baseURL: new URL(page.url()).origin });
+    let fbId = "";
+    try {
+      const fbLogin = await fbApi.post("/api/v1/auth/login", {
+        data: { username: fbUser.username, password: fbUser.password },
+      });
+      expect(fbLogin.status()).toBe(200);
+      const madeFb = await fbApi.post("/api/v1/feedback", {
+        data: { projectId: project.id, type: "bug", text: `导出报表字段对齐反馈 ${tag}` },
+      });
+      expect(madeFb.status()).toBe(201);
+      fbId = ((await madeFb.json()) as { item: { id: string } }).item.id;
+    } finally {
+      await fbApi.dispose();
+    }
 
     // 1. 文献馆外部信号源 nx_lit_ 256 位 Bearer 令牌签发、轮换与吊销。
     const { oldSecret, activeSecret } = await runLiteratureTokensFlow(page, project.id, tag);

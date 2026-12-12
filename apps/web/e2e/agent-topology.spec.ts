@@ -264,8 +264,9 @@ test.describe.serial("Wave 5C 组织拓扑编排与受控派单闭环（T-0130�
         "agent-topology.task.dispatched",
       );
 
+      // 2026-12-12：由本用例独立工程管理员会话提交意见，避免跨套件并跑共享 ACCOUNTS.main 触发 FB-09 60s 限频。
       const fbData = { projectId: project.id, type: "bug", text: `待接球徽标核验 ${tag}` };
-      const fbRes = await page.request.post("/api/v1/feedback", { data: fbData });
+      const fbRes = await paPage.request.post("/api/v1/feedback", { data: fbData });
       expect(fbRes.status()).toBe(201);
       await page.goto("/agent-topology");
       await expect(bottomLane.getByRole("button", { name: new RegExp(projTitle) })).toContainText(

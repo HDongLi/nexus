@@ -1,10 +1,10 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, request as apiRequest, type Page } from "@playwright/test";
 import { createTestUser } from "./two-tier-admin-kit.ts";
 import { createIsolatedProject } from "./wave3-kit.ts";
 
 /**
  * Wave 5A 文献馆三层同心圆事项分类与 OCEL 2.0 多锚点端到端种子数据构造套件
- * （2026-12-12 T-0126，单文件 ≤ 240 行）。
+ * （2026-12-12 T-0126，单文件 ≤ 300 行）。
  */
 
 export interface SeededTaxonomyScenario {
@@ -143,13 +143,28 @@ export async function seedTaxonomyScenario(
   });
   expect(crossIngest.status()).toBe(201);
 
-  // 研发工程用户意见案卷（自动归入「产品与研发」×「纠偏」）。
-  const feedbackText = `账期汇总表导出列顺序偏差反馈 ${tag}`;
-  const fbRes = await page.request.post("/api/v1/feedback", {
-    data: { projectId: rdProject.id, type: "bug", text: feedbackText },
+  // 研发工程用户意见案卷（自动归入「产品与研发」×「纠偏」；2026-12-12：由独立测试账号会话提交，避开共享 ACCOUNTS.main 60s 限频）。
+  const fbUser = await createTestUser(page, `w5_fb_${tag}`, `意见提交人 ${tag}`);
+  const setRdCollabs = await page.request.put(`/api/v1/projects/${rdProject.id}/collaborators`, {
+    data: { userIds: [fbUser.id] },
   });
-  expect(fbRes.status()).toBe(201);
-  const fbId = ((await fbRes.json()) as { item: { id: string } }).item.id;
+  expect(setRdCollabs.status()).toBe(200);
+  const fbApi = await apiRequest.newContext({ baseURL: new URL(page.url()).origin });
+  let fbId = "";
+  try {
+    const fbLogin = await fbApi.post("/api/v1/auth/login", {
+      data: { username: fbUser.username, password: fbUser.password },
+    });
+    expect(fbLogin.status()).toBe(200);
+    const feedbackText = `账期汇总表导出列顺序偏差反馈 ${tag}`;
+    const fbRes = await fbApi.post("/api/v1/feedback", {
+      data: { projectId: rdProject.id, type: "bug", text: feedbackText },
+    });
+    expect(fbRes.status()).toBe(201);
+    fbId = ((await fbRes.json()) as { item: { id: string } }).item.id;
+  } finally {
+    await fbApi.dispose();
+  }
   const feedbackCaseKey = `feedback:${fbId}`;
 
   // 常规演进案卷在途遭遇 critical 服务掉线（自动由「演进」单调升格为「应急」）。
