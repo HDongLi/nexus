@@ -1,0 +1,21 @@
+{
+  "name": "@nexus/ontology",
+  "version": "0.0.0",
+  "private": true,
+  "description": "零业务依赖企业纯粹客观事实本体协议包：规范实体 URI（nx://<type>/<id>）、O2O 关系谓词、延续体生命周期状态与工具客观物理可变性",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "vitest": "5.1.1"
+  }
+}
